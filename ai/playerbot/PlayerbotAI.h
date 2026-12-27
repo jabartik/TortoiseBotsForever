@@ -35,6 +35,7 @@
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
 #include "playerbot/PlayerSwimFollowPolicy.h"
+#include "playerbot/policy/move/OwnerShorePolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
@@ -49,6 +50,7 @@
 class Player;
 class Pet;
 class Group;
+class Map;
 class ChatHandler;
 
 using namespace ai;
@@ -942,6 +944,8 @@ public:
     // A player order ends this watch when it clears the reclaim wait.
     ai::ReclaimBreathWatch* ReclaimBreathForWait() { return PartyReclaimHeld() ? &reclaimBreath_ : nullptr; }
     void NoteReclaimMagmaMove(uint32 splineBefore);
+    void NoteLiquidEscape();
+    bool LiquidEscapeRunning();
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
@@ -1516,6 +1520,7 @@ private:
     void UpdateFaceTarget(uint32 elapsed, bool minimal);
     void UpdateLeadTrail();
     void UpdatePlayerSwimTrail();
+    void UpdateOwnerShoreTrail();
     void UpdateOwnTrail();
     void UpdateOwnerSteps();
     void UpdatePortalFollow(Player* master, Group* group);
@@ -1528,12 +1533,18 @@ public:
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
     ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
+    bool OwnerShoreReady() const { return ownerShore.ready; }
+    ai::OwnerShoreTrail& GetOwnerShoreTrail() { return ownerShore; }
 private:
     std::vector<FollowTrailPoint> leadTrail;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
     OwnerStepsState ownerSteps;
     ai::PlayerSwimTrail playerSwimTrail;
+    ai::OwnerShoreTrail ownerShore;
+    std::optional<uint32> liquidEscapeSpline;
+    Map const* ownerShoreMap = nullptr;
+    ObjectGuid ownerShorePlayer;
     ObjectGuid playerSwimTarget;
     uint32 playerSwimMap = 0, playerSwimInstance = 0;
     std::set<ObjectGuid> recoveringPets;

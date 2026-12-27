@@ -3379,12 +3379,17 @@ namespace
 constexpr uint32 kPlayerDungeonDoorRetryMs = 1000;
 
 // The player every door check of a five-man group keeps the side of (ai::PlayerDungeonRealPlayer).
-Player* PlayerDungeonFollowLeader(PlayerbotAI* ai, Player* bot)
+Player* PlayerDungeonFollowLeader(PlayerbotAI* ai, Player* bot, Unit* followed = nullptr)
 {
     if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->GetTransport() ||
         !bot->GetMap()->IsNonRaidDungeon() || bot->InBattleground() || ai->IsRealPlayer())
         return nullptr;
-    Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
+    Player* leader = nullptr;
+    if (followed && followed != bot && followed->IsInWorld() && followed->GetMap() == bot->GetMap() &&
+        ai->IsRealPlayer(followed) && bot->GetGroup() && followed->ToPlayer()->GetGroup() == bot->GetGroup())
+        leader = followed->ToPlayer();
+    else
+        leader = ai::PlayerDungeonRealPlayer(ai, bot);
     if (leader && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
         (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn() || TortoiseBots::run::BotInRunningRun(bot) ||
             !TortoiseBots::run::BotRunNearGates(bot, true)))
@@ -3486,7 +3491,9 @@ void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& move
         return;
     ObjectGuid const except = ClickGateWalkRunning(bot, movement) && !movement.clickGateCrossing ?
         movement.clickGateGuid : ObjectGuid{};
-    Player* const leader = PlayerDungeonFollowLeader(ai, bot);
+    Unit* const followed = ai->GetOwnerShoreTrail().spline == bot->movespline->GetId() ?
+        ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get() : nullptr;
+    Player* const leader = PlayerDungeonFollowLeader(ai, bot, followed);
     if (!leader)
         return;
     auto const* gates = PlayerDungeonGates(ai, bot, leader, movement.playerDungeonDoors, WorldTimer::getMSTime());
@@ -3560,9 +3567,9 @@ bool WayToFiringPoint(Player* bot, Unit* enemy, std::vector<WorldPosition> const
 }
 }
 
-bool ai::PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision)
+bool ai::PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision, Unit* followed)
 {
-    Player* const leader = PlayerDungeonFollowLeader(ai, bot);
+    Player* const leader = PlayerDungeonFollowLeader(ai, bot, followed);
     if (!leader)
         return false;
     auto& doors = FollowDoorMemoryOf(ai)->playerDungeonDoors;
@@ -3687,9 +3694,9 @@ bool ai::PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vect
     return blocked != nullptr;
 }
 
-bool ai::PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route)
+bool ai::PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route, Unit* followed)
 {
-    return PlayerDungeonHasShutDoor(ai, bot) &&
+    return PlayerDungeonHasShutDoor(ai, bot, nullptr, followed) &&
         FirstShutDoorOnRoute(bot, &FollowDoorMemoryOf(ai)->playerDungeonDoors.nearby, route) != nullptr;
 }
 

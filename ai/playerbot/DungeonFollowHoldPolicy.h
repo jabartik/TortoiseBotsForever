@@ -122,7 +122,7 @@ namespace ai
     // further in: a bot already standing at its hold point stays put, but one
     // whose route leads away from the pack is free to walk off.
     inline bool FollowHoldSegmentEntry(const FollowHoldPoint& a, const FollowHoldPoint& b,
-        float cx, float cy, float cz, float radius, float zRange, float& t)
+        float cx, float cy, float cz, float radius, float zRange, float& t, float* exit = nullptr)
     {
         const float fx = a.x - cx, fy = a.y - cy, fz = a.z - cz;
         const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
@@ -181,6 +181,8 @@ namespace ai
             return false;
 
         t = enter;
+        if (exit)
+            *exit = leave;
         return true;
     }
 
@@ -188,8 +190,9 @@ namespace ai
     // point that enters any pack's aggro zone, with (pack radius + margin) as
     // the sphere: the bot stops `margin` yards outside the aggro radius. A
     // route of fewer than two points has nowhere to go and never holds.
+    template<class Visible>
     inline FollowHoldResult FindFollowHoldPoint(const FollowHoldPoint* route, std::size_t routeCount,
-        const FollowHoldPack* packs, std::size_t packCount, float margin)
+        const FollowHoldPack* packs, std::size_t packCount, float margin, Visible visible)
     {
         FollowHoldResult result;
         if (!route || !packs || routeCount < 2 || packCount == 0)
@@ -209,9 +212,9 @@ namespace ai
                 if (pack.radius <= 0.0f)
                     continue;
 
-                float t = 0.0f;
-                if (FollowHoldSegmentEntry(a, b, pack.x, pack.y, pack.z, pack.radius + margin, pack.zRange, t) &&
-                    t < bestT)
+                float t = 0.0f, exit = 0.0f;
+                if (FollowHoldSegmentEntry(a, b, pack.x, pack.y, pack.z, pack.radius + margin, pack.zRange, t, &exit) &&
+                    t < bestT && visible(p, a, b, t, exit))
                 {
                     found = true;
                     bestT = t;
@@ -232,5 +235,12 @@ namespace ai
         }
 
         return result;
+    }
+
+    inline FollowHoldResult FindFollowHoldPoint(const FollowHoldPoint* route, std::size_t routeCount,
+        const FollowHoldPack* packs, std::size_t packCount, float margin)
+    {
+        return FindFollowHoldPoint(route, routeCount, packs, packCount, margin,
+            [](std::size_t, FollowHoldPoint const&, FollowHoldPoint const&, float, float) { return true; });
     }
 } // namespace ai
