@@ -111,6 +111,7 @@ struct Spline
     bool done = true;
     uint32 GetId() const { return id; }
     bool Finalized() const { return done; }
+    G3D::Vector3 FinalDestination() const { return g_world.running.back(); }
 };
 
 struct MotionMaster
@@ -189,12 +190,34 @@ namespace TortoiseBots { namespace run
         return g_world.paused && allowPaused ? &gates : nullptr;
     }
     namespace tuning { static bool OwnStepsShutDoorsOn() { return true; } }
+    static bool PlainClickGate(GameObject*) { return false; }
+    static void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) {}
+    static void NoteClickGateVeto(Player*, DoorWatch::NearDoor const&) {}
+    static DoorWatch::DoorBox ReadBossDoorBox(GameObject const& door)
+    {
+        DoorWatch::DoorBox box;
+        box.known = true;
+        box.x = door.GetPositionX();
+        box.low[0] = -0.1f;
+        box.high[0] = 0.1f;
+        box.low[1] = -2.0f;
+        box.high[1] = 2.0f;
+        box.high[2] = 3.0f;
+        return box;
+    }
+} }
+namespace TortoiseBots { namespace BotCommands
+{
+    static std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot) { return run::BotRunNearGates(bot, false); }
 } }
 
 struct LastMovement
 {
     uint32 splineId = 0;
     std::string runDoorAction = "move";
+    uint32 clickGateSplineId = 0;
+    ObjectGuid clickGateGuid;
+    bool clickGateCrossing = false;
 #include "memory.inc"
 };
 
@@ -229,9 +252,9 @@ static bool FollowDoorShut(GameObject* go) { return go && g_world.shut; }
 static GameObject* FollowDoorObject(Player*, DoorWatch::NearDoor const&) { return g_world.door ? &g_door : nullptr; }
 
 static DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player*, std::vector<DoorWatch::NearDoor> const* gates,
-    std::vector<WorldPosition> const& route, WorldPosition const* = nullptr)
+    std::vector<WorldPosition> const& route, WorldPosition const* = nullptr, ObjectGuid except = ObjectGuid())
 {
-    if (gates && g_world.shut)
+    if (gates && g_world.door && g_world.shut && g_door.guid != except)
         for (DoorWatch::NearDoor const& spot : *gates)
             for (std::size_t i = 1; i < route.size(); ++i)
                 if ((route[i - 1].x - g_world.doorX) * (route[i].x - g_world.doorX) < 0.0f)
@@ -689,6 +712,22 @@ static void AHealWalkAndABotLedRunAreNotChecked()
     CHECK(g_world.stops == 0);
 }
 
+static void AClickGateThatClosesStopsTheCrossing()
+{
+    Stage s;
+    g_world.shut = false;
+    CHECK(s.Walk(28.0f));
+    s.bot.x = 22.0f;
+    s.ai.movement.clickGateSplineId = s.bot.spline.GetId();
+    s.ai.movement.clickGateGuid = g_door.GetGUID();
+    s.ai.movement.clickGateCrossing = true;
+    s.Tick();
+    CHECK(g_world.stops == 0);
+    g_world.shut = true;
+    s.Tick();
+    CHECK(g_world.stops == 1 && s.bot.spline.done);
+}
+
 int main()
 {
     NoDoorNearMeansNoSearch();
@@ -711,6 +750,7 @@ int main()
     APointOnTheRangeBorderIsTestedOnce();
     AWalkToTheEnemyStopsAtItsStart();
     ADoorThatShutsStopsTheWalkToTheEnemy();
+    AClickGateThatClosesStopsTheCrossing();
     AnOpenDoorChangesNothing();
     AHealWalkAndABotLedRunAreNotChecked();
     APausedRunChecksTheNewWalk();

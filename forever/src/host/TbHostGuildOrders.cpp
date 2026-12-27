@@ -3224,11 +3224,16 @@ bool LoadOrdersLocked(StoreState& s)
                 continue;
             // A row whose bot is gone from the characters table can never run
             // and cannot be cancelled by name; the cache holds only live
-            // characters, so a miss is a deleted bot. Drop every row of it.
+            // characters, so a miss is a deleted bot. Drop every row of it: the
+            // core gives its number to a new character, who must not get the
+            // order or its debt. The bot's purse is gone, so the log is the record.
             std::string name;
             if (!sCharacterCache->GetCharacterNameByGuid(
                     ObjectGuid::Create<HighGuid::Player>(record.botGuidLow), name))
             {
+                if (record.guildGoldHeld)
+                    TC_LOG_WARN("tortoisebots", "[W9] deleted bot={} still held {} copper of guild={}",
+                        record.botGuidLow, record.guildGoldHeld, record.guildId);
                 orphans.push_back(record.botGuidLow);
                 continue;
             }
@@ -3771,10 +3776,6 @@ bool GiveOrderImpl(OrderRecord record)
     if (replacing || !hadExisting)
         record.createdAt = FreshOrderKeyLocked(s, record.botGuidLow, record.createdAt, now);
     record.updatedAt = now;
-    // A replaced order no longer needs the components the old one asked for:
-    // dropping its outgoing requests also keeps a stale child off the roster.
-    if (replacing)
-        s.subOrders.Clear(record.botGuidLow);
     // Unspent guild gold outlives the order: the row parks as a refund stub
     // instead of disappearing, and the refund pass pays it from any banker
     // visit, then deletes the stub. A stocked row is not over: it keeps
@@ -3796,13 +3797,30 @@ bool GiveOrderImpl(OrderRecord record)
     {
         uint64_t const key = RefundKey(record.botGuidLow, carryGuildId);
         uint32_t const currentOwed = s.refunds.count(key) ? s.refunds[key].goldOwed : 0u;
-        uint32_t const nextOwed = (carryGold > UINT32_MAX - currentOwed) ? UINT32_MAX : (currentOwed + carryGold);
+        if (carryGold > UINT32_MAX - currentOwed)
+            return false;
         statements.push_back(RefundCreditSql(record.botGuidLow, carryGuildId, carryGold, now));
-        carryRefund = RefundEntry{ record.botGuidLow, carryGuildId, nextOwed, now };
+        carryRefund = RefundEntry{ record.botGuidLow, carryGuildId, currentOwed + carryGold, now };
     }
     statements.push_back(OrderUpsertSql(record));
     TbCharStore::Transaction(statements);
 
+    if (carryRefund)
+    {
+        std::optional<OrderRecord> const stored = ReadOrderRow(record.botGuidLow, record.createdAt);
+        std::optional<uint32_t> const owed = ReadRefundOwed(carryRefund->botGuidLow, carryRefund->guildId);
+        if (!stored || !SameStoredOrder(record, *stored) || !owed || *owed != carryRefund->goldOwed ||
+            OrderRowPresence(record.botGuidLow, *replacedKey) != RowPresence::Absent)
+        {
+            // A lost read can follow a committed write. Use neither copy of the debt until both stores reload.
+            ForgetOrderMemoryLocked(s, record.botGuidLow);
+            s.orderRead.Finish(false, kOrderTable);
+            s.refundRead.Finish(false, kRefundTable);
+            return false;
+        }
+    }
+    if (replacing)
+        s.subOrders.Clear(record.botGuidLow);
     if (finishedReplaced)
     {
         RememberFinishedLocked(s, *finishedReplaced);

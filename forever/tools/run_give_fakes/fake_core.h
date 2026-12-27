@@ -171,10 +171,21 @@ struct ItemTemplate
     uint32 GetBonding() const { return bonding; }
 };
 
+struct GameObjectTemplate
+{
+    std::string name;
+};
+
 struct FakeObjectMgr
 {
     std::map<uint32, ItemTemplate> special;   // entries that are not a plain stacking consumable
     std::map<uint32, Quest> quests;
+    std::map<uint32, GameObjectTemplate> gameObjects;
+    GameObjectTemplate const* GetGameObjectTemplate(uint32 entry) const
+    {
+        auto const it = gameObjects.find(entry);
+        return it == gameObjects.end() ? nullptr : &it->second;
+    }
     Quest const* GetQuestTemplate(uint32 id) const
     {
         auto const it = quests.find(id);
@@ -287,6 +298,7 @@ struct GameObject
     float x = 0.0f, y = 0.0f, z = 0.0f;
     uint32 lockpickSkill = 0;     // what tasks::LockpickingNeeded reads from the object's lock row
     uint32 GetEntry() const { return entry; }
+    GameObjectTemplate const* GetGOInfo() const { return sObjectMgr->GetGameObjectTemplate(entry); }
     bool IsInWorld() const { return inWorld; }
     GOState GetGoState() const { return state; }
     float GetPositionX() const { return x; }
@@ -1001,11 +1013,18 @@ struct Run
     struct { sneak::Phase phase = sneak::Phase::Off; } sneakState;
 };
 enum class DoorRead { Unread, Closed, Open };   // the real one: runtime/DungeonRunApi.h
+struct PlayerFact
+{
+    std::string name;
+};
+
 struct Facts
 {
+    std::vector<PlayerFact> players;
     bool botKeysForPlayers = false;
     bool doorNeedRead = false;
-    int doorNeedState = 0;
+    std::string doorNeedName;
+    uint32 doorNeedState = 0;
     float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
     std::string doorNeedPicker;
     std::string doorNeedCarrier;

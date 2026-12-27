@@ -153,7 +153,8 @@ Rules the manager enforces:
   A quest buddy returns to the pool without using master grace.
 - **Party removal.** A successful `.bot uninvite` clears the master in the bot manager and the AI.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
-- **Pool during shutdown.** A creation refusal removes the name claim and preserves the job's races and retries.
+- **Pool during shutdown.** The pool pauses account selection, account creation and new name claims.
+  A creation refusal removes the name claim and preserves the job's races and retries.
 - **Seller during shutdown.** The seller pauses its updates and keeps its one-time error log available for creation failures.
 - **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.

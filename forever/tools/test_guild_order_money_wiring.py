@@ -178,16 +178,25 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
 
     def test_orders_of_deleted_bots_are_dropped_on_load(self):
         orders = read(ORDERS)
-        load = orders[orders.index("void LoadOrders()"):]
-        load = load[:load.index("\n}\n")]
+        self.assertIn("LoadOrdersLocked(s);", body(orders, "void LoadOrders()"))
+        load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
         # A row whose bot is gone cannot run and cannot be cancelled by name:
         # the cache holds only live characters, so a miss drops the row from
-        # both the store and the table after the read finished.
+        # the live store and cleans up the table after the read finished.
         self.assertIn("sCharacterCache->GetCharacterNameByGuid(", load)
         self.assertIn("orphans.push_back(record.botGuidLow);", load)
         self.assertIn("TbCharStore::Execute(OrderDeleteSql(botGuidLow));", load)
         self.assertLess(load.index("} while (result->NextRow());"),
                         load.index("TbCharStore::Execute(OrderDeleteSql(botGuidLow));"))
+
+    def test_a_reused_character_number_gets_no_old_order(self):
+        orders = read(ORDERS)
+        delete = body(orders, "std::string OrderDeleteSql(uint32_t botGuidLow)")
+        self.assertIn("WHERE `bot_guid` = {}\", botGuidLow", delete)
+        load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
+        missing = load[load.index("GetCharacterNameByGuid("):load.index("loaded.push_back(")]
+        self.assertLess(missing.index("if (record.guildGoldHeld)"), missing.index("orphans.push_back(record.botGuidLow);"))
+        self.assertIn("record.guildGoldHeld, record.guildId", missing)
 
     def test_docs_name_the_giver_right(self):
         settings = read("docs/server/settings/guild-orders.md")
