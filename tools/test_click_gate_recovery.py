@@ -366,9 +366,28 @@ void TestDeadLeadKeepsQueuedOrder()
     assert(!facts.clickGateExpired && facts.clickGateWaitMs == 1000 && s.gate.held.size() == s.members.size());
 }
 
+void TestMemberAlreadyThroughHoldsNobody()
+{
+    Scene s(-0.4f);
+    s.lead.attackers.push_back(1);
+    s.members[0].attackers.push_back(1);
+    vetoAt = 0;
+    for (now = 3500; now <= 8000; now += 250)
+    {
+        RecoverGate(s.gate, &s.lead, &door, now, &s.run);
+        assert(s.gate.held.empty() && !s.gate.holdMs && door.clicks == 0);
+    }
+    DungeonRun::Facts facts;
+    s.run.queued = true;
+    ReadAndCancel(s.run, &s.lead, facts, now);
+    Dispatch(s.run);
+    assert(facts.clickGateName.empty() && s.run.sent);
+}
+
 int main()
 {
     TestRecovery(22.0f, false);
+    TestMemberAlreadyThroughHoldsNobody();
     TestRecovery(0.4f, false);
     TestRecovery(0.0f, false);
     TestRecovery(22.0f, true);
