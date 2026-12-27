@@ -1040,6 +1040,96 @@ class PlayerLedVerdict(unittest.TestCase):
         tank = report['rules'][2]
         self.assertEqual((tank['count'], tank['median']), (2, 3.0))
 
+    def test_recorded_casts_are_separate_openers(self):
+        for cast_kind in ('spell_go', 'spell_cast_success'):
+            for gap in (1.0, 1.01, 0.8):
+                with self.subTest(cast_kind=cast_kind, gap=gap):
+                    def event_rows(events):
+                        rows = []
+                        for i in range(10):
+                            when = 10 + i * gap
+                            target = f'client-enemy-{i}'
+                            rows.append(combat(when, cast_kind, 'Player', target, spell_id=122))
+                            rows.append(combat(when, 'spell_damage', 'Player', target, amount=40, spell_id=122))
+                            rows.append(combat(when + 2, 'melee', TANK, target, amount=70))
+                        rows.append(combat(100, 'spell_aura_removed'))
+                        rows.sort(key=lambda event: event['time'])
+                        for seq, event in enumerate(rows):
+                            event['seq'] = seq
+                        return rows
+
+                    report = self.check(self.recording(tank_delay=None, event_rows=event_rows), 0, 3, 'PASS')
+                    tank = report['rules'][2]
+                    self.assertEqual((tank['count'], tank['median']), (10, 2.0))
+
+    def test_one_area_cast_with_spread_hits_is_one_opener(self):
+        def event_rows(events):
+            rows = [combat(10, 'spell_go', 'Player', 'client-a0', spell_id=456)]
+            for i in range(5):
+                target = f'client-a{i}'
+                rows.append(combat(10 + i / 10, 'spell_damage', 'Player', target, amount=40, spell_id=456))
+                rows.append(combat(12, 'melee', TANK, target, amount=70))
+            rows.append(combat(100, 'spell_aura_removed'))
+            rows.sort(key=lambda event: event['time'])
+            for seq, event in enumerate(rows):
+                event['seq'] = seq
+            return rows
+
+        report = self.check(self.recording(tank_delay=None, event_rows=event_rows), 3, 3, 'NOT SEEN')
+        tank = report['rules'][2]
+        self.assertEqual((tank['count'], tank['median']), (1, 1.8))
+
+    def test_without_cast_rows_window_starts_at_first_hit(self):
+        def event_rows(events):
+            rows = []
+            for at, target in ((10.0, 'client-a'), (10.8, 'client-b'), (11.2, 'client-c')):
+                rows.append(combat(at, 'spell_damage', 'Player', target, amount=40, spell_id=789))
+                rows.append(combat(at + 2, 'melee', TANK, target, amount=70))
+            rows.append(combat(100, 'spell_aura_removed'))
+            rows.sort(key=lambda event: event['time'])
+            for seq, event in enumerate(rows):
+                event['seq'] = seq
+            return rows
+
+        report = self.check(self.recording(tank_delay=None, event_rows=event_rows), 3, 3, 'NOT SEEN')
+        self.assertEqual(report['rules'][2]['count'], 2)
+
+    def test_without_cast_rows_second_hit_on_enemy_starts_group(self):
+        def event_rows(events):
+            rows = [
+                combat(10, 'spell_damage', 'Player', 'client-a', amount=40, spell_id=790),
+                combat(10.2, 'spell_damage', 'Player', 'client-a', amount=40, spell_id=790),
+                combat(10.5, 'spell_damage', 'Player', 'client-b', amount=40, spell_id=790),
+                combat(12, 'melee', TANK, 'client-a', amount=70),
+                combat(12.5, 'melee', TANK, 'client-b', amount=70),
+                combat(100, 'spell_aura_removed'),
+            ]
+            rows.sort(key=lambda event: event['time'])
+            for seq, event in enumerate(rows):
+                event['seq'] = seq
+            return rows
+
+        report = self.check(self.recording(tank_delay=None, event_rows=event_rows), 3, 3, 'NOT SEEN')
+        self.assertEqual(report['rules'][2]['count'], 2)
+
+    def test_periodic_damage_does_not_open_a_new_group(self):
+        def event_rows(events):
+            rows = [
+                combat(10, 'spell_damage', 'Player', 'client-a', amount=40, spell_id=321),
+                combat(11, 'melee', TANK, 'client-a', amount=70),
+                combat(16, 'spell_periodic_damage', 'Player', 'client-a', amount=20, spell_id=321),
+                combat(17, 'melee', TANK, 'client-a', amount=70),
+                combat(100, 'spell_aura_removed'),
+            ]
+            rows.sort(key=lambda event: event['time'])
+            for seq, event in enumerate(rows):
+                event['seq'] = seq
+            return rows
+
+        report = self.check(self.recording(tank_delay=None, event_rows=event_rows), 3, 3, 'NOT SEEN')
+        tank = report['rules'][2]
+        self.assertEqual((tank['count'], tank['median']), (1, 1.0))
+
     def test_helpers_beside_the_tank_result_stay_counted(self):
         def trace_rows(rows):
             rows = list(rows)
