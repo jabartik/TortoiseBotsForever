@@ -163,6 +163,8 @@ end note as a kill. This proof killed all five boss steps.
 - **Time.** The run took 106 minutes, inside the shipped cap (`AiPlayerbot.DungeonRunMaxMinutes = 720`).
 - **The swim mode is on for this map whatever the key says.** The plan's 40 deep-water rows (flag `524288`) switch
   the swim mode on for map 48 even with `AiPlayerbot.DungeonRunSwim` at its shipped default `0`.
+- The lead bot swims straight to a move point less than 15 yards away in the same pool if it can see the point and the way
+  is clear of shut doors.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
   the run. A pause is not a wipe: the proof had none.

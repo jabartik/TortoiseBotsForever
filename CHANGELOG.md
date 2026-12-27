@@ -58,6 +58,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- A bot leading a swimming run can swim straight to a nearby route point in the same pool when the way is clear.
 - Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
   instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.

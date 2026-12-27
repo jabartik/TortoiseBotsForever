@@ -161,6 +161,7 @@ struct Order
     bool directHold = false;    // stay: a direct step's landed follower hold; x/y/z carry the verified landing point (z its floor)
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
+    bool straightSwim = false;
     bool precisePoint = false;
     bool hazardFirm = false;    // come: stop what holds him, then walk (TortoiseBots.Run.HazardWalkOutFirm)
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
@@ -1973,6 +1974,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
     }
     if (o.verb == "come")
     {
+        if (o.straightSwim && (!o.fromRun || !bot->FindMap() || bot->IsBeingTeleported() || !ai->CanMove() ||
+                !PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId()) ||
+                !run::liquid::ShortSwimClear(bot, o.x, o.y, o.z)))
+            return "fail:swim-line";
         // The stay position is the spot (PullActions.cpp:128-133 writes it the same way); the stay strategy's own trigger
         // ("return to stay position", StayStrategy.cpp:25-30) walks the bot there. An explicit order is a fresh walk (StayWalkOrdered).
         //
@@ -2061,6 +2066,24 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
         if (staying)
             NoteRunHold(bot, ai, o);
+        if (staying && o.straightSwim)
+        {
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            bool const wasSwimming = bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
+            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
+            if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "run swim",
+                    MovementWalkRunSpeedSelectionMode::ForceRun, true))
+            {
+                if (!wasSwimming)
+                    bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
+                return "fail:shut-door";
+            }
+            float const length = ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                o.x, o.y, o.z);
+            directSleepMs = RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_SWIM),
+                sPlayerbotAIConfig.reactDelay, false);
+        }
         // A normal stay walk may finish four yards short. Keep the hold,
         // but path to the point itself, including from inside that deadband.
         // The run's walk out of a ground effect takes this way too: the stay walk rests while the bot is inside a ring.
@@ -3708,6 +3731,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.directHold = spec.directHold;
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
+    order.straightSwim = spec.straightSwim;
     order.precisePoint = spec.precisePoint;
     order.hazardFirm = spec.hazardFirm;
     order.disengage = spec.disengage;

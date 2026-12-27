@@ -22,6 +22,43 @@ struct P { float x, y, z; };
 
 int main()
 {
+    // A post-fight swim from the recorded tank position to the next move row.
+    {
+        P const from{-359.74f, 62.38f, -62.87f};
+        P const goal{-363.467f, 64.0f, -57.911f};
+        auto const water = [](float, float, float)
+        {
+            L::LiquidProbe p;
+            p.known = true;
+            p.status = L::kInWaterBit;
+            p.level = -55.0f;
+            p.depthLevel = -64.0f;
+            return p;
+        };
+        auto const clear = [] { return true; };
+        auto const blocked = [] { return false; };
+        CHECK(L::ShortSwimLine(from, goal, water, clear));
+        CHECK(!L::ShortSwimLine(from, goal, water, blocked));
+        auto const bank = [&](float x, float y, float z)
+        {
+            L::LiquidProbe p = water(x, y, z);
+            if (x < -362.9f)
+                p.status = 0;
+            return p;
+        };
+        CHECK(!L::ShortSwimLine(from, goal, bank, clear));
+        CHECK(!L::ShortSwimLine(from, P{from.x - 30.0f, from.y, from.z}, water, clear));
+        CHECK(!L::ShortSwimLine(P{0, 0, -60}, P{0, 0, -75}, water, clear));
+        auto const otherPool = [&](float x, float y, float z)
+        {
+            L::LiquidProbe p = water(x, y, z);
+            if (x < -362.9f)
+                p.level += 1.0f;
+            return p;
+        };
+        CHECK(!L::ShortSwimLine(from, goal, otherPool, clear));
+    }
+
     // item 2: ForeverCore ORs OCEAN_FLOOR (0x10) into the status near a floor: a bot standing on the floor of a lava pool reads 0x04|0x10.
     CHECK(L::PointRefused(0x04 | 0x10, 5.0f, 0.0f));          // new: refused
     CHECK(!OldRule(0x04 | 0x10));                             // old: passed (the bug)

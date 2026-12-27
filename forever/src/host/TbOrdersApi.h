@@ -58,6 +58,7 @@ struct OrderSpec
     bool directHold = false;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool fromRun = false;
+    bool straightSwim = false;
     bool precisePoint = false; // come: the item circle is smaller than the stay arrival range
     bool hazardFirm = false;   // come: TortoiseBots.Run.HazardWalkOutFirm's second order out of a ground effect
     bool disengage = false;     // come: a fall back. Stops the swing, the cast and the pet's attack, and holds the bot passive on the way.
