@@ -52,6 +52,15 @@ def build(tmp, source, *include):
 
 
 class Creation(unittest.TestCase):
+    def test_every_column_of_the_audit_read_has_its_own_name(self):
+        audit = func((SRC / "host/TbCharRows.cpp").read_text(), "bool AuditCreation(")
+        select = audit[audit.index('TbCharStore::Query('):audit.index("UNION ALL")]
+        names = re.findall(r"AS UNSIGNED\) AS (\w+)", select)
+        self.assertEqual(names, ["held_copper", "held_items", "held_guild", "held_key"])
+        self.assertEqual(select.count("CAST("), len(names))
+        union = audit[audit.index("UNION ALL"):audit.index("if (!result)")]
+        self.assertEqual(union.count("CAST(0 AS UNSIGNED)"), len(names))
+
     def test_the_old_rows_go_in_the_creations_own_transaction(self):
         create = func(MANAGER, "std::string BotMgr::CreateCharacter(")
         self.assertIn("charrows::Statements(newGuid, oldRows, charrows::Change::Created)", create)
