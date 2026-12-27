@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "ai/playerbot/policy/combat/RangedApproachPolicy.h"
@@ -79,10 +80,14 @@ struct Map
     GameObject* GetGameObject(ObjectGuid guid) const { return g_world.door && guid == g_door.guid ? &g_door : nullptr; }
 } g_map, g_otherMap;
 
+struct Player;
 struct Unit
 {
     ObjectGuid guid;
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    Map* map = &g_map;
+    Map* GetMap() const { return map; }
+    virtual Player* ToPlayer() { return nullptr; }
     ObjectGuid GetGUID() const { return guid; }
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
@@ -97,7 +102,6 @@ struct Unit
     }
 };
 
-struct Player;
 struct Group
 {
     ObjectGuid leader;
@@ -132,8 +136,7 @@ struct Player : Unit
     MotionMaster motion;
     MotionMaster* GetMotionMaster() { return &motion; }
     Group* GetGroup() const { return group; }
-    Map* map = &g_map;
-    Map* GetMap() const { return map; }
+    Player* ToPlayer() override { return this; }
     bool IsAlive() const { return alive; }
     bool IsBeingTeleported() const { return false; }
     bool InBattleground() const { return false; }
@@ -223,19 +226,39 @@ struct LastMovement
 
 struct PlayerbotAI
 {
+    struct FollowTargetValue
+    {
+        Unit* target = nullptr;
+        Unit* Get() const { return target; }
+    } followTarget;
+    struct
+    {
+        std::optional<uint32> spline;
+    } ownerShore;
     LastMovement movement;
     bool ranged = false;
     Player* master = nullptr;
     Player* GetLiveMaster() { return master; }
     bool IsRealPlayer() const { return false; }
-    bool IsRealPlayer(Player* player) const { return player->realPlayer; }
+    bool IsRealPlayer(Unit* unit) const
+    {
+        Player* const player = unit->ToPlayer();
+        return player && player->realPlayer;
+    }
     uint64 GetTransitionGeneration() const { return 1; }
     bool IsRanged(Player*) const { return ranged; }
     float GetRange(std::string const&) const { return 30.0f; }
     bool RunHoldActive() const { return false; }
     bool HasStrategy(char const*, ai::BotState) const { return false; }
     PlayerbotAI* GetAiObjectContext() { return this; }
-    template<class T> PlayerbotAI* GetValue(char const*) { return this; }
+    auto& GetOwnerShoreTrail() { return ownerShore; }
+    template<class T> auto* GetValue(char const*)
+    {
+        if constexpr (std::is_same_v<T, Unit*>)
+            return &followTarget;
+        else
+            return this;
+    }
     LastMovement& Get() { return movement; }
 };
 
@@ -304,8 +327,10 @@ namespace ai
     bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         WorldPosition const& goal);
     Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
-    bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr);
-    bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
+    bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr,
+        Unit* followed = nullptr);
+    bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
+        Unit* followed = nullptr);
     bool PlayerDungeonLeapShut(PlayerbotAI* ai, Player* bot, Unit* target);
     bool PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly = false,
         float reach = 0.0f);
@@ -712,6 +737,21 @@ static void AHealWalkAndABotLedRunAreNotChecked()
     CHECK(g_world.stops == 0);
 }
 
+static void ACreatureTargetKeepsThePartyDoorRule()
+{
+    Stage s;
+    CHECK(ai::PlayerDungeonHasShutDoor(&s.ai, &s.bot, nullptr, &s.behind));
+    CHECK(ai::PlayerDungeonShutDoorOnWay(&s.ai, &s.bot, {WorldPosition(&s.bot), WorldPosition(&s.behind)}, &s.behind));
+
+    g_world.shut = false;
+    CHECK(s.Walk(s.behind.x, "move_follow", ai::StandLeashSource::PointMove, "follow"));
+    s.ai.ownerShore.spline = s.bot.spline.GetId();
+    s.ai.followTarget.target = &s.behind;
+    g_world.shut = true;
+    s.Tick();
+    CHECK(g_world.stops == 1 && s.bot.spline.done);
+}
+
 static void AClickGateThatClosesStopsTheCrossing()
 {
     Stage s;
@@ -750,6 +790,7 @@ int main()
     APointOnTheRangeBorderIsTestedOnce();
     AWalkToTheEnemyStopsAtItsStart();
     ADoorThatShutsStopsTheWalkToTheEnemy();
+    ACreatureTargetKeepsThePartyDoorRule();
     AClickGateThatClosesStopsTheCrossing();
     AnOpenDoorChangesNothing();
     AHealWalkAndABotLedRunAreNotChecked();

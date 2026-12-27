@@ -98,7 +98,7 @@ class RunWalkDoorWiring(unittest.TestCase):
                     "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
             REACH: {"Launch": 2},
-            FOLLOW: {"MoveJump": 1},
+            FOLLOW: {"MoveJump": 1, "Launch": 1},
             ORDERS: {"Launch": 1},
             RAID_TACTICS: {"MoveCharge": 1},
             BOSS_TACTICS: {"Launch": 1},
@@ -134,6 +134,9 @@ class RunWalkDoorWiring(unittest.TestCase):
         found = {str(path.relative_to(ROOT)): hits for path in sources
                  if (hits := Counter(direct or compat for direct, compat in MOTION.findall(read(path.relative_to(ROOT)))))}
         self.assertEqual(found, checked)
+        shore = function_body(read(FOLLOW), r"bool FollowAction::FollowOwnerShore\(")
+        self.assertLess(shore.index("PlayerDungeonShutDoorOnWay("), shore.index("route.resize(openCount)"))
+        self.assertLess(shore.index("route.resize(openCount)"), shore.index("init.Launch()"))
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
