@@ -73,7 +73,7 @@ class WaterReachWiring(unittest.TestCase):
 
     def test_dry_follower_keeps_ordinary_follow_even_when_the_target_is_wet(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(")
-        self.assertRegex(execute, r"if \(!InWaterForApproach\(bot\)\)\s+return ExecuteFollow\(followTarget\);")
+        self.assertRegex(execute, r"if \(!InWaterForApproach\(bot\) && !swimWater\)\s+return ExecuteFollow\(followTarget\);")
         useful = body(FOLLOW, "bool FollowAction::isUseful(")
         self.assertIn("InWaterForApproach(bot) && !WaterMovementLive(followTarget, true)", useful)
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
@@ -83,8 +83,7 @@ class WaterReachWiring(unittest.TestCase):
         swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
         self.assertIn("!InWaterForApproach(bot) || !InWaterForApproach(target)", swim)
         leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
-        self.assertRegex(leg, r"if \(!SwimLineInWater\([^;]+!MapLineOfSight\([^;]+"
-                              r"RunLeadLineBlocked\(ai, bot, false, start, end\)\)\s+return std::nullopt;")
+        self.assertRegex(leg, r"if \(!SwimLegClear\([^;]+\)\)\s+return std::nullopt;")
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         reach = body(REACH, "bool MoveIntoRange(Unit* target, float distance)")
         for action, fallback in ((follow, "return GuardedFollow(target, distance, angle);"),
@@ -101,10 +100,11 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("followStallWatch.failedWalks", rescue)
         self.assertLess(rescue.index("TrySwimLeg("), rescue.index("MoveTo2(destination,"))
         self.assertIn("followStallWatch.Walked(nowMs, moved);", rescue)
-        leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
-        self.assertIn("bot->GetPhaseShift()", leg)
-        self.assertIn("SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface)", leg)
+        clear = body(MOVE, "bool MovementAction::SwimLegClear(")
+        self.assertIn("bot->GetPhaseShift()", clear)
+        self.assertIn("SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface, playerSwim)", clear)
         self.assertIn("z <= liquid.level", body(MOVE, "bool SwimApproachWaterAt("))
+        leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
         self.assertIn("&leg, false, false, nullptr, true, true", leg)
 
     def test_blocked_rescue_swim_leaves_the_full_walk_available(self):
@@ -153,8 +153,13 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("!seesTarget(end)", swim)
         self.assertIn("return TrySwimLeg(end, site, true);", swim)
         leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
-        self.assertLess(leg.index("!SwimLineInWater("), leg.index("MoveTo2(end,"))
-        self.assertLess(leg.index("!MapLineOfSight("), leg.index("MoveTo2(end,"))
+        self.assertLess(leg.index("!SwimLegClear("), leg.index("MoveTo2(end,"))
+        clear = body(MOVE, "bool MovementAction::SwimLegClear(")
+        sees = body(clear, "auto const sees =")
+        self.assertRegex(sees, r"return MapLineOfSight\([^;]+\) &&\s+map->isInLineOfSight\(")
+        self.assertIn("!sees(0.5f) || (playerSwim && !sees(bodyHeight))", clear)
+        self.assertIn("SwimLineInWater(", clear)
+        self.assertIn("!RunLeadLineBlocked(", clear)
 
     def test_fixed_swim_leg_keeps_height_and_obeys_doors_and_ledge_lines(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")

@@ -90,12 +90,26 @@ bool FollowAction::Execute(Event&)
         return WalkPartyRaiseLeg(route);
     }
     Unit* const followTarget = AI_VALUE(Unit*, "follow target");
-    if (!InWaterForApproach(bot))
+    PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
+    bool const swimWater = trail && InSwimmableWater(bot, true);
+    if (!InWaterForApproach(bot) && !swimWater)
         return ExecuteFollow(followTarget);
     if (SurfacingForBreath(ai))
         return false;
+
     uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = ExecuteFollow(followTarget);
+    if (trail)
+    {
+        bool const continuingSwim = trail->swimSpline == splineBefore && bot->movespline->GetId() == splineBefore &&
+            WaterMovementLive(followTarget, true);
+        if (!moved && swimWater && FollowPlayerSwim(followTarget, *trail, continuingSwim))
+            return WaterMovementResult(true, splineBefore, followTarget, true);
+        if (moved && !continuingSwim)
+            trail->ResetProgress();
+    }
+    if (moved && bot->IsBeingTeleported())
+        return moved;
     return WaterMovementResult(moved, splineBefore, followTarget, true);
 }
 
@@ -295,6 +309,66 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         RescueStalledDungeonFollow(followTarget, moved);
 
     return moved;
+}
+
+bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim)
+{
+    if (!ai->IsSafe(followTarget) || !bot->IsAlive() || !followTarget->IsAlive() ||
+        !InSwimmableWater(followTarget) || bot->IsInCombat() || followTarget->IsInCombat() ||
+        ai->IsStateActive(BotState::BOT_STATE_COMBAT) || ai->HasStrategy("stay", ai->GetState()) ||
+        bot->IsBeingTeleported() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) ||
+        ai::StandLeashHoldsMember(ai, bot) || (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true)))
+    {
+        trail.ResetProgress();
+        return false;
+    }
+    if (continuingSwim)
+        return true;
+
+    WorldPosition const start(bot), goal(followTarget);
+    float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
+    float const distance = start.distance(goal);
+    if (distance <= stop)
+    {
+        trail.ResetProgress();
+        return false;
+    }
+    if (!trail.FailureReady(WorldTimer::getMSTime()))
+        return false;
+
+    LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+    auto const swim = [&](WorldPosition const& end)
+    {
+        if (holdGateOpen)
+        {
+            PackHoldResult pack;
+            TravelPath route;
+            route.addPath(std::vector<WorldPosition>{start, end});
+            route.ClipPath(ai, bot, false, &pack);
+            if (pack.hold)
+                return false;
+        }
+        uint32 const before = bot->movespline->GetId();
+        if (ai::FormationWalkRefused(ai, bot, end.x, end.y, end.z) ||
+            !TrySwimLeg(end, "move_follow", true, true).value_or(false) || bot->movespline->GetId() == before)
+            return false;
+        trail.swimSpline = bot->movespline->GetId();
+        ai::NoteFollowPlace(bot, followTarget, end.x, end.y, end.z, "follow-swim");
+        return true;
+    };
+
+    float const cap = std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd);
+    float const fraction = SwimApproachFraction(distance, stop, cap);
+    WorldPosition const direct(start.GetMapId(), start.x + (goal.x - start.x) * fraction,
+        start.y + (goal.y - start.y) * fraction, start.z + (goal.z - start.z) * fraction);
+    if ((distance > cap || SwimLegClear(start, goal, true, true)) && swim(direct))
+        return true;
+
+    auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
+    float const arrival = std::max(1.0f, sPlayerbotAIConfig.targetPosRecalcDistance);
+    auto const* point = trail.Waypoint({start.x, start.y, start.z}, arrival,
+        [&](FollowTrailPoint const& p) { return SwimLegClear(start, position(p), true, true); });
+    return point && swim(position(*point));
 }
 
 // One step of the walk on the player's own way (the bot's own update joined it: PlayerbotAI::UpdateOwnerSteps). A step is walked as a

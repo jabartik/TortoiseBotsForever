@@ -34,6 +34,7 @@
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
+#include "playerbot/PlayerSwimFollowPolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
@@ -1514,6 +1515,7 @@ private:
     bool UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned);
     void UpdateFaceTarget(uint32 elapsed, bool minimal);
     void UpdateLeadTrail();
+    void UpdatePlayerSwimTrail();
     void UpdateOwnTrail();
     void UpdateOwnerSteps();
     void UpdatePortalFollow(Player* master, Group* group);
@@ -1525,11 +1527,15 @@ public:
     // The player's way with his jumps and this bot's walk on it (FollowAction::FollowOwnerSteps drives it).
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
+    ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
 private:
     std::vector<FollowTrailPoint> leadTrail;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
     OwnerStepsState ownerSteps;
+    ai::PlayerSwimTrail playerSwimTrail;
+    ObjectGuid playerSwimTarget;
+    uint32 playerSwimMap = 0, playerSwimInstance = 0;
     std::set<ObjectGuid> recoveringPets;
 
 protected:

@@ -888,6 +888,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // not called while the core follow runs: a straggler needs the points from
     // before it fell behind, and a back-off needs the ground the group came from.
     UpdateLeadTrail();
+    UpdatePlayerSwimTrail();
     UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
@@ -1549,6 +1550,52 @@ void PlayerbotAI::UpdateLeadTrail()
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
+ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target)
+{
+    if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
+        playerSwimInstance != bot->GetInstanceId())
+        return nullptr;
+    return &playerSwimTrail;
+}
+
+void PlayerbotAI::UpdatePlayerSwimTrail()
+{
+    Map const* const map = bot->FindMap();
+    if (!map || !map->IsDungeon() || map->IsRaid())
+    {
+        if (!playerSwimTarget.IsEmpty())
+        {
+            playerSwimTrail.Clear();
+            playerSwimTarget = ObjectGuid();
+        }
+        return;
+    }
+
+    Unit* const target = aiObjectContext->GetValue<Unit*>("follow target")->Get();
+    Player* const leader = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
+    if (!leader || !bot->IsAlive() || !leader->IsAlive() || !leader->IsInWorld() || leader->GetVehicle() ||
+        bot->IsBeingTeleported() || leader->IsBeingTeleported() || bot->FindMap() != leader->FindMap() ||
+        !ai::InSwimmableWater(leader) || TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+    {
+        playerSwimTrail.Clear();
+        playerSwimTarget = ObjectGuid();
+        return;
+    }
+
+    if (!GetPlayerSwimTrail(leader))
+    {
+        playerSwimTrail.Clear();
+        playerSwimTarget = leader->GetGUID();
+        playerSwimMap = bot->GetMapId();
+        playerSwimInstance = bot->GetInstanceId();
+    }
+    playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()});
+    if (playerSwimTrail.failedSince &&
+        (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) || leader->IsInCombat() ||
+            HasStrategy("stay", GetState()) || !ai::InSwimmableWater(bot, true) || !CanMove()))
+        playerSwimTrail.ResetProgress();
+}
+
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
 // (AiPlayerbot.AvoidAoePackGuard). A leader records no lead trail, so his own is the only one. Nothing with the key off.
 void PlayerbotAI::UpdateOwnTrail()
@@ -1757,7 +1804,8 @@ void PlayerbotAI::UpdateOwnerSteps()
                 float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
                 bot->GetMotionMaster()->Clear();
                 // A rescue, not a fight change: the core's same-map teleport drops combat and the pet unless told not to.
-                bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(),
+                    TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
                 if (moved)
                 {
                     TortoiseBots::BotCommands::NoteRunBotMoved(bot, "catch-up", fromX, fromY, fromZ, x, y, z,
@@ -3809,6 +3857,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
+    playerSwimTrail.Clear();
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
     // ordered counts apart as a teleport.
     if (sPlayerbotAIConfig.reactionMetrics)

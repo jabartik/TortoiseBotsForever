@@ -26,7 +26,9 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
-- If the straight swim is blocked, bots try their usual follow or reach route.
+- Out of combat, a dungeon follower tries an extra swim after five seconds of failed follow while you are both in water.
+- It swims toward you on a clear line, or toward the nearest clear point ahead on your swim trail.
+  Usual follow and rescue get the first try each time.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A stalled swimmer tries a different swim point after each failed attempt and uses the full follow spot if the swim line is blocked.
 - A bot in shallow water can still take a step up or down to rejoin the group.

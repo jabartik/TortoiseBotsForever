@@ -106,6 +106,7 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertTrue(free)
         for name in sorted(stubbed | free):
             self.assertNotRegex(step, r"(?<![\w])" + re.escape(name) + r"\(", name + " is a slice stand-in")
+        self.assertIn("bot->TeleportTo(bot->GetMapId(), x, y, z", step)
         self.assertIn("TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET", step)
         # the catch-up waits for the movement permission (a run's revive hold, a root, a stun) and the walk for the pack hold
         self.assertIn("CanMove();", step)
