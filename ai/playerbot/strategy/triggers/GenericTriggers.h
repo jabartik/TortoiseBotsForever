@@ -976,6 +976,7 @@ namespace ai
     bool HealerWandAllowed(PlayerbotAI* ai, Unit* target);
     // A heal-spec bot in a group: HealerWandGate::groupedHealer (WandPolicy.h).
     bool IsGroupedHealer(PlayerbotAI* ai);
+    bool HealerHoldsDungeonDamage(PlayerbotAI* ai);
     // Equipped ranged weapon is a usable wand (the caster wand rules apply only then).
     bool HasWandEquipped(Player* bot);
     // The current auto-repeat spell is the wand's Shoot 5019.

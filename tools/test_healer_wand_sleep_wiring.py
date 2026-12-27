@@ -16,6 +16,7 @@ STRATEGY = ROOT / "ai/playerbot/strategy"
 SPELL_ACTIONS = (STRATEGY / "actions/GenericSpellActions.cpp").read_text()
 TRIGGERS = (STRATEGY / "triggers/GenericTriggers.cpp").read_text()
 TRIGGER_HDR = (STRATEGY / "triggers/GenericTriggers.h").read_text()
+CLASS_STRATEGY = (STRATEGY / "generic/ClassStrategy.cpp").read_text()
 PRIEST_TRIG = (STRATEGY / "priest/PriestTriggers.cpp").read_text()
 PRIEST_TRIG_HDR = (STRATEGY / "priest/PriestTriggers.h").read_text()
 PRIEST_CTX = (STRATEGY / "priest/PriestAiObjectContext.cpp").read_text()
@@ -28,6 +29,29 @@ def body(text, start, end="\n}\n"):
 
 
 class HealerWandSleepWiringTest(unittest.TestCase):
+    def test_large_pull_holds_off_dps_but_leaves_wand_and_player_order(self):
+        fn = body(TRIGGERS, "bool HealerShouldAttackTrigger::IsActive()")
+        self.assertLess(fn.index("if (!checkMana)"), fn.index("HealerHoldsDungeonDamage(ai)"))
+        self.assertIn("HealerHoldsDungeonDamage(ai) && !StandPullPlayerOrdered(ai, target)", fn)
+        nova = body(PRIEST_TRIG, "bool PriestHolyNovaTrigger::IsActive()")
+        self.assertIn("HealerShouldAttackTrigger::IsActive()", nova)
+
+    def test_large_pull_counts_living_enemies_on_party_and_pets_in_the_dungeon(self):
+        fn = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai)")
+        for gate in ("IsGroupedHealer(ai)", "ai->IsRealPlayer()", "bot->InBattleground()", "group->isRaidGroup()",
+                     "map->IsDungeon()", "map->IsRaid()", "NoGroupMemberNear(bot)", "SideRoomCutOff(ai, bot)",
+                     "LiveGroupMembers(group)", "member->FindMap() != map", "member->GetPet()", "unit->getAttackers()",
+                     "attacker->IsAlive()", "attacker->GetVictim() == unit", "++enemies >= 5"):
+            self.assertIn(gate, fn)
+
+    def test_other_mana_damage_cannot_bypass_the_large_pull_check(self):
+        fn = body(CLASS_STRATEGY, "float WandManaMultiplier::GetValue(Action* action)")
+        hold = fn.index("HealerHoldsDungeonDamage(ai)")
+        self.assertLess(fn.index("ManaDamageSpell(bot, info)"), hold)
+        self.assertLess(fn.index("CastHealingSpellAction"), hold)
+        self.assertLess(hold, fn.index("!HasWandEquipped(bot)"))
+        self.assertIn("!StandPullPlayerOrdered(ai, action->GetTarget())", fn)
+
     def test_shoot_sleeps_react_delay_for_grouped_healer(self):
         fn = body(SPELL_ACTIONS, "bool CastShootAction::Execute(Event& event)")
         self.assertIn(

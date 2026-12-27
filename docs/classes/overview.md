@@ -114,6 +114,7 @@ Healing specs get `offdps` by default (Discipline and Holy priests, Restoration 
 - The healer's own mana is above the fight reserve: 85% in hard fights, 70% in even or easy fights, 95% in raids.
 - The mob already fights the group (or the player explicitly ordered the attack); healers never open on a fresh mob.
 - No ordered pull is walking in.
+- In a five-player dungeon, while five or more enemies attack the party or its pets, healer bots stop spending mana on damage and can still use a wand. A player's attack order keeps its usual rules.
 
 Damage rows sit at the lowest priority, so any firing heal outbids them. Solo or far from the group, the healer fights like a normal bot; a solo healer whose damage spell can never land walks into melee and falls back to its weapon rather than standing in the fight, and a fight five minutes long in which the healer has not taken a single point off its target is given up however many targets it swapped through, so it walks on instead.
 

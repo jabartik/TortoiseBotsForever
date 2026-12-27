@@ -3,6 +3,7 @@
 #include "ClassStrategy.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/ServerFacade.h"
 #include "host/TbSpellHelpers.h"
@@ -52,13 +53,20 @@ float WandManaMultiplier::GetValue(Action* action)
     if (!action)
         return 1.0f;
     Player* const bot = ai->GetBot();
-    if (!bot || !IsWandCasterClass(bot->GetClass()))
+    if (!bot)
+        return 1.0f;
+    bool const wandCaster = IsWandCasterClass(bot->GetClass());
+    if (!wandCaster && !IsGroupedHealer(ai))
         return 1.0f;
     CastSpellAction* const cast = dynamic_cast<CastSpellAction*>(action);
     if (!cast || dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CastShootAction*>(action))
         return 1.0f;
     SpellInfo const* const info = sSpellMgr->GetSpellInfo(cast->GetSpellID(), DIFFICULTY_NONE);
-    if (!ManaDamageSpell(bot, info) || !HasWandEquipped(bot))
+    if (!ManaDamageSpell(bot, info))
+        return 1.0f;
+    if (HealerHoldsDungeonDamage(ai) && !StandPullPlayerOrdered(ai, action->GetTarget()))
+        return 0.0f;
+    if (!wandCaster || !HasWandEquipped(bot))
         return 1.0f;
 
     bool const hasMana = bot->GetMaxPower(POWER_MANA) > 0;

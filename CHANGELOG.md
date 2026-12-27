@@ -55,6 +55,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In dungeon fights against five or more enemies, healer bots stop spending mana on damage and can still use a wand.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
 - Many dungeon routes are new or safer: better places to pull from, rests before hard fights and fewer extra packs.
 - The settings the successful test runs used are now the defaults. Automatic crowd control is off in five-player dungeon runs.

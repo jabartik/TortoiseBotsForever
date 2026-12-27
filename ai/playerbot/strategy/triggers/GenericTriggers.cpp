@@ -35,6 +35,7 @@
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
 #include "Group.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
@@ -213,6 +214,35 @@ bool ai::IsGroupedHealer(PlayerbotAI* ai)
     return ai->GetBot()->GetGroup() && ai->ContainsStrategy(STRATEGY_TYPE_HEAL);
 }
 
+bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    Group* const group = bot->GetGroup();
+    Map const* const map = bot->FindMap();
+    if (!map || !map->IsDungeon() || map->IsRaid() || bot->InBattleground() ||
+        !IsGroupedHealer(ai) || group->isRaidGroup() || ai->IsRealPlayer())
+        return false;
+
+    unsigned enemies = 0;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member->IsInWorld() || member->FindMap() != map)
+            continue;
+        Unit* const units[] = {member, member->GetPet()};
+        for (Unit* unit : units)
+        {
+            if (!unit || !unit->IsAlive() || !unit->IsInWorld() || unit->FindMap() != map)
+                continue;
+            // Count each enemy once by its current victim, even if it has fought several members.
+            for (Unit* attacker : unit->getAttackers())
+                if (attacker && attacker->IsAlive() && attacker->GetVictim() == unit &&
+                    !sServerFacade.IsFriendlyTo(bot, attacker) && ++enemies >= 5)
+                    return !NoGroupMemberNear(bot) && !SideRoomCutOff(ai, bot);
+        }
+    }
+    return false;
+}
+
 bool ai::HasWandEquipped(Player* bot)
 {
     if (!bot)
@@ -324,6 +354,9 @@ bool HealerShouldAttackTrigger::IsActive()
 
     if (!checkMana)
         return true;
+
+    if (HealerHoldsDungeonDamage(ai) && !StandPullPlayerOrdered(ai, target))
+        return false;
 
     // Balance-scaled reserve (HealerManaPolicy.h): hard fights (low balance)
     // keep 85 %, even and easy ones 70 % - deliberately above the donor's
