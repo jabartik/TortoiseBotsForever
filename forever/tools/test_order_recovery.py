@@ -726,7 +726,12 @@ struct PositionValue
 }
 using namespace ai;
 using std::stoi;
-struct WaitForAttackTimeValue
+struct UntypedValue
+{
+    virtual std::string Save() { return "?"; }
+    virtual bool Load(std::string) { return false; }
+};
+struct WaitForAttackTimeValue : UntypedValue
 {
     uint8 value = 10;
 '''
@@ -963,8 +968,8 @@ class OrderRecovery(unittest.TestCase):
     def test_malformed_stored_settings_keep_the_current_values(self):
         positions = function(read("ai/playerbot/strategy/values/PositionValue.cpp"), "bool PositionValue::Load(")
         delay = read("ai/playerbot/strategy/values/WaitForAttackTimeValue.h")
-        load_delay = delay[delay.index("virtual bool Load("):delay.index("\n    };")]
-        self.play(HEAD + STORED_VALUES + load_delay + "\n};\n" + positions + STORED_VALUES_MAIN)
+        delay_methods = delay[delay.index("virtual std::string Save("):delay.index("\n    };")]
+        self.play(HEAD + STORED_VALUES + delay_methods + "\n};\n" + positions + STORED_VALUES_MAIN)
 
     def test_trigger_cleanup_walks_the_full_list(self):
         code = function(read("ai/playerbot/strategy/Engine.cpp"), "void Engine::ProcessTriggers(bool")
