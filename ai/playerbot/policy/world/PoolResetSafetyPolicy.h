@@ -49,7 +49,7 @@ struct PoolResetTargetFacts
 inline PoolResetTargetAction DecidePoolResetTarget(PoolResetTargetFacts const& facts)
 {
     // Ownership first: a row that stopped being the pool's is never deleted, whatever else is true.
-    if (!facts.rowReady || !facts.accountTrusted || !facts.sameAccount)
+    if (!facts.rowReady || !facts.accountTrusted || (facts.guidExists && !facts.sameAccount))
         return PoolResetTargetAction::Refuse;
     // A human on the account is final. It is checked before the presence test so a failed read cannot hide it.
     if (facts.humanSession)

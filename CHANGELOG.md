@@ -12,6 +12,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Unfinished entries with no account ID are kept until an account lookup gives a definite answer.
 - The pool retries incomplete roster reads and loads the roster once both lists are complete.
 - Pool resets check registry removals and retry incomplete verification reads within the usual timeout.
+- Pool resets clear registry entries for characters confirmed missing after reset planning.
 - A creation ends after 30 seconds of unanswered ownership checks, leaving its entry for reconciliation.
 - Pool creation waits for a verified account count before adding an account.
 - Recovered and newly created pool characters become ready after their matching account is verified as ready.

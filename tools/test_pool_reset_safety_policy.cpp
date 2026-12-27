@@ -58,10 +58,6 @@ void TestTargetDecisions()
     PoolResetTargetFacts moved = ReadyFact();
     moved.sameAccount = false;
     CHECK(DecidePoolResetTarget(moved) == PoolResetTargetAction::Refuse);
-    // A moved character that the database also reports missing is still a refusal: never "gone".
-    PoolResetTargetFacts movedGone = moved;
-    movedGone.guidExists = false;
-    CHECK(DecidePoolResetTarget(movedGone) == PoolResetTargetAction::Refuse);
 
     // A human session is final even when the target would otherwise wait.
     PoolResetTargetFacts human = ReadyFact();
@@ -72,7 +68,10 @@ void TestTargetDecisions()
     // Already deleted: the registry row may go, nothing is deleted.
     PoolResetTargetFacts gone = ReadyFact();
     gone.guidExists = false;
+    gone.sameAccount = false;
     CHECK(DecidePoolResetTarget(gone) == PoolResetTargetAction::Gone);
+    gone.humanSession = true;
+    CHECK(DecidePoolResetTarget(gone) == PoolResetTargetAction::Refuse);
 
     // An auction listing is refused before the busy states are considered.
     PoolResetTargetFacts auction = ReadyFact();
@@ -117,6 +116,7 @@ void TestTargetDecisions()
     CHECK(DecidePoolResetTarget(groupedNotReady) == PoolResetTargetAction::Refuse);
     PoolResetTargetFacts groupedGone = grouped;
     groupedGone.guidExists = false;
+    groupedGone.sameAccount = false;
     CHECK(DecidePoolResetTarget(groupedGone) == PoolResetTargetAction::Gone);
     CHECK(std::string(PoolResetTargetActionText(PoolResetTargetAction::LeaveOut)) == "leave-out");
 
