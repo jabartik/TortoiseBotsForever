@@ -70,7 +70,8 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 
 `TortoiseBots::BotSession` subclasses `WorldSession`, uses its public members and sets the core's `isBot` flag. It:
 
-- starts the ordinary character load (`LoginQueryHolder`) and enters the world through `HandlePlayerLogin`;
+- starts the ordinary character load (`LoginQueryHolder`) and checks it asynchronously before `HandlePlayerLogin` creates
+  the player. The [bot login checks](host-api.md#bot-login-checks) keep a refused session outside the world until it can retry;
 - sends nothing over the network. It copies `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the
   bot's own cast into a bounded queue for the engine. It copies guild offers into the host's slot for the world tick
   (`SMSG_GUILD_INVITE` for an owned alt and `SMSG_PETITION_SHOW_SIGNATURES` for any bot whose offer sink is on).
