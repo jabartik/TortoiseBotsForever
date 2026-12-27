@@ -132,6 +132,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
+- See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
 - While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.

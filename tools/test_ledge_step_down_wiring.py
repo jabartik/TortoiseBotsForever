@@ -10,6 +10,22 @@ LEDGE = MOVES.split("bool MovementAction::StepDownOffLedge(", 1)[1].split("\n}\n
 
 
 class RawSplineWiring(unittest.TestCase):
+    def test_mesh_side_step_is_a_player_follow_fallback_before_the_vetoes(self):
+        ledge_search = "SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);"
+        side_search = "SelectMeshSideStep(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);"
+        self.assertRegex(LEDGE, r"SelectLedgeStepDownPoint\([^;]+;\s*"
+                         r'bool const sideStep = !choice\.valid && getName\(\) == "follow" &&\s*'
+                         r"map->IsNonRaidDungeon\(\) && !bot->IsInCombat\(\) &&\s*"
+                         r"!ai->IsStateActive\(BotState::BOT_STATE_COMBAT\) && ai::PlayerDungeonRealPlayer\(ai, bot\) &&\s*"
+                         r"TortoiseBots::run::RunRoleOf\(bot\) != ai::OwnerRunRole::BotLed;\s*"
+                         r"if \(sideStep\)\s*choice = SelectMeshSideStep\(")
+        self.assertLess(LEDGE.index(ledge_search), LEDGE.index(side_search))
+        for veto in ("ai::StandLeashRouteVetoed(", "ai::PlayerDungeonFollowRouteBlocked(", "ai::RunWalkDoorVetoed("):
+            self.assertLess(LEDGE.index(side_search), LEDGE.index(veto))
+
+    def test_ledge_event_marks_the_side_step(self):
+        self.assertRegex(LEDGE, r'logEvent\(ai, "LedgeStepDown",[^;]+\(sideStep \? "\|side=1" : ""\)\);')
+
     def test_ledge_starts_idle_before_launching_the_two_legs(self):
         self.assertRegex(LEDGE, r"mm\.MoveIdle\(\);[^\n]*\n\s*mm\.Update\(0\);")
         self.assertLess(LEDGE.index("mm.Update(0);"), LEDGE.index("init.Launch()"))

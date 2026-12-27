@@ -71,6 +71,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Your bot tank helps you and the healer when you are attacked, and turns to the enemy you open on.
 - Bots in your party keep away from packs you have not pulled.
 - In player-led dungeons, bots check for shut doors before stepping aside to make room.
+- Stuck followers can step onto nearby floor to catch up in dungeons you lead.
 - A healer can finish drinking while you stand close by.
 - Set boss tactics (kill order, area damage, fear, crowd control, tank spot) in chat or in the addon.
 

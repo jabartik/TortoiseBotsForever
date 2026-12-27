@@ -24,6 +24,7 @@ using ai::LedgeStepDownCandidates;
 using ai::LedgeStepDownChoice;
 using ai::LedgeStepDownClock;
 using ai::SelectLedgeStepDownPoint;
+using ai::SelectMeshSideStep;
 using ai::UseLedgeStepDown;
 
 static LedgePoint P(float x, float y, float z = 0.0f)
@@ -118,7 +119,7 @@ int main()
         CHECK(IsLedgeStepDownPoint(bot, P(8, 0, kDaisTop - 2.0f)));
         CHECK(IsLedgeStepDownPoint(bot, P(8, 0, kDaisTop - 8.0f)));
         CHECK(IsLedgeStepDownPoint(bot, P(8, 0, kFloor)));
-        CHECK(!IsLedgeStepDownPoint(bot, P(8, 0, kDaisTop - 1.9f)));  // a step the navmesh climbs, or the dais itself
+        CHECK(!IsLedgeStepDownPoint(bot, P(8, 0, kDaisTop - 1.9f)));  // too shallow for a ledge step
         CHECK(!IsLedgeStepDownPoint(bot, P(8, 0, kDaisTop - 8.1f)));  // a fall, not a step
         CHECK(!IsLedgeStepDownPoint(bot, P(8, 0, kDaisTop + 3.0f)));  // up is never a step down
         CHECK(IsLedgeStepDownPoint(bot, P(8.4f, 0, kFloor)));
@@ -151,6 +152,78 @@ int main()
         // edge point half a yard past the first floor sample (4.5 yd).
         CHECK(Near(choice.edge, P(5, 0, kDaisTop)));
         std::cout << "  [PASS] dais: steps down straight towards the target\n";
+    }
+
+    // A narrow strip beside the floor, where only the floor has a path to the leader.
+    {
+        LedgePoint const from = P(1903.8f, 1275.3f, 42.2f);
+        LedgePoint const target = P(1883.3f, 1272.5f, 42.3f);
+        auto const onStrip = [&from](float x) { return x > from.x - 1.0f; };
+        auto const strip = [&](float x, float, float, float& outZ)
+        {
+            outZ = onStrip(x) ? from.z : 41.5f;
+            return true;
+        };
+        auto const stripPaths = [&](LedgePoint const& point)
+        {
+            LedgePathProbe probe = pathsAll(point);
+            probe.normal = !onStrip(point.x);
+            return probe;
+        };
+        auto const noWake = [](LedgePoint const&, LedgePoint const&) { return false; };
+        CHECK(!SelectLedgeStepDownPoint(from, target, strip, safeAll, clearAll, stripPaths).valid);
+        LedgeStepDownChoice const choice = SelectMeshSideStep(from, target, strip, safeAll, clearAll, stripPaths, noWake);
+        CHECK(choice.valid);
+        CHECK(Near(choice.point, P(1901.323f, 1274.962f, 41.5f)));
+        CHECK(Near(choice.edge, P((from.x + choice.point.x) * 0.5f, (from.y + choice.point.y) * 0.5f, from.z)));
+
+        auto const groundGap = [&](float x, float y, float z, float& outZ)
+        {
+            return ai::LedgeHorizontalDistance(from, P(x, y)) > 0.75f && strip(x, y, z, outZ);
+        };
+        CHECK(!SelectMeshSideStep(from, target, groundGap, safeAll, clearAll, stripPaths, noWake).valid);
+        for (float const height : { from.z - 2.5f, from.z + 1.5f })
+        {
+            auto const wrongHeight = [height](float, float, float, float& outZ) { outZ = height; return true; };
+            CHECK(!SelectMeshSideStep(from, target, wrongHeight, safeAll, clearAll, stripPaths, noWake).valid);
+        }
+
+        auto const partialPath = [&](LedgePoint const& point)
+        {
+            LedgePathProbe probe = pathsAll(point);
+            probe.normal = false;
+            return probe;
+        };
+        auto const snappedPath = [&](LedgePoint const& point)
+        {
+            LedgePathProbe probe = pathsAll(point);
+            probe.start.x += 1.5f;
+            return probe;
+        };
+        auto const missingStart = [](LedgePoint const&) { return LedgePathProbe{ true, false, {} }; };
+        CHECK(!SelectMeshSideStep(from, target, strip, safeAll, clearAll, partialPath, noWake).valid);
+        CHECK(!SelectMeshSideStep(from, target, strip, safeAll, clearAll, snappedPath, noWake).valid);
+        CHECK(!SelectMeshSideStep(from, target, strip, safeAll, clearAll, missingStart, noWake).valid);
+
+        auto const wakes = [](LedgePoint const&, LedgePoint const&) { return true; };
+        auto const lava = [](LedgePoint const&) { return false; };
+        auto const blind = [](LedgePoint const&, LedgePoint const&) { return false; };
+        CHECK(!SelectMeshSideStep(from, target, strip, safeAll, clearAll, stripPaths, wakes).valid);
+        CHECK(!SelectMeshSideStep(from, target, strip, lava, clearAll, stripPaths, noWake).valid);
+        CHECK(!SelectMeshSideStep(from, target, strip, safeAll, blind, stripPaths, noWake).valid);
+
+        auto const secondLegBlocked = [&](LedgePoint const& a, LedgePoint const&) { return Near(a, from); };
+        CHECK(!SelectMeshSideStep(from, target, strip, safeAll, secondLegBlocked, stripPaths, noWake).valid);
+        auto const firstBlocked = [&](LedgePoint const&, LedgePoint const& b) { return !Near(b, choice.edge); };
+        LedgeStepDownChoice const next = SelectMeshSideStep(from, target, strip, safeAll, firstBlocked, stripPaths, noWake);
+        CHECK(next.valid);
+        CHECK(Near(next.point, P(1901.824f, 1273.768f, 41.5f)));
+
+        auto const innerOnly = [&](LedgePoint const& point) { return ai::LedgeHorizontalDistance(from, point) < 2.0f; };
+        LedgeStepDownChoice const inner = SelectMeshSideStep(from, target, strip, innerOnly, clearAll, stripPaths, noWake);
+        CHECK(inner.valid);
+        CHECK(Near(inner.point, P(1902.314f, 1275.097f, 41.5f)));
+        std::cout << "  [PASS] strip: steps sideways to connected floor, past blocked or unsafe candidates\n";
     }
 
     // Needs-path rule: floor without a complete path to the target (another

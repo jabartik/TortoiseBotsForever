@@ -8544,8 +8544,14 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         return ai::HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), &legs);
     };
 
-    LedgeStepDownChoice const choice =
+    LedgeStepDownChoice choice =
         SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);
+    bool const sideStep = !choice.valid && getName() == "follow" &&
+        map->IsNonRaidDungeon() && !bot->IsInCombat() &&
+        !ai->IsStateActive(BotState::BOT_STATE_COMBAT) && ai::PlayerDungeonRealPlayer(ai, bot) &&
+        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed;
+    if (sideStep)
+        choice = SelectMeshSideStep(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);
     if (!choice.valid)
     {
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NoFloor);
@@ -8627,7 +8633,8 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
 
     ai->TellDebug(GetMaster(), "Stepping down off a ledge towards " + std::string(target->GetName()), "debug move");
     sPlayerbotAIConfig.logEvent(ai, "LedgeStepDown", target->GetName(),
-        "drop=" + std::to_string((int)(from.z - choice.point.z)) + "|map=" + std::to_string(bot->GetMapId()));
+        "drop=" + std::to_string((int)(from.z - choice.point.z)) + "|map=" + std::to_string(bot->GetMapId()) +
+        (sideStep ? "|side=1" : ""));
     return true;
 }
 

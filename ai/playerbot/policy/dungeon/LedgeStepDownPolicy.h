@@ -35,7 +35,7 @@ namespace ai
     {
         bool valid = false;
         LedgePoint point; // the landing point on the floor
-        LedgePoint edge;  // out over the edge, at the bot's own height
+        LedgePoint edge;  // where the two checked legs meet
     };
 
     // What the navmesh says about a path from a landing point to the target:
@@ -55,9 +55,8 @@ namespace ai
     // middle, the inner ring catches a narrow ledge whose far side is wall.
     static float const kLedgeStepOuterRadius = 8.0f;
     static float const kLedgeStepInnerRadius = 5.0f;
-    // A step of less than 2 yd is one the navmesh would have climbed (its
-    // WMO step is 1.2 yd) or the same platform; more than 8 yd is a fall that
-    // hurts and is no longer "stepping off".
+    // The ledge search handles drops of 2-8 yd. Nearby floor with a smaller
+    // drop can still be disconnected and is checked by the side-step search.
     static float const kLedgeStepMinDrop = 2.0f;
     static float const kLedgeStepMaxDrop = 8.0f;
     // The partial path makes no headway when it ends this close to the bot.
@@ -161,14 +160,15 @@ namespace ai
     // fanning out 30, 60 and 90 degrees to either side, outer ring before
     // inner ring. z is the bot's own height; the caller replaces it with the
     // ground height found under the point.
-    inline std::vector<LedgePoint> LedgeStepDownCandidates(LedgePoint const& bot, LedgePoint const& target)
+    inline std::vector<LedgePoint> LedgeStepDownCandidates(LedgePoint const& bot, LedgePoint const& target,
+        float outerRadius = kLedgeStepOuterRadius, float innerRadius = kLedgeStepInnerRadius)
     {
         float const dx = target.x - bot.x;
         float const dy = target.y - bot.y;
         float const bearing = (dx * dx + dy * dy) > 0.0001f ? std::atan2(dy, dx) : 0.0f;
         float const step = 3.14159265f / 6.0f;
         float const offsets[] = { 0.0f, step, -step, 2.0f * step, -2.0f * step, 3.0f * step, -3.0f * step };
-        float const radii[] = { kLedgeStepOuterRadius, kLedgeStepInnerRadius };
+        float const radii[] = { outerRadius, innerRadius };
 
         std::vector<LedgePoint> candidates;
         candidates.reserve(14);
@@ -240,6 +240,46 @@ namespace ai
     {
         return SelectLedgeStepDownPoint(bot, target, groundAt, landingSafe, clearLine, pathFromLanding,
             [](LedgePoint const&, LedgePoint const&) { return false; });
+    }
+
+    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn, typename WakesFn>
+    inline LedgeStepDownChoice SelectMeshSideStep(LedgePoint const& bot, LedgePoint const& target,
+        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding, WakesFn wakes)
+    {
+        auto const groundInBand = [&](float x, float y, float& z)
+        {
+            return groundAt(x, y, bot.z, z) && bot.z - z < kLedgeStepMinDrop && z - bot.z <= kLedgeEdgeMaxRise;
+        };
+        for (LedgePoint candidate : LedgeStepDownCandidates(bot, target, 2.5f, 1.5f))
+        {
+            if (!groundInBand(candidate.x, candidate.y, candidate.z))
+                continue;
+
+            float const distance = LedgeHorizontalDistance(bot, candidate);
+            float d = kLedgeEdgeSampleStep;
+            for (; d < distance; d += kLedgeEdgeSampleStep)
+            {
+                float const fraction = d / distance;
+                float groundZ = 0.0f;
+                if (!groundInBand(bot.x + (candidate.x - bot.x) * fraction,
+                        bot.y + (candidate.y - bot.y) * fraction, groundZ))
+                    break;
+            }
+            if (d < distance || !landingSafe(candidate))
+                continue;
+
+            LedgePoint const edge{ (bot.x + candidate.x) * 0.5f, (bot.y + candidate.y) * 0.5f,
+                std::fmax(bot.z, candidate.z) };
+            if (!clearLine(bot, edge) || !clearLine(edge, candidate))
+                continue;
+
+            LedgePathProbe const probe = pathFromLanding(candidate);
+            if (!probe.normal || !probe.hasStart || !LedgeLandingOnMesh(candidate, probe.start) || wakes(edge, candidate))
+                continue;
+
+            return { true, candidate, edge };
+        }
+        return {};
     }
 
     enum class LedgeProbeResult
