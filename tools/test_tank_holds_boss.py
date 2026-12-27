@@ -35,7 +35,9 @@ STUBS = r"""
 #include <cstdio>
 #include <list>
 #include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #include "playerbot/DungeonPlanPolicy.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
@@ -47,19 +49,30 @@ struct ObjectGuid
 {
     std::uint64_t v = 0;
     bool IsEmpty() const { return !v; }
+    void Clear() { v = 0; }
     bool operator<(ObjectGuid const& o) const { return v < o.v; }
     bool operator==(ObjectGuid const& o) const { return v == o.v; }
     bool operator!=(ObjectGuid const& o) const { return !(*this == o); }
 };
-enum { SPELL_SCHOOL_MASK_ALL = 127, MEMBER_FLAG_MAINTANK = 2 };
+enum { SPELL_SCHOOL_MASK_ALL = 127, MEMBER_FLAG_MAINTANK = 2, TYPEID_UNIT = 3 };
 struct Map { bool five = true; bool IsNonRaidDungeon() const { return five; } };
 enum { CLASS_WARRIOR = 1, CLASS_PALADIN = 2, CLASS_MAGE = 8, CLASS_PRIEST = 5, CLASS_WARLOCK = 9, CLASS_DRUID = 11 };
 struct Spline { bool Finalized() const { return true; } };
 struct Player;
-struct Group { std::vector<Player*> members; };
+struct Group
+{
+    std::vector<Player*> members;
+    bool isRaidGroup() const { return false; }
+    std::size_t GetMembersCount() const { return members.size(); }
+    ObjectGuid GetTargetIcon(int) const { return {}; }
+};
 static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group->members; }
 struct SpellHistory;
-struct ThreatManagerStub { struct Unit* GetLastVictim() const { return nullptr; } };
+struct ThreatManager
+{
+    struct Unit* GetLastVictim() const { return nullptr; }
+    float GetThreat(Player*) const { return 0.0f; }
+};
 struct Unit
 {
     ObjectGuid guid;
@@ -70,7 +83,7 @@ struct Unit
     Unit* victim = nullptr;
     Spline spline;
     Spline* movespline = &spline;
-    ThreatManagerStub threat;
+    ThreatManager threat;
     std::vector<Unit*> attackers;
     virtual ~Unit() = default;
     ObjectGuid GetGUID() const { return guid; }
@@ -79,6 +92,7 @@ struct Unit
     bool IsAlive() const { return alive; }
     bool IsPlayer() const { return player; }
     bool IsCreature() const { return !player; }
+    int GetTypeId() const { return player ? 0 : TYPEID_UNIT; }
     bool isMoving() const { return walking; }
     bool IsImmunedToDamage(int) const { return immune; }
     float GetHealthPct() const { return healthPct; }
@@ -87,7 +101,7 @@ struct Unit
     bool IsWithinLOSInMap(Unit const* target, int) const { return target->visible; }
     float GetMeleeRange(Unit const*) const { return 5.0f; }
     std::vector<Unit*> const& getAttackers() const { return attackers; }
-    ThreatManagerStub const& GetThreatManager() const { return threat; }
+    ThreatManager const& GetThreatManager() const { return threat; }
     Player* ToPlayer();
 };
 struct Player : Unit
@@ -106,6 +120,7 @@ struct Player : Unit
     bool HasAura(uint32) const { return false; }
     bool HasSpell(uint32 id) const;
     bool IsBeingTeleported() const { return false; }
+    bool IsValidAttackTarget(Unit*) const { return true; }
     float GetDistance(Unit const* u) const { return std::fabs(u->x - x); }
 };
 Player* Unit::ToPlayer() { return player ? static_cast<Player*>(this) : nullptr; }
@@ -126,6 +141,9 @@ static int gRowReads = 0;
 static std::list<ObjectGuid> gPossible;
 static std::vector<Unit*> gUnits;
 static Unit* gCurrent = nullptr;
+static Player* gRealLeader = nullptr;
+static bool gBotLed = true;
+static bool gEncounterBoss = true;
 static bool gKey = true;
 static uint32 gNow = 0;
 struct WorldTimer { static uint32 getMSTime() { return gNow; } };
@@ -163,6 +181,7 @@ struct TacticsStub
 static TacticsStub GetBossTactics() { return {}; }
 struct ListValue { std::list<ObjectGuid> Get() { return gPossible; } };
 struct UnitValue { Unit* Get() { return gCurrent; } };
+struct StringValue { std::string Get() { return {}; } };
 struct SpellIdValue
 {
     std::string spell;
@@ -175,6 +194,7 @@ struct SpellIdValue
 template <class T> struct ValueOf;
 template <> struct ValueOf<std::list<ObjectGuid>> { static ListValue* Get() { static ListValue v; return &v; } };
 template <> struct ValueOf<Unit*> { static UnitValue* Get() { static UnitValue v; return &v; } };
+template <> struct ValueOf<std::string> { static StringValue* Get() { static StringValue v; return &v; } };
 struct AiObjectContext
 {
     template <class T> auto GetValue(char const*) { return ValueOf<T>::Get(); }
@@ -187,13 +207,17 @@ struct AiObjectContext
 };
 #define AI_VALUE(type, name) ValueOf<type>::Get()->Get()
 enum class BotState { BOT_STATE_COMBAT };
+struct Event {};
 struct PlayerbotAI
 {
     Player* bot;
     AiObjectContext context;
     Player* GetBot() { return bot; }
     AiObjectContext* GetAiObjectContext() { return &context; }
-    bool HasStrategy(char const*, BotState) { return true; }
+    bool HasStrategy(char const* name, BotState) { return std::string(name) == "boss tactics"; }
+    BotState GetState() const { return BotState::BOT_STATE_COMBAT; }
+    std::uint64_t GetTransitionGeneration() const { return 0; }
+    Unit* PlayerPullTarget() const { return nullptr; }
     bool IsTank(Player* p) { return p->tank; }
     static bool IsHeal(Player* p, bool = false) { return p->healer; }
     bool IsRanged(Player*) { return false; }
@@ -210,6 +234,7 @@ struct PlayerbotAI
     }
     float GetRange(char const*) { return 40.0f; }
     Player* GetMaster() { return nullptr; }
+    bool DoSpecificAction(std::string const&, Event&, bool);
     Unit* GetUnit(ObjectGuid const& guid)
     {
         for (Unit* u : gUnits)
@@ -221,8 +246,7 @@ struct PlayerbotAI
 struct ServerFacade
 {
     float GetDistance2d(Player* a, Unit* b) { return std::fabs(a->x - b->x); }
-    struct Threat { float GetThreat(Player*) const { return 0.0f; } };
-    Threat GetThreatManager(Unit*) { return {}; }
+    ThreatManager& GetThreatManager(Unit* unit) { return unit->threat; }
     bool IsHostileTo(Unit*, Player*) { return true; }
     bool IsSpellReady(Player*, uint32 id)
     {
@@ -252,6 +276,7 @@ bool Player::HasSpell(uint32 id) const
 struct ConfigStub
 {
     bool dungeonRunAuraTactics = true, dungeonRunTauntGate = false, dungeonRunTankPostKeepsUnit = false;
+    bool playerDungeonTankPickup = false;
     float contactDistance = 0.5f;
 } sPlayerbotAIConfig;
 enum class SizeFactor { CombatReach, CombatReachWithMelee };
@@ -266,6 +291,7 @@ namespace run { namespace tuning { static bool TankHoldsKillFirstBossOn() { retu
 namespace BotCommands
 {
 static ObjectGuid BotLedRunLead(Player*) { return ObjectGuid{ 1 }; }
+static ObjectGuid BotLedRunLeadOfParty(Player*) { return ObjectGuid{ gBotLed ? 1u : 0u }; }
 static ObjectGuid RunEscortNpc(Player*) { return ObjectGuid{}; }
 }
 namespace guid { static std::uint64_t Key(ObjectGuid const& g) { return g.v; } }
@@ -275,11 +301,15 @@ struct PossibleAttackTargetsValue
     static std::list<ObjectGuid> WithImmune(PlayerbotAI*) { return gPossible; }
     static bool IsValid(Unit*, Player*) { return true; }
     static bool IsValid(Unit*, Player*, float, bool, bool) { return true; }
+    static bool LeftAsImmune(Unit*, Player*) { return false; }
 };
 struct AttackersValue
 {
     static bool CharmedAllyDamageBreakCharmed(Unit*, Player*) { return false; }
     static bool IsKeepoutSetAside(Unit*, Player*) { return false; }
+    static bool IgnoresTrainingDummy(Unit*, Player*) { return false; }
+    static Unit* CharmedAllyDamageBreakTarget(PlayerbotAI*, Player*) { return nullptr; }
+    static Unit* PlayerLedEnemyCharmer(PlayerbotAI*, Player*) { return nullptr; }
 };
 struct CcGuard
 {
@@ -295,6 +325,7 @@ struct FindNonCcTargetStrategy
     FindNonCcTargetStrategy(PlayerbotAI* ai) : ai(ai) {}
     virtual ~FindNonCcTargetStrategy() = default;
     virtual void CheckAttacker(Unit*, struct ThreatManager*) {}
+    Unit* GetResult() const { return result; }
     bool IsCcTarget(Unit*) { return false; }
     static bool SkipsCrowdControlledTarget(PlayerbotAI*, Unit*) { return false; }
     static bool IsCrowdControlled(PlayerbotAI*, Unit*) { return false; }
@@ -305,19 +336,53 @@ static int LooseAddVictimRank(PlayerbotAI*, Player*, Unit* u) { return u->victim
 static bool IsExplicitMainTank(Player*) { return false; }
 static unsigned GroupTankCount(PlayerbotAI*, Player*) { return 1; }
 static bool MainTankSticksToCurrent(bool, unsigned) { return false; }
+static bool OffTankPeelsToAdds(bool, unsigned) { return false; }
+static Unit* GetAssignedFankrissTankTarget(PlayerbotAI*) { return nullptr; }
+static Unit* GetAssignedFankrissSpawnTankTarget(PlayerbotAI*) { return nullptr; }
+static Unit* GetAssignedPatchwerkTankTarget(PlayerbotAI*) { return nullptr; }
+static Unit* FourHorsemenRotationTarget(PlayerbotAI*, Player*) { return nullptr; }
+static bool MarkYieldsToNearerPickup(PlayerbotAI*, Player*, Unit*) { return false; }
+static bool IsBossUnit(Unit*);
+struct WaitForAttackStrategy { static bool ShouldWait(PlayerbotAI*) { return false; } };
+struct PlayerbotAIStorage
+{
+    static PlayerbotAIStorage Instance() { return {}; }
+    PlayerbotAI* GetAI(Player*) { return nullptr; }
+};
 static bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const& to, std::vector<G3D::Vector3> const*)
 {
     return to.unit->wakesPack;
 }
+namespace targetchange { enum class TargetPick { Explicit, TankPick, TankBoss, Skull, Focus, TankFankriss,
+    TankPatchwerk, Horsemen, LastCc }; }
+static void NoteTargetPick(PlayerbotAI*, int&, Unit*, targetchange::TargetPick) {}
+struct RtiTargetValue { static Unit* CalculateFocus() { return nullptr; } };
 struct TankTargetValue
 {
     PlayerbotAI* ai;
     Player* bot;
     bool rescueActive = false;
-    ObjectGuid rescueBossLeader;
+    ObjectGuid rescueBossLeader, rescueVictim, looseLeader;
+    std::uint64_t looseTransition = 0;
+    int lastTargetPick = 0;
+    Unit* picked = nullptr;
     std::vector<ObjectGuid> refusedRescues;
     ai::TankLoosePickup<ObjectGuid> loosePickup;
     ObjectGuid looseReturn;
+    Unit* Calculate();
+    Unit* Get() { return picked; }
+    Unit* PlayerRescueTarget();
+    bool PlayerLoosePickup();
+    Unit* ReachStandIn(Unit*) { return nullptr; }
+    Unit* GetExplicitAttackTarget() { return nullptr; }
+    Unit* FindLastCcTarget() { return nullptr; }
+    std::string MarkOn(Unit*) { return {}; }
+    Unit* FindTarget(FindNonCcTargetStrategy* strategy)
+    {
+        for (ObjectGuid guid : gPossible)
+            strategy->CheckAttacker(ai->GetUnit(guid), nullptr);
+        return strategy->GetResult();
+    }
     Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
     Unit* PickLooseEnemy(ai::TankLoosePickup<ObjectGuid> const& previous);
     bool PlayerRescueWay(Unit* unit, bool rememberRefusal = false);
@@ -327,6 +392,8 @@ struct TankTargetValue
 static TankTargetValue* gRescue = nullptr;
 namespace ai
 {
+static bool CharmedAllyTankTakesMember(bool, bool) { return false; }
+static Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player*) { return gRealLeader; }
 static bool RunnerNotPicked(PlayerbotAI*, Player*, Unit*) { return false; }
 static bool IsSeekSourceForTankPickup(PlayerbotAI*, Player*, Unit*) { return false; }
 static std::uint64_t TankPostLatchedUnit(Player*) { return 0; }
@@ -336,8 +403,8 @@ Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot);
 bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 static bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*) { return false; }
-static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
-static bool TankPlayerLoosePickup(PlayerbotAI*) { return false; }
+static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return gRescue ? gRescue->PlayerRescueTarget() : nullptr; }
+static bool TankPlayerLoosePickup(PlayerbotAI*) { return gRescue && gRescue->PlayerLoosePickup(); }
 static bool PlayerDungeonEnemyBehindDoor(PlayerbotAI*, Player*, Unit* unit) { return unit->shutDoor; }
 static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit, bool outsideScan)
 {
@@ -347,21 +414,46 @@ static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit, bool outsideScan)
 using namespace ai;
 @FUNCTIONS@
 
-struct AttackerOfNonTankTargetValue
+struct UnitCalculatedValue
 {
+    virtual Unit* Calculate() = 0;
+    Unit* Get() { return Calculate(); }
+    void Reset() {}
+};
+struct AttackerOfNonTankTargetValue : UnitCalculatedValue
+{
+    AttackerOfNonTankTargetValue(PlayerbotAI* ai, Player* bot) : ai(ai), bot(bot) {}
     PlayerbotAI* ai;
     Player* bot;
-    Unit* Calculate();
+    ObjectGuid pickupTauntTarget;
+    Unit* Get();
+    bool TryTankLoosePickupTaunt(Unit*, Event&);
+    Unit* Calculate() override;
 };
 @TAUNT@
+
+static AttackerOfNonTankTargetValue* gCastingTaunt = nullptr;
+static Unit* gNewPickupOnCast = nullptr;
+static Unit* gTaunted = nullptr;
+bool PlayerbotAI::DoSpecificAction(std::string const&, Event&, bool)
+{
+    if (!gCastingTaunt->Get())
+        return false;
+    if (gNewPickupOnCast)
+    {
+        gRescue->picked = gNewPickupOnCast;
+        gRescue->loosePickup.enemy = gNewPickupOnCast->GetGUID();
+    }
+    gTaunted = gCastingTaunt->Get();
+    return gTaunted != nullptr;
+}
 
 // ---- the scenes
 static Player gTank, gMage, gPriest, gRogue;
 static Group gGroup;
 static Unit gBoss, gAdd;
 static PlayerbotAI gAi;
-namespace targetchange { enum class TargetPick { TankBoss }; }
-static bool IsBossUnit(Unit* unit) { return unit == &gBoss; }
+static bool IsBossUnit(Unit* unit) { return gEncounterBoss && unit == &gBoss; }
 static void Row(uint32 map, uint32 boss, uint32 target, int priority)
 {
     ai::BossTacticRow row;
@@ -381,6 +473,8 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
         p->group = &gGroup;
         p->instance = &gTank.mapObject;
         p->attackers.clear();
+        p->alive = true;
+        p->healthPct = 100.0f;
     }
     gTank.tank = true;
     gTank.guid = { 1 };
@@ -409,6 +503,18 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gCurrent = &gBoss;
     gAi.bot = &gTank;
     gKey = true;
+    gBotLed = true;
+    gRealLeader = nullptr;
+    gEncounterBoss = true;
+    sPlayerbotAIConfig.playerDungeonTankPickup = false;
+}
+static void PickupScene(Player& victim)
+{
+    Scene(209, 5648, 5649, victim);
+    gBotLed = false;
+    gRealLeader = &gMage;
+    gEncounterBoss = false;
+    sPlayerbotAIConfig.playerDungeonTankPickup = true;
 }
 static Unit* TankPicks(std::vector<ObjectGuid> const* refused = nullptr)
 {
@@ -422,7 +528,7 @@ static Unit* Taunts()
     AttackerOfNonTankTargetValue value{ &gAi, &gTank };
     return value.Calculate();
 }
-static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld, bool sustained = false)
+static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld)
 {
     value.rescueActive = TankPlayerRescueWanted(true, true, false, false, 50.0f, 1);
     Player* const leader = &gMage;
@@ -430,6 +536,7 @@ static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld, bool susta
     ObjectGuid& rescueBossLeader = value.rescueBossLeader;
     ObjectGuid& looseReturn = value.looseReturn;
     bool& rescueActive = value.rescueActive;
+    bool const sustained = false;
     if (bossHeld)
     {
         auto const pick = [](Unit* unit, targetchange::TargetPick) { return unit; };
@@ -438,17 +545,10 @@ static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld, bool susta
     }
     return value.PickPlayerRescue(leader, nullptr);
 }
-static Unit* LooseTankPick(TankTargetValue& value, uint32 now, bool enabled = true, bool botLed = false)
+static Unit* DispatchTankPick(TankTargetValue& value, uint32 now)
 {
-    if (!TankLoosePickupEnabled(enabled, botLed))
-        return TankPicks();
     gNow = now;
-    auto const previous = value.loosePickup;
-    value.loosePickup = {};
-    Unit* const pick = value.PickLooseEnemy(previous);
-    if (pick)
-        value.loosePickup.enemy = pick->GetGUID();
-    return pick;
+    return value.picked = value.Calculate();
 }
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
 int main()
@@ -537,44 +637,102 @@ int main()
     // The two recorded third enemies were in range while the other enemies were on the tank.
     for (float yards : { 19.7f, 12.0f })
     {
-        Scene(209, 5648, 5649, gMage);
+        PickupScene(gMage);
+        gPossible = { gBoss.guid };
         gAdd.x = yards;
         TankTargetValue value{ &gAi, &gTank };
-        CHECK(LooseTankPick(value, 1000) == nullptr);
-        CHECK(LooseTankPick(value, 3999) == nullptr);
-        CHECK(LooseTankPick(value, 4000) == &gAdd);
+        CHECK(DispatchTankPick(value, 1000) == &gBoss);
+        CHECK(DispatchTankPick(value, 3999) == &gBoss);
+        CHECK(DispatchTankPick(value, 4000) == &gAdd);
+        gRescue = &value;
+        CHECK(Taunts() == &gAdd);
+        gRescue = nullptr;
         CHECK(value.loosePickup.NoteHit(gAdd.guid));
-        CHECK(LooseTankPick(value, 4100) == nullptr);
-        CHECK(LooseTankPick(value, 4100, false, true) == LooseTankPick(value, 4100, true, true));
+        CHECK(DispatchTankPick(value, 4100) == &gBoss && value.looseReturn == gBoss.guid);
     }
 
-    Scene(329, 10997, 11054, gMage);
-    TankTargetValue bossTank{ &gAi, &gTank };
-    CHECK(EmergencyTankPick(bossTank, true, true) == &gBoss && bossTank.looseReturn == gBoss.guid);
+    for (bool enabled : { false, true })
+    {
+        PickupScene(gMage);
+        gBotLed = true;
+        sPlayerbotAIConfig.playerDungeonTankPickup = enabled;
+        gPossible = { gBoss.guid };
+        TankTargetValue botLedTank{ &gAi, &gTank };
+        CHECK(DispatchTankPick(botLedTank, 1000) == &gBoss);
+        CHECK(DispatchTankPick(botLedTank, 4000) == &gBoss);
+        CHECK(botLedTank.loosePickup.sightings.empty());
+        gRescue = &botLedTank;
+        CHECK(Taunts() == nullptr);
+        gRescue = nullptr;
+    }
 
-    Scene(209, 5648, 5649, gMage);
+    PickupScene(gPriest);
+    gPossible = { gBoss.guid };
+    TankTargetValue deadLeaderTank{ &gAi, &gTank };
+    CHECK(DispatchTankPick(deadLeaderTank, 1000) == &gBoss);
+    gMage.alive = false;
+    CHECK(DispatchTankPick(deadLeaderTank, 4000) == &gAdd);
+    CHECK(deadLeaderTank.loosePickup.enemy == gAdd.guid);
+
+    PickupScene(gPriest);
+    gEncounterBoss = true;
+    gMage.alive = false;
+    TankTargetValue bossTank{ &gAi, &gTank };
+    CHECK(DispatchTankPick(bossTank, 4000) == &gBoss && bossTank.looseReturn == gBoss.guid);
+    sPlayerbotAIConfig.playerDungeonTankPickup = false;
+    CHECK(DispatchTankPick(bossTank, 4100) == &gAdd && bossTank.looseReturn.IsEmpty());
+
+    PickupScene(gMage);
+    gPossible = { gBoss.guid };
     gAdd.shutDoor = true;
     gAdd.x = 30.0f;
     TankTargetValue doorTank{ &gAi, &gTank };
-    CHECK(LooseTankPick(doorTank, 1000) == nullptr);
-    CHECK(LooseTankPick(doorTank, 4000) == nullptr);
+    CHECK(DispatchTankPick(doorTank, 1000) == &gBoss);
+    CHECK(DispatchTankPick(doorTank, 4000) == &gBoss);
     gAdd.shutDoor = false;
-    CHECK(LooseTankPick(doorTank, 4100) == &gAdd);
+    CHECK(DispatchTankPick(doorTank, 4100) == &gAdd);
 
-    Scene(209, 5648, 5649, gMage);
+    PickupScene(gMage);
+    gPossible = { gBoss.guid };
     Unit other;
     other.guid = { 102 };
     other.victim = &gRogue;
     gRogue.attackers = { &other };
     other.x = 26.0f;
     TankTargetValue twoAdds{ &gAi, &gTank };
-    CHECK(LooseTankPick(twoAdds, 1000) == nullptr);
-    CHECK(LooseTankPick(twoAdds, 4000) == &gAdd);
+    CHECK(DispatchTankPick(twoAdds, 1000) == &gBoss);
+    CHECK(DispatchTankPick(twoAdds, 4000) == &gAdd);
     other.x = 8.0f;
-    CHECK(LooseTankPick(twoAdds, 4100) == &gAdd);
+    CHECK(DispatchTankPick(twoAdds, 4100) == &gAdd);
     gRogue.healer = true;
-    CHECK(LooseTankPick(twoAdds, 4200) == &other);
+    CHECK(DispatchTankPick(twoAdds, 4200) == &other);
     gRogue.healer = false;
+
+    PickupScene(gPriest);
+    TankTargetValue healerTank{ &gAi, &gTank };
+    DispatchTankPick(healerTank, 1000);
+    CHECK(DispatchTankPick(healerTank, 4000) == &gAdd);
+    gRescue = &healerTank;
+    other.x = 8.0f;
+    other.victim = &gPriest;
+    other.shutDoor = true;
+    gPriest.attackers.push_back(&other);
+    gUnits.push_back(&other);
+    gPossible.push_back(other.guid);
+    CHECK(DispatchTankPick(healerTank, 4100) == &gAdd);
+    CHECK(Taunts() == &gAdd);
+    AttackerOfNonTankTargetValue pickupTaunt{ &gAi, &gTank };
+    gCastingTaunt = &pickupTaunt;
+    Event event;
+    CHECK(pickupTaunt.TryTankLoosePickupTaunt(&gAdd, event) && gTaunted == &gAdd);
+    other.shutDoor = false;
+    gNewPickupOnCast = &other;
+    CHECK(!pickupTaunt.TryTankLoosePickupTaunt(&gAdd, event) && gTaunted == nullptr);
+    CHECK(pickupTaunt.Get() == &other);
+    gNewPickupOnCast = nullptr;
+    gCastingTaunt = nullptr;
+    gRescue = nullptr;
+    CHECK(Taunts() == &other);
 
     enum class TauntCondition { Ready, Cooldown, GlobalCooldown, Unknown, OutOfSight, Refused, NoSeal, NoBoss };
     using Condition = TauntCondition;
@@ -664,12 +822,20 @@ class TankHoldsBossTest(unittest.TestCase):
             block(TANK, "class FindTankTargetSmartStrategy"),
             "namespace ai {\n" + block(SPELL, "inline bool SpellInCastReach(") + "\n}",
             block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),
+            block(TANK, "bool TankTargetValue::PlayerLoosePickup()"),
+            block(TANK, "Unit* TankTargetValue::PlayerRescueTarget()"),
             block(TANK, "Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)"),
             block(TANK, "bool TankTargetValue::PlayerRescueWay("),
             block(TANK, "Unit* TankTargetValue::PickLooseEnemy("),
+            block(TANK, "Unit* TankTargetValue::Calculate()"),
         ])
+        taunt = "\n".join(block(TAUNT, signature) for signature in (
+            "Unit* AttackerOfNonTankTargetValue::Get()",
+            "bool AttackerOfNonTankTargetValue::TryTankLoosePickupTaunt(",
+            "Unit* AttackerOfNonTankTargetValue::Calculate()",
+        ))
         source = (STUBS.replace("@FUNCTIONS@", functions)
-                  .replace("@TAUNT@", block(TAUNT, "Unit* AttackerOfNonTankTargetValue::Calculate()"))
+                  .replace("@TAUNT@", taunt)
                   .replace("@KEEP_BOSS@", block(TANK,
                       "if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot && IsBossUnit(attacker))"))
                   .replace("@HELD@", ", ai::HeldKillFirstBoss(&gAi, &gTank), nullptr, refused"))

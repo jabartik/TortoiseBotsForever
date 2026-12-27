@@ -1016,15 +1016,16 @@ Unit* TankTargetValue::Calculate()
     {
         // The same player as the door rules: the tank's master here, else a real leader here.
         Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
-        if (leader && leader->IsAlive() && !leader->IsBeingTeleported())
+        if (leader && !leader->IsBeingTeleported())
         {
             unsigned attackers = 0;
-            for (Unit* attacker : leader->getAttackers())
-                if (attacker && attacker->IsCreature() && attacker->IsAlive() && attacker->GetVictim() == leader &&
-                    ++attackers == 3)
-                    break;
+            if (leader->IsAlive())
+                for (Unit* attacker : leader->getAttackers())
+                    if (attacker && attacker->IsCreature() && attacker->IsAlive() && attacker->GetVictim() == leader &&
+                        ++attackers == 3)
+                        break;
             bool const botLed = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
-            bool const urgent = TankPlayerRescueWanted(true, true, botLed, ai->IsTank(leader),
+            bool const urgent = leader->IsAlive() && TankPlayerRescueWanted(true, true, botLed, ai->IsTank(leader),
                 leader->GetHealthPct(), attackers);
             bool const sustained = TankLoosePickupEnabled(sPlayerbotAIConfig.playerDungeonTankPickup, botLed);
             if (urgent || sustained)
