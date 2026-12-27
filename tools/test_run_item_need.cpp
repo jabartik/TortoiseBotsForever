@@ -183,14 +183,17 @@ static void TestPlayerWarn()
     CHECK(v.warn.find("Gate Key") != std::string::npos);
     CHECK(v.warn.find("locked") != std::string::npos);
     CHECK(v.warn.find("Altar Stone") != std::string::npos);
-    // The player's own key: no door warning; the altar stone is still uncarried.
-    StartVerdict const keyed = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {5397}) }, false);
+    // The player has the key; the altar stone is still uncarried.
+    StartVerdict const keyed = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {5397}) }, false, false,
+        [](std::uint32_t entry) { return entry == 75296 ? "Gate Door" : ""; });
     CHECK(!keyed.refuse);
-    CHECK(keyed.warn.find("Gate Key") == std::string::npos);
+    CHECK(keyed.warn.find("Gate Key") != std::string::npos);
+    CHECK(keyed.warn.find("lead carries the key") != std::string::npos);
+    CHECK(keyed.warn.find("Gate Door needs Gate Key") != std::string::npos);
     CHECK(keyed.warn.find("Altar Stone") != std::string::npos);
     // A rogue's Lockpicking >= the row's pick opens it instead, never a bot's.
     StartVerdict const rogue = CheckStart(plan, 0, { Bot("tank", {5533}), Player("lead", {}, 100) }, false);
-    CHECK(rogue.warn.find("Gate Key") == std::string::npos);
+    CHECK(rogue.warn.find("lead can pick the lock") != std::string::npos);
     // Rule 5 (DungeonRunBotKeysForPlayers = 1): the bot-only branch runs for a party with a player, so giveOn hands items out
     // and nothing warns.
     StartVerdict const rule5 = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {}) }, true, true);

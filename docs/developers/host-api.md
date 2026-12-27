@@ -235,6 +235,8 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
 
+The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
+
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
 `TbRunPlan` reads the live boss from the spawn index so a bot can release its pet as soon as the boss engages.

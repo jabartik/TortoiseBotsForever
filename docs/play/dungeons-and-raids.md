@@ -234,6 +234,7 @@ The run leader walks a stored dungeon plan with your party. Players use it with 
 - GameMasters can also drive a bound bot party with `.tb run start <LeadBot> <plan>`; see [Commander](commands/commander.md#bot-led-dungeon-runs).
 - Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` (GameMaster) checks that every unit of a plan can be found in a fresh instance.
 - The run pulls, fights, loots, opens doors and regroups. If a plan gets stuck at a step, use `.bot run status` to see why.
+- When bots cannot use keys for your party, the run tells you who has the key at the start and waits at the locked door for a player to open it before continuing on its own.
 
 See [Dungeon run leader](dungeon-run-leader.md) for the full command set and route fields.
 

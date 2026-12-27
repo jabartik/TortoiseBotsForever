@@ -4182,7 +4182,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         if (teleportPosition.GetMapId() == bot->GetMapId() &&
             !DispatchPointAirborne(bot, teleportPosition, teleAirSurface) &&
             !ai->HasPlayerNearby(teleportPosition) && !ai->HasPlayerNearby(startPos) &&
-            (!ai::RunWalkDoorGate(ai, bot) || !TortoiseBots::BotCommands::RunNearGates(bot) ||
+            (!ai::RunWalkDoorGate(ai, bot, getName().c_str()) || !TortoiseBots::run::BotRunNearGates(bot, true) ||
                 (!ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()),
                     getName().c_str(), false) &&
                     !ai::RunWalkDoorVetoed(ai, bot, {startPos.getVector3(), teleportPosition.getVector3()},
@@ -5016,7 +5016,7 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         SetDuration(sPlayerbotAIConfig.reactDelay);
         return moved;
     }
-    if (target && target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
+    if (target && target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot, getName().c_str()))
     {
         float x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
         if (distance > 0.0f)

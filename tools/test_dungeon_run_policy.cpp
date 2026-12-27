@@ -19320,28 +19320,72 @@ static void TestDoorHoldAsksPlayerToOpen()
     CHECK(b.state == State::Running);
 }
 
-// Spec C2b/F10c: open door / player carries / lockpick 250 -> no hold, leg
-// decided; 249 -> holds.
+// The party waits for a player with the key or enough Lockpicking to open the door.
 static void TestDoorHoldOpensAndResumes()
 {
     DungeonPlan plan = DoorPlan();
     Run open = Start(&plan);
     CHECK(Tick(open, DoorFacts("Hypeer", false)) == "move 50.0 0.0 0.0");
     CHECK(open.legNeedDecided.count(1) == 1);
-    Run carried = Start(&plan);
-    Facts cf = DoorFacts("Hypeer", true);
-    cf.legNeedHolders = {{11000, "Hypeer"}};
-    CHECK(Tick(carried, cf) == "move 50.0 0.0 0.0");
-    CHECK(carried.legNeedDecided.count(1) == 1);
     Run rogue = Start(&plan);
     Facts rf = DoorFacts("Roguey", true);
     rf.doorNeedLockpick = 250;
-    CHECK(Tick(rogue, rf) == "move 50.0 0.0 0.0");
+    CHECK(Tick(rogue, rf).empty());
+    CHECK(rogue.state == State::Paused && rogue.doorPaused);
     Run short1 = Start(&plan);
     Facts sf = DoorFacts("Roguey", true);
     sf.doorNeedLockpick = 249;
     CHECK(Tick(short1, sf).empty());
     CHECK(short1.state == State::Paused && short1.doorPaused);
+}
+
+static void TestChapelDoorWaitsForPlayersKey()
+{
+    DungeonPlan plan = DoorPlan();
+    PlanStep const approach = plan.steps.front();
+    plan.steps.insert(plan.steps.begin(), 25, approach);
+    plan.steps[25].x = 60.0f;
+    auto& need = plan.needs.front();
+    need.object = 104591;
+    need.item = 7146;
+    need.name = "The Scarlet Key";
+    need.pick = 175;
+    Facts f = DoorFacts("player", true);
+    f.legNeedHolders = {{7146, "player"}};
+    f.doorNeedName = "Chapel Door";
+
+    Run held = Start(&plan, 25);
+    CHECK(Tick(held, f).empty());
+    CHECK(held.state == State::Paused && held.doorPaused && held.step == 25);
+    CHECK(!held.legNeedDecided.count(1));
+    CHECK(held.note.find("Chapel Door") != std::string::npos);
+    CHECK(held.note.find("has The Scarlet Key") != std::string::npos);
+    CHECK(held.note.find("stall:no-motion") == std::string::npos);
+    for (int tick = 0; tick < 8; ++tick)
+        CHECK(GlueDoorTick(held, f, 5000).empty());
+    CHECK(held.state == State::Paused && held.doorPaused);
+    f.doorNeedState = 1;
+    CHECK(DoorHoldEndsOpen(held, f));
+    CHECK(held.state == State::Running && held.doorsPassed.count(104591));
+
+    Run openedEarly = Start(&plan, 25);
+    CHECK(Tick(openedEarly, f) == "move 60.0 0.0 0.0");
+    CHECK(openedEarly.state == State::Running && TakeSay(openedEarly).empty());
+
+    Facts far = f;
+    far.doorNeedState = 0;
+    far.leadX = 20.0f;
+    Run approaching = Start(&plan, 25);
+    approaching.phase = Phase::Walk;
+    CHECK(LeadDoorCanApproach(approaching, far, 104591));
+
+    Facts bots = BotsDoorFacts(true);
+    bots.doorNeedCarrier = "tank";
+    Run botsOnly = Start(&plan, 25);
+    CHECK(Tick(botsOnly, bots) == "open entry:104591@55.0,0.0,0.0 tank");
+    CHECK(Tick(botsOnly, bots).empty());
+    bots.doorNeedState = 1;
+    CHECK(Tick(botsOnly, bots) == "move 60.0 0.0 0.0");
 }
 
 // Review round 2 Codex 2 (lead decision): with a real player and the flag off the hold ends ONLY when the door reads
@@ -19548,12 +19592,12 @@ static void TestDoorRoguePicks()
     f.botKeysForPlayers = false;
     CHECK(Tick(keyOff, f).empty());
     CHECK(keyOff.state == State::Paused && keyOff.doorPaused);
-    Run owner = Start(&plan); // the player carries the key: no bot order, no pause
+    Run owner = Start(&plan);
     Facts held = DoorFacts("Hypeer", true, false);
     held.doorNeedPicker = "Sneak";
     held.legNeedHolders = { { plan.needs.front().item, "Hypeer" } };
-    CHECK(Tick(owner, held).rfind("open ", 0) != 0);
-    CHECK(owner.state == State::Running && owner.legNeedDecided.count(1) == 1);
+    CHECK(Tick(owner, held).empty());
+    CHECK(owner.state == State::Paused && owner.doorPaused && owner.legNeedDecided.count(1) == 0);
 
     std::vector<LockBot> bots = { { "Tanky", true, 0 }, { "Weak", true, 249 }, { "Dead", false, 300 }, { "Sneak", true, 250 } };
     CHECK(LockPicker(bots, 250) == "Sneak");
@@ -19815,7 +19859,7 @@ static void TestSeveralDoorsOneLegBotsAlone()
 }
 
 // Several doors on one leg with a real player: the hold names the first closed door; when it reads open the leg is
-// not decided and the second closed door holds; a player whose Lockpicking reaches the lock passes both with no hold.
+// not decided and the second closed door holds. A player who can pick the lock still has to open it.
 static void TestSeveralDoorsOneLegPlayer()
 {
     DungeonPlan plan = TwoDoorPlan();
@@ -19839,8 +19883,10 @@ static void TestSeveralDoorsOneLegPlayer()
     Run rogue = Start(&plan);
     Facts rf = DoorFacts("Roguey", true);
     rf.doorNeedLockpick = 250;
-    CHECK(Tick(rogue, rf).rfind("move ", 0) == 0);
-    CHECK(rogue.legNeedDecided.count(1) == 1 && rogue.doorsPassed.empty());
+    CHECK(Tick(rogue, rf).empty());
+    CHECK(rogue.state == State::Paused && rogue.doorPaused);
+    CHECK(rogue.legNeedDecided.count(1) == 0 && rogue.doorsPassed.empty());
+    CHECK(rogue.note.find("can pick the lock") != std::string::npos);
 }
 
 // A dead bot is never chosen as opener, and when the opener dies on the way the next living one is chosen at once.
@@ -20168,15 +20214,15 @@ static void TestDoorEarlierLootBotKeyOpensFirst()
         CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
         CHECK(r.state == State::Running && !r.doorPaused);
     }
-    // Switch off, a bot carrying the key and the player carrying one too: the dev rule decides the leg, no bot opens.
+    // With the switch off, the player opens the door even when a bot also has a key.
     {
         DungeonPlan plan = withEarlierLoot();
         Run r = Start(&plan, 1);
         Facts f = DoorFacts("Hypeer", true, false);
         f.doorNeedCarrier = "Tanky";
         f.legNeedHolders = {{11000, "Hypeer"}};
-        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
-        CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.doorPaused && r.legNeedDecided.count(1) == 0);
     }
     // No bot carries the key and the player does: the player opens it himself, no hold and no bot order.
     {
@@ -132810,6 +132856,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestSkippedLegNotReplayed)
     RUN_CASE(TestDoorHoldAsksPlayerToOpen)
     RUN_CASE(TestDoorHoldOpensAndResumes)
+    RUN_CASE(TestChapelDoorWaitsForPlayersKey)
     RUN_CASE(TestBotKeysFlagOpensDoor)
     RUN_CASE(TestDoorHoldReleasesOnlyWhenOpen)
     RUN_CASE(TestDoorNotFoundIsNotClosed)

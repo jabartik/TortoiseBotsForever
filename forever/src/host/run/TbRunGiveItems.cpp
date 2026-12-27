@@ -388,7 +388,11 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
     out.items = items;
     std::vector<RunItemNeed::Member> const party = ReadNeedParty(leader, items);
     RunItemNeed::StartPlan const start = RunItemNeed::PlanStart(plan, fromStep, party,
-        sPlayerbotAIConfig.dungeonRunGiveItems, sPlayerbotAIConfig.dungeonRunBotKeysForPlayers);
+        sPlayerbotAIConfig.dungeonRunGiveItems, sPlayerbotAIConfig.dungeonRunBotKeysForPlayers, [](uint32 entry)
+        {
+            GameObjectTemplate const* const info = sObjectMgr->GetGameObjectTemplate(entry);
+            return info ? info->name : std::string();
+        });
     if (start.refuse)
     {
         out.code = "requirement";
@@ -453,6 +457,9 @@ void ReadNeedFacts(RunRec const& rec, Player* lead, DungeonRun::Facts& f, GameOb
     if (!best)
         return;
     f.doorNeedRead = true;
+    if (!f.botKeysForPlayers && !f.players.empty())
+        if (GameObjectTemplate const* const info = best->GetGOInfo())
+            f.doorNeedName = info->name;
     f.doorNeedState = best->GetGoState() == GO_STATE_READY ? 0 : 1;
     f.doorNeedX = best->GetPositionX();
     f.doorNeedY = best->GetPositionY();
