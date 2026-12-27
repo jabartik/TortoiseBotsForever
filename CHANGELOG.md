@@ -4,6 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- A door that shuts in front of a lead bot stalled for 10 seconds can be opened again up to three times in that step.
+- A dungeon party recovers and walks back before the bots ask a player to open a locked door.
+- With bot keys enabled, the bots still open hand doors when a player has the key for another door on the same leg.
+
 ## Unreleased (1.0)
 
 ### Before you update
