@@ -1,5 +1,6 @@
 -- shadowfang_keep: map 33, 10 legs, 324 steps, 62 pull groups, 131 unit rows
 -- The direct approach crosses terrain below the courtyard paving.
+-- A dump restore can make the yard floor update skip, leaving all eight walks on the old points.
 START TRANSACTION;
 SET @g_sfk_yard := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`, `seq`,
   QUOTE(`kind`), `entry`, `item`, `param`, `door`, `vendor`, `vendor_item`, `vendor_count`, `object_state`,
@@ -7,7 +8,9 @@ SET @g_sfk_yard := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_
   IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0))
   FROM `ai_dungeon_step`
   WHERE `plan` = 'shadowfang_keep') = '309:638576311514'
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` AS a JOIN (
+  AND (SELECT COUNT(*) * COALESCE(SUM(e.`alternate`) IN (0, 8), 0)
+    FROM `ai_dungeon_step` AS a JOIN (
+  SELECT shipped.*, 0 AS `alternate` FROM (
   SELECT 'shadowfang_keep' AS `plan`, 0 AS `leg`, 0 AS `seq`, -231.68299865722656e0 AS `x`, 2111.820068359375e0 AS `y`,
     76.99400329589844e0 AS `z`, 0e0 AS `radius`, NULL AS `stand_leash_yd`, NULL AS `step_off_yd`,
     NULL AS `patrol_clear_yd`, 2111.820068359375e0 AS `r_y`
@@ -625,6 +628,23 @@ SET @g_sfk_yard := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_
     2131.409912109375e0
   UNION ALL SELECT 'shadowfang_keep', 9, 8, -76.75399780273438e0, 2152.409912109375e0, 155.79200744628906e0, 0e0, NULL,
     NULL, NULL, 2152.409912109375e0
+  ) AS shipped
+  UNION ALL SELECT 'shadowfang_keep', 4, 17, -177.86700439453125e0, 2223.73291015625e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2223.72998046875e0, 1
+  UNION ALL SELECT 'shadowfang_keep', 4, 18, -177.86700439453125e0, 2222.39990234375e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2222.39990234375e0, 1
+  UNION ALL SELECT 'shadowfang_keep', 5, 9, -177.86700439453125e0, 2222.39990234375e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2222.39990234375e0, 1
+  UNION ALL SELECT 'shadowfang_keep', 5, 10, -177.86700439453125e0, 2223.73291015625e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2223.72998046875e0, 1
+  UNION ALL SELECT 'shadowfang_keep', 5, 70, -177.86700439453125e0, 2223.73291015625e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2223.72998046875e0, 1
+  UNION ALL SELECT 'shadowfang_keep', 5, 71, -177.86700439453125e0, 2222.39990234375e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2222.39990234375e0, 1
+  UNION ALL SELECT 'shadowfang_keep', 6, 8, -177.86700439453125e0, 2222.39990234375e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2222.39990234375e0, 1
+  UNION ALL SELECT 'shadowfang_keep', 6, 9, -177.86700439453125e0, 2223.73291015625e0, 79.8280029296875e0, 0e0, NULL,
+    NULL, NULL, 2223.72998046875e0, 1
 ) AS e ON a.`plan` = e.`plan`
   AND a.`leg` = e.`leg`
   AND a.`seq` = e.`seq`
@@ -805,6 +825,16 @@ SELECT CASE WHEN @g_sfk_yard = 1 THEN 'Shadowfang Keep yard door: applying'
     '2026_12_27_03_tortoisebots_plan_shadowfang_keep_yard_door.sql' AND `map` = 33) = 0
     THEN 'Shadowfang Keep yard door: already applied'
   ELSE 'Shadowfang Keep yard door: skipped because the route differs' END AS migration_status;
+
+DELETE FROM `ai_route_skip` WHERE @g_sfk_yard = 1 AND `map` = 33 AND `skipped` = 1
+  AND `file` = '2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql';
+
+UPDATE `ai_dungeon_step` SET `x` = -177.0, `z` = 79.76
+  WHERE @g_sfk_yard = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 4 AND `seq` IN (17, 18);
+UPDATE `ai_dungeon_step` SET `x` = -177.0, `z` = 79.76
+  WHERE @g_sfk_yard = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` IN (9, 10, 70, 71);
+UPDATE `ai_dungeon_step` SET `x` = -177.0, `z` = 79.76
+  WHERE @g_sfk_yard = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 6 AND `seq` IN (8, 9);
 
 DELETE FROM `ai_dungeon_step`
   WHERE @g_sfk_yard = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 1

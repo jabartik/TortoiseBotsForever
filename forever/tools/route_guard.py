@@ -180,8 +180,15 @@ def _float_rows(table, count, rows):
             tuple(None if row.get(c) is None else _stored_float(row[c]) for c in floats) for row in rows}
 
 
-def _float_sql(table, count, rows, *, exact_or_restored=False):
+def _float_sql(table, count, rows, *, exact_or_restored=False, alternates=None):
     keys, floats = FLOAT_KEYS[table], _float_columns(table, count)
+    alternates = alternates or {}
+    if alternates and (not exact_or_restored or not alternates.keys() <= rows.keys()):
+        raise ValueError('alternate FLOAT rows must replace known keys in an exact-or-restored guard')
+    for key, coords in alternates.items():
+        # A join may count each key only once, even when either state was restored from a dump.
+        if all({a, _restored_float(a)} & {b, _restored_float(b)} for a, b in zip(rows[key], coords)):
+            raise ValueError(f'overlapping FLOAT states at {key}')
 
     def number(value):
         if value is None:
@@ -198,17 +205,27 @@ def _float_sql(table, count, rows, *, exact_or_restored=False):
         return line
 
     restored = {col: i for i, col in enumerate(floats)
-                if exact_or_restored and any(row[i] != _restored_float(row[i]) for row in rows.values())}
+                if exact_or_restored and any(row[i] != _restored_float(row[i])
+                                             for state in (rows, alternates) for row in state.values())}
     columns = (*keys, *floats, *(f'r_{col}' for col in restored))
-    values = []
-    for key, coords in sorted(rows.items()):
-        alternatives = [_restored_float(coords[i]) for i in restored.values()]
-        values.append([*map(_literal, key), *map(number, (*coords, *alternatives))])
+
+    def literals(key, coords):
+        rounded = [_restored_float(coords[i]) for i in restored.values()]
+        return [*map(_literal, key), *map(number, (*coords, *rounded))]
+
+    values = [literals(key, coords) for key, coords in sorted(rows.items())]
     first = values[0] if values else ['NULL'] * len(columns)
     selects = [select('SELECT ', [f'{value} AS `{col}`' for col, value in zip(columns, first)])]
     selects.extend(select('UNION ALL SELECT ', row) for row in values[1:])
     if not values:
         selects[0] += ' WHERE 1 = 0'
+    count_sql, from_indent = 'COUNT(*)', ' '
+    if alternates:
+        selects = ['  SELECT shipped.*, 0 AS `alternate` FROM (', *selects, '  ) AS shipped']
+        selects.extend(select('UNION ALL SELECT ', [*literals(key, coords), '1'])
+                       for key, coords in sorted(alternates.items()))
+        count_sql += f' * COALESCE(SUM(e.`alternate`) IN (0, {len(alternates)}), 0)'
+        from_indent = '\n    '
     terms = [f'a.`{col}` = e.`{col}`' for col in keys]
     for col, kind, nullable in COLUMNS[table][:count]:
         if kind == 'f':
@@ -218,7 +235,7 @@ def _float_sql(table, count, rows, *, exact_or_restored=False):
             else:
                 match = f'ABS({a} - {e}) <= {FLOAT_TOLERANCE}'
             terms.append(f'({match}\n    OR ({a} IS NULL AND {e} IS NULL))' if nullable else match)
-    return (f'\n  AND (SELECT COUNT(*) FROM `{table}` AS a JOIN (\n'
+    return (f'\n  AND (SELECT {count_sql}{from_indent}FROM `{table}` AS a JOIN (\n'
             + '\n'.join(selects) + '\n) AS e ON ' + '\n  AND '.join(terms) + f') = {len(values)}')
 
 
@@ -227,6 +244,7 @@ class FloatGuard:
     digest: str
     values: dict
     exact_or_restored: bool = False
+    alternates: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -251,8 +269,12 @@ def compare(table, where, rows, count, expected, *, exact_floats=False):
             return a == e or a == _restored_float(e)
         return a == e or a is not None and e is not None and abs(a - e) <= FLOAT_TOLERANCE
 
-    close = actual.keys() == expected.values.keys() and all(
-        matches(a, e) for key, values in actual.items() for a, e in zip(values, expected.values[key]))
+    def matches_rows(values):
+        return all(matches(a, e) for key, coords in values.items() for a, e in zip(actual[key], coords))
+
+    close = actual.keys() == expected.values.keys() and (
+        matches_rows(expected.values) or (expected.alternates is not None
+                                         and matches_rows(expected.values | expected.alternates)))
     return got == expected.digest and close, got if close else f'{got} (FLOAT values differ)'
 
 
@@ -308,7 +330,8 @@ _STATEMENT = re.compile(
     r"SET @(\w+) := (@\1 = 1 AND )?\(SELECT CONCAT\(COUNT\(\*\), ':', COALESCE\(SUM\(CRC32\(SHA2\((CONCAT_WS\(.*\)), "
     r"256\)\)\), 0\)\) FROM `(\w+)` WHERE (.*)\) (?:= '(\d+:\d+)'|IN \(('\d+:\d+'(?:, '\d+:\d+')*)\));?", re.S)
 _TERM = re.compile(r"`(\w+)` (?:= ('(?:[^']|'')*'|-?\d+)|IN \((-?\d+(?:,-?\d+)*)\))")
-_FLOAT_JOIN = re.compile(r' AND \(SELECT COUNT\(\*\) FROM `\w+` AS a JOIN \(')
+_FLOAT_JOIN = re.compile(r' AND \(SELECT COUNT\(\*\)(?: \* COALESCE\(SUM\(e.`alternate`\) IN \(0, \d+\), 0\))?'
+                         r' FROM `\w+` AS a JOIN \(')
 _VALUE = re.compile(r"'(?:[^']|'')*'|NULL|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?")
 
 
@@ -319,18 +342,32 @@ def _parse_floats(table, count, clause):
     keys, floats = FLOAT_KEYS[table], _float_columns(table, count)
     exact_or_restored = 'ABS(a.`' not in terms
     base = len(keys) + len(floats)
-    rows = {}
-    for row in data.split(' UNION ALL SELECT '):
-        row = row.strip().removeprefix('SELECT ')
-        if row.endswith(' WHERE 1 = 0'):
-            break
-        values = _VALUE.findall(re.sub(r' AS `\w+`', '', row))
-        if len(values) < base:
-            return None
-        key = tuple(v[1:-1].replace("''", "'") if v.startswith("'") else int(v) for v in values[:len(keys)])
-        rows[key] = tuple(None if v == 'NULL' else float(v) for v in values[len(keys):base])
-    canonical = _flat_sql(_float_sql(table, count, rows, exact_or_restored=exact_or_restored))
-    return (rows, exact_or_restored) if canonical.strip() == clause.strip() else None
+
+    def parse_rows(data):
+        rows = {}
+        for row in data.split(' UNION ALL SELECT '):
+            row = row.strip().removeprefix('SELECT ')
+            if row.endswith(' WHERE 1 = 0'):
+                break
+            values = _VALUE.findall(re.sub(r' AS `\w+`', '', row))
+            if len(values) < base:
+                raise ValueError('missing FLOAT values')
+            key = tuple(v[1:-1].replace("''", "'") if v.startswith("'") else int(v) for v in values[:len(keys)])
+            rows[key] = tuple(None if v == 'NULL' else float(v) for v in values[len(keys):base])
+        return rows
+
+    prefix = 'SELECT shipped.*, 0 AS `alternate` FROM ('
+    data = data.strip()
+    alternate = ''
+    if data.startswith(prefix):
+        data, _, alternate = data[len(prefix):].partition(') AS shipped UNION ALL SELECT ')
+    try:
+        rows = parse_rows(data)
+        alternates = parse_rows(alternate) if alternate else None
+        canonical = _flat_sql(_float_sql(table, count, rows, exact_or_restored=exact_or_restored, alternates=alternates))
+    except ValueError:
+        return None
+    return (rows, exact_or_restored, alternates) if canonical.strip() == clause.strip() else None
 
 
 def _flat_sql(statement):

@@ -24,8 +24,7 @@ guide_blurb: "the ten legs, 62 pulls and 8 boss steps, with full-run results"
 
 # Shadowfang Keep Guide
 
-**PROOF** The strict run on 27 December 2026 completed all 324 steps and defeated all eight bosses, with no deaths,
-wipes, pauses or help. No one spent more than 2 seconds under a floor.
+**PROOF** A strict run on the shipped rows is being repeated.
 
 Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan has been run to the end at level 24 with all eight bosses dead and 0 wipes. An earlier run at level 22 was much rougher; see the weak spots.
 
