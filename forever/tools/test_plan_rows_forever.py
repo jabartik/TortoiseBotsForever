@@ -43965,7 +43965,7 @@ ALCAZ_TIMED_DOORS = '2026_12_27_00_tortoisebots_plan_alcaz_prison_timed_doors.sq
 
 
 def test_alcaz_prison_timed_doors():
-    """Six walks move at timed doors and a new walk crosses the second gate; live edits and reruns stay put."""
+    """Five walks move at timed doors and a new walk crosses the second gate; live edits and reruns stay put."""
     sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
     import test_route_guard as R
 
@@ -43974,7 +43974,6 @@ def test_alcaz_prison_timed_doors():
     before, before_units = final_plan(plan, upto=ALCAZ_DOORS)
     after, after_units = final_plan(plan, upto=ALCAZ_TIMED_DOORS)
     changes = {
-        (0, 27): {'x': -8754.0},
         (0, 29): {'y': 2878.5},
         (1, 0): {'y': 2864.3, 'z': 14.3},
         (1, 1): {'y': 2878.5},
@@ -43995,6 +43994,9 @@ def test_alcaz_prison_timed_doors():
                          'z': 13.3, 'radius': 0, 'item': 0, 'param': 0, 'flags': 0, 'timeout_s': 0, 'entries': '',
                          'comment': 'through Prison Gate 649552 before the bow pull'}
     problems = []
+    # Played live: this walk ends near the first gate on purpose. The gate opens on arrival and the pack behind it comes out.
+    if abs(float(after[(0, 27)]['x']) + 8751.2) > 0.01:
+        problems.append(f"leg 0 seq 27 must keep its place 4.5 yd before the first gate: {after[(0, 27)]['x']}")
     for key in sorted(after.keys() | expected.keys()):
         if after.get(key) != expected.get(key):
             problems.append(f'leg {key[0]} seq {key[1]}: unexpected row, only these changes are allowed: '
@@ -44066,7 +44068,6 @@ def test_alcaz_prison_timed_doors():
     live.db.execute("UPDATE ai_dungeon_step SET y = 2878.5 WHERE plan = 'alcaz_prison' AND leg = 0 AND seq = 29")
     live.db.execute("UPDATE ai_dungeon_step SET y = 2864.3, z = 14.3 WHERE plan = 'alcaz_prison' "
                     'AND leg = 1 AND seq = 0')
-    live.db.execute("UPDATE ai_dungeon_step SET x = -8754.0 WHERE plan = 'alcaz_prison' AND leg = 0 AND seq = 27")
     live.db.execute("UPDATE ai_dungeon_step SET y = 2878.5 WHERE plan = 'alcaz_prison' AND leg = 1 AND seq = 1")
     live.db.execute("UPDATE ai_dungeon_step SET y = 2984.0 WHERE plan = 'alcaz_prison' AND leg = 2 AND seq = 18")
     live.db.execute("UPDATE ai_dungeon_step SET x = -8841.7, y = 2984.0, z = 6.2 WHERE plan = 'alcaz_prison' "

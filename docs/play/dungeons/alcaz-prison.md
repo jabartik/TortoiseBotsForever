@@ -112,7 +112,6 @@ The lead bot opens these doors in a bot-led run. At a plain-click door that shut
 
 At doors that close after 3 seconds, the route uses these walk points:
 
-- Leg 0, seq 27 stops farther before the first Prison Gate.
 - Leg 0, seq 29 stops farther before the second Prison Gate.
 - Leg 1, seq 0 stops farther before the second Prison Gate on the way back.
 - Leg 1, seq 1 walks farther past the second Prison Gate on the way back.

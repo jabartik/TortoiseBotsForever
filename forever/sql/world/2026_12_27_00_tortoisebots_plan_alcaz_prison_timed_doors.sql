@@ -290,8 +290,6 @@ INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT
   `skipped` = LEAST(`skipped`, @g_alcaz = 0);
 SELECT @g_alcaz AS guard_expect_1;
 
-UPDATE `ai_dungeon_step` SET `x` = -8754.0
-  WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 0 AND `seq` = 27;
 UPDATE `ai_dungeon_step` SET `y` = 2878.5
   WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 0 AND `seq` = 29;
 UPDATE `ai_dungeon_step` SET `y` = 2864.3, `z` = 14.3

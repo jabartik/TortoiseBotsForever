@@ -41,7 +41,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Blackrock Depths passed a full run on 26 December: all 11 bosses in about 4 hours, with no deaths.
 - The undead side of Stratholme passed a full run on the new core: every step, all 6 bosses, 2 hours 30 minutes, 2 deaths, no wipe, no pause, no outside help and nobody through a shut door.
 - The routes of the Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut door.
-- The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and six walks stop farther from doors that close on their own or take the party farther through them.
+- The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and five walks stop farther from doors that close on their own or take the party farther through them.
 - Bot-only parties open locked doors with a key or a rogue, and open doors again that shut in front of them.
 - Bots respect shut doors: they wait, walk round or tell you, and do not walk, charge or cast their way through.
 - The run report counts crossings through a shut door (`door-walked-through`).
