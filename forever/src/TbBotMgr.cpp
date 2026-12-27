@@ -109,12 +109,15 @@
 #include "BattlenetAccountMgr.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
-#include "playerbot/strategy/actions/ReleaseSpiritAction.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Event.h"
 #include "PlayerbotAIStorage.h"
 #include "SpellAuraDefines.h"
+// The action uses BotLog, but the core's TC_LOG macros need sLog to convert to Log*.
+#pragma push_macro("sLog")
+#include "playerbot/strategy/actions/ReleaseSpiritAction.h"
+#pragma pop_macro("sLog")
 #endif
 #include <limits>
 #include <cmath>
