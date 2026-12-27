@@ -217,20 +217,32 @@ inline bool PlainTimedDoor(bool door, bool locked, bool scripted, bool selectabl
     return door && !locked && !scripted && selectable && timed;
 }
 
-enum class GateRecovery { Wait, Approach, Click, Cross };
-
-inline GateRecovery RecoverClickedGate(bool ownPlainClick, bool shut, bool towardsLead, bool planeClear,
-    bool inReach, std::uint32_t heldMs, std::optional<std::uint32_t> lastClick, std::uint32_t nowMs)
+inline float GatePlaneDistance(DoorBox const& box, Spot const& at)
 {
-    if (!ownPlainClick || !towardsLead)
-        return GateRecovery::Wait;
-    if (!shut)
-        return GateRecovery::Cross;
-    if (!planeClear || heldMs < 1500u)
-        return GateRecovery::Wait;
-    if (!inReach)
-        return GateRecovery::Approach;
-    return !lastClick || nowMs - *lastClick >= 1000u ? GateRecovery::Click : GateRecovery::Wait;
+    float local[3];
+    ToDoorLocal(box, at.x, at.y, at.z, local);
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    return std::hypot(local[thin] - DoorPlane(box, thin),
+        local[wide] - std::clamp(local[wide], box.low[wide], box.high[wide]),
+        local[2] - std::clamp(local[2], box.low[2] - kPlaneHeightYd, box.high[2]));
+}
+
+inline Spot GatePoint(DoorBox const& box, Spot const& at, float offset, float lane)
+{
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    float const along = (box.low[wide] + box.high[wide]) * 0.5f + lane;
+    float const normal = DoorPlane(box, thin) + offset;
+    Spot point = at;
+    point.x = box.x + box.toLocal[thin * 3] * normal + box.toLocal[wide * 3] * along;
+    point.y = box.y + box.toLocal[thin * 3 + 1] * normal + box.toLocal[wide * 3 + 1] * along;
+    // Keep the normal offset when the model is slightly tilted and the bot stands above its origin.
+    float local[3];
+    ToDoorLocal(box, point.x, point.y, point.z, local);
+    float const correction = (normal - local[thin]) /
+        (box.toLocal[thin * 3] * box.toLocal[thin * 3] + box.toLocal[thin * 3 + 1] * box.toLocal[thin * 3 + 1]);
+    point.x += box.toLocal[thin * 3] * correction;
+    point.y += box.toLocal[thin * 3 + 1] * correction;
+    return point;
 }
 
 // Where a bot stands to open a door: before the middle of the leaf, on the side it is on, this far off the leaf's face

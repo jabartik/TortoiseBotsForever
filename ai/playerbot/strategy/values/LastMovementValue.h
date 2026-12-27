@@ -488,6 +488,8 @@ namespace ai
         // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
         TortoiseBots::FollowDoorWait::Memory followShutDoor;
         uint32 clickGateSplineId = 0;
+        ObjectGuid clickGateGuid;
+        bool clickGateCrossing = false;
         struct PlayerDungeonDoors
         {
             struct SpotRead

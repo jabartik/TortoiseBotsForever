@@ -1636,90 +1636,47 @@ void TestOpenDoorEndsARefusedReturnWithoutATrail()
     CHECK(ended.size() == 1 && ended.back().why == Door::Why::Open && ended.back().waitedMs == 250);
 }
 
-void TestThreeSecondPrisonGate(bool leadAttacked, unsigned followers)
+void TestClickedGateExclusions()
 {
     ++cases;
-    using TortoiseBots::DoorWatch::GateRecovery;
-    using TortoiseBots::DoorWatch::RecoverClickedGate;
+    using TortoiseBots::DoorWatch::PlainTimedDoor;
+    CHECK(PlainTimedDoor(true, false, false, true, true));
+    CHECK(!PlainTimedDoor(true, true, false, true, true));
+    CHECK(!PlainTimedDoor(false, false, false, true, true));
+    CHECK(!PlainTimedDoor(true, false, true, true, true));
+    CHECK(!PlainTimedDoor(true, false, false, true, false));
+}
+
+void TestClickGateFallbackAndFight()
+{
+    ++cases;
     DungeonPlan plan = PullPlan();
     Run run = Start(&plan);
     run.doorsWalkedThrough.insert(649552);
-    std::vector<float> memberY(followers, 6.0f);
-    std::optional<std::uint32_t> lastClick = 0;
-    unsigned clicks = 0;
-    unsigned firstRelease = 0;
-    std::uint32_t allThroughMs = 0;
-    for (std::uint32_t ms = 0; ms <= 12000; ms += 250)
-    {
-        bool const shut = ms - *lastClick >= 3000;
-        if (ms < 3500)
-            continue; // the lead crossed first and the followers arrived after the door had shut
-        Facts f = FactsFor({0.0f, -8.0f, 0.0f}, {}, 30, leadAttacked);
-        AddPack(f);
-        f.leadHasAttacker = leadAttacked;
-        f.clickGateName = "Prison Gate (649552)";
-        size_t const step = run.step;
-        if (ms % 1000 == 0)
-        {
-            std::string const order = Tick(run, f);
-            CHECK(!IsPull(order) && run.step == step && run.state == State::Running);
-            if (leadAttacked)
-                CHECK(order.empty());
-        }
-        bool open = !shut;
-        for (float& y : memberY)
-        {
-            auto const action = RecoverClickedGate(true, shut, true, true, y <= 4.0f,
-                ms - 3500u, lastClick, ms);
-            if (action == GateRecovery::Approach)
-                y -= 1.75f;
-            if (action == GateRecovery::Click)
-            {
-                ++clicks;
-                lastClick = ms;
-                open = true;
-                break;
-            }
-        }
-        if (open)
-        {
-            if (!firstRelease)
-                firstRelease = unsigned(std::count_if(memberY.begin(), memberY.end(), [](float y) { return y >= 0; }));
-            for (float& y : memberY)
-                if (y >= 0.0f)
-                    y -= 1.75f;
-        }
-        if (std::all_of(memberY.begin(), memberY.end(), [](float y) { return y < 0.0f; }))
-        {
-            allThroughMs = ms;
-            CHECK(run.pulls == 0);
-            f.clickGateName.clear();
-            Tick(run, f);
-            CHECK(!run.clickGateHeld);
-            break;
-        }
-    }
-    CHECK(allThroughMs > 0 && allThroughMs <= 12000);
-    CHECK(clicks == 1 && firstRelease == followers);
-}
-
-void TestClickedGateExclusionsAndCooldown()
-{
-    ++cases;
-    using TortoiseBots::DoorWatch::GateRecovery;
-    using TortoiseBots::DoorWatch::RecoverClickedGate;
-    using TortoiseBots::DoorWatch::PlainTimedDoor;
-    bool const locked = PlainTimedDoor(true, true, false, true, true);
-    bool const lever = PlainTimedDoor(false, false, false, true, true);
-    bool const event = PlainTimedDoor(true, false, true, true, true);
-    for (bool const plain : {locked, lever, event})
-        CHECK(RecoverClickedGate(plain, true, true, true, true, 1600, {}, 4000) == GateRecovery::Wait);
-    CHECK(RecoverClickedGate(true, true, false, true, true, 1600, {}, 4000) == GateRecovery::Wait);
-    CHECK(RecoverClickedGate(true, true, true, false, true, 1600, {}, 4000) == GateRecovery::Wait);
-    CHECK(RecoverClickedGate(true, true, true, true, true, 1499, {}, 4000) == GateRecovery::Wait);
-    CHECK(RecoverClickedGate(true, true, true, true, true, 1500, 3001u, 4000) == GateRecovery::Wait);
-    CHECK(RecoverClickedGate(true, true, true, true, true, 1500, 3000u, 4000) == GateRecovery::Click);
-    CHECK(RecoverClickedGate(true, false, true, true, true, 1500, 3000u, 4000) == GateRecovery::Cross);
+    Facts f = FactsFor({0.0f, -8.0f, 0.0f}, {}, 30);
+    f.clickGateName = "Prison Gate (649552)";
+    f.clickGateWaitMs = 19000;
+    f.doorNeedRead = f.doorReachRead = true;
+    CHECK(Tick(run, f) == "stay " + f.carrier);
+    f.clickGateWaitMs = 20300;
+    f.clickGateReopen = 649552;
+    std::string const open = "open " + EntryArg(649552, 0, 0, 0) + " " + f.carrier;
+    CHECK(Tick(run, f) == open);
+    f.clickGateWaitMs = 29000;
+    CHECK(Tick(run, f).empty());
+    f.clickGateWaitMs = 30000;
+    f.clickGateExpired = true;
+    f.leadHasAttacker = true;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.leadHasAttacker = false;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateWaitMs = 30300;
+    CHECK(Tick(run, f) == open && run.state == State::Running);
+    f.clickGateWaitMs = 33299;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateWaitMs = 33300;
+    CHECK(Tick(run, f).empty() && run.state == State::Paused);
+    CHECK(run.note.find("Prison Gate (649552)") != std::string::npos);
 }
 
 void TestClickGateWaitTimeoutAndPlayerControl()
@@ -1764,10 +1721,8 @@ void TestGateStaysOpenKeepsEveryOrder()
 
 int main()
 {
-    TestThreeSecondPrisonGate(false, 4);
-    TestThreeSecondPrisonGate(true, 4);
-    TestThreeSecondPrisonGate(false, 2);
-    TestClickedGateExclusionsAndCooldown();
+    TestClickedGateExclusions();
+    TestClickGateFallbackAndFight();
     TestClickGateWaitTimeoutAndPlayerControl();
     TestGateStaysOpenKeepsEveryOrder();
     TestRefusedReturnRetriesTheTrail();

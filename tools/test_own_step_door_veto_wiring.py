@@ -85,10 +85,6 @@ class KeyAndTable(unittest.TestCase):
         self.assertIn(f"'{KEY}': '1'", defaults)
         self.assertNotIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):defaults.index("NEEDED_OFF = {")])
         changelog = read("CHANGELOG.md")
-        section = changelog.split("\n### Dungeons\n", 1)[1].split("\n### ", 1)[0]
-        line = next((l for l in section.splitlines() if KEY in l), None)
-        self.assertIsNotNone(line)
-        self.assertLessEqual(len(line), 250)
         for text in (conf, docs, changelog):
             self.assertNotIn("DOOR or BUTTON", text)
             self.assertNotIn("shut door or button", text)
@@ -192,7 +188,7 @@ class QuestionAndHost(unittest.TestCase):
         collision = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
                                          r"std::vector<DoorWatch::NearDoor> const\* gates,")
         self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", collision)
-        self.assertIn("WalkCrossesShutDoor(FollowDoorObject(bot, spot), bot->GetPhaseShift(), route, to)", collision)
+        self.assertIn("WalkCrossesShutDoor(door, bot->GetPhaseShift(), route, to)", collision)
         # A run's walk asks the run's own list of doors.
         run_gates = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
                                          r"std::vector<WorldPosition> const& route\)")

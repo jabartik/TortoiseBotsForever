@@ -4296,9 +4296,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
         if (ai::PlanStep const* cur = DungeonRun::Current(run); cur && cur->kind == ai::PlanStepKind::Lua)
             luabots::TakeRunHookError(rec.leader, rec.planName, uint32(run.step), cur->leg, cur->hook, facts.luaHookError);
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
+    ReadClickGateHold(rec, lead, facts, nowMs);
     ReadDoorPackFacts(rec, lead, facts, nowMs); // the live packs by that door (no opener order into a sleeping pack)
     ReadGateWaitFacts(rec, lead, facts, nowMs); // FollowShutDoorWaitSec: the gate hold's key and packs
-    ReadClickGateHold(rec, lead, facts, nowMs);
     if (!facts.clickGateName.empty() && !run.clickGateHeld)
         CancelRunWork(rec, true);
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura

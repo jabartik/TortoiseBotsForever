@@ -2644,12 +2644,16 @@ bool WalkCrossesShutDoor(GameObject* door, PhaseShift const& phase, std::vector<
 void NoteRunWalkWait(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor const& spot, char const* action, uint32 nowMs);
 
 DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player* bot, std::vector<DoorWatch::NearDoor> const* gates,
-    std::vector<WorldPosition> const& route, WorldPosition const* to = nullptr)
+    std::vector<WorldPosition> const& route, WorldPosition const* to = nullptr, ObjectGuid except = ObjectGuid())
 {
     if (gates)
         for (DoorWatch::NearDoor const& spot : *gates)
-            if (WalkCrossesShutDoor(FollowDoorObject(bot, spot), bot->GetPhaseShift(), route, to))
+        {
+            GameObject* const door = FollowDoorObject(bot, spot);
+            if (door && (except.IsEmpty() || door->GetGUID() != except) &&
+                WalkCrossesShutDoor(door, bot->GetPhaseShift(), route, to))
                 return &spot;
+        }
     return nullptr;
 }
 
@@ -2713,11 +2717,12 @@ void NoteRunRouteDoorVeto(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor cons
 }
 
 static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-    char const* action, bool recover, std::vector<G3D::Vector3>* approach = nullptr)
+    char const* action, bool recover, std::vector<G3D::Vector3>* approach = nullptr, ObjectGuid except = ObjectGuid())
 {
     if (route.size() < 2 || !ai::RunWalkDoorGate(ai, bot))
         return false;
-    auto const* spot = FirstShutDoorOnRoute(bot, route);
+    auto const* spot = except.IsEmpty() ? FirstShutDoorOnRoute(bot, route) :
+        FirstShutDoorOnRoute(bot, TortoiseBots::BotCommands::RunNearGates(bot), route, nullptr, except);
     if (!spot)
         return false;
     if (approach && LeadDoorWalkPrefix(bot, *spot, route, *approach))
@@ -3412,6 +3417,32 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
     return &doors.nearby;
 }
 
+bool ClickGateWalkRunning(Player* bot, LastMovement const& memory)
+{
+    return memory.clickGateSplineId && bot->movespline && !bot->movespline->Finalized() &&
+        bot->movespline->GetId() == memory.clickGateSplineId;
+}
+
+bool StopClosedClickGateWalk(PlayerbotAI* ai, Player* bot, LastMovement const& memory)
+{
+    if (!ClickGateWalkRunning(bot, memory) || !memory.clickGateCrossing)
+        return false;
+    GameObject* const door = bot->GetMap()->GetGameObject(memory.clickGateGuid);
+    if (!FollowDoorShut(door))
+        return false;
+    auto const box = TortoiseBots::run::ReadBossDoorBox(*door);
+    G3D::Vector3 const end = bot->movespline->FinalDestination();
+    DoorWatch::Spot at;
+    at.x = bot->GetPositionX();
+    at.y = bot->GetPositionY();
+    at.z = bot->GetPositionZ();
+    if (DoorWatch::DoorPlaneOffset(box, at.x, at.y, at.z) * DoorWatch::DoorPlaneOffset(box, end.x, end.y, end.z) > 0 &&
+        !DoorWatch::InDoorLeaf(box, at))
+        return false;
+    FollowDoorStop(ai, bot);
+    return true;
+}
+
 void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& movement)
 {
     if (!bot->movespline || bot->movespline->Finalized() || !bot->GetMotionMaster())
@@ -3421,6 +3452,10 @@ void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& move
     bool const chase = type == CHASE_MOTION_TYPE;
     if (!chase && type != FOLLOW_MOTION_TYPE && movement.playerDungeonDoors.splineId != bot->movespline->GetId())
         return;
+    if (StopClosedClickGateWalk(ai, bot, movement))
+        return;
+    ObjectGuid const except = ClickGateWalkRunning(bot, movement) && !movement.clickGateCrossing ?
+        movement.clickGateGuid : ObjectGuid{};
     Player* const leader = PlayerDungeonFollowLeader(ai, bot);
     if (!leader)
         return;
@@ -3433,7 +3468,7 @@ void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& move
     route.reserve(remaining.size());
     for (auto const& point : remaining)
         route.emplace_back(bot->GetMapId(), point.x, point.y, point.z);
-    if (auto const* blocked = FirstShutDoorOnRoute(bot, gates, route))
+    if (auto const* blocked = FirstShutDoorOnRoute(bot, gates, route, nullptr, except))
     {
         TortoiseBots::run::NoteClickGateVeto(bot, *blocked);
         Unit* const enemy = chase ? sServerFacade.GetChaseTarget(bot) : nullptr;
@@ -3693,16 +3728,8 @@ bool ai::FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::ve
     return true;
 }
 
-namespace
-{
-bool ClickGateWalkRunning(Player* bot, LastMovement const& memory)
-{
-    return memory.clickGateSplineId && bot->movespline && !bot->movespline->Finalized() &&
-        bot->movespline->GetId() == memory.clickGateSplineId;
-}
-}
-
-bool ai::WalkHeldGate(Player* bot, float x, float y, float z, DoorWatch::DoorBox const& box, bool crossing)
+bool ai::WalkHeldGate(Player* bot, DoorWatch::Spot const& point, DoorWatch::DoorBox const& box, ObjectGuid gate,
+    bool crossing)
 {
     PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
     LastMovement* const memory = FollowDoorMemoryOf(ai);
@@ -3712,36 +3739,41 @@ bool ai::WalkHeldGate(Player* bot, float x, float y, float z, DoorWatch::DoorBox
     if (ClickGateWalkRunning(bot, *memory))
     {
         G3D::Vector3 const end = bot->movespline->FinalDestination();
-        if (!crossing || DoorWatch::DoorPlaneOffset(box, end.x, end.y, end.z) *
-            DoorWatch::DoorPlaneOffset(box, x, y, z) > 0.0f)
+        if (memory->clickGateGuid == gate && memory->clickGateCrossing == crossing &&
+            DoorWatch::Distance3d(end.x, end.y, end.z, point.x, point.y, point.z) < 0.1f)
             return true;
     }
+    DoorWatch::Spot from;
+    from.x = bot->GetPositionX();
+    from.y = bot->GetPositionY();
+    from.z = bot->GetPositionZ();
+    float const endSide = DoorWatch::DoorPlaneOffset(box, point.x, point.y, point.z);
+    if (DoorWatch::Distance3d(from.x, from.y, from.z, point.x, point.y, point.z) < 0.1f)
+        return false;
+    int touch = endSide > 0.0f ? -1 : 1;
+    if (crossing && (DoorWatch::GatePlaneDistance(box, from) > 3.0f ||
+        !DoorWatch::PlaneCrossed(box, from, point, touch)))
+        return false;
+    // A navmesh path from inside the shut leaf can fail even though stepping back out is safe.
     FollowDoorWorld const world{bot, *memory, nullptr, nullptr};
-    auto const way = world.RoundPathTo({x, y, z});
+    auto const way = crossing || DoorWatch::InDoorLeaf(box, from) ?
+        std::vector<FollowDoorWait::Point>{{from.x, from.y, from.z}, {point.x, point.y, point.z}} :
+        world.RoundPathTo({point.x, point.y, point.z});
     if (way.size() < 2)
         return false;
+
     std::vector<WorldPosition> route;
     std::vector<G3D::Vector3> points;
-    float const startSide = DoorWatch::DoorPlaneOffset(box, way.front().x, way.front().y, way.front().z);
-    bool through = false;
-    int touched = 0;
-    DoorWatch::Spot previous;
     for (auto const& p : way)
     {
-        DoorWatch::Spot current;
-        current.x = p.x;
-        current.y = p.y;
-        current.z = p.z;
-        if (!crossing && startSide * DoorWatch::DoorPlaneOffset(box, p.x, p.y, p.z) <= 0.0f)
+        if (!crossing && endSide * DoorWatch::DoorPlaneOffset(box, p.x, p.y, p.z) < 0.0f)
             return false;
-        if (!route.empty() && DoorWatch::PlaneCrossed(box, previous, current, touched))
-            through = true;
-        previous = current;
         route.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
         points.emplace_back(p.x, p.y, p.z);
     }
-    if ((crossing && !through) || FirstShutDoorOnRoute(bot, route) ||
-        FirstShutDoorOnRoute(bot, &memory->playerDungeonDoors.nearby, route))
+    ObjectGuid const except = crossing ? ObjectGuid{} : gate;
+    if (FirstShutDoorOnRoute(bot, TortoiseBots::BotCommands::RunNearGates(bot), route, nullptr, except) ||
+        FirstShutDoorOnRoute(bot, &memory->playerDungeonDoors.nearby, route, nullptr, except))
         return false;
     if (bot->IsSitState())
         bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -3749,6 +3781,8 @@ bool ai::WalkHeldGate(Player* bot, float x, float y, float z, DoorWatch::DoorBox
     init.MovebyPath(points);
     init.SetWalk(false);
     init.Launch();
+    memory->clickGateGuid = gate;
+    memory->clickGateCrossing = crossing;
     memory->clickGateSplineId = bot->movespline->GetId();
     memory->playerDungeonDoors.splineId = memory->clickGateSplineId;
     return ClickGateWalkRunning(bot, *memory);
@@ -3847,13 +3881,17 @@ void ai::RunWalkDoorNet(Player* bot)
     if (!RunWalkDoorGate(ai, bot) || !TortoiseBots::BotCommands::RunNearGates(bot))
         return;
     LastMovement& memory = *FollowDoorMemoryOf(ai);
+    if (StopClosedClickGateWalk(ai, bot, memory))
+        return;
+    ObjectGuid const except = ClickGateWalkRunning(bot, memory) && !memory.clickGateCrossing ?
+        memory.clickGateGuid : ObjectGuid{};
     FollowDoorWorld world{bot, memory, nullptr, nullptr};
     auto const way = world.Running(true);
     std::vector<WorldPosition> route;
     route.reserve(way.size());
     for (auto const& p : way)
         route.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
-    if (RunRouteDoorVetoed(ai, bot, route, memory.runDoorAction.c_str(), true))
+    if (RunRouteDoorVetoed(ai, bot, route, memory.runDoorAction.c_str(), true, nullptr, except))
     {
         FollowDoorStop(ai, bot);
         if (memory.runDoorAction == "fight tether walk back")

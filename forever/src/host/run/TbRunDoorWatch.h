@@ -23,9 +23,9 @@ struct RunRec;
 
 struct ClickGateMember
 {
-    uint32 sinceMs = 0;
-    uint32 retryMs = 0;
-    bool triedWalk = false;
+    int side = 0;
+    float lane = 0.0f;
+    bool crossNow = false;
 };
 
 struct ClickGate
@@ -33,10 +33,14 @@ struct ClickGate
     DoorWatch::NearDoor spot;
     std::optional<uint32> lastClick;
     std::map<ObjectGuid, ClickGateMember> held;
+    std::optional<uint32> firstReady;
+    std::optional<uint32> planeBlocked;
+    std::optional<uint32> lastHoldSample;
+    std::optional<uint32> holdMs;
     ObjectGuid opener;
-    ObjectGuid walker;
     uint32 openedMs = 0;
     uint8 leg = 0;
+    bool wasOpen = false;
 };
 
 void NoteRunGateOpened(RunRec& rec, Player* opener, GameObject* door);
@@ -52,13 +56,17 @@ inline void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) { }
 void OnPlayerGateClick(WorldSession* session, WorldPacket& packet);
 void TickPlayerClickGates(uint32 nowMs);
 void TickRunClickGates(RunRec& rec, uint32 nowMs);
-void ReadClickGateHold(RunRec const& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
+void ReadClickGateHold(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
 
 // One watch sample for a live run (called from run::Update at most every 250 ms, on the world thread).
 // Reports a run `door-walked-through` event for every shut door a bot of the run walked through; it changes
 // no run decision and no order.
 void DoorWatchTick(RunRec& rec, uint32 nowMs);
-DoorWatch::DoorBox ReadBossDoorBox(GameObject const& door);      // the door's own frame (boss gathers, the open walk)
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+DoorWatch::DoorBox ReadBossDoorBox(GameObject const& door);
+#else
+inline DoorWatch::DoorBox ReadBossDoorBox(GameObject const&) { return {}; }
+#endif
 
 // TortoiseBots.Run.ReturnMindsGates: gives the facts the door watch's reader for a straight piece anywhere in the
 // lead's instance (Facts::shutDoorsOnPiece): the entries of the doors shut now that the piece crosses.

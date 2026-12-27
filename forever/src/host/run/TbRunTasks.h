@@ -30,6 +30,12 @@ class Player;
 
 namespace TortoiseBots
 {
+namespace DoorWatch
+{
+struct DoorBox;
+struct Spot;
+}
+
 namespace run
 {
 struct RunRec;
@@ -136,7 +142,8 @@ Totals const& TotalsSinceBoot();
 // The typed `GameObjUse` packet into the core's handler, for a gathered node that needs no spell (the packet's sender stays in this file).
 bool SendGameObjectUse(Player* bot, GameObject* go);
 bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead);
-bool WalkHeldGate(Player* bot, GameObject* door, Player* side, bool crossing);
+bool WalkHeldGate(Player* bot, GameObject* door, DoorWatch::DoorBox const& box,
+    DoorWatch::Spot point, bool crossing);
 }
 }
 }

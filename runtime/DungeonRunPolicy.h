@@ -2887,6 +2887,8 @@ struct Facts
     bool gateWaitOn = false;
     std::string clickGateName;
     bool clickGateExpired = false;
+    std::uint32_t clickGateWaitMs = 0;
+    std::uint32_t clickGateReopen = 0;
     std::optional<ai::ApproachPoint> clickGateBack;
     bool heldMemberAtGate = false; // a member omitted from the body's held-party view still blocks pulls
     std::vector<StandPackReach> gateReach;
@@ -4410,6 +4412,8 @@ struct Run
     bool gateHeld = false;
     bool clickGateHeld = false;
     bool clickGateStayed = false;
+    std::uint32_t clickGateOpenTries = 0;
+    std::uint32_t clickGateOpenAtMs = 0;
     bool gateBackSent = false;
     std::uint32_t gateDoor = 0;
     std::uint32_t gateOpenTried = 0, gateOpenTries = 0, gateOpenMs = 0;
@@ -8546,6 +8550,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
     MoveRetryEnd(r, "the run paused"); // TortoiseBots.Run.RetryRefusedMove: a wait does not outlive a pause
     r.gateHold = 0; // #1265: any pause starts the count over; a gate's own pause sets it after
     r.clickGateHeld = r.clickGateStayed = false;
+    r.clickGateOpenTries = r.clickGateOpenAtMs = 0;
     r.sneakState.Reset(); // #1265: a paused `sneak` row starts over at the resume; the host gives quiet and pets back (CancelRunWork)
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
     ClearStrandSwimWait(r);
@@ -62527,12 +62532,12 @@ TB_RUN_FN void GateTrailNote(Run& r, float x, float y, float z)
 // the lead bot within reach and, as for every door order, a pack read that shows nothing by the way or the door.
 // `tries` and `sinceMs`: the count of this hold (a waiting member's and a shut-out member's are apart).
 inline bool GateOpenTick(Run& r, const Facts& f, std::uint32_t gate, float gx, float gy, float gz, std::uint32_t& tries,
-    std::uint32_t& sinceMs, std::string& order, std::uint32_t dt)
+    std::uint32_t& sinceMs, std::string& order, std::uint32_t dt, bool plainReopen = false)
 {
     PlanStep const* const s = Current(r);
-    const ai::PlanLegNeed* const door = LegDoorNeed(r);
-    if (!s || !door || door->object != gate || (!f.players.empty() && !f.botKeysForPlayers) ||
-        r.doorsWalkedThrough.count(door->object))
+    const ai::PlanLegNeed* const door = plainReopen ? nullptr : LegDoorNeed(r);
+    if (!s || (!plainReopen && (!door || door->object != gate || r.doorsWalkedThrough.count(gate))) ||
+        (!f.players.empty() && !f.botKeysForPlayers))
         return false;
     if (tries && (tries >= kGateOpenTries || (sinceMs += dt) < kGateOpenRetryMs))
         return false;
@@ -62543,12 +62548,12 @@ inline bool GateOpenTick(Run& r, const Facts& f, std::uint32_t gate, float gx, f
     DoorPackCheck const packs = DoorPackCheckOf(r, f, *s);
     if (!packs.read || packs.wayBlocked)
         return false;
-    std::string const bot = DoorBot(f, *door);
+    std::string const bot = plainReopen ? f.carrier : DoorBot(f, *door);
     if (bot.empty())
         return false;
     ++tries;
     sinceMs = 0;
-    order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
+    order = "open " + EntryArg(gate, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
     r.gateOpenOrder = order;
     return true;
 }
@@ -62689,14 +62694,14 @@ inline bool ClickGateHoldTick(Run& r, const Facts& f, std::string& order)
     if (r.state != State::Running || r.playerLed || !f.players.empty() || !f.leadAlive || f.clickGateName.empty())
     {
         if (r.clickGateHeld)
+        {
             r.gateBackOrder.clear();
+            r.gateOpenOrder.clear();
+        }
+        r.clickGateOpenTries = 0;
+        r.clickGateOpenAtMs = 0;
         r.clickGateHeld = r.clickGateStayed = false;
         return false;
-    }
-    if (f.clickGateExpired)
-    {
-        Pause(r, "The party could not get through " + f.clickGateName + ".");
-        return true;
     }
     if (!r.clickGateHeld)
     {
@@ -62713,6 +62718,21 @@ inline bool ClickGateHoldTick(Run& r, const Facts& f, std::string& order)
     {
         r.clickGateStayed = false;
         r.gateBackOrder.clear();
+        return true;
+    }
+    std::uint32_t sinceOpen = f.clickGateWaitMs - r.clickGateOpenAtMs;
+    if (f.clickGateReopen && GateOpenTick(r, f, f.clickGateReopen, f.doorNeedX, f.doorNeedY, f.doorNeedZ,
+        r.clickGateOpenTries, sinceOpen, order, 0, true))
+    {
+        r.clickGateOpenAtMs = f.clickGateWaitMs;
+        return true;
+    }
+    if (r.clickGateOpenTries && sinceOpen < 3000)
+        return true;
+    if (f.clickGateExpired)
+    {
+        if (r.clickGateOpenTries == 0 || r.clickGateOpenTries >= kGateOpenTries || sinceOpen >= kGateOpenRetryMs)
+            Pause(r, "The party could not get through " + f.clickGateName + ".");
         return true;
     }
     if (!f.carrier.empty())

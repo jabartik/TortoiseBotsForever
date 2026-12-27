@@ -98,7 +98,7 @@ stretches before Katerina the Cleaner at seq 34. Leg 3 clears two pulls before B
 
 ## Doors
 
-The lead bot opens these doors in a bot-led run. A door that shuts before the whole party is through is opened again.
+The lead bot opens these doors in a bot-led run. At a plain-click door that shuts early, bots gather on their side before reopening it and crossing together.
 
 | Leg / step | Door (object) | How it opens |
 | :---: | :--- | :--- |

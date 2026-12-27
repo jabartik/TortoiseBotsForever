@@ -1567,10 +1567,17 @@ bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead)
     return BeginObjectAct(task, bot, ai, door).how == ActStart::Started;
 }
 
-bool WalkHeldGate(Player* bot, GameObject* door, Player* side, bool crossing)
+bool WalkHeldGate(Player* bot, GameObject* door, DoorWatch::DoorBox const& box,
+    DoorWatch::Spot point, bool crossing)
 {
-    float x, y, z;
-    return StandPoint(side, door, x, y, z) && ai::WalkHeldGate(bot, x, y, z, ReadBossDoorBox(*door), crossing);
+    Map* const map = bot->FindMap();
+    if (!map)
+        return false;
+    float const floor = GetHeightCompat(map, point.x, point.y, point.z + 1.0f, true, 12.0f);
+    if (floor <= INVALID_HEIGHT || std::abs(floor - point.z) > 4.0f)
+        return false;
+    point.z = floor;
+    return ai::WalkHeldGate(bot, point, box, door->GetGUID(), crossing);
 }
 
 bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens)
