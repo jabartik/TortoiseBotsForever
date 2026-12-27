@@ -131,7 +131,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
-- The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
+- The [ground hazard rules](../dungeons-and-raids.md#hazards) cover automatic escapes from hostile ground spells and ordinary follow, formation, loot and combat walks.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.

@@ -927,6 +927,11 @@ namespace ai
         return radius > 0.0f && radius <= kMaxAoeAvoidRadiusYd;
     }
 
+    inline bool AreaCasterCanHarm(bool selfCast, bool casterless, bool hostileToTarget)
+    {
+        return !selfCast && (casterless || hostileToTarget);
+    }
+
     // A dynamic object that marks a hazard: a non-positive spell effect within
     // the dodge cap, from a caster that is not a friend of the bot. The
     // friendly exemption applies to a player-controlled caster only (a player,

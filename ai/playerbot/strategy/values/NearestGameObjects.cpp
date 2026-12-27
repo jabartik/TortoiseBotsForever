@@ -193,6 +193,12 @@ float ai::DamagingTrapHazardRadius(GameObject* go)
     return trapRadius;
 }
 
+bool ai::AreaEffectCanHarm(Unit const* target, Unit const* caster, ObjectGuid const& casterGuid, SpellInfo const* spell)
+{
+    bool const hostile = caster && caster->IsHostileTo(target) && caster->IsValidAttackTarget(target, spell);
+    return AreaCasterCanHarm(casterGuid == target->GetGUID(), casterGuid.IsEmpty(), hostile);
+}
+
 namespace
 {
 // A trap GO that hurts: a non-positive spell with a school-damage or
@@ -252,12 +258,6 @@ private:
     float x, y, z, range;
 };
 
-// A dynamic object that marks a hazard (non-positive effect, within the dodge
-// cap, caster not a friend when it is player-controlled): appended to `out` as
-// a centre/radius circle. With `creatureCastersOnly`, a player-controlled
-// caster's cloud (a player, its pet or its charm) is skipped: the proactive
-// step-out and the melee hold serve PvE ground effects, the open world and PvP
-// against players are unchanged.
 void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vector<AoeHazardCircle>& out,
                       bool creatureCastersOnly)
 {
@@ -274,14 +274,13 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     uint8 effIdx = TortoiseBots::hazards::DynamicObjectEffectIndex(dyn);
     // The legacy 3-slot view: an effect past the third is not a positive effect to it.
     bool const positive = effIdx < 3 && effIdx < spellProto->GetEffects().size() && spellProto->IsPositiveEffect(effIdx);
-    WorldObject* caster = dyn->GetCaster();
-    Unit* casterUnit = caster ? caster->ToUnit() : nullptr;
-    bool const casterPlayerControlled = casterUnit && casterUnit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
-    if (creatureCastersOnly && casterPlayerControlled)
-        return;
-    bool const casterFriendly = caster && sServerFacade.IsFriendlyTo(caster, bot);
     float const radius = dyn->GetRadius();
-    if (!DynObjIsHostileHazard(positive, casterPlayerControlled, casterFriendly, radius))
+    if (positive || !IsAvoidableAoeRadius(radius))
+        return;
+    Unit* const caster = dyn->GetCaster();
+    if (creatureCastersOnly && caster && caster->GetCharmerOrOwnerPlayerOrPlayerItself())
+        return;
+    if (!AreaEffectCanHarm(bot, caster, dyn->GetCasterGUID(), spellProto))
         return;
     AoeHazardCircle hazard;
     hazard.x = dyn->GetPositionX();
@@ -291,7 +290,6 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot));
     hazard.effectRadius = radius;
     hazard.spellId = dyn->GetSpellId();
-    hazard.friendlyCaster = casterFriendly;
     if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))
     {
         static thread_local std::unordered_map<uint64, AoeAuraClock> clocks;
@@ -303,13 +301,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     }
     out.push_back(hazard);
 }
-// A live ground ring that marks a hazard (a hurting, non-positive spell effect,
-// within the dodge cap, caster not a friend when it is player-controlled):
-// appended to `out` as a centre/radius circle. Same rules as the cloud above:
-// with `creatureCastersOnly` a player-controlled caster's ring is skipped, so
-// the open world and PvP against players are unchanged. (No seek_aura
-// exemption: no listed seek cloud is an area trigger today.)
-void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::LiveAreaTrigger const& info,
+void PushAreaTriggerHazard(Player* bot, TortoiseBots::hazards::LiveAreaTrigger const& info,
                       std::vector<AoeHazardCircle>& out, bool creatureCastersOnly)
 {
     if (info.spellId == 0)
@@ -336,14 +328,9 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     }
     if (!hurting)
         return;
-    Unit* casterUnit = info.caster;
-    bool const casterPlayerControlled = casterUnit && casterUnit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
-    if (creatureCastersOnly && casterPlayerControlled)
+    if (creatureCastersOnly && info.caster && info.caster->GetCharmerOrOwnerPlayerOrPlayerItself())
         return;
-    // A ring with no caster left (a laid trap's ring) hurts everyone: only a
-    // player-controlled caster's friendly ring is left alone, the cloud rule.
-    bool const casterFriendly = info.caster && sServerFacade.IsFriendlyTo(info.caster, bot);
-    if (!DynObjIsHostileHazard(false, casterPlayerControlled, casterFriendly, hazardRadius))
+    if (!AreaEffectCanHarm(bot, info.caster, info.casterGuid, spellProto))
         return;
     AoeHazardCircle hazard;
     hazard.x = info.x;
@@ -354,7 +341,6 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
         AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot)));
     hazard.effectRadius = hazardRadius;
     hazard.spellId = info.spellId;
-    hazard.friendlyCaster = casterFriendly;
     out.push_back(hazard);
 }
 
@@ -468,7 +454,7 @@ static void ReadDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     {
         TortoiseBots::hazards::LiveAreaTrigger info;
         if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
-            PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
+            PushAreaTriggerHazard(bot, info, out, creatureCastersOnly);
     }
 }
 
@@ -660,7 +646,7 @@ void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, f
     std::vector<TortoiseBots::hazards::LiveAreaTrigger> ringInfos;
     TortoiseBots::hazards::CollectAreaTriggersAt(x, y, z, map, kTrapScanRangeYd, ringInfos);
     for (TortoiseBots::hazards::LiveAreaTrigger const& info : ringInfos)
-        PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
+        PushAreaTriggerHazard(bot, info, out, creatureCastersOnly);
 }
 
 std::list<ObjectGuid> NearestDamagingTrapsValue::Calculate()
