@@ -26,14 +26,14 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
-- Out of combat, a dungeon follower tries an extra swim after five seconds of failed follow while you are both in water.
-- It swims toward you on a clear line, or toward the nearest clear point ahead on your swim trail.
-  Usual follow and rescue get the first try each time.
+- Out of combat, a dungeon follower tries an extra swim after five seconds of failed follow while you are swimming.
+- A swimmer can head straight toward you or to a clear point ahead on your swim trail.
+  The bot tries ordinary follow and rescue before starting an extra swim.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A stalled swimmer tries a different swim point after each failed attempt and uses the full follow spot if the swim line is blocked.
 - A bot in shallow water can still take a step up or down to rejoin the group.
 - When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
-- Followers on land keep their usual waits when the party leader is in water.
+- A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
 - A bot coming up for air finishes that move before it resumes the approach.
 

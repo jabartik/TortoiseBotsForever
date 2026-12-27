@@ -154,6 +154,29 @@ namespace ai
         return static_cast<std::uint32_t>(std::ceil(length / kSwimSampleYd)) + 1;
     }
 
+    enum class ShoreSample { Dry, Water, Refuse };
+
+    template <class Point, class ReadAt>
+    inline bool ShoreSwimLine(Point const& a, Point const& b, ReadAt&& readAt)
+    {
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        float const groundLength = std::hypot(dx, dy);
+        float const length = std::hypot(groundLength, dz);
+        if (!(length <= 25.0f && dz <= 0.0f))
+            return false;
+        std::uint32_t const samples = SwimSampleCount(length);
+        bool enteredWater = false;
+        for (std::uint32_t i = 0; i < samples; ++i)
+        {
+            float const t = samples == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(samples - 1);
+            ShoreSample const sample = readAt(a.x + dx * t, a.y + dy * t, a.z + dz * t);
+            if (sample == ShoreSample::Refuse || (sample == ShoreSample::Dry && (enteredWater || groundLength * t > 12.0f)))
+                return false;
+            enteredWater = sample == ShoreSample::Water;
+        }
+        return enteredWater;
+    }
+
     // The first sample of the straight line a -> b that is not in water: its index (0 at a), and its
     // liquid status, type flags and spot in the out-parameters; -1 when every sample is in water, -2 for
     // a line longer than kSwimMaxLineYd. liquidAt(x, y, z, request, typeFlags) answers the core's liquid

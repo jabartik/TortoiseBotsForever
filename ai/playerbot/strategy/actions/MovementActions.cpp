@@ -5197,7 +5197,7 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
 }
 
 bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface,
-    bool playerSwim)
+    bool playerSwim, bool fromShore)
 {
     Map const* const map = bot->FindMap();
     TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
@@ -5216,20 +5216,32 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
     };
     if (lengthSq > 0.0f && (!sees(0.5f) || (playerSwim && !sees(bodyHeight))))
         return false;
+    auto const waterAt = [&](float x, float y, float z)
+    {
+        return SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface, playerSwim);
+    };
+    auto const shoreAt = [&](float x, float y, float z)
+    {
+        LiquidData liquid{};
+        if (TerrainLiquidStatus(terrain, x, y, z + 0.5f, &liquid) != LIQUID_MAP_NO_WATER &&
+            (ClassicLiquidFlags(liquid.type_flags) & (kLiquidTypeMagma | kLiquidTypeSlime)))
+            return ShoreSample::Refuse;
+        return waterAt(x, y, z) ? ShoreSample::Water : ShoreSample::Dry;
+    };
     auto const liquidAt = [&](float x, float y, float z, uint32, uint32& flags)
     {
         flags = kLiquidTypeWater;
-        return SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface, playerSwim)
-            ? kLiquidInWater : kLiquidNoWater;
+        return waterAt(x, y, z) ? kLiquidInWater : kLiquidNoWater;
     };
-    return SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt) &&
-        !RunLeadLineBlocked(ai, bot, false, start, end);
+    bool const wetLine = fromShore ? ShoreSwimLine(start, end, shoreAt) :
+        SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt);
+    return wetLine && !RunLeadLineBlocked(ai, bot, false, start, end);
 }
 
 std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface,
-    bool playerSwim)
+    bool playerSwim, bool fromShore)
 {
-    if (!(playerSwim ? InSwimmableWater(bot, allowAboveSurface) : InWaterForApproach(bot)))
+    if (!fromShore && !(playerSwim ? InSwimmableWater(bot, allowAboveSurface) : InWaterForApproach(bot)))
         return std::nullopt;
     if (SurfacingForBreath(ai) || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot))
         return false;
@@ -5237,7 +5249,7 @@ std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char co
     WorldPosition const start(bot);
     if (start.distance(end) < sPlayerbotAIConfig.targetPosRecalcDistance)
         return false;
-    if (!SwimLegClear(start, end, allowAboveSurface, playerSwim))
+    if (!SwimLegClear(start, end, allowAboveSurface, playerSwim, fromShore))
         return std::nullopt;
 
     std::vector<WorldPosition> const leg{start, end};
