@@ -41,6 +41,7 @@ CHAT_ORDER = re.compile(
     r'(?:^|\btortoisebots:\s*)(stay|follow|free|guard)(?:\s+(.+?))?:\s*ok\b', re.IGNORECASE)
 ADDON_ORDER = re.compile(r'\btbm:action_ack\|(stay|follow|free|guard)\|([^|]*)\|', re.IGNORECASE)
 CAST_WINDOW = 1000
+CAST_ROWS = {'spell_start', 'spell_go', 'spell_cast_success'}
 HELPER_WINDOW = 8000
 TARGET_SAMPLE = 1000
 TARGET_HOLD = 4000
@@ -571,8 +572,9 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
     if player_guid:
         player_guids.add(name(player_guid))
     tank_ids = set(tank_guids)
-    last_casts = {}
-    next_cast = 0
+    recorded_casts = {}
+    fallback_groups = {}
+    next_group = 0
     for at, row, gap, omitted in timed_combat(path, fighting):
         if row is None:
             if not unknown.count:
@@ -612,6 +614,9 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
             player_guids.add(source_guid)
         if to_player and target:
             player_guids.add(target)
+        if from_player and name(kind) in CAST_ROWS and row.get('spell_id') is not None:
+            recorded_casts[row['spell_id']] = next_group
+            next_group += 1
         if kind in DEATH_EVENTS:
             enemy = target or source_guid
             if enemy:
@@ -626,11 +631,20 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
             continue
         spell_id = row.get('spell_id')
         if from_player and spell_id is not None:
-            previous_cast = last_casts.get(spell_id)
-            cast_key = previous_cast[1] if previous_cast and at - previous_cast[0] <= CAST_WINDOW else next_cast
-            if cast_key == next_cast:
-                next_cast += 1
-            last_casts[spell_id] = (at, cast_key)
+            cast_key = recorded_casts.get(spell_id)
+            if cast_key is None:
+                state = fallback_groups.get(spell_id)
+                periodic = name(kind).startswith(('periodic_', 'spell_periodic_'))
+                if periodic and state is not None:
+                    state['targets'].add(target)
+                    cast_key = state['key']
+                elif state is None or at - state['first'] > CAST_WINDOW or target in state['targets']:
+                    cast_key = next_group
+                    next_group += 1
+                    fallback_groups[spell_id] = {'first': at, 'key': cast_key, 'targets': {target}}
+                else:
+                    state['targets'].add(target)
+                    cast_key = state['key']
         else:
             cast_key = None
         previous_hit = last_damage.get(target, -math.inf)

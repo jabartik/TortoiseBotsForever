@@ -50,7 +50,11 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    A stay order starts at `stay <bot>: ok`; `free <bot>: ok`, `guard <bot>: ok`, and group follow or free lines end it, and an unclear end counts as ended.
    The measurement stops at the first of: the tank damages the enemy, the trace shows the enemy targeting the tank, or the combat log shows the enemy striking the tank.
    An enemy already on the tank at the opener counts as 0 seconds only when the target sample is at most one second old and the enemy stays on him for four seconds or the tank damages it in that time; else the clock waits for it to turn back or a hit.
-   All enemies first hit by one cast of the player count as one opener, measured by the median of their times.
+   Hits of the same spell by the player count as one opener when they share a recorded cast: a hit belongs to
+   the newest player cast row (`spell_start`, `spell_go` or `spell_cast_success`) of that spell at or before it.
+   Without cast rows, hits join the group of that spell's first hit for one second; the window is not renewed,
+   and a second hit on the same enemy by that spell starts a new group. Periodic damage never opens a new group.
+   Each opener is measured by the median of its enemies' times.
    Openers on helpers rather than the party stay counted, and the report prints `on helpers, not on the party: n` beside the result.
    If combat coverage ends less than five seconds after an opener and no quick death is recorded, the check for
    that opener is `NOT SEEN`. With five seconds of coverage, an opener with no tank hit, no enemy death, and no
@@ -94,7 +98,9 @@ The check uses one-second client samples for life and movement. Bot activity inc
 heal, using an item (including food and drink), or walking more than three yards from the last activity position.
 A bot counts as active if its mana or health rose in the last five seconds and it is sitting or the player is on a break.
 Checks and waits leave the idle timer running.
-Periodic damage (`spell_periodic_damage`) counts toward the tank check. The idle check uses direct hits and heals.
+Periodic damage (`spell_periodic_damage`) counts toward the tank check as a damage event: it refreshes the
+four-second wait on that enemy and can start a measurement only when it is the first damage or more than four
+seconds after the last damage. It never opens a new opener group. The idle check uses direct hits and heals.
 Keep recording through releases and raises. Record a release as a combat event or a client `ghost` or `released` flag.
 The check accepts a raise request (`resurrect_request`) for the player or a completed Resurrection, Redemption,
 Ancestral Spirit, or Rebirth cast (`spell_go`) targeting the player. Both forms require a living party bot.
