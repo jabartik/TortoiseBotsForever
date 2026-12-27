@@ -516,6 +516,7 @@ class Behaviour(unittest.TestCase):
                     "forever/src/host/pool/TbPoolDb.h",
                     "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",
                     "forever/src/host/TbCharStoreRead.h", "forever/src/host/TbCharRows.h",
+                        "forever/src/host/TbSavedCharKey.h", "forever/tools/saved_char_key_fake.h",
                     "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                     "forever/src/host/TbPoolNameHelpers.h",
                     "ai/playerbot/policy/world/PoolRegistryPolicy.h",

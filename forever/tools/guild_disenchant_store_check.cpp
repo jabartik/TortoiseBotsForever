@@ -8,6 +8,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I forever/tools/guild_disenchant_store_fakes -I forever/src -I .
 //       forever/tools/guild_disenchant_store_check.cpp
 //       forever/src/host/TbHostGuildOrderDisenchantStore.cpp -o /tmp/guild_disenchant_store_check
+#include "saved_char_key_fake.h"
 #include "DatabaseEnv.h"
 
 #include "host/TbCharStore.h"
@@ -17,6 +18,10 @@
 #include <string>
 #include <vector>
 
+namespace TortoiseBots::charrows
+{
+bool SweepPending() { return false; }
+}
 namespace G = tbhost::guild_orders;
 using Entry = TortoiseBots::GuildOrders::DisenchantQueueEntry;
 

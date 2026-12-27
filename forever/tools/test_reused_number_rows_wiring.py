@@ -26,7 +26,7 @@ ROWS = (SRC / "host/TbCharRows.cpp").read_text()
 ROW_TABLES = (SRC / "host/TbCharRows.h").read_text()
 ORDERS = (SRC / "host/TbHostGuildOrders.cpp").read_text()
 DISENCHANT = (SRC / "host/TbHostGuildOrderDisenchantStore.cpp").read_text()
-CALL = re.compile(r"charrows::(?:Purge|Statements|Delete)\(")
+CALL = re.compile(r"charrows::CreationStatements\(")
 CLASSES = {"warrior": 1, "paladin": 2, "hunter": 3, "rogue": 4, "priest": 5, "shaman": 7, "mage": 8, "warlock": 9, "druid": 11}
 
 
@@ -55,6 +55,91 @@ def build(tmp, source, *include):
     return exe
 
 
+class SavedRows(unittest.TestCase):
+    def test_player_creation_keeps_saved_rows_when_database_is_unavailable(self):
+        self.assertNotIn("charrows::CreationStatements(", SCRIPTS)
+        self.assertNotIn("charrows::AuditCreation(", SCRIPTS)
+
+    def test_logins_keep_saved_rows_when_database_is_unavailable(self):
+        login = func(SCRIPTS, "void OnLogin(Player* player, bool /*firstLogin*/) override")
+        for _ in range(2):
+            self.assertNotRegex(login, r"charrows::|PendingCleanup|ClearBeforeLogin")
+
+    def test_rolled_back_deletion_keeps_presets_and_kills(self):
+        hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override")
+        kills = (SRC / "host/hire/TbHireTiers.cpp").read_text()
+        self.assertNotIn("charrows::Purge(", hook)
+        self.assertNotIn("DeleteKills(", kills)
+
+    def test_restorable_characters_keep_their_gear_mode(self):
+        gear = (SRC / "host/gear/TbGearMode.cpp").read_text()
+        forget = func(gear, "void ForgetGearMode(")
+        self.assertIn("Modes().erase(", forget)
+        self.assertNotIn("TbCharStore::", forget)
+
+    def test_restart_journals_locked_rows_and_deletes_the_same_keys(self):
+        select = func(ROWS, "std::string SelectKeysSql(")
+        delete = func(ROWS, "std::string DeleteKeysSql(")
+        sweep = func(ROWS, "bool Sweep()")
+        self.assertIn("FOR UPDATE", select)
+        self.assertIn("tb_character_row_audit", select)
+        self.assertIn("a.`guid`", delete)
+        self.assertIn("a.`row_key`", delete)
+        self.assertLess(sweep.index("Append(SelectKeysSql("), sweep.index("Append(DeleteKeysSql("))
+        self.assertLess(sweep.index("Append(DeleteKeysSql("), sweep.index("AsyncCommitTransaction("))
+        self.assertIn("cleared saved row", ROWS)
+
+    def test_startup_checks_character_numbers_before_deleting(self):
+        sweep = func(ROWS, "bool Sweep()")
+        self.assertLess(sweep.index("MAX(`guid`)"), sweep.index("SavedKey("))
+        self.assertLess(sweep.index("SavedKey("), sweep.index("BeginTransaction()"))
+
+    def test_preset_reads_writes_and_resets_use_full_character_numbers(self):
+        for entry in ("Load", "Save", "SaveExplicit", "Reset", "InvalidateStrategySnapshots"):
+            self.assertIn("SavedKey(", func(STORE, f"void PlayerbotDbStore::{entry}("), entry)
+        for entry in ("DbStoreQueryValuesCompat", "DbStoreDeleteValuesCompat", "DbStoreQueryPresetsCompat"):
+            self.assertIn("SavedKey(guid)", func(STORE, f"{entry}("), entry)
+        self.assertIn("SavedKey(guid.GetCounter())", (SRC / "host/TbOrders.cpp").read_text())
+
+    def test_guild_orders_use_full_character_numbers(self):
+        for signature in ("std::optional<OrderRecord> FindOrder(", "bool HasOpenOrder(",
+                          "bool OrderKeepsBotOnline(", "bool CancelOrder(", "bool ForgetFinishedOrder(",
+                          "void SetOrderWorking(", "bool IsOrderWorking(", "void OnBotLogout(",
+                          "std::vector<RelistLedgerEntry> RelistEntries(", "bool NoteRelistClaimed(",
+                          "bool NoteRelistReceived("):
+            self.assertIn("SavedKey(", func(ORDERS, signature), signature)
+        self.assertIn("FindOrder(guid)", func(ORDERS, "bool OrderLegDrivesBot("))
+        for file, signature in (("Queues", "RefundRun RunGuildBankRefundAt("),
+                                ("Disenchant", "void TickDisenchantService("),
+                                ("DisenchantStore", "bool DisenchantProtectsItem("),
+                                ("Reassign", "bool ReassignOrder(")):
+            source = (SRC / f"host/TbHostGuildOrder{file}.cpp").read_text()
+            self.assertIn("SavedKey(", func(source, signature), signature)
+
+    def test_large_character_numbers_warn_once(self):
+        key_header = SRC / "host/TbSavedCharKey.h"
+        self.assertTrue(key_header.exists())
+        key = func(key_header.read_text(), "SavedKey(")
+        self.assertIn("guid <= std::numeric_limits<std::uint32_t>::max()", key)
+        self.assertIn("return std::nullopt", key)
+        self.assertRegex(key, r"if \(!warned.exchange\(true\)\)\s*WarnUnsupportedSavedKey\(\);")
+
+    def test_gear_and_kill_stores_use_full_character_numbers(self):
+        gear = (SRC / "host/gear/TbGearMode.cpp").read_text()
+        for name in ("LoadGearMode", "HasGearMode", "GearModeOf", "RememberGearMode", "ForgetGearMode", "ClearGearMode"):
+            self.assertIn("SavedKey(guid)", func(gear, f"{name}(std::uint64_t"), name)
+        kills = (SRC / "host/hire/TbHireTiers.cpp").read_text()
+        self.assertIn("SavedKey(player->GetGUID().GetCounter())", func(kills, "uint32 GuidLow("))
+        self.assertIn("SavedKey(slot.guid.GetCounter())", func(kills, "void OnCreatureKill("))
+        self.assertIn("SavedKey(guid.GetCounter())", func(kills, "void OnDelete("))
+        for signature in ("void LoadKills(", "bool AddKill(", "std::vector<uint32> RecordedKills(", "void DropKills("):
+            self.assertIn("if (!guidLow)", func(kills, signature), signature)
+
+    def test_failed_startup_retries_on_config_load(self):
+        config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
+        self.assertRegex(config, r"if \(!reload \|\| charrows::SweepPending\(\)\)")
+
+
 class Creation(unittest.TestCase):
     def test_every_column_of_the_audit_read_has_its_own_name(self):
         audit = func(ROWS, "bool ReadHeldRows(")
@@ -66,8 +151,8 @@ class Creation(unittest.TestCase):
 
     def test_the_old_rows_go_in_the_creations_own_transaction(self):
         create = func(MANAGER, "std::string BotMgr::CreateCharacter(")
-        self.assertIn("charrows::Statements(newGuid, oldRows, charrows::Change::Created)", create)
-        self.assertLess(create.index("charrows::Statements(newGuid, oldRows, charrows::Change::Created)"),
+        self.assertIn("charrows::CreationStatements(newGuid, oldRows)", create)
+        self.assertLess(create.index("charrows::CreationStatements(newGuid, oldRows)"),
                         create.index("player->Create(newGuid"))
         loop = create.index("for (std::string const& statement : oldRows)")
         append = create.index("characterTransaction->Append(statement.c_str())")
@@ -76,19 +161,13 @@ class Creation(unittest.TestCase):
         self.assertLess(append, create.index("CharacterDatabase.AsyncCommitTransaction(characterTransaction)"))
 
 
-    def test_a_players_new_character_starts_without_old_rows(self):
-        hook = func(SCRIPTS, "void OnCreate(Player* player) override\n    {\n        if (player && player->GetSession()")
-        self.assertIn("charrows::Change::Created", hook)
-        self.assertLess(hook.index("!player->GetSession()->IsBot()"), hook.index("charrows::Statements("))
-        self.assertLess(hook.index("charrows::AuditCreation("), hook.index("charrows::Delete("))
-
-    def test_creation_forgets_relist_and_disenchant_rows_after_delete_confirmation(self):
-        hook = func(SCRIPTS, "void OnCreate(Player* player) override\n    {\n        if (player && player->GetSession()")
-        deleted = hook.index("charrows::Delete(")
-        confirmed = hook.index("if (!charrows::CreatedGuildRowsCleared(", deleted)
-        for forget in ("ForgetCreatedCharacterRelists", "ForgetCreatedCharacterDisenchant"):
-            self.assertLess(confirmed, hook.index(forget))
-        self.assertIn("return;", hook[confirmed:hook.index("ForgetCreatedCharacterRelists")])
+    def test_bot_creation_evicts_gear_and_guild_snapshots_after_commit(self):
+        confirm = func(MANAGER, "void BotMgr::ConfirmCreations()")
+        for call in ("gear::ForgetGearMode(", "ForgetCreatedBotOrders("):
+            self.assertLess(confirm.index("if (!created)"), confirm.index(call))
+        forget = func(ORDERS, "void ForgetCreatedBotOrders(")
+        self.assertIn("s.relists.erase(botGuidLow)", forget)
+        self.assertIn("ForgetCreatedCharacterDisenchant(", forget)
         self.assertIn("s.rows.erase(botGuidLow)", func(DISENCHANT, "void ForgetCreatedCharacterDisenchant("))
 
     def test_the_header_is_there_without_the_slice(self):
@@ -105,56 +184,25 @@ class Creation(unittest.TestCase):
     def test_the_retired_seller_registry_is_not_swept(self):
         table = re.search(r'\{\s*"tortoise_bots_ahbot_seller"[^}]*\}', ROW_TABLES).group(0)
         self.assertRegex(table, r",\s*false\s*\}")
-        self.assertIn("if (!table.sweep)", func(ROWS, "bool Sweep()"))
+        self.assertIn("if (!table.sweep)", func(ROWS, "bool ReadTables("))
 
 
 class Deletion(unittest.TestCase):
-    def test_a_hire_refused_half_way_leaves_no_rows(self):
-        unclaimed = func(PROVISION, "void DeleteUnclaimed(")
-        self.assertLess(unclaimed.index("Player::DeleteFromDB("), unclaimed.index("charrows::Purge("))
-
-    def test_the_ledger_row_goes_only_after_the_module_rows(self):
-        for body in (func(LIFECYCLE, "bool HireLifecycle::RecoverStaleHires("), func(LIFECYCLE, "bool HireLifecycle::ProcessDeletion(")):
-            drop = [m.start() for m in re.finditer(r'HireWrite\("DELETE FROM `tb_hire`', body)]
-            purge = [m.start() for m in re.finditer(r"charrows::Purge\(guidLow\)", body)]
-            self.assertEqual(len(drop), len(purge))
-            for p, d in zip(purge, drop):
-                self.assertLess(p, d)
-
-    def test_pool_reset_and_prune(self):
-        one = RESET[RESET.index("charrows::Statements(target.guid, moduleRows)"):]
-        self.assertLess(one.index("Player::DeleteFromDB("), one.index("charrows::Delete(target.guid, moduleRows)"))
-        prune = CREATE[CREATE.index("AccountMgr::DeleteAccount(accountId)"):]
-        self.assertIn("charrows::Purge(character.guid)", prune[:1200])
-
-    def test_a_character_screen_deletion_keeps_the_rows_of_a_restorable_character(self):
-        hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override\n    {\n        if (guid.IsEmpty()")
-        self.assertLess(hook.index("CONFIG_CHARDELETE_METHOD) == CHAR_DELETE_REMOVE"),
-                        hook.index("charrows::Purge(guid.GetCounter())"))
-        rows = (SRC / "host/TbCharRows.h").read_text()
-        self.assertIn("Statements(guid, statements, Change::Deleted)", func(rows, "inline bool Purge("))
+    def test_pool_and_hire_deletion_evict_gear_modes(self):
+        for source in (PROVISION, LIFECYCLE, RESET, CREATE):
+            self.assertIn("gear::ForgetGearMode(", source)
+            self.assertNotRegex(source, r"charrows::(?:Purge|Delete|CreationStatements)\(")
 
 
 class Startup(unittest.TestCase):
-    def test_sweep_checks_tables_and_audit_before_the_transaction(self):
+    def test_sweep_checks_tables_before_starting_transaction(self):
         sweep = func(ROWS, "bool Sweep()")
-        characters = sweep.index('HasColumns("characters", { "guid" })')
-        table_loop = sweep.index("for (Table const& table : kTables)")
-        probe = sweep.index("HasColumns(table.table, { table.column }, &answered)", table_loop)
-        fail = sweep.index("if (!answered)", probe)
-        skip = sweep.index("if (!present)", fail)
-        read = sweep.index("TbCharStore::Query(check)", skip)
-        audit = sweep.index("ReadHeldRows(", read)
-        delete = sweep.index('statements.push_back("DELETE r" + rows)', audit)
-        self.assertLess(characters, table_loop)
-        self.assertIn("return false;", sweep[fail:skip])
-        self.assertIn("continue;", sweep[skip:read])
-        self.assertRegex(sweep[read:audit], r"if \(!result\)\s*return false;")
-        self.assertIn("return false;", sweep[audit:delete])
-        self.assertIn("HeldAudit audit(50)", sweep)
-        self.assertLess(delete, sweep.index("audit.Write()"))
-        self.assertLess(sweep.index("audit.Write()"), sweep.index("TbCharStore::Transaction(statements)"))
-        self.assertEqual(sweep.count("TbCharStore::Transaction("), 1)
+        transaction = sweep.index("CharacterDatabase.BeginTransaction()")
+        self.assertLess(sweep.index("ReadTables(tables)"), transaction)
+        self.assertLess(sweep.index("AuditTableReady()"), transaction)
+        read = func(ROWS, "bool ReadTables(")
+        self.assertRegex(read, r"if \(!answered\)\s*return false;")
+        self.assertRegex(read, r"if \(!present\)\s*continue;")
 
     def test_sweep_clears_only_gone_characters_in_all_four_guild_tables(self):
         query = func(ROWS, "std::string GoneRows(")
@@ -175,10 +223,42 @@ class Startup(unittest.TestCase):
                 self.assertEqual(db.execute(f"SELECT * FROM `{table}` ORDER BY `{column}`").fetchall(),
                                  [(0, 3), (1, 5), (2, 7)], table)
 
-    def test_sweep_runs_in_the_first_config_load_before_the_loads(self):
+    def test_restart_audits_exact_saved_keys_after_permanent_deletion(self):
+        table = "ai_playerbot_db_store"
+        gone = "".join(re.findall(r'"([^"\n]*)"', func(ROWS, "std::string GoneRows(")))
+        select = "".join(r for r in re.findall(r'"([^"\n]*)"', func(ROWS, "std::string SelectKeysSql("))
+                         if "INSERT " in r or " SELECT " in r)
+        delete = "".join(r for r in re.findall(r'"([^"\n]*)"', func(ROWS, "std::string DeleteKeysSql("))
+                         if "DELETE " in r or " WHERE " in r)
+        key_match = " AND r.`id` = CAST(a.`row_key` AS UNSIGNED)"
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE characters (guid INTEGER PRIMARY KEY, deleteDate)")
+            db.execute("INSERT INTO characters VALUES (1, NULL), (2, 42), (3, NULL)")
+            db.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY, guid)")
+            db.execute(f"INSERT INTO {table} VALUES (1, 0), (2, 1), (3, 2), (4, 3), (5, 3)")
+            db.execute("CREATE TABLE tb_character_row_audit (batch, row_table, guid, row_key, gold, items, guild)")
+            db.commit()
+            db.execute("DELETE FROM characters WHERE guid = 3")
+            db.rollback()
+            self.assertEqual(db.execute(f"SELECT r.id{gone.format(table, 'guid')}").fetchall(), [])
+            db.execute("DELETE FROM characters WHERE guid = 3")
+            db.commit()
+            with db:
+                db.execute(select.removesuffix(" FOR UPDATE").format(
+                    "batch", table, "guid", "r.`id`", "0", "0", "0", gone.format(table, "guid")))
+                db.execute(f"INSERT INTO {table} VALUES (6, 3)")
+                # SQLite expresses the joined delete as a rowid query.
+                matching = delete.format(table, "guid", key_match, "batch", table).replace("DELETE r", "SELECT r.rowid")
+                db.execute(f"DELETE FROM {table} WHERE rowid IN ({matching})")
+            self.assertEqual(db.execute("SELECT guid, row_key FROM tb_character_row_audit ORDER BY row_key").fetchall(),
+                             [(3, 4), (3, 5)])
+            self.assertEqual(db.execute(f"SELECT id, guid FROM {table} ORDER BY id").fetchall(),
+                             [(1, 0), (2, 1), (3, 2), (6, 3)])
+
+    def test_sweep_runs_before_the_first_store_load(self):
         config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
         self.assertEqual(config.count("charrows::SweepGone()"), 1)
-        self.assertRegex(config, r"if \(!reload\)\s*charrows::SweepGone\(\);")
+        self.assertRegex(config, r"if \(!reload \|\| charrows::SweepPending\(\)\)\s*charrows::SweepGone\(\);")
         sweep = config.index("charrows::SweepGone()")
         self.assertLess(config.index("tbhost::livekeys::LoadConfig()"), sweep)
         self.assertLess(sweep, config.index("BotMgr::Instance().LoadConfig()"))
@@ -194,9 +274,9 @@ class Startup(unittest.TestCase):
         sweep = func(ROWS, "bool SweepGone()")
         self.assertNotIn("ReadRetry", sweep)
         self.assertIn("Sweep() || Sweep()", sweep)
-        self.assertIn("sweepPending.store(!complete)", sweep)
+        self.assertIn("g_sweepPending.store(!complete)", sweep)
         self.assertEqual(sweep.count("TC_LOG_WARN"), 1)
-        self.assertIn("next server start", sweep)
+        self.assertIn("configuration load", sweep)
 
     def test_unanswered_sweep_keeps_the_stores_closed_without_late_retry(self):
         for source, signature in ((ORDERS, "bool LoadOrdersLocked("), (ORDERS, "bool ReloadRelistsLocked("),
@@ -217,18 +297,10 @@ class Startup(unittest.TestCase):
 
 
 class DeletionCallers(unittest.TestCase):
-    def test_only_creations_and_deletions_delete_rows(self):
-        # A player bot's saved orders live through every login and restart: no other code may delete them this way.
+    def test_only_bot_creation_requests_a_character_wipe(self):
         callers = {str(p.relative_to(SRC)): len(CALL.findall(p.read_text()))
                    for p in SRC.rglob("*.cpp") if CALL.search(p.read_text())}
-        self.assertEqual(callers, {
-            "TbBotMgr.cpp": 1,                      # CreateCharacter
-            "TbScripts.cpp": 3,                     # OnCreate (a player's), OnDelete
-            "host/hire/TbHireProvision.cpp": 1,     # DeleteUnclaimed
-            "host/hire/TbHireLifecycle.cpp": 3,     # the three places that see the character gone
-            "host/pool/TbPoolReset.cpp": 2,         # DeleteOne: asked before, deleted after
-            "host/pool/TbPoolCreate.cpp": 1,        # prune
-        })
+        self.assertEqual(callers, {"TbBotMgr.cpp": 1})
 
 
 class TableList(unittest.TestCase):

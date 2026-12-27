@@ -78,7 +78,7 @@ namespace tbhost
 namespace guild_orders
 {
 
-std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
+std::optional<OrderRecord> FindOrder(uint64_t botGuidLow)
 {
     auto const it = Store().orders.find(botGuidLow);
     if (it == Store().orders.end())

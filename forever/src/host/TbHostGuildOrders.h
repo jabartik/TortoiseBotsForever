@@ -24,11 +24,9 @@ bool RelistLedgerReadPending();
 uint32_t BotBagItemCount(Player* bot, uint32_t itemId);
 bool IsOrderStoreAvailable();
 bool MayBotSpend();
-void TrackNewBotCharacter(uint32_t botGuidLow);
-void ConfirmNewBotCharacter(uint32_t botGuidLow, bool created);
-void ForgetCreatedCharacterRelists(uint32_t guidLow);
+void ForgetCreatedBotOrders(uint32_t botGuidLow);
 // An unread snapshot also returns empty. An action that depends on absence must check the store first.
-std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint32_t botGuidLow);
+std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint64_t guid);
 // Records a farm zone the death rule moved the leg out of (memory only).
 // False when the remembered history is full.
 bool FarmStoreNoteDeathZone(uint32_t botGuidLow, uint32_t farmItemId, uint32_t zoneId);
@@ -42,16 +40,16 @@ void TouchOrderRow(uint32_t botGuidLow);
 // A give was refused before it created a row: drop the bot's stale terminal
 // row (last round's cant/done) so the addon does not show it against the
 // refusal. Never drops a refund stub, a stocked keep watch or a live row.
-bool ForgetFinishedOrder(uint32_t botGuidLow);
+bool ForgetFinishedOrder(uint64_t guid);
 // Errands wait for either an open order or an unread store.
-bool HasOpenOrder(uint32_t botGuidLow);
+bool HasOpenOrder(uint64_t guid);
 // An order leg currently drives the bot: the work (farm/buy/craft) or the
 // delivery walk. Free-will errands must stand down while one does, or they
 // take its travel target and pause the engine that should walk and fight.
-bool OrderLegDrivesBot(uint32_t botGuidLow);
+bool OrderLegDrivesBot(uint64_t guid);
 // A bot working or watching a row that is not terminal: an open order, or a stocked keep order still watching the bank. The pool
 // keeps such a bot online instead of ending its session or trimming it for a target cut.
-bool OrderKeepsBotOnline(uint32_t botGuidLow);
+bool OrderKeepsBotOnline(uint64_t guid);
 // The bags filled up before the amount was reached: the next tick hands in
 // what the bot carries instead of waiting for the order to reach its amount.
 void NoteBagsFull(uint32_t botGuidLow);
@@ -85,7 +83,7 @@ void ForgetUnconfirmedMove(uint32_t destinationBotGuidLow, uint32_t sourceBotGui
 // `outDeliveryKept` (optional) tells a caller that the row was already
 // carrying its quota: the cancel detached it into a final delivery instead of
 // removing it, so the stock still reaches the guild.
-bool CancelOrder(uint32_t botGuidLow, bool* outDeliveryKept = nullptr);
+bool CancelOrder(uint64_t guid, bool* outDeliveryKept = nullptr);
 // True when the guild withdraw-gold right marks a giver: the right is read
 // when an order is created and stored on the row.
 bool GiverMayDrawGuildGold(uint32_t guildId, uint32_t giverGuidLow);
@@ -135,15 +133,15 @@ bool NoteRelistPosted(uint32_t botGuidLow, uint32_t guildId, uint32_t itemId, ui
     uint32_t unitPrice, uint32_t bid, uint32_t buyout, uint32_t deposit, uint32_t durationSec);
 // The bot's ledger rows, oldest first. Any thread (the mail read and the
 // maintenance pass ask every bot).
-std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> RelistEntries(uint32_t botGuidLow);
+std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> RelistEntries(uint64_t botGuidLow);
 // A matched mail is about to be taken: the row names the mail and the value
 // it promises. False when the row is gone or the ledger table is unavailable,
 // so the mail is not taken.
-bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold,
+bool NoteRelistClaimed(uint64_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold,
     uint32_t items);
 // A claimed mail was collected: the value is in the bot's hands. False when
 // the row is gone or the ledger table is unavailable; it then stays claimed.
-bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items);
+bool NoteRelistReceived(uint64_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items);
 // The rows a bank trip has to pay out, oldest first.
 std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> RelistDeposits(uint32_t botGuidLow);
 // One ledger row written/dropped as the bank drain reserves or pays it.
@@ -227,8 +225,8 @@ void SetAuctionBuyProvider(IAuctionBuyProvider* provider);
 void SetDeliveryProvider(IDeliveryProvider* provider);
 
 // Per-tick order loop for `.tb guildorder work <bot> [id]`.
-void SetOrderWorking(uint32_t botGuidLow, bool working);
-bool IsOrderWorking(uint32_t botGuidLow);
+void SetOrderWorking(uint64_t guid, bool working);
+bool IsOrderWorking(uint64_t guid);
 // Counts the bot's turn while it works an order: the per-order clocks that end
 // the order at its `hours` limit. Memory-only between minute flushes.
 void TickOrderWorkClock(Player* bot, uint32_t elapsedMs);
@@ -256,7 +254,7 @@ struct GuildBankVisit
     bool AnyWork() const { return refunded || withdrewGuildGold || delivered; }
 };
 GuildBankVisit RunGuildBankVisit(Player* bot);
-void OnBotLogout(uint32_t botGuidLow);
+void OnBotLogout(uint64_t guid);
 // A bot entering the world re-arms the live order its row names: the work
 // flag is memory-only, so a logout, a relog or a world restart otherwise
 // leaves the order inert until someone runs the work command again.

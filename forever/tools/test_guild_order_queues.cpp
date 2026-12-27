@@ -1,5 +1,6 @@
 // Compiled behavioral check of forever/src/host/TbHostGuildOrderQueues.cpp
 // against forever/tools/guild_order_queues_fakes.
+#include "saved_char_key_fake.h"
 #include "GameObject.h"
 #include "Player.h"
 #include "host/TbHostGuild.h"
@@ -41,7 +42,7 @@ bool OrderRefundStoreAvailable()
     return Store().ready;
 }
 
-std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
+std::optional<OrderRecord> FindOrder(uint64_t botGuidLow)
 {
     auto const it = Store().orders.find(botGuidLow);
     if (it == Store().orders.end())

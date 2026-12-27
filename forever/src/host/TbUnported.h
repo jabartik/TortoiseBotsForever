@@ -352,7 +352,7 @@ QueryResult DbStoreQueryValuesCompat(uint64 guid);
 void DbStoreDeleteValuesCompat(uint64 guid);
 QueryResult DbStoreQueryPresetsCompat(uint64 guid);
 // The custom strategy lines of one owner (T: SELECT from ai_playerbot_custom_strategy); implemented in forever/src/slice/SliceCustomStrategy.cpp.
-void LoadCustomStrategyLinesCompat(std::string const& qualifier, uint32 owner, std::list<std::string>& lines);
+void LoadCustomStrategyLinesCompat(std::string const& qualifier, uint64 owner, std::list<std::string>& lines);
 
 // ===============================================================================================================
 // DATABASE READS WITH PRINTF FORMATS (findings item 18)

@@ -12,6 +12,7 @@
 // its own CREATE TABLE IF NOT EXISTS once (same belt-and-braces as the commander binding store); a database whose user
 // may not create tables keeps working with no persistence and one warning.
 
+#include "host/TbSavedCharKey.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotDbStore.h"
@@ -386,52 +387,61 @@ void PlayerbotDbStore::Load(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai->ClearGroupStrategyChanges();
-    ai::slice::aistore::LoadAll(ai, ai->GetBot()->GetGUID().GetCounter(), preset);
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+    {
+        ai->ClearGroupStrategyChanges();
+        ai::slice::aistore::LoadAll(ai, *key, preset);
+    }
 }
 
 void PlayerbotDbStore::Save(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
-    uint32 const guid = ai->GetBot()->GetGUID().GetCounter();
-    if (preset.empty() && ai->GetDefaultValuesReadGuid() != guid)
+    auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter());
+    if (!key || (preset.empty() && ai->GetDefaultValuesReadGuid() != *key))
         return;
-    ai::slice::aistore::SaveAll(ai, guid, preset);
+    ai::slice::aistore::SaveAll(ai, *key, preset);
 }
 
 void PlayerbotDbStore::SaveExplicit(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai::slice::aistore::SaveAll(ai, ai->GetBot()->GetGUID().GetCounter(), preset);
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        ai::slice::aistore::SaveAll(ai, *key, preset);
 }
 
 void PlayerbotDbStore::Reset(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai::slice::aistore::ResetAll(ai->GetBot()->GetGUID().GetCounter(), preset);
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        ai::slice::aistore::ResetAll(*key, preset);
 }
 
 void PlayerbotDbStore::InvalidateStrategySnapshots(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai::slice::aistore::InvalidateStrategySnapshots(ai->GetBot()->GetGUID().GetCounter());
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        ai::slice::aistore::InvalidateStrategySnapshots(*key);
 }
 
 QueryResult DbStoreQueryValuesCompat(uint64 guid)
 {
-    return ai::slice::aistore::QueryValuesOnly(static_cast<uint32_t>(guid), std::string());
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    return key ? ai::slice::aistore::QueryValuesOnly(*key, std::string()) : nullptr;
 }
 
 void DbStoreDeleteValuesCompat(uint64 guid)
 {
-    ai::slice::aistore::DeleteAllValues(static_cast<uint32_t>(guid));
+    if (auto const key = TortoiseBots::charrows::SavedKey(guid))
+        ai::slice::aistore::DeleteAllValues(*key);
 }
 
 QueryResult DbStoreQueryPresetsCompat(uint64 guid)
 {
-    return ai::slice::aistore::QueryDistinctPresets(static_cast<uint32_t>(guid));
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    return key ? ai::slice::aistore::QueryDistinctPresets(*key) : nullptr;
 }

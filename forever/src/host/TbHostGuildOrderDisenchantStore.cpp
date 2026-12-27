@@ -32,6 +32,8 @@
 #include <string>
 #include <unordered_map>
 
+using TortoiseBots::charrows::SavedKey;
+
 namespace tbhost
 {
 namespace guild_orders
@@ -235,8 +237,12 @@ bool IsDisenchantStoreAvailable()
     return EnsureLoadedLocked(s);
 }
 
-std::vector<Entry> DisenchantQueued(uint32_t botGuidLow)
+std::vector<Entry> DisenchantQueued(uint64_t guid)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return {};
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!s.read.Ready())
@@ -254,8 +260,12 @@ void ForgetCreatedCharacterDisenchant(uint32_t botGuidLow)
     s.rows.erase(botGuidLow);
 }
 
-bool DisenchantProtectsItem(uint32_t botGuidLow, uint32_t itemId)
+bool DisenchantProtectsItem(uint64_t guid, uint32_t itemId)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (charrows::SweepPending() || s.read.Waiting())

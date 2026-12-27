@@ -32,11 +32,11 @@ bool BotRankEnabled();
 
 // Characters the module owns: a pool character, online or offline. Never a
 // player's own character running as a bot.
-bool IsOrderBot(uint32_t guidLow);
+bool IsOrderBot(uint64_t guid);
 
 // Who an order may go to: a guild bot of the pool or a player's own alt running
 // as a bot, never a hired companion. Guild membership is checked by the caller.
-bool TakesGuildOrders(uint32_t guidLow);
+bool TakesGuildOrders(uint64_t guid);
 
 // Stored choice for the guild, or nullopt when nobody picked one (or the store
 // is unavailable).
@@ -130,7 +130,7 @@ bool BotRankBlocksManagement(uint32_t guildId);
 // Recompute the cached management verdict after a roster change, ignoring the
 // member whose row is still in memory while the core is removing it. World
 // thread only (the guild hooks and the `.tb guildorder rank` command).
-void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow);
+void RefreshBotRankManagement(uint32_t guildId, uint64_t excludeGuidLow);
 
 // Warm the cached verdict for every guild that already exists. World thread
 // only, once at startup: it moves no member.

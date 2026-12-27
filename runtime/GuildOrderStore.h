@@ -26,7 +26,7 @@ namespace GuildOrders
 // mutators below only change the record under the lock and mark it dirty;
 // only Update on the world thread looks up players, counts bag items and
 // sends live updates.
-std::optional<OrderRecord> Find(uint32_t botGuidLow);
+std::optional<OrderRecord> Find(uint64_t botGuidLow);
 
 // False before the startup load ran: an order lookup before then misses rows
 // that are still only in the table.
@@ -140,7 +140,7 @@ bool SubOrderCandidateUsable(Player* bot, uint32_t itemId, bool& canMake, bool& 
 // remembers the cleared zone) and moveReason says why it moved, so every
 // zone change is logged as [W9] zone-move and the reason lands on the row the
 // order window reads. OrderReason::None is the first pick and logs nothing.
-void SetFarmZone(uint32_t botGuidLow, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex,
+void SetFarmZone(uint64_t guid, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex,
     uint32_t farmItemId, uint32_t fromZone, OrderReason moveReason = OrderReason::None);
 
 // The farm zone just yielded the order item: remember it on the row, so the
@@ -282,16 +282,16 @@ void ClearRelistSurplus(uint32_t botGuidLow);
 void NoteRelistPosted(uint32_t botGuidLow, uint32_t guildId, uint32_t itemId, uint32_t count,
     uint32_t unitPrice, uint32_t bid, uint32_t buyout, uint32_t deposit, uint32_t durationSec);
 // The bot's ledger rows, oldest first. Any thread.
-std::vector<RelistLedgerEntry> RelistEntries(uint32_t botGuidLow);
+std::vector<RelistLedgerEntry> RelistEntries(uint64_t botGuidLow);
 // A matched relist mail is about to be taken: the row names the mail and the
 // value it promises. Same checked write: false means the table did not take
 // the change, so the mail must not be taken. Map thread only (the mail read).
-bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold,
+bool NoteRelistClaimed(uint64_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold,
     uint32_t items);
 // A claimed mail was collected: the gold or the item is in hand. Same checked
 // write: false means the table did not take the change and the row stays
 // claimed. Map thread only (the mail read).
-bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items);
+bool NoteRelistReceived(uint64_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items);
 // Writes one ledger row to the table and to memory. Returns false, with memory
 // untouched, when the table write failed. World thread only (the relist drain).
 bool SaveRelistRow(RelistLedgerEntry const& row);
@@ -309,7 +309,7 @@ std::vector<RelistLedgerEntry> RelistDeposits(uint32_t botGuidLow);
 // only (the intake and the service action).
 void NoteDisenchantQueued(DisenchantQueueEntry const& entry);
 // The bot's queued service items, oldest first. Any thread.
-std::vector<DisenchantQueueEntry> DisenchantQueued(uint32_t botGuidLow);
+std::vector<DisenchantQueueEntry> DisenchantQueued(uint64_t botGuidLow);
 // Rewrite one queued row (landed results, consumed item): same checked
 // write, false leaves memory untouched. Map thread only.
 bool SaveDisenchantRow(DisenchantQueueEntry const& entry);
@@ -333,7 +333,7 @@ void DropKeep(uint32_t botGuidLow);
 void NoteFarmRest(uint32_t botGuidLow);
 
 // The bot died while the order ran. Only deaths in Working count.
-void NoteDeath(uint32_t botGuidLow);
+void NoteDeath(uint64_t guid);
 
 // A death verdict moved the farm leg out of `zoneId` while it farmed `itemId`:
 // a later death move never returns there for the same item, so a short plan
@@ -393,7 +393,7 @@ void NoteFarmReason(uint32_t botGuidLow, OrderReason reason);
 // the zone out once two different points failed or one stall is fresh inside
 // kFarmZoneUnreachableMs. Only the zone the order currently farms counts.
 // Map thread only (travel move).
-void NoteFarmZoneTargetFailed(uint32_t botGuidLow, uint32_t zoneId, uint32_t mapId,
+void NoteFarmZoneTargetFailed(uint64_t guid, uint32_t zoneId, uint32_t mapId,
     float x, float y, float z);
 // The failed farm-leg travel targets remembered for the zone, policy-shaped:
 // the planner asks FarmZoneSkipped whether enough of them are still fresh.
@@ -409,14 +409,14 @@ std::vector<FarmZoneTargetFailure> FarmZoneFailures(uint32_t botGuidLow,
 // zone, and `travelStuck` marks a failed walk or taxi there: neither waits
 // for the dwell clock, because neither says anything about the ground.
 // World thread only (travel pick).
-void NoteSearchFailed(uint32_t botGuidLow, uint32_t zoneId, bool dropOrSkin = false,
+void NoteSearchFailed(uint64_t guid, uint32_t zoneId, bool dropOrSkin = false,
     uint32_t zoneDwellSec = UINT32_MAX, bool arrivedInZone = true,
     bool travelStuck = false);
 
 // An order-leg zone search landed: the consecutive-failure count for the
 // zone resets. Farm only; the leg streak restarts on a leg change instead.
 // World thread only (travel pick).
-void NoteSearchLanded(uint32_t botGuidLow);
+void NoteSearchLanded(uint64_t guid);
 
 // The bags filled up before the amount was reached: partial delivery.
 void NoteBagsFull(uint32_t botGuidLow);

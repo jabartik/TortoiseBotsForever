@@ -148,7 +148,7 @@ bool DropMobFor(Player* bot, std::uint32_t creatureEntry)
         return false;
 
     std::optional<TortoiseBots::GuildOrders::OrderRecord> const record =
-        tbhost::guild_orders::FindOrder(std::uint32_t(bot->GetGUID().GetCounter()));
+        tbhost::guild_orders::FindOrder(bot->GetGUID().GetCounter());
     if (!record || record->state != TortoiseBots::GuildOrders::OrderState::Working || !record->itemId)
         return false;
 

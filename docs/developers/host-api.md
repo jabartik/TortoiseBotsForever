@@ -272,10 +272,11 @@ Hire restock uses the guarded equip path for bagged thrown weapons. It logs each
 A failed swap after a successful equip check logs once per hire in the same cache.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
-The first configuration load clears saved rows for characters that no longer exist and audits any held gold or items before deletion.
-If the sweep still fails after one more try, the guild order stores stay closed until the next server start.
-Bot creation clears character rows in the save transaction. The player creation hook clears cached relists and
-disenchant requests after it confirms their rows are gone.
+The first configuration load locks, journals and removes saved rows of characters absent from the character table.
+A failed sweep retries once immediately and again on the next configuration load. Guild order stores wait until it finishes.
+Player creation and login leave saved rows alone. Module bot creation clears its allocated number in the save transaction.
+Deletion evicts cached gear modes and contract kills. Restorable characters keep their saved rows.
+The sweep skips a database with a character number above 4,294,967,295. Stores with 32-bit keys also skip those characters.
 Auction, vendor, repair and trainer charges use the same guild order spending check.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.

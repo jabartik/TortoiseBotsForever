@@ -9,6 +9,7 @@
 //       forever/src/host/TbHostGuildOrderReassign.cpp -o /tmp/test_guild_order_reassign
 //   /tmp/test_guild_order_reassign
 
+#include "saved_char_key_fake.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "host/TbHostGuildOrderAccess.h"
@@ -95,7 +96,7 @@ namespace tbhost
 {
 namespace guild_order_access
 {
-bool TakesGuildOrders(uint32_t guidLow)
+bool TakesGuildOrders(uint64_t guidLow)
 {
     return guidLow == 200;
 }
@@ -104,7 +105,7 @@ bool TakesGuildOrders(uint32_t guidLow)
 namespace guild_orders
 {
 
-std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
+std::optional<OrderRecord> FindOrder(uint64_t botGuidLow)
 {
     auto const it = Store().orders.find(botGuidLow);
     if (it == Store().orders.end())

@@ -65,7 +65,7 @@ void CustomStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
             // Both lookups used to run on every rebuild, for every bot. The
             // outcome is remembered here instead - the empty one too, which is
             // what stops the repeat.
-            uint32 const owner = (uint32)ai->GetBot()->GetGUID().GetCounter();
+            uint64 const owner = ai->GetBot()->GetGUID().GetCounter();
             CacheKey const key(qualifier, owner);
 
             std::map<CacheKey, std::list<std::string>>::const_iterator cached = loadedLines.find(key);
@@ -113,7 +113,7 @@ void CustomStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     InitNonCombatTriggers(triggers);
 }
 
-void CustomStrategy::LoadActionLines(uint32 owner)
+void CustomStrategy::LoadActionLines(uint64 owner)
 {
     LoadCustomStrategyLinesCompat(qualifier, owner, this->actionLines);
 }

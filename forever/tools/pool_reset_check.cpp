@@ -14,6 +14,7 @@
 //  - `once:t1` deletes every ready pool row once, keeps a character on a pool account that has no ready row, cleans the
 //    module's rows, records t1, and a second plan with the same token deletes nothing;
 //  - the real player's character is never deleted and never named by a plan.
+#include "saved_char_key_fake.h"
 #include "DatabaseEnv.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"
@@ -437,8 +438,7 @@ void TestAnUnansweredPauseColumnProbeReadsAsPaused()
     CHECK(fakeDeletes.empty());
 }
 
-// A module table's probe: the character is not deleted, or its rows would stay for the next character with its guid.
-void TestAnUnansweredModuleTableProbeDeletesNothing()
+void TestResetLeavesSavedRowsForStartup()
 {
     Reset();
     SeedTwoPoolCharacters();
@@ -447,11 +447,9 @@ void TestAnUnansweredModuleTableProbeDeletesNothing()
     CharacterDatabase.failSchemaTimes = 100;
     pool::Reset::PlanAtStartup("once:t-rows");
     RunToCompletion();
-    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
-    CHECK(fakeDeletes.empty());
-    CHECK(HasCoreCharacter(101) && HasCoreCharacter(102));
+    CHECK(fakeDeletes.size() == 2);
     CHECK(CharacterDatabase.moduleCommanderGuids.size() == 1);
-    CHECK(!HasStateRow("t-rows"));
+    CHECK(HasStateRow("t-rows"));
 }
 
 // A guild gold table's probe: it is not "this install has no such table, so nothing is owed".
@@ -551,26 +549,16 @@ void TestNoClaimsAtAllStillResets()
     CHECK(HasStateRow("t-none"));
 }
 
-// The gear mode row goes with the character, also when the gear store never found its table earlier in this process.
-void TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing()
+void TestResetKeepsSavedGearModes()
 {
     Reset();
     SeedTwoPoolCharacters();
     CharacterDatabase.extraTables["tortoise_bots_gear_mode"] = { "guid", "tier", "ilvl_cap", "updated" };
     CharacterDatabase.moduleGearModeGuids = { 101 };
-    CharacterDatabase.failSchemaMatch = "TABLE_NAME = 'tortoise_bots_gear_mode'";
-    CharacterDatabase.failSchemaTimes = 100;
-    pool::Reset::PlanAtStartup("once:t-gear");
-    RunToCompletion();
-    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
-    CHECK(fakeDeletes.empty());
-
-    CharacterDatabase.failSchemaTimes = 0;
-    pool::Reset::Shutdown();
     pool::Reset::PlanAtStartup("once:t-gear");
     RunToCompletion();
     CHECK(fakeDeletes.size() == 2);
-    CHECK(CharacterDatabase.moduleGearModeGuids.empty());
+    CHECK(CharacterDatabase.moduleGearModeGuids.size() == 1);
 }
 
 // A claims table without some columns: they are named. No table and a whole table name none.
@@ -1361,14 +1349,14 @@ int main()
     TestAnOldCharacterTableGetsTheClaimColumns();
     TestPairsFixRepairsOnlyEligiblePoolBots();
     TestAnUnansweredPauseColumnProbeReadsAsPaused();
-    TestAnUnansweredModuleTableProbeDeletesNothing();
+    TestResetLeavesSavedRowsForStartup();
     TestAnUnansweredGuildGoldProbeDeletesNothing();
     TestARegistryThatDoesNotAnswerAtPlanningKeepsTheToken();
     TestAPurgeRefusesARegistryThatDoesNotAnswer();
     TestAFailedClaimsReadDeletesNothing();
     TestAnUnconfirmedEmptyClaimsReadDeletesNothing();
     TestNoClaimsAtAllStillResets();
-    TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing();
+    TestResetKeepsSavedGearModes();
     TestAReleaseWhileTheClaimsAreUnknownStaysReleased();
     TestAClaimsTableWithoutAColumnIsNamed();
 
