@@ -204,7 +204,7 @@ bool SweepGone()
     if (!complete)
         TC_LOG_WARN("tortoisebots",
             "TortoiseBots: saved character rows could not be checked at the start; guild order stores stay closed "
-            "until the next server start");
+            "and bots spend no gold (vendor, repair, trainer, auction) until the next server start");
     return complete;
 }
 } // namespace TortoiseBots::charrows

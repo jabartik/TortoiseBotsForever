@@ -208,7 +208,7 @@ You must be a real player in the bot's guild, and your guild rank must be allowe
 Orders go to bots in your guild: the guild's own bots and your own alts playing as bots. A hired companion takes none, even when it is in your guild; it stays with your party.
 
 At startup, the server clears guild orders, refunds, relists and disenchant requests for characters that no longer exist.
-Restorable characters keep their records. If the cleanup still fails after one more try, guild orders and the disenchant service stay closed until the next server start.
+Restorable characters keep their records. If the cleanup still fails after one more try, guild orders and the disenchant service stay closed until the next server start. Until then bots also spend no gold at vendors, for repairs, at trainers and on the auction house, and the server log says so.
 
 ## Known limitations
 
