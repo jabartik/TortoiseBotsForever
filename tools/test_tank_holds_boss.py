@@ -40,12 +40,14 @@ STUBS = r"""
 #include "playerbot/DungeonPlanPolicy.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 
 using uint32 = std::uint32_t;
 struct ObjectGuid
 {
     std::uint64_t v = 0;
     bool IsEmpty() const { return !v; }
+    bool operator<(ObjectGuid const& o) const { return v < o.v; }
     bool operator==(ObjectGuid const& o) const { return v == o.v; }
     bool operator!=(ObjectGuid const& o) const { return !(*this == o); }
 };
@@ -53,8 +55,9 @@ enum { SPELL_SCHOOL_MASK_ALL = 127, MEMBER_FLAG_MAINTANK = 2 };
 struct Map { bool five = true; bool IsNonRaidDungeon() const { return five; } };
 enum { CLASS_WARRIOR = 1, CLASS_PALADIN = 2, CLASS_MAGE = 8, CLASS_PRIEST = 5, CLASS_WARLOCK = 9, CLASS_DRUID = 11 };
 struct Spline { bool Finalized() const { return true; } };
-struct Group {};
 struct Player;
+struct Group { std::vector<Player*> members; };
+static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group->members; }
 struct SpellHistory;
 struct ThreatManagerStub { struct Unit* GetLastVictim() const { return nullptr; } };
 struct Unit
@@ -62,7 +65,7 @@ struct Unit
     ObjectGuid guid;
     uint32 map = 329, entry = 0;
     bool alive = true, player = false, immune = false, melee = false, walking = false;
-    bool visible = true, pathReaches = true, walkRefused = false, wakesPack = false;
+    bool visible = true, pathReaches = true, walkRefused = false, wakesPack = false, shutDoor = false;
     float healthPct = 100.0f, x = 0;
     Unit* victim = nullptr;
     Spline spline;
@@ -90,12 +93,13 @@ struct Unit
 struct Player : Unit
 {
     Map mapObject;
+    Map* instance = &mapObject;
     Group* group = nullptr;
     bool tank = false, healer = false;
     bool furySeal = false;
     int tankClass = CLASS_WARRIOR;
     Player() { player = true; }
-    Map* GetMap() { return &mapObject; }
+    Map* GetMap() { return instance; }
     int GetClass() const { return tankClass; }
     Group* GetGroup() const { return group; }
     SpellHistory* GetSpellHistory();
@@ -123,6 +127,8 @@ static std::list<ObjectGuid> gPossible;
 static std::vector<Unit*> gUnits;
 static Unit* gCurrent = nullptr;
 static bool gKey = true;
+static uint32 gNow = 0;
+struct WorldTimer { static uint32 getMSTime() { return gNow; } };
 enum { DIFFICULTY_NONE, SPELL_RANGE_IDX_COMBAT, SPELL_RANGE_IDX_SELF_ONLY, SPELL_RANGE_IDX_ANYWHERE };
 constexpr float ATTACK_DISTANCE = 5.0f;
 struct SpellRangeEntry { uint32 ID = 4; };
@@ -268,6 +274,7 @@ struct PossibleAttackTargetsValue
 {
     static std::list<ObjectGuid> WithImmune(PlayerbotAI*) { return gPossible; }
     static bool IsValid(Unit*, Player*) { return true; }
+    static bool IsValid(Unit*, Player*, float, bool, bool) { return true; }
 };
 struct AttackersValue
 {
@@ -309,7 +316,11 @@ struct TankTargetValue
     bool rescueActive = false;
     ObjectGuid rescueBossLeader;
     std::vector<ObjectGuid> refusedRescues;
+    ai::TankLoosePickup<ObjectGuid> loosePickup;
+    ObjectGuid looseReturn;
     Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
+    Unit* PickLooseEnemy(ai::TankLoosePickup<ObjectGuid> const& previous);
+    bool PlayerRescueWay(Unit* unit, bool rememberRefusal = false);
     bool PlayerRescueRefuses(Unit* unit, bool outsideScan = false);
     bool ReachWalkRefused(Unit* unit) { return unit->walkRefused; }
 };
@@ -326,6 +337,8 @@ bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 static bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*) { return false; }
 static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
+static bool TankPlayerLoosePickup(PlayerbotAI*) { return false; }
+static bool PlayerDungeonEnemyBehindDoor(PlayerbotAI*, Player*, Unit* unit) { return unit->shutDoor; }
 static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit, bool outsideScan)
 {
     return gRescue ? gRescue->PlayerRescueRefuses(unit, outsideScan) : outsideScan;
@@ -362,8 +375,13 @@ static void Row(uint32 map, uint32 boss, uint32 target, int priority)
 // `boss` is on the tank; `add` shoots `victim` from where it stands.
 static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
 {
-    for (Player* p : { &gTank, &gMage, &gPriest, &gRogue })
+    gGroup.members = { &gTank, &gMage, &gPriest, &gRogue };
+    for (Player* p : gGroup.members)
+    {
         p->group = &gGroup;
+        p->instance = &gTank.mapObject;
+        p->attackers.clear();
+    }
     gTank.tank = true;
     gTank.guid = { 1 };
     gMage.guid = { 2 };
@@ -385,6 +403,7 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gAdd.victim = &victim;
     gAdd.x = 25;
     gTank.attackers = { &gBoss };
+    victim.attackers = { &gAdd };
     gUnits = { &gBoss, &gAdd };
     gPossible = { gBoss.guid, gAdd.guid };
     gCurrent = &gBoss;
@@ -403,12 +422,14 @@ static Unit* Taunts()
     AttackerOfNonTankTargetValue value{ &gAi, &gTank };
     return value.Calculate();
 }
-static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld)
+static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld, bool sustained = false)
 {
     value.rescueActive = TankPlayerRescueWanted(true, true, false, false, 50.0f, 1);
     Player* const leader = &gMage;
     Player* const bot = &gTank;
     ObjectGuid& rescueBossLeader = value.rescueBossLeader;
+    ObjectGuid& looseReturn = value.looseReturn;
+    bool& rescueActive = value.rescueActive;
     if (bossHeld)
     {
         auto const pick = [](Unit* unit, targetchange::TargetPick) { return unit; };
@@ -416,6 +437,18 @@ static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld)
             @KEEP_BOSS@
     }
     return value.PickPlayerRescue(leader, nullptr);
+}
+static Unit* LooseTankPick(TankTargetValue& value, uint32 now, bool enabled = true, bool botLed = false)
+{
+    if (!TankLoosePickupEnabled(enabled, botLed))
+        return TankPicks();
+    gNow = now;
+    auto const previous = value.loosePickup;
+    value.loosePickup = {};
+    Unit* const pick = value.PickLooseEnemy(previous);
+    if (pick)
+        value.loosePickup.enemy = pick->GetGUID();
+    return pick;
 }
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
 int main()
@@ -500,6 +533,48 @@ int main()
         CHECK(Taunts() == (test.wakesPack ? nullptr : normalTaunt));
         gRescue = nullptr;
     }
+
+    // The two recorded third enemies were in range while the other enemies were on the tank.
+    for (float yards : { 19.7f, 12.0f })
+    {
+        Scene(209, 5648, 5649, gMage);
+        gAdd.x = yards;
+        TankTargetValue value{ &gAi, &gTank };
+        CHECK(LooseTankPick(value, 1000) == nullptr);
+        CHECK(LooseTankPick(value, 3999) == nullptr);
+        CHECK(LooseTankPick(value, 4000) == &gAdd);
+        CHECK(value.loosePickup.NoteHit(gAdd.guid));
+        CHECK(LooseTankPick(value, 4100) == nullptr);
+        CHECK(LooseTankPick(value, 4100, false, true) == LooseTankPick(value, 4100, true, true));
+    }
+
+    Scene(329, 10997, 11054, gMage);
+    TankTargetValue bossTank{ &gAi, &gTank };
+    CHECK(EmergencyTankPick(bossTank, true, true) == &gBoss && bossTank.looseReturn == gBoss.guid);
+
+    Scene(209, 5648, 5649, gMage);
+    gAdd.shutDoor = true;
+    gAdd.x = 30.0f;
+    TankTargetValue doorTank{ &gAi, &gTank };
+    CHECK(LooseTankPick(doorTank, 1000) == nullptr);
+    CHECK(LooseTankPick(doorTank, 4000) == nullptr);
+    gAdd.shutDoor = false;
+    CHECK(LooseTankPick(doorTank, 4100) == &gAdd);
+
+    Scene(209, 5648, 5649, gMage);
+    Unit other;
+    other.guid = { 102 };
+    other.victim = &gRogue;
+    gRogue.attackers = { &other };
+    other.x = 26.0f;
+    TankTargetValue twoAdds{ &gAi, &gTank };
+    CHECK(LooseTankPick(twoAdds, 1000) == nullptr);
+    CHECK(LooseTankPick(twoAdds, 4000) == &gAdd);
+    other.x = 8.0f;
+    CHECK(LooseTankPick(twoAdds, 4100) == &gAdd);
+    gRogue.healer = true;
+    CHECK(LooseTankPick(twoAdds, 4200) == &other);
+    gRogue.healer = false;
 
     enum class TauntCondition { Ready, Cooldown, GlobalCooldown, Unknown, OutOfSight, Refused, NoSeal, NoBoss };
     using Condition = TauntCondition;
@@ -590,6 +665,8 @@ class TankHoldsBossTest(unittest.TestCase):
             "namespace ai {\n" + block(SPELL, "inline bool SpellInCastReach(") + "\n}",
             block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),
             block(TANK, "Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)"),
+            block(TANK, "bool TankTargetValue::PlayerRescueWay("),
+            block(TANK, "Unit* TankTargetValue::PickLooseEnemy("),
         ])
         source = (STUBS.replace("@FUNCTIONS@", functions)
                   .replace("@TAUNT@", block(TAUNT, "Unit* AttackerOfNonTankTargetValue::Calculate()"))

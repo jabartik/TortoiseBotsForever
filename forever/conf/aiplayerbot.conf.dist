@@ -5,7 +5,7 @@
 # Install as aiplayerbot.conf next to worldserver.conf, or set AiPlayerbot.ConfigFile in worldserver.conf.
 # Most settings need a restart. Keys marked for .reload config are read again by that command.
 # The GameMaster command .tb ahbot reload re-reads the auction-house cycle, item pool and price settings.
-# 697 keys, 685 with a literal default, 12 computed; 18 reads build the key name in the code.
+# 698 keys, 686 with a literal default, 12 computed; 18 reads build the key name in the code.
 # The world buff examples and the gear progression table below show keys of this kind.
 # The loader reads 78 additional settings. See docs/server/config-keys.md for their names and status.
 
@@ -502,11 +502,15 @@ AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 0
 #   Re-read on .reload config.
 AiPlayerbot.DungeonRunLooseTrash = 0
 
-# AiPlayerbot.ObservabilityRaids  (bool, PlayerbotAIConfig.cpp:321)
+# AiPlayerbot.PlayerDungeonTankPickup  (bool, PlayerbotAIConfig.cpp:317)
+#   Re-read on .reload config.
+AiPlayerbot.PlayerDungeonTankPickup = 0
+
+# AiPlayerbot.ObservabilityRaids  (bool, PlayerbotAIConfig.cpp:322)
 #   Re-read on .reload config.
 AiPlayerbot.ObservabilityRaids = 0
 
-# AiPlayerbot.ObservabilityRaidsDetail  (bool, PlayerbotAIConfig.cpp:322)
+# AiPlayerbot.ObservabilityRaidsDetail  (bool, PlayerbotAIConfig.cpp:323)
 #   Re-read on .reload config.
 AiPlayerbot.ObservabilityRaidsDetail = 0
 

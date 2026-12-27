@@ -7,6 +7,23 @@ STRATEGY = pathlib.Path(__file__).resolve().parents[1] / "ai/playerbot/strategy"
 
 
 class TankPlayerRescueWiringTest(unittest.TestCase):
+    def test_sustained_pickup_uses_live_victims_and_a_clear_way(self):
+        source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
+        pickup = source.split("Unit* TankTargetValue::PickLooseEnemy(", 1)
+        self.assertEqual(len(pickup), 2, "missing the sustained pickup")
+        pick = pickup[1].split("\nUnit* ", 1)[0]
+        self.assertIn("unit->GetVictim()", pick)
+        self.assertIn("loosePickup.Observe(", pick)
+        self.assertIn("PlayerDungeonEnemyBehindDoor(ai, bot, unit)", pick)
+        self.assertIn("PlayerRescueWay(unit)", pick)
+        self.assertIn("TankLoosePickupEnabled(sPlayerbotAIConfig.playerDungeonTankPickup, botLed)", source)
+
+    def test_sustained_pickup_taunts_in_place_before_using_the_walk(self):
+        source = (STRATEGY / "actions/ChooseTargetActions.cpp").read_text()
+        assist = source.split("bool TankAssistAction::Execute(Event& event)", 1)[1].split("\nbool ", 1)[0]
+        self.assertIn("TryTankLoosePickupTaunt(ai, event)", assist)
+        self.assertLess(assist.index("TryTankLoosePickupTaunt(ai, event)"), assist.index("MoveTo("))
+
     def test_pick_checks_the_party_boss_and_way_before_the_opening(self):
         source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
         self.assertTrue("BotLedRunLeadOfParty(bot)" in source)
@@ -19,9 +36,9 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
 
     def test_only_sleeping_packs_refuse_the_normal_pick(self):
         source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
-        pick = source.split("Unit* TankTargetValue::PickPlayerRescue(", 1)[1].split("\nUnit* ", 1)[0]
-        self.assertEqual(pick.count("refusedRescues.push_back(guid)"), 1)
-        self.assertRegex(pick, r"HealSightWalkWakes\(ai, bot, to, &points\)\)\s*\{\s*refusedRescues.push_back\(guid\)")
+        way = source.split("bool TankTargetValue::PlayerRescueWay(", 1)[1].split("\nUnit* ", 1)[0]
+        self.assertEqual(way.count("refusedRescues.push_back(unit->GetGUID())"), 1)
+        self.assertRegex(way, r"HealSightWalkWakes\(ai, bot, to, &points\)\)\s*return true;\s*if \(rememberRefusal\)")
 
     def test_assist_checks_rescue_before_the_held_enemy_rule(self):
         source = (STRATEGY / "triggers/GenericTriggers.cpp").read_text()
@@ -35,7 +52,7 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         action = source.split("bool TankAssistAction::Execute(Event& event)", 1)[1].split("\nbool ", 1)[0]
         self.assertIn("TankPlayerRescueTarget(ai)", action)
         leap = "TryWarriorRescueGapCloser(ai, target, event)"
-        self.assertIn(f"if (bot->GetClass() == CLASS_WARRIOR && {leap})\n        return true;", action)
+        self.assertIn(f"if (!loosePickup && bot->GetClass() == CLASS_WARRIOR && {leap})\n        return true;", action)
         self.assertLess(action.index(leap), action.index("MoveTo("))
         self.assertIn("return !HealSightWalkWakes(ai, bot, end, &path)", action)
         warrior = (STRATEGY / "warrior/WarriorGapCloser.cpp").read_text()

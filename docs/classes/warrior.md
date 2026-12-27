@@ -40,6 +40,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Mitigation & Taunts:**
   - Uses *Last Stand* (3 min cooldown) at low health (20–50%) and keeps *Shield Wall* (15 min) for critical health (below 20%); a tank without *Last Stand* uses *Shield Wall* at low health too. At critical health *Last Stand* covers when *Shield Wall* cannot be cast, and the second never follows within 5 seconds of the first. Both health lines are the `CriticalHealth` (20) and `LowHealth` (50) defaults.
   - Taunts with *Taunt* immediately if any attacker peels onto non-tank party members.
+  - With the [optional dungeon pickup](../play/dungeons-and-raids.md#pulling), the tank tries a taunt in range before walking to the selected attacker.
   - Intervenes to intercept attacks aimed at focused group members.
   - During an emergency in a player-led dungeon, tries Intervene or Charge when in range and walks toward the chosen enemy in the same turn if neither spell can be used.
   - Falls back to *Mocking Blow* (from Battle Stance, back to Defensive after) when *Taunt* is on cooldown and the mob left the tank; it swaps stance for it only with [`AiPlayerbot.WarriorTankKeptRage`](../server/settings/class-behaviour.md#aiplayerbotwarriortankkeptrage) on (off by default).
