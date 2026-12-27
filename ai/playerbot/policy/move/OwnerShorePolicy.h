@@ -15,6 +15,7 @@ namespace ai
         std::vector<FollowTrailPoint> points;
         std::optional<FollowTrailPoint> latest, breathPoint;
         std::optional<uint32_t> drySince, spline, lastProbe;
+        std::optional<uint32_t> unreachableSince, fallbackSince;
         FollowTrailPoint goal;
         float yards = 0.0f;
         std::size_t pointsThroughLastWet = 0;
@@ -99,8 +100,14 @@ namespace ai
             return bestGap;
         }
 
-        bool Ready(bool botWet, uint32_t now, FollowTrailPoint const& bot) const
+        bool Ready(bool botWet, uint32_t now, FollowTrailPoint const& bot)
         {
+            if (fallbackSince)
+            {
+                if (now - *fallbackSince < 10000)
+                    return false;
+                fallbackSince.reset();
+            }
             if (exhausted)
                 return false;
             if (spline)
@@ -127,7 +134,7 @@ namespace ai
         {
             spline.reset();
             lastProbe.reset();
-            surfaces = 0;
+            ResetJoinAttempts();
             ready = resume = exhausted = nearest = false;
         }
 
@@ -140,12 +147,27 @@ namespace ai
         bool TrySurface()
         {
             if (surfaces == 3)
-            {
-                Exhaust();
                 return false;
-            }
             ++surfaces;
             return true;
+        }
+
+        void ResetJoinAttempts()
+        {
+            unreachableSince.reset();
+            surfaces = 0;
+        }
+
+        bool WaitForJoin(uint32_t now)
+        {
+            if (!unreachableSince)
+                unreachableSince = now;
+            if (now - *unreachableSince < 5000)
+                return true;
+            fallbackSince = now;
+            ready = false;
+            ResetJoinAttempts();
+            return false;
         }
     };
 

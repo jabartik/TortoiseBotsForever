@@ -944,6 +944,8 @@ public:
     // A player order ends this watch when it clears the reclaim wait.
     ai::ReclaimBreathWatch* ReclaimBreathForWait() { return PartyReclaimHeld() ? &reclaimBreath_ : nullptr; }
     void NoteReclaimMagmaMove(uint32 splineBefore);
+    void NoteLiquidEscape();
+    bool LiquidEscapeRunning();
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
@@ -1540,6 +1542,7 @@ private:
     OwnerStepsState ownerSteps;
     ai::PlayerSwimTrail playerSwimTrail;
     ai::OwnerShoreTrail ownerShore;
+    std::optional<uint32> liquidEscapeSpline;
     Map const* ownerShoreMap = nullptr;
     ObjectGuid ownerShorePlayer;
     ObjectGuid playerSwimTarget;

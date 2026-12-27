@@ -336,7 +336,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
 bool FollowAction::FollowOwnerShore(Unit* followTarget)
 {
     OwnerShoreTrail& shore = ai->GetOwnerShoreTrail();
-    if (SurfacingForBreath(ai))
+    if (ai->LiquidEscapeRunning() || SurfacingForBreath(ai))
         return true;
     uint32 const now = WorldTimer::getMSTime();
     if (!shore.ProbeDue(now))
@@ -372,14 +372,12 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     }
 
     bool const wet = shore.Wet();
-    if (shore.WaitingForSwimmer() || (!wet && !shore.DrySettled(now)))
+    if (!wet && !shore.DrySettled(now))
         return true;
     auto const track = shore.ReplayPoints();
     if (track.empty())
         return false;
     auto const endPoint = wet ? OwnerShoreWetGoal(track) : track.size() - 1;
-    if (endPoint == track.size())
-        return true;
     FollowTrailPoint const here{start.x, start.y, start.z};
     auto const join = OwnerShoreJoin(track, here, wet || shore.nearest, [&](FollowTrailPoint const& p)
     {
@@ -393,12 +391,12 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
         return sees(0.5f) && sees(bot->GetCollisionHeight());
     });
     bool const surface = join == track.size();
-    if (wet && (surface || (join > endPoint && !shore.nearest)))
-        return true;
     if (surface)
     {
-        if (!shore.TrySurface())
+        if (!shore.WaitForJoin(now))
             return false;
+        if (wet || !shore.TrySurface())
+            return true;
         float level = 0.0f, floor = 0.0f;
         bool hazard = false;
         bool const haveLevel = DeepWaterUnder(bot, level, floor) ||
@@ -408,8 +406,13 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
         route.emplace_back(start.GetMapId(), start.x, start.y, z);
     }
     else
+    {
+        shore.ResetJoinAttempts();
+        if (wet && (shore.WaitingForSwimmer() || endPoint == track.size() || (join > endPoint && !shore.nearest)))
+            return true;
         for (std::size_t i = join; i <= std::max(join, endPoint); ++i)
             route.emplace_back(start.GetMapId(), track[i].x, track[i].y, track[i].z);
+    }
 
     auto const openCount = OwnerShoreOpenPrefix(route.size(), [&](std::size_t count)
     {

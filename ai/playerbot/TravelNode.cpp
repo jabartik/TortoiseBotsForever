@@ -17,6 +17,7 @@
 #include "playerbot/PullAggroEstimatePolicy.h"
 
 #include <chrono>
+#include <cmath>
 #include <iomanip>
 #include <mutex>
 #include <memory>
@@ -1353,7 +1354,7 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         return;
 
     std::vector<FollowHoldPack> packs;
-    std::vector<ObjectGuid> packGuids;
+    std::vector<Creature*> packUnits;
     for (ObjectGuid const& guid : nearby)
     {
         if (!guid.IsCreature())
@@ -1390,7 +1391,7 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
             kDungeonFollowHoldZRangeYd + reach;
         packs.push_back(FollowHoldPack{ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
             radius, zRange });
-        packGuids.push_back(guid);
+        packUnits.push_back(creature);
     }
 
     if (packs.empty())
@@ -1409,15 +1410,32 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         route.push_back(FollowHoldPoint{ p.point.getX(), p.point.getY(), p.point.getZ() });
     }
 
+    auto const visible = [&](std::size_t index, FollowHoldPoint const& a, FollowHoldPoint const& b, float enter, float exit)
+    {
+        if (!alongRoute)
+            return true;
+        Creature* const creature = packUnits[index];
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        // The join leg can be long, so sight at either recorded end can miss a pack it passes.
+        int const steps = std::max(1, static_cast<int>(std::ceil(std::hypot(dx, dy, dz) * (exit - enter) / 1.5f)));
+        for (int i = 0; i <= steps; ++i)
+        {
+            float const t = enter + (exit - enter) * static_cast<float>(i) / steps;
+            FollowHoldPoint const point{a.x + dx * t, a.y + dy * t, a.z + dz * t};
+            if (creature->IsWithinLOS(point.x, point.y, point.z + mover->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
+                return true;
+        }
+        return false;
+    };
     FollowHoldResult const hold = FindFollowHoldPoint(route.data(), route.size(), packs.data(), packs.size(),
-        kDungeonFollowHoldMarginYd);
+        kDungeonFollowHoldMarginYd, visible);
     if (!hold.hold)
         return;
 
     WorldPosition const holdPoint(mover->GetMapId(), hold.point.x, hold.point.y, hold.point.z);
 
     packHold.hold = true;
-    packHold.pack = packGuids[hold.pack];
+    packHold.pack = packUnits[hold.pack]->GetGUID();
     packHold.point = holdPoint;
 
     // Keep the points before the hold segment, then end on the hold point.

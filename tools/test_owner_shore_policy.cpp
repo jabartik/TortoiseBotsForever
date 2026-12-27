@@ -152,6 +152,33 @@ static void TurnsAndBreath()
     CHECK(shore.ProbeDue(7000));
 }
 
+static void UnreachableTrackReturnsToFollow()
+{
+    for (bool const wet : {false, true})
+    {
+        OwnerShoreTrail shore;
+        shore.Record({0, 0, -5}, true, 0);
+        shore.Record({6, 0, wet ? -5.0f : 0.0f}, wet, 100);
+        shore.ready = shore.Ready(true, 1100, {});
+        CHECK(shore.ready && shore.WaitForJoin(1100));
+        if (!wet)
+        {
+            for (int i = 0; i < 3; ++i)
+                CHECK(shore.TrySurface());
+            CHECK(!shore.TrySurface());
+        }
+        CHECK(shore.WaitForJoin(6099) && shore.Ready(true, 6099, {}));
+        CHECK(!shore.WaitForJoin(6100) && !shore.ready);
+        shore.Cancel();
+        CHECK(!shore.Ready(true, 16099, {}));
+        CHECK(shore.Ready(true, 16100, {}));
+        CHECK(shore.WaitForJoin(16100));
+        shore.ResetJoinAttempts();
+        CHECK(shore.WaitForJoin(21100));
+        CHECK(shore.TrySurface());
+    }
+}
+
 static void StopsAndScope()
 {
     OwnerShoreTrail shore;
@@ -172,6 +199,13 @@ static void StopsAndScope()
     FollowHoldPack const onBank{12, 0, 0, 4, 3};
     auto const hold = FindFollowHoldPoint(climb, std::size(climb), &onBank, 1, 1);
     CHECK(hold.hold && hold.segment == 1);
+    auto const hidden = [](std::size_t, FollowHoldPoint const&, FollowHoldPoint const&, float, float) { return false; };
+    CHECK(!FindFollowHoldPoint(climb, std::size(climb), &onBank, 1, 1, hidden).hold);
+    auto const seenFromBank = [](std::size_t, FollowHoldPoint const& a, FollowHoldPoint const& b, float enter, float exit)
+    {
+        return a.z + (b.z - a.z) * enter <= -1.0f && a.z + (b.z - a.z) * exit >= -1.0f;
+    };
+    CHECK(FindFollowHoldPoint(climb, std::size(climb), &onBank, 1, 1, seenFromBank).segment == 1);
     for (int reason = 0; reason < 3; ++reason)
     {
         shore.ready = true;
@@ -201,10 +235,6 @@ static void StopsAndScope()
     shore.spline.reset();
     shore.Record({6, 0, 0}, false, 4100);
     CHECK(shore.Ready(true, 5100, {}));
-    for (int i = 0; i < 3; ++i)
-        CHECK(shore.TrySurface());
-    CHECK(!shore.TrySurface());
-    CHECK(!shore.Ready(true, 5100, {}));
     for (int i = 8; i <= 138; i += 2)
         shore.Record({float(i), 0, 0}, false, 5200 + unsigned(i));
     auto const track = shore.ReplayPoints();
@@ -223,5 +253,6 @@ int main()
     ReplayRecordedStarts();
     ReplayTryThreeFromStart();
     TurnsAndBreath();
+    UnreachableTrackReturnsToFollow();
     StopsAndScope();
 }

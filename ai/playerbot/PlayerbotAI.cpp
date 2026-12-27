@@ -1615,9 +1615,10 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
     bool const grouped = guide && !IsRealPlayer() && bot->GetGroup() && guide->GetGroup() == bot->GetGroup() &&
         guide->FindMap() == map;
     bool const live = ownerShore.spline == bot->movespline->GetId() && !bot->movespline->Finalized();
+    bool const escaping = LiquidEscapeRunning();
     auto const stop = [&]
     {
-        if (live)
+        if (live && !escaping)
             StopMoving();
     };
     if (!ai::OwnerShoreEnabled(sPlayerbotAIConfig.followPlayerWaterTrack, dungeon, watch, grouped) ||
@@ -1649,6 +1650,14 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         return;
     }
     ai::FollowTrailPoint const position{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    if (escaping)
+    {
+        ownerShore.resume |= ownerShore.spline && ownerShore.Distance(ownerShore.goal, position) > 1.0f;
+        ownerShore.ResetJoinAttempts();
+        ownerShore.spline.reset();
+        ownerShore.ready = false;
+        return;
+    }
     bool const botWet = bot->IsInWater() || bot->IsUnderWater() || ai::InSwimmableWater(bot, wet);
     bool const following = HasStrategy("follow", BOT_STATE_NON_COMBAT) && !HasStrategy("stay", BOT_STATE_NON_COMBAT);
     bool const fighting = bot->IsInCombat() || guide->IsInCombat();
@@ -8986,6 +8995,18 @@ void PlayerbotAI::NoteReclaimMagmaMove(uint32 splineBefore)
 {
     if (PartyReclaimHeld())
         reclaimMagmaWalk_.Note(splineBefore, bot->movespline->GetId(), !bot->movespline->Finalized());
+}
+
+void PlayerbotAI::NoteLiquidEscape()
+{
+    if (!bot->movespline->Finalized())
+        liquidEscapeSpline = bot->movespline->GetId();
+}
+
+bool PlayerbotAI::LiquidEscapeRunning()
+{
+    return !bot->movespline->Finalized() &&
+        (liquidEscapeSpline == bot->movespline->GetId() || ai::ExitLatchBlocks(this, bot));
 }
 
 bool PlayerbotAI::PartyReclaimHeld()

@@ -1,6 +1,11 @@
 """Check the dungeon shore replay's movement and interruption wiring."""
 
 from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 
@@ -11,10 +16,139 @@ FOLLOW = (BOT / "strategy/actions/FollowActions.cpp").read_text()
 RANGE = (BOT / "strategy/triggers/RangeTriggers.h").read_text()
 DOORS = (BOT / "strategy/actions/ReachTargetActions.cpp").read_text()
 TRAVEL = (BOT / "TravelNode.cpp").read_text()
+MOVEMENT = (BOT / "strategy/actions/MovementActions.cpp").read_text()
 
 
 def body(source, signature):
     return source.split(signature, 1)[1].split("\n}", 1)[0]
+
+
+UPDATE = "void PlayerbotAI::UpdateOwnerShoreTrail()"
+INTERRUPTION_FIXTURE = r"""
+#include "ai/playerbot/policy/move/OwnerShorePolicy.h"
+#include <string_view>
+#include <type_traits>
+
+using uint32 = std::uint32_t;
+struct ObjectGuid {
+    int value = 0;
+    bool IsEmpty() const { return value == 0; }
+    bool operator!=(ObjectGuid rhs) const { return value != rhs.value; }
+};
+struct Map {
+    bool IsDungeon() const { return true; }
+    bool IsRaid() const { return false; }
+};
+struct Spline {
+    bool stopped = false;
+    uint32 GetId() const { return 12; }
+    bool Finalized() const { return stopped; }
+};
+struct Unit {
+    Map const* map;
+    Spline* movespline;
+    bool fighting = false, wet = true;
+    Map const* FindMap() const { return map; }
+    uint32 GetMapId() const { return 1; }
+    Unit* ToPlayer() { return this; }
+    int GetGroup() const { return 1; }
+    ObjectGuid GetGUID() const { return {1}; }
+    bool IsAlive() const { return true; }
+    bool IsInWorld() const { return true; }
+    bool IsBeingTeleported() const { return false; }
+    bool GetTransport() const { return false; }
+    bool GetVehicle() const { return false; }
+    bool IsFlying() const { return false; }
+    bool IsInFlight() const { return false; }
+    bool IsInCombat() const { return fighting; }
+    bool IsInWater() const { return wet; }
+    bool IsUnderWater() const { return wet; }
+    float GetPositionX() const { return 10; }
+    float GetPositionY() const { return 0; }
+    float GetPositionZ() const { return wet ? -4.0f : 0.0f; }
+};
+using Player = Unit;
+struct LastMovement { uint32 directFollowerSplineId = 0; };
+template<class T> struct Value {
+    T value{};
+    T& Get() { return value; }
+};
+struct Context {
+    Value<Unit*> target;
+    Value<ObjectGuid> order;
+    Value<LastMovement> movement;
+    template<class T> auto* GetValue(const char*) {
+        if constexpr (std::is_same_v<T, Unit*>) return &target;
+        else if constexpr (std::is_same_v<T, ObjectGuid>) return &order;
+        else return &movement;
+    }
+};
+struct PlayerbotAI {
+    Unit* bot;
+    Context* aiObjectContext;
+    Map const* ownerShoreMap;
+    ObjectGuid ownerShorePlayer{1};
+    ai::OwnerShoreTrail ownerShore;
+    std::optional<uint32> liquidEscapeSpline;
+    bool stay = false, stunned = false;
+    bool IsRealPlayer(Unit* unit = nullptr) const { return unit != nullptr; }
+    bool CanMove() const { return !stunned; }
+    bool HasStrategy(std::string_view strategy, int) const { return strategy != "stay" || stay; }
+    bool PartyHoldFollow(Unit*) const { return false; }
+    void StopMoving() { bot->movespline->stopped = true; }
+    void UpdateOwnerShoreTrail();
+    bool LiquidEscapeRunning();
+    void NoteLiquidEscape();
+};
+constexpr int BOT_STATE_NON_COMBAT = 0;
+struct WorldTimer { static uint32 getMSTime() { return 2000; } };
+struct Config { bool followPlayerWaterTrack = true; } sPlayerbotAIConfig;
+namespace TortoiseBots::run { int RunRoleOf(Unit*) { return 0; } }
+namespace ai {
+    bool DungeonRunSwimOn(uint32) { return true; }
+    bool OwnerFollowRoleAllowed(int) { return true; }
+    bool InWaterForApproach(Unit* unit) { return unit->wet; }
+    bool InSwimmableWater(Unit*, bool) { return false; }
+    bool StandLeashHoldsMember(PlayerbotAI*, Unit*) { return false; }
+    bool SurfacingForBreath(PlayerbotAI*) { return false; }
+    bool FollowShutDoorRoundHasPriority(PlayerbotAI*, Unit*) { return false; }
+    bool ExitLatchBlocks(PlayerbotAI*, Unit*) { return false; }
+}
+"""
+
+INTERRUPTION_CASES = r"""
+int main(int argc, char** argv)
+{
+    if (argc != 2)
+        return 2;
+    std::string_view const reason = argv[1];
+    Map map;
+    Spline spline;
+    Unit bot{&map, &spline}, guide{&map, nullptr};
+    Context context;
+    context.target.value = &guide;
+    PlayerbotAI ai{&bot, &context, &map};
+    ai.ownerShore.Record({0, 0, -4}, true, 0);
+    ai.ownerShore.ready = true;
+    ai.ownerShore.swimming = reason != "escape";
+    ai.ownerShore.spline = spline.GetId();
+    bot.fighting = reason == "combat";
+    ai.stunned = reason == "stun";
+    ai.stay = reason == "stay";
+    if (reason == "escape")
+    {
+        ai.NoteLiquidEscape();
+        ai.UpdateOwnerShoreTrail();
+        if (spline.Finalized() || ai.ownerShore.ready || ai.ownerShore.spline)
+            return 1;
+        spline.stopped = true;
+        ai.UpdateOwnerShoreTrail();
+        return ai.ownerShore.ready ? 0 : 1;
+    }
+    ai.UpdateOwnerShoreTrail();
+    return spline.Finalized() && !ai.ownerShore.ready && !ai.ownerShore.spline ? 0 : 1;
+}
+"""
 
 
 class OwnerShoreWiring(unittest.TestCase):
@@ -33,13 +167,31 @@ class OwnerShoreWiring(unittest.TestCase):
         for guard in ("followPlayerWaterTrack", "DungeonRunSwimOn", "IsRealPlayer", "GetGroup()", "FindMap()",
                       "IsBeingTeleported()", "IsAlive()"):
             self.assertIn(guard, update)
-        self.assertRegex(update, r"auto const stop = \[&\]\s*\{\s*if \(live\)\s*StopMoving\(\);")
-        self.assertRegex(update, r"following = .*?&& !HasStrategy\(\"stay\"")
-        self.assertRegex(update, r"fighting = bot->IsInCombat\(\) \|\| guide->IsInCombat\(\);")
-        self.assertRegex(update, r'blocked = !CanMove\(\)[^;]*"explicit attack target"[^;]*;\s*'
-                                 r"bool const wasReady = ownerShore.ready;\s*"
-                                 r"ownerShore.Interrupt\(following, fighting, blocked, live, stop\);")
+        self.assertIn('"explicit attack target"', update)
         self.assertIn("ownerShore = {};", body(AI, "void PlayerbotAI::NoteTeleportAcked("))
+
+    def test_interruptions_stop_the_actual_replay_spline(self):
+        compiler = shutil.which(os.environ.get("CXX", "c++"))
+        if not compiler:
+            self.skipTest("C++ compiler unavailable")
+        update = body(AI, UPDATE)
+        escape_methods = "".join(signature + body(AI, signature) + "\n}\n" for signature in (
+            "void PlayerbotAI::NoteLiquidEscape()", "bool PlayerbotAI::LiquidEscapeRunning()"
+        ))
+        broken, edits = re.subn(r"bool const live = [^;]+;", "bool const live = false;", update)
+        self.assertEqual(edits, 1)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "update.cpp"
+            executable = Path(folder) / "update.exe"
+            for mutant, implementation in ((False, update), (True, broken)):
+                source.write_text(INTERRUPTION_FIXTURE + escape_methods + UPDATE + implementation +
+                                  "\n}\n" + INTERRUPTION_CASES)
+                subprocess.run([compiler, "-std=c++17", "-I", str(ROOT), str(source), "-o", str(executable)],
+                               check=True)
+                for reason in ("combat", "stun", "stay", "escape"):
+                    with self.subTest(reason=reason, live_forced_false=mutant):
+                        result = subprocess.run([str(executable), reason])
+                        self.assertEqual(result.returncode, int(mutant and reason != "escape"))
 
     def test_replay_owns_follow_and_formation(self):
         update = body(AI, "void PlayerbotAI::UpdateAI(")
@@ -59,7 +211,23 @@ class OwnerShoreWiring(unittest.TestCase):
         self.assertLess(replay.index("SurfacingForBreath("), replay.index("MovebyPath("))
         self.assertLess(replay.index("if (live)"), replay.index("OwnerShoreWetGoal("))
         urgent = RANGE.split("class OutOfFreeMoveRangeTrigger", 1)[1]
-        self.assertIn("!shore.WaitingForSwimmer() && shore.ProbeDue(", urgent)
+        self.assertIn("(!shore.WaitingForSwimmer() || shore.unreachableSince) && shore.ProbeDue(", urgent)
+
+    def test_missed_join_releases_follow_for_wet_and_dry_guides(self):
+        replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
+        self.assertRegex(replay, r"if \(surface\)\s*\{\s*if \(!shore.WaitForJoin\(now\)\)\s*return false;\s*"
+                                 r"if \(wet \|\| !shore.TrySurface\(\)\)\s*return true;")
+        self.assertLess(replay.index("WaitForJoin(now)"), replay.index("WaitingForSwimmer()"))
+
+    def test_liquid_escape_owns_its_spline_until_it_finishes(self):
+        update = body(AI, "void PlayerbotAI::UpdateOwnerShoreTrail(")
+        self.assertIn("bool const escaping = LiquidEscapeRunning();", update)
+        self.assertRegex(update, r"if \(escaping\)\s*\{[^}]*ownerShore.spline.reset\(\);\s*"
+                                 r"ownerShore.ready = false;\s*return;")
+        replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
+        self.assertIn("if (ai->LiquidEscapeRunning() || SurfacingForBreath(ai))", replay)
+        for action in ("StepTowardsParty", "BookWalk", "Execute"):
+            self.assertIn("ai->NoteLiquidEscape();", body(MOVEMENT, f"LeaveMagmaAction::{action}("))
 
     def test_door_checks_follow_the_replay_guide_and_exits_release_follow(self):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
@@ -77,6 +245,7 @@ class OwnerShoreWiring(unittest.TestCase):
         pack = body(TRAVEL, "void TravelPath::ClipBeforePack(")
         self.assertIn('"possible targets no los"', pack)
         self.assertRegex(pack, r"alongRoute \?[^;]*:\s*creature->CanStartAttack\(mover, false\)")
+        self.assertIn("creature->IsWithinLOS(point.x, point.y, point.z + mover->GetCollisionHeight()", pack)
 
     def test_launch_uses_recorded_vertices_and_safety_checks(self):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")

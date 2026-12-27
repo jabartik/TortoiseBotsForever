@@ -967,7 +967,7 @@ namespace ai
                 return false;
             auto const& shore = ai->GetOwnerShoreTrail();
             if (ai->OwnerShoreReady() && shore.Wet())
-                return !shore.WaitingForSwimmer() && shore.ProbeDue(WorldTimer::getMSTime());
+                return (!shore.WaitingForSwimmer() || shore.unreachableSince) && shore.ProbeDue(WorldTimer::getMSTime());
             return !AI_VALUE(bool, "can free move");
         };
     };
