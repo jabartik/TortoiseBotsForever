@@ -187,10 +187,10 @@ struct AiObjectContext
     }
     std::list<std::string> Save();
     bool Load(std::list<std::string> data);
+};
 '''
 
 REBUILD_STORE = r'''
-};
 namespace ai
 {
 bool NeedsDefaultMovementMode(bool battleground, bool master, bool mode) { return !battleground && master && !mode; }
