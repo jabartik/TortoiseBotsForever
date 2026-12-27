@@ -87,6 +87,8 @@ int main()
         CHECK(rows.size() == 1 && rows[0].senderGuidLow == 20);
         CHECK(rows.size() == 1 && rows[0].itemName == "Copper Axe");
         CHECK(rows.size() == 1 && !rows[0].pendingResults);
+        CHECK(G::DisenchantQueued((1ull << 32) + 10).empty());
+        CHECK(!G::DisenchantProtectsItem((1ull << 32) + 10, 5191));
     }
 
     // 3. A write lands, is read back and shows up in memory and in the table.

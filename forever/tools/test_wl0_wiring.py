@@ -515,8 +515,8 @@ class Behaviour(unittest.TestCase):
                     "runtime/policy/gear/GearRefitPolicy.h",
                     "forever/src/host/pool/TbPoolDb.h",
                     "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",
-                    "forever/src/host/TbCharStoreRead.h", "forever/src/host/TbCharRows.h",
-                        "forever/src/host/TbSavedCharKey.h", "forever/tools/saved_char_key_fake.h",
+                    "forever/src/host/TbCharStoreRead.h",
+                    "forever/src/host/TbSavedCharKey.h", "forever/tools/saved_char_key_fake.h",
                     "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                     "forever/src/host/TbPoolNameHelpers.h",
                     "ai/playerbot/policy/world/PoolRegistryPolicy.h",
@@ -533,15 +533,16 @@ class Behaviour(unittest.TestCase):
         (tmp / "forever/src/host/pool/TbPoolRegistry.cpp").write_text(registry)
         (tmp / "forever/src/host/pool/TbPoolCreate.cpp").write_text(create)
         exe = tmp / "pool_registry_check"
-        subprocess.run([gxx, "-std=c++17", "-O0", "-DTORTOISEBOTS_SLICE1",
-                        "-I", str(tmp / "forever/tools/pool_registry_fakes"), "-I", str(tmp / "forever/src"), "-I", str(tmp),
-                        str(tmp / "forever/tools/pool_registry_check.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolRegistry.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolCreate.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolLineageStore.cpp"),
-                        str(tmp / "forever/src/host/gear/TbGearMode.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
-                       check=True, capture_output=True, text=True)
+        built = subprocess.run([gxx, "-std=c++17", "-O0", "-DTORTOISEBOTS_SLICE1",
+                                "-I", str(tmp / "forever/tools/pool_registry_fakes"), "-I", str(tmp / "forever/src"),
+                                "-I", str(tmp), str(tmp / "forever/tools/pool_registry_check.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolRegistry.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolCreate.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolLineageStore.cpp"),
+                                str(tmp / "forever/src/host/gear/TbGearMode.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
+                               capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
         return subprocess.run([str(exe)], capture_output=True, text=True)
 
 
@@ -755,11 +756,11 @@ class Scheduler(unittest.TestCase):
         # The fact the policy holds on (`guildOrder`) is gathered in the pass's state copy, from the order store.
         states = func(SCHED, "std::vector<world::PoolBotState> StatesOf(")
         self.assertIn("state.guildOrder", states)
-        self.assertIn("tbhost::guild_orders::OrderKeepsBotOnline(std::uint32_t(state.guid))", states)
+        self.assertIn("tbhost::guild_orders::OrderKeepsBotOnline(state.guid)", states)
         orders_h = (ROOT / "forever/src/host/TbHostGuildOrders.h").read_text()
         orders = (ROOT / "forever/src/host/TbHostGuildOrders.cpp").read_text()
-        self.assertIn("bool OrderKeepsBotOnline(uint32_t botGuidLow);", orders_h)
-        fn = func(orders, "bool OrderKeepsBotOnline(uint32_t botGuidLow)")
+        self.assertIn("bool OrderKeepsBotOnline(uint64_t guid);", orders_h)
+        fn = func(orders, "bool OrderKeepsBotOnline(uint64_t guid)")
         # A stocked keep order still watching the bank counts as working it: `OrderBotBusy` is the store's own rule.
         self.assertIn("OrderBotBusy(true, it->second.cancelled, it->second.state)", fn)
         # The plan skips such a bot at its session's end and in a lowered-target cut; the policy test pins both.
@@ -806,9 +807,10 @@ class ScheduleBehaviour(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pool-census-") as tmp:
             tmp_path = pathlib.Path(tmp)
             exe = tmp_path / "test_pool_census_policy"
-            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
-                            str(ROOT / "forever/tools/test_pool_census_policy.cpp"), "-o", str(exe)],
-                           check=True, capture_output=True, text=True)
+            built = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                    str(ROOT / "forever/tools/test_pool_census_policy.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("RESULT: PASS", out.stdout)
@@ -820,9 +822,10 @@ class ScheduleBehaviour(unittest.TestCase):
             self.skipTest("no g++")
         with tempfile.TemporaryDirectory(prefix="pool-client-pairs-") as tmp:
             exe = pathlib.Path(tmp) / "test_pool_client_pairs_policy"
-            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
-                            str(ROOT / "forever/tools/test_pool_client_pairs_policy.cpp"), "-o", str(exe)],
-                           check=True, capture_output=True, text=True)
+            built = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                    str(ROOT / "forever/tools/test_pool_client_pairs_policy.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("RESULT: PASS", out.stdout)

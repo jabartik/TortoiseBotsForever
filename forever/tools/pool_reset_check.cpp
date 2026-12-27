@@ -2,17 +2,17 @@
 //   g++ -std=c++17 -O0 -DTORTOISEBOTS_SLICE1 -I forever/tools/pool_registry_fakes -I forever/src -I .
 //       forever/tools/pool_reset_check.cpp forever/src/host/pool/TbPoolRegistry.cpp
 //       forever/src/host/pool/TbPoolCreate.cpp forever/src/host/pool/TbPoolLineageStore.cpp
-//       forever/src/host/pool/TbPoolReset.cpp -o /tmp/pool_reset_check
+//       forever/src/host/gear/TbGearMode.cpp forever/src/host/pool/TbPoolReset.cpp -o /tmp/pool_reset_check
 //       && /tmp/pool_reset_check
 //
-// The three translation units are the module's own; the fake core is pool_registry_fakes (characters and auth
+// The pool and gear code runs against pool_registry_fakes (characters and auth
 // databases, the session table, guild and auction tables, Player::DeleteFromDB). What is exercised is the safety
 // contract the reset exists for:
 //  - a guild led by a pool character that holds a real player's character (or a dangling member row) refuses the
 //    whole reset before any deletion, with no generation recorded;
 //  - an auction listing, a human session, or a character that moved accounts refuses it the same way;
-//  - `once:t1` deletes every ready pool row once, keeps a character on a pool account that has no ready row, cleans the
-//    module's rows, records t1, and a second plan with the same token deletes nothing;
+//  - `once:t1` deletes every ready pool row once, keeps a character on a pool account that has no ready row, leaves saved
+//    character rows for startup, records t1, and a second plan with the same token deletes nothing;
 //  - the real player's character is never deleted and never named by a plan.
 #include "saved_char_key_fake.h"
 #include "DatabaseEnv.h"

@@ -306,9 +306,10 @@ class Behaviour(unittest.TestCase):
             self.skipTest("no g++")
         with tempfile.TemporaryDirectory(prefix="pool-reset-policy-") as tmp:
             exe = pathlib.Path(tmp) / "policy"
-            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
-                            str(ROOT / "tools/test_pool_reset_safety_policy.cpp"), "-o", str(exe)],
-                           check=True, capture_output=True, text=True)
+            built = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                    str(ROOT / "tools/test_pool_reset_safety_policy.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("OK:", out.stdout)
@@ -319,9 +320,10 @@ class Behaviour(unittest.TestCase):
             self.skipTest("no g++")
         with tempfile.TemporaryDirectory(prefix="pool-purge-policy-") as tmp:
             exe = pathlib.Path(tmp) / "policy"
-            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
-                            str(ROOT / "tools/test_pool_purge_policy.cpp"), "-o", str(exe)],
-                           check=True, capture_output=True, text=True)
+            built = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                    str(ROOT / "tools/test_pool_purge_policy.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("OK:", out.stdout)
@@ -338,7 +340,7 @@ class Behaviour(unittest.TestCase):
                         "forever/src/host/pool/TbPoolRegistry.h", "forever/src/host/pool/TbPoolRegistry.cpp",
                         "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolCreate.cpp",
                         "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",
-                        "forever/src/host/TbCharStoreRead.h", "forever/src/host/TbCharRows.h",
+                        "forever/src/host/TbCharStoreRead.h",
                         "forever/src/host/TbSavedCharKey.h", "forever/tools/saved_char_key_fake.h",
                         "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
@@ -356,16 +358,17 @@ class Behaviour(unittest.TestCase):
                 shutil.copyfile(ROOT / rel, tmp_path / rel)
             shutil.copytree(TOOLS / "pool_registry_fakes", tmp_path / "forever/tools/pool_registry_fakes")
             exe = tmp_path / "pool_reset_check"
-            subprocess.run([gxx, "-std=c++17", "-O0", "-DTORTOISEBOTS_SLICE1",
-                            "-I", str(tmp_path / "forever/tools/pool_registry_fakes"),
-                            "-I", str(tmp_path / "forever/src"), "-I", str(tmp_path),
-                            str(tmp_path / "forever/tools/pool_reset_check.cpp"),
-                            str(tmp_path / "forever/src/host/pool/TbPoolRegistry.cpp"),
-                            str(tmp_path / "forever/src/host/pool/TbPoolCreate.cpp"),
-                            str(tmp_path / "forever/src/host/pool/TbPoolLineageStore.cpp"),
-                            str(tmp_path / "forever/src/host/gear/TbGearMode.cpp"),
-                            str(tmp_path / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
-                           check=True, capture_output=True, text=True)
+            built = subprocess.run([gxx, "-std=c++17", "-O0", "-DTORTOISEBOTS_SLICE1",
+                                    "-I", str(tmp_path / "forever/tools/pool_registry_fakes"),
+                                    "-I", str(tmp_path / "forever/src"), "-I", str(tmp_path),
+                                    str(tmp_path / "forever/tools/pool_reset_check.cpp"),
+                                    str(tmp_path / "forever/src/host/pool/TbPoolRegistry.cpp"),
+                                    str(tmp_path / "forever/src/host/pool/TbPoolCreate.cpp"),
+                                    str(tmp_path / "forever/src/host/pool/TbPoolLineageStore.cpp"),
+                                    str(tmp_path / "forever/src/host/gear/TbGearMode.cpp"),
+                                    str(tmp_path / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("RESULT: PASS", out.stdout)
