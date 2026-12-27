@@ -43466,12 +43466,16 @@ def test_shadowfang_keep_yard_door():
 
     plan = 'shadowfang_keep'
     name = '2026_12_27_03_tortoisebots_plan_shadowfang_keep_yard_door.sql'
+    floor = '2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql'
+    yard = {(4, 17), (4, 18), (5, 9), (5, 10), (5, 70), (5, 71), (6, 8), (6, 9)}
     path = os.path.join(ROOT, 'sql', 'world', name)
     if not os.path.isfile(path):
         return [f'{name} is missing']
 
     steps, units = final_plan(plan, upto=name)
-    problems = R.problems(_sql_text(path), name)
+    sql = _sql_text(path)
+    problems = R.problems(sql, name)
+    step_coordinates = R._sql_statements(sql)[1].split('\n  AND ', 1)[1]
     if header_counts(path, plan) != (10, 324, 62, 131):
         problems.append('expected 10 legs, 324 steps, 62 pull groups and 131 unit rows')
 
@@ -43494,20 +43498,26 @@ def test_shadowfang_keep_yard_door():
         return [[row for row in case.rows(table) if row['plan'] == plan] for table in tables]
 
     replay = R.Replay(schema_ready=False)
-    with closing(replay.db):
+    before_floor = R.Replay(schema_ready=False)
+    with closing(replay.db), closing(before_floor.db):
         for earlier in R.world_files():
             if os.path.basename(earlier) >= name:
                 break
+            if os.path.basename(earlier) == floor:
+                replay.db.backup(before_floor.db)
             replay.apply_path(earlier)
         if tuple(map(len, state(replay))) != (309, 135):
             problems.append('expected 309 steps and 135 unit rows before the migration')
 
-        for label, skip in (('shipped', 0), ('six-digit dump', 0), ('mixed precision', 0),
-                            ('owner step edit', 1), ('owner unit edit', 1)):
+        for label, rounded, old_floor, skip in (
+                ('shipped', False, False, 0), ('six-digit dump', True, False, 0), ('mixed precision', True, False, 0),
+                ('six-digit dump skipped 01', True, True, 0), ('exact without 01', False, True, 0),
+                ('seven old and one new', False, True, 1), ('owner edit on an old yard row', False, True, 1),
+                ('owner step edit', False, False, 1), ('owner unit edit', False, False, 1)):
             case = R.Replay(schema_ready=False)
             with closing(case.db):
-                replay.db.backup(case.db)
-                if label in ('six-digit dump', 'mixed precision'):
+                (before_floor if old_floor else replay).db.backup(case.db)
+                if rounded:
                     case.db.create_function('dump_float', 1, lambda v: None if v is None else float(format(v, '.6g')))
                     for table in tables:
                         floats = [f'`{col}` = dump_float(`{col}`)'
@@ -43516,6 +43526,18 @@ def test_shadowfang_keep_yard_door():
                         if label == 'mixed precision':
                             where += ' AND NOT (leg = 1 AND seq = 0)'
                         case.db.execute(f'UPDATE `{table}` SET ' + ', '.join(floats) + where, (plan,))
+                    if old_floor:
+                        before = state(case)
+                        case.apply_path(os.path.join(ROOT, 'sql', 'world', floor))
+                        record = case.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?', (floor,)).fetchone()
+                        if record is None or record[0] != 1 or state(case) != before:
+                            problems.append(f'{label}: expected 01 to skip and leave the route untouched')
+                elif label == 'seven old and one new':
+                    case.db.execute('UPDATE ai_dungeon_step SET x = -177.0, z = 79.76 '
+                                    'WHERE plan = ? AND leg = 4 AND seq = 17', (plan,))
+                elif label == 'owner edit on an old yard row':
+                    case.db.execute('UPDATE ai_dungeon_step SET x = x + 0.008 WHERE plan = ? AND leg = 4 AND seq = 17',
+                                    (plan,))
                 elif label == 'owner step edit':
                     case.db.execute('UPDATE ai_dungeon_step SET x = x + 0.008 WHERE plan = ? AND leg = 9 AND seq = 0',
                                     (plan,))
@@ -43524,13 +43546,19 @@ def test_shadowfang_keep_yard_door():
                                     'WHERE plan = ? AND leg = 0 AND seq = 2 AND idx = 0', (plan,))
 
                 before = state(case)
+                held = case.db.execute(f'SELECT {step_coordinates}').fetchone()[0]
+                if held != int(not skip or label == 'owner unit edit'):
+                    problems.append(f'{label}: SQL step coordinate guard returned {held}')
                 wrong = case.apply_path(path)
                 after = state(case)
                 if (skip and after != before) or (not skip and wrong):
                     problems.append(f'{label}: unexpected changes or guard results {wrong}')
                 if not skip:
+                    fixed = {(r['leg'], r['seq']): (r['x'], r['z']) for r in after[0] if (r['leg'], r['seq']) in yard}
+                    if fixed != {key: (R._f32(steps[key]['x']), R._f32(steps[key]['z'])) for key in yard}:
+                        problems.append(f'{label}: the eight yard rows differ from the played rows')
                     for table, rows, expected, original in zip(tables, after, played, (steps.values(), units)):
-                        if label == 'shipped':
+                        if not rounded:
                             matches = route_guard.checksum(table, scope, rows, exact_floats=True) == expected
                         else:
                             guard = route_guard.scope_sql('g', table, scope, original, exact_or_restored=True)
