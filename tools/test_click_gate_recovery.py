@@ -151,6 +151,8 @@ ActResult BeginObjectAct(Task&, Player* p, PlayerbotAI*, GameObject* d)
     d->model.openUntil = now + 3000;
     return {ActStart::Started};
 }
+bool BotInRunningRun(Player*) { return true; }
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool = false) { return nullptr; }
 namespace ai {
 struct ApproachPoint { float x, y, z; };
 Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player*) { return nullptr; }
