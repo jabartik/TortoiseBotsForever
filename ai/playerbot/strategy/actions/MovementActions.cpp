@@ -8415,7 +8415,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     // Dungeon navmeshes have islands: raised daises and ledges the mesh does
     // not link to the floor (Uldaman's Hall of the Keepers has 17, about 4 yd
     // up). A bot summoned or teleported onto one gets only a partial path to
-    // its target that ends about a yard from it; the core's chase and follow
+    // its target that can end about a yard from it; the core's chase and follow
     // stand still on such a path in sight of the target and the reach waited
     // out the whole fight (Uldaman VM run 2026-10-12, the party on the dais
     // above the Rockchewer). Owner decision 2026-10-12: in dungeons only, the
@@ -8475,8 +8475,13 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         partialEndDistance = std::sqrt(dx * dx + dy * dy);
     }
 
-    bool const stuck = UseLedgeStepDown(true, incomplete, partialEndDistance, beingHit);
-    if (!stuck)
+    bool const ledge = UseLedgeStepDown(true, incomplete, partialEndDistance, beingHit);
+    bool const followSideStep = incomplete && getName() == "follow" &&
+        map->IsNonRaidDungeon() && !bot->IsInCombat() &&
+        !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        target == ai::PlayerDungeonRealPlayer(ai, bot) &&
+        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed;
+    if (!ledge && !followSideStep)
     {
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
@@ -8544,12 +8549,20 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         return ai::HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), &legs);
     };
 
-    LedgeStepDownChoice const choice =
-        SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);
+    bool sideStep = false;
+    LedgeStepDownChoice const choice = SelectLedgeRecovery(ledge, followSideStep,
+        [&] { return SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes); },
+        [&]
+        {
+            sideStep = true;
+            if (!clearSpellReach)
+                ai::CollisionIdlePacksRead(ai, bot, packs);
+            return SelectMeshSideStep(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);
+        });
     if (!choice.valid)
     {
-        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NoFloor);
-        ai->TellDebug(GetMaster(), "Stuck on a ledge above " + std::string(target->GetName()) + " - no floor to step down to", "debug move");
+        ledgeStepDown.Probed(nowMs, ledge ? LedgeProbeResult::NoFloor : LedgeProbeResult::NotStuck);
+        ai->TellDebug(GetMaster(), "No safe step towards " + std::string(target->GetName()), "debug move");
         return false;
     }
     // dmn-r9c: a healer's support walk under the pull window's hold does not step down into an idle pack's aggro range; the raw
@@ -8562,8 +8575,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         if (ai::StandLeashRouteVetoed(ai, bot, leashSource, route, leashOrderedTarget))
         {
             ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
-            ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
-                " - the step down crosses an idle pack", "debug move");
+            ai->TellDebug(GetMaster(), "Holding position because the step would wake a sleeping group", "debug move");
             return false;
         }
     }
@@ -8594,11 +8606,13 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
     legs.push_back(G3D::Vector3(choice.point.x, choice.point.y, choice.point.z));
 
-    if (getName() == "follow" && ai::PlayerDungeonFollowRouteBlocked(ai, bot, legs,
-            WorldPosition(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z)))
+    if ((getName() == "follow" && ai::PlayerDungeonFollowRouteBlocked(ai, bot, legs,
+            WorldPosition(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z))) ||
+        ai::RunWalkDoorVetoed(ai, bot, legs, getName().c_str()))
+    {
+        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
-    if (ai::RunWalkDoorVetoed(ai, bot, legs, getName().c_str()))
-        return false;
+    }
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
@@ -8625,9 +8639,11 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
 
     WaitForReach(std::sqrt(ex * ex + ey * ey) + std::sqrt(lx * lx + ly * ly + lz * lz));
 
-    ai->TellDebug(GetMaster(), "Stepping down off a ledge towards " + std::string(target->GetName()), "debug move");
+    ai->TellDebug(GetMaster(), (sideStep ? "Stepping sideways towards " : "Stepping down off a ledge towards ") +
+        std::string(target->GetName()), "debug move");
     sPlayerbotAIConfig.logEvent(ai, "LedgeStepDown", target->GetName(),
-        "drop=" + std::to_string((int)(from.z - choice.point.z)) + "|map=" + std::to_string(bot->GetMapId()));
+        "drop=" + std::to_string((int)(from.z - choice.point.z)) + "|map=" + std::to_string(bot->GetMapId()) +
+        (sideStep ? "|side=1" : ""));
     return true;
 }
 
