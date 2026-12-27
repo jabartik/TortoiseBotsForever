@@ -47,7 +47,9 @@ Starting to move on your route restarts that count. If the route gives the bot n
 Shut doors stop the follower, as do idle hostile packs it can see from
 the part of the route where it would pass them.
 Fighting, a stay or attack order, or a stun interrupts the route. After the fight the bot rejoins at the nearest point it
-can reach. The breath watch can still bring it up for air. It can swim back down to you once its breath is full.
+can reach. After coming up for air, it waits until its breath is full, then swims down to within about 5 yards of where you
+are now if the water between you is clear.
+A follower near you underwater stays there until its breath runs low.
 The follower finishes escaping lava or other damaging liquid before it tries to follow your route.
 
 ## Pulling

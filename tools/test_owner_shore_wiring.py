@@ -233,7 +233,8 @@ class OwnerShoreWiring(unittest.TestCase):
 
     def test_idle_track_releases_follow_for_wet_and_dry_guides(self):
         update = body(AI, UPDATE)
-        self.assertRegex(update, r"ownerShore.ready = ownerShore.Ready\([^;]+;\s*ownerShore.UpdateStall\(now, position\);")
+        self.assertRegex(update, r"ownerShore.ready = ownerShore.Ready\([^;]+;\s*if \(wet && breath\)\s*"
+                                 r"ownerShore.ResetStall\(\);\s*else\s*ownerShore.UpdateStall\(now, position\);")
         policy = (BOT / "policy/move/OwnerShorePolicy.h").read_text()
         self.assertIn("ready && !spline && AlongGap(bot) > 8.0f", policy)
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
@@ -242,10 +243,11 @@ class OwnerShoreWiring(unittest.TestCase):
         self.assertRegex(replay, r"if \(init.Launch\(\) <= 0\)\s*\{[^}]+\}\s*shore.ResetStall\(\);")
         self.assertEqual(replay.count("shore.ResetStall();"), 1)
 
-    def test_a_short_wet_track_yields_to_follow_on_the_same_turn(self):
+    def test_a_short_wet_track_yields_to_ordinary_follow_when_the_depth_move_fails(self):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         ordinary = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertRegex(replay, r"if \(!endPoint\)\s*return false;")
+        self.assertLess(replay.index("FollowWaterDepth("), replay.index("if (!endPoint)"))
         self.assertRegex(ordinary, r"if \(ai->OwnerShoreReady\(\) && FollowOwnerShore\(followTarget\)\)\s*return true;")
         self.assertLess(ordinary.index("FollowOwnerShore("), ordinary.index("moved = Follow("))
 
