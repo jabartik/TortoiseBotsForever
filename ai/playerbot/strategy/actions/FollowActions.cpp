@@ -79,8 +79,7 @@ namespace
 
 bool FollowAction::Execute(Event&)
 {
-    bool const waterTrack = sPlayerbotAIConfig.followPlayerWaterTrack;
-    if (waterTrack && SurfacingForBreath(ai))
+    if (SurfacingForBreath(ai))
         return false;
 
     if (Player* const healer = ai->PartyRaiseCompanyHealer())
@@ -117,9 +116,6 @@ bool FollowAction::Execute(Event&)
             return WaterMovementResult(true, splineBefore, followTarget, true);
         return false;
     }
-    if (!waterTrack && SurfacingForBreath(ai))
-        return false;
-
     uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = ExecuteFollow(followTarget);
     if (moved && ai->OwnerShoreReady())
@@ -481,10 +477,10 @@ bool FollowAction::FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, 
     WorldPosition const start(bot), goal(followTarget);
     float const stop = std::max(5.0f, ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach());
     float const distance = start.distance(goal);
-    bool const near = distance <= stop + 0.05f;
-    if ((!near && !shore.ProbeDue(now)) || !InSwimmableWater(bot, true) || !InSwimmableWater(followTarget))
+    bool const isClose = distance <= stop + 0.05f;
+    if ((!isClose && !shore.ProbeDue(now)) || !InSwimmableWater(bot, true) || !InSwimmableWater(followTarget))
         return false;
-    if (near)
+    if (isClose)
     {
         if (!bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))
             return false;

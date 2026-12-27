@@ -792,8 +792,8 @@ class WaterFollowReplay(unittest.TestCase):
 
     def test_depth_follow_precedes_the_wet_track_and_ordinary_follow(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
-        self.assertIn("waterTrack && SurfacingForBreath(ai)", execute)
-        self.assertIn("!waterTrack && SurfacingForBreath(ai)", execute)
+        self.assertEqual(execute.count("SurfacingForBreath(ai)"), 1, "breath first, with the switch on and off")
+        self.assertLess(execute.index("SurfacingForBreath(ai)"), execute.index("PartyRaiseCompanyHealer()"))
         usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertLess(usual.index("ai->OwnerShoreReady() && FollowOwnerShore("), usual.index("moved = Follow("))
         shore = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
