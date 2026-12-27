@@ -55,8 +55,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- In dungeon fights against five or more attackers, healer bots pause spells that only deal damage. Wands, Holy Nova,
-  interrupts, dispels, buffs and player attack orders keep their usual rules.
+- Healer bots in a player's dungeon group pause mana-costing damage spells against five or more attackers. Heals, wands,
+  Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
 - Many dungeon routes are new or safer: better places to pull from, rests before hard fights and fewer extra packs.
 - The settings the successful test runs used are now the defaults. Automatic crowd control is off in five-player dungeon runs.

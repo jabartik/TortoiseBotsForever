@@ -223,6 +223,18 @@ bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target)
         !IsGroupedHealer(ai) || group->isRaidGroup() || ai->IsRealPlayer())
         return false;
 
+    bool hasRealPlayer = false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (ai->IsRealPlayer(member))
+        {
+            hasRealPlayer = true;
+            break;
+        }
+    }
+    if (!hasRealPlayer)
+        return false;
+
     unsigned enemies = 0;
     for (Player* member : LiveGroupMembers(group))
     {

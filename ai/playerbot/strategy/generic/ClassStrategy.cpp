@@ -36,7 +36,8 @@ bool HealerOffdpsSpell(std::string const& name)
         name == "mind blast" || name == "starshards" ||
         name == "moonfire" || name == "wrath" || name == "starfire" ||
         name == "lightning bolt" || name == "chain lightning" || name == "flame shock" ||
-        name == "hammer of wrath" || name == "holy shock" || name == "exorcism" || name == "consecration";
+        name == "hammer of wrath" || name == "holy shock" || name == "holy strike" ||
+        name == "exorcism" || name == "consecration";
 }
 
 bool SpellCostsMana(Player* bot, SpellInfo const* info)
@@ -74,10 +75,13 @@ float WandManaMultiplier::GetValue(Action* action)
     if (!cast || dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CastShootAction*>(action))
         return 1.0f;
     SpellInfo const* const info = sSpellMgr->GetSpellInfo(cast->GetSpellID(), DIFFICULTY_NONE);
-    if (HealerOffdpsSpell(cast->GetSpellName()) && SpellCostsMana(bot, info))
+    std::string const& name = cast->GetSpellName();
+    if (HealerOffdpsSpell(name) && SpellCostsMana(bot, info))
     {
         Unit* const target = action->GetTarget();
-        if (HealerHoldsDungeonDamage(ai, target == bot ? AI_VALUE(Unit*, "current target") : target))
+        bool const centeredOnCaster = target == bot && name == "consecration";
+        if ((centeredOnCaster || !target || !sServerFacade.IsFriendlyTo(bot, target)) &&
+            HealerHoldsDungeonDamage(ai, centeredOnCaster ? AI_VALUE(Unit*, "current target") : target))
             return 0.0f;
     }
     if (!wandCaster || !HasWandEquipped(bot) || !ManaDamageSpell(bot, info))

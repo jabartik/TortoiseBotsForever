@@ -15,6 +15,8 @@ FAKES = r"""
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <list>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -44,7 +46,7 @@ struct Unit
     Map* map = nullptr;
     Unit* victim = nullptr;
     std::vector<Unit*> attackers;
-    bool alive = true;
+    bool alive = true, friendly = false;
     Map* FindMap() const { return map; }
     bool IsInWorld() const { return true; }
     bool IsAlive() const { return alive; }
@@ -68,6 +70,7 @@ struct Player : Unit
     uint8 classId = 5;
     bool battleground = false;
     bool wand = false;
+    bool realPlayer = false;
     Group* GetGroup() const { return group; }
     Unit* GetPet() const { return pet; }
     uint8 GetClass() const { return classId; }
@@ -85,6 +88,7 @@ struct PlayerbotAI
     Player* GetBot() const { return bot; }
     bool ContainsStrategy(int) const { return healer; }
     bool IsRealPlayer() const { return realPlayer; }
+    bool IsRealPlayer(Player* member) const { return member->realPlayer; }
     bool HasPullWindow() const { return false; }
     bool RunHealOnly() const { return false; }
 
@@ -118,7 +122,7 @@ unsigned WandAverageDamage(Player*) { return 10; }
 
 struct
 {
-    bool IsFriendlyTo(Player*, Unit*) const { return false; }
+    bool IsFriendlyTo(Player* bot, Unit* target) const { return target == bot || target->friendly; }
 } sServerFacade;
 struct
 {
@@ -163,10 +167,22 @@ struct CastSpellAction : Action
 };
 struct CastHealingSpellAction : CastSpellAction { using CastSpellAction::CastSpellAction; };
 struct CastShootAction : CastSpellAction { using CastSpellAction::CastSpellAction; };
-struct WandManaMultiplier
+struct Multiplier
 {
     PlayerbotAI* ai;
-    float GetValue(Action*);
+    explicit Multiplier(PlayerbotAI* ai) : ai(ai) {}
+    virtual ~Multiplier() = default;
+    virtual float GetValue(Action*) = 0;
+};
+struct WandManaMultiplier : Multiplier
+{
+    using Multiplier::Multiplier;
+    float GetValue(Action*) override;
+};
+struct ClassStrategy
+{
+    PlayerbotAI* ai;
+    void InitCombatMultipliers(std::list<Multiplier*>&);
 };
 struct HealerShouldAttackTrigger
 {
@@ -191,12 +207,14 @@ CASES = r"""
 int main()
 {
     Map map;
-    Player bot, tank;
+    Player bot, tank, player;
     Unit pet, guardian;
     Group group{{&bot, &tank}};
     bot.group = &group;
     bot.map = tank.map = pet.map = guardian.map = &map;
     tank.pet = &pet;
+    tank.friendly = true;
+    player.realPlayer = true;
     bot.wand = true;
     Unit enemies[6];
     for (int i = 0; i < 4; ++i)
@@ -210,10 +228,20 @@ int main()
     guardian.attackers.push_back(&enemies[5]);
 
     PlayerbotAI ai{&bot, &enemies[0], nullptr, &enemies[1]};
-    WandManaMultiplier mana{&ai};
+    std::list<Multiplier*> multipliers;
+    ClassStrategy{&ai}.InitCombatMultipliers(multipliers);
+    assert(multipliers.size() == 1);
+    std::unique_ptr<Multiplier> multiplier(multipliers.front());
+    Multiplier& mana = *multiplier;
     PriestHolyNovaTrigger novaTrigger(&ai);
     HealerShouldAttackTrigger wandTrigger{&ai, &bot, false};
     CastSpellAction smite("smite", ai.current), nova("holy nova", ai.novaTarget);
+    pet.attackers.push_back(&enemies[4]);
+    assert(!HealerHoldsDungeonDamage(&ai, ai.current));
+    assert(mana.GetValue(&smite) == 1.0f);
+
+    group.members.push_back(&player);
+    pet.attackers.clear();
     assert(!HealerHoldsDungeonDamage(&ai, ai.current));
     assert(mana.GetValue(&smite) == 1.0f);
 
@@ -221,35 +249,50 @@ int main()
     assert(HealerHoldsDungeonDamage(&ai, ai.current));
     for (auto name : {"shadow word: pain", "holy fire", "smite", "mind blast", "starshards", "moonfire", "wrath",
             "starfire", "lightning bolt", "chain lightning", "flame shock", "hammer of wrath", "holy shock",
-            "exorcism", "consecration"})
+            "holy strike", "exorcism", "consecration"})
     {
         CastSpellAction paid(name, ai.current);
         CastSpellAction free(name, ai.current, 2);
         assert(mana.GetValue(&paid) == 0.0f);
         assert(mana.GetValue(&free) == 1.0f);
     }
-    for (auto name : {"earth shock", "holy nova", "dispel magic", "power infusion", "judgement"})
+    for (auto name : {"earth shock", "holy nova", "dispel magic", "power infusion"})
     {
         CastSpellAction action(name, ai.novaTarget);
         assert(mana.GetValue(&action) == 1.0f);
     }
     Action bossInterrupt;
-    CastHealingSpellAction friendlyShock("holy shock", &tank);
+    CastHealingSpellAction healingShock("holy shock", &tank);
     CastShootAction shoot("shoot", ai.current);
     assert(mana.GetValue(&bossInterrupt) == 1.0f);
-    assert(mana.GetValue(&friendlyShock) == 1.0f);
+    assert(mana.GetValue(&healingShock) == 1.0f);
     assert(mana.GetValue(&shoot) == 1.0f && wandTrigger.IsActive());
     assert(novaTrigger.IsActive() && mana.GetValue(&nova) == 1.0f);
     ai.health = 89;
     assert(!novaTrigger.IsActive());
     ai.health = 100;
 
+    bot.classId = 2;
+    bot.wand = false;
+    CastSpellAction friendlyShock("holy shock", &tank), selfShock("holy shock", &bot);
+    CastSpellAction enemyShock("holy shock", ai.current), judgement("judgement", ai.current);
+    CastSpellAction consecration("consecration", &bot);
+    assert(mana.GetValue(&friendlyShock) == 1.0f);
+    assert(mana.GetValue(&selfShock) == 1.0f);
+    assert(mana.GetValue(&enemyShock) == 0.0f);
+    assert(mana.GetValue(&judgement) == 1.0f);
+    assert(mana.GetValue(&consecration) == 0.0f);
+    ai.ordered = ai.current;
+    assert(mana.GetValue(&consecration) == 1.0f);
+    ai.ordered = nullptr;
+    bot.classId = 5;
+    bot.wand = true;
+
     ai.ordered = ai.current;
     assert(mana.GetValue(&smite) == 1.0f);
     assert(novaTrigger.IsActive() && mana.GetValue(&nova) == 1.0f);
-    CastSpellAction otherSmite("smite", ai.novaTarget), consecration("consecration", &bot);
+    CastSpellAction otherSmite("smite", ai.novaTarget);
     assert(mana.GetValue(&otherSmite) == 0.0f);
-    assert(mana.GetValue(&consecration) == 1.0f);
     ai.ordered = nullptr;
 
     bot.classId = 7;
@@ -286,6 +329,7 @@ class HealerDungeonDamageRuntimeTest(unittest.TestCase):
             (CLASS_STRATEGY, "bool SpellCostsMana("),
             (CLASS_STRATEGY, "bool ManaDamageSpell("),
             (CLASS_STRATEGY, "float WandManaMultiplier::GetValue("),
+            (CLASS_STRATEGY, "void ClassStrategy::InitCombatMultipliers("),
         )
         source = FAKES + "\n".join(body(text, signature) + "\n}\n" for text, signature in definitions) + CASES
         with tempfile.TemporaryDirectory(prefix="healer-dungeon-damage-") as directory:
