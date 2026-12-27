@@ -41,9 +41,10 @@ With `AiPlayerbot.FollowPlayerWaterTrack = 1` (off by default), followers in dun
 120 yards in and out of water. While you swim, a follower that would swim after you or falls more than about 8 yards
 behind uses your route in place of ordinary follow and formation. It aims about 5 yards behind you at the depth you swam.
 Once you have been dry for a second, a swimming follower follows your recorded route ashore. If it cannot reach the route,
-it tries surfacing up to three times while you are ashore. After five seconds with no reachable point, even while you swim,
-it returns to ordinary follow for ten seconds and then tries your route again. Shut doors stop the follower, as do idle
-hostile packs it can see from the part of the route where it would pass them.
+it tries surfacing up to three times while you are ashore. If it spends five seconds with your route ready, no route movement
+underway and more than 8 yards to go along it, it returns to ordinary follow for ten seconds before trying your route again.
+Starting to move on your route restarts that count. Shut doors stop the follower, as do idle hostile packs it can see from
+the part of the route where it would pass them.
 Fighting, a stay or attack order, or a stun interrupts the route. After the fight the bot rejoins at the nearest point it
 can reach. The breath watch can still bring it up for air, and if you stop underwater it waits there for you to move.
 The follower finishes escaping lava or other damaging liquid before it tries to follow your route.

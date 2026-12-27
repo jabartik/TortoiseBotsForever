@@ -393,8 +393,6 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     bool const surface = join == track.size();
     if (surface)
     {
-        if (!shore.WaitForJoin(now))
-            return false;
         if (wet || !shore.TrySurface())
             return true;
         float level = 0.0f, floor = 0.0f;
@@ -407,7 +405,7 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     }
     else
     {
-        shore.ResetJoinAttempts();
+        shore.surfaces = 0;
         if (wet && (shore.WaitingForSwimmer() || endPoint == track.size() || (join > endPoint && !shore.nearest)))
             return true;
         for (std::size_t i = join; i <= std::max(join, endPoint); ++i)
@@ -432,7 +430,7 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     {
         if (!shore.resume)
             shore.nearest = false;
-        return wet || shore.resume;
+        return wet || shore.resume || shore.stallTick;
     }
     if (ai::PathCrossesExit(bot, points))
     {
@@ -453,8 +451,9 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     {
         if (enteredSwim)
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
-        return wet || shore.resume;
+        return wet || shore.resume || shore.stallTick;
     }
+    shore.ResetStall();
     shore.spline = bot->movespline->GetId();
     shore.swimming = wet;
     if (!surface)

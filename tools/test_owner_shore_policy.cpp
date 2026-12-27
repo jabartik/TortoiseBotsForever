@@ -152,30 +152,63 @@ static void TurnsAndBreath()
     CHECK(shore.ProbeDue(7000));
 }
 
-static void UnreachableTrackReturnsToFollow()
+static void IdleTrackReturnsToFollow()
 {
+    FollowTrailPoint const trailing{0, 0, -5}, inRange{6, 0, -5};
     for (bool const wet : {false, true})
     {
         OwnerShoreTrail shore;
-        shore.Record({0, 0, -5}, true, 0);
-        shore.Record({6, 0, wet ? -5.0f : 0.0f}, wet, 100);
-        shore.ready = shore.Ready(true, 1100, {});
-        CHECK(shore.ready && shore.WaitForJoin(1100));
+        shore.Record(trailing, true, 0);
+        shore.Record(inRange, true, 100);
+        shore.Record({14, 0, -5}, wet, 200);
+        if (wet)
+        {
+            auto const track = shore.ReplayPoints();
+            auto const join = OwnerShoreJoin(track, trailing, true, [](FollowTrailPoint p) { return p.x == 14; });
+            CHECK(join < track.size() && join > OwnerShoreWetGoal(track));
+        }
+        shore.ready = shore.Ready(true, 1200, trailing);
+        CHECK(shore.ready);
+        shore.UpdateStall(1200, trailing);
         if (!wet)
         {
             for (int i = 0; i < 3; ++i)
                 CHECK(shore.TrySurface());
             CHECK(!shore.TrySurface());
         }
-        CHECK(shore.WaitForJoin(6099) && shore.Ready(true, 6099, {}));
-        CHECK(!shore.WaitForJoin(6100) && !shore.ready);
-        shore.Cancel();
-        CHECK(!shore.Ready(true, 16099, {}));
-        CHECK(shore.Ready(true, 16100, {}));
-        CHECK(shore.WaitForJoin(16100));
-        shore.ResetJoinAttempts();
-        CHECK(shore.WaitForJoin(21100));
-        CHECK(shore.TrySurface());
+        shore.UpdateStall(6199, trailing);
+        CHECK(shore.ready);
+        shore.UpdateStall(6200, trailing);
+        CHECK(!shore.ready && !shore.Ready(true, 16199, trailing));
+        shore.ready = shore.Ready(true, 16200, trailing);
+        CHECK(shore.ready && shore.TrySurface());
+
+        shore.UpdateStall(16200, trailing);
+        shore.UpdateStall(18200, inRange);
+        shore.UpdateStall(28200, inRange);
+        CHECK(shore.ready && !shore.stallTick);
+        shore.UpdateStall(28200, trailing);
+        shore.UpdateStall(31199, trailing);
+        CHECK(shore.ready);
+        shore.UpdateStall(31200, trailing);
+        CHECK(!shore.ready);
+
+        shore.ready = shore.Ready(true, 41200, trailing);
+        CHECK(shore.ready);
+        shore.UpdateStall(41200, trailing);
+        shore.UpdateStall(46199, trailing);
+        CHECK(shore.ready);
+        shore.ResetStall();
+        shore.spline = 12;
+        shore.UpdateStall(46200, trailing);
+        shore.UpdateStall(51200, trailing);
+        CHECK(shore.ready && !shore.stallTick);
+        shore.spline.reset();
+        shore.UpdateStall(51200, trailing);
+        shore.UpdateStall(56199, trailing);
+        CHECK(shore.ready);
+        shore.UpdateStall(56200, trailing);
+        CHECK(!shore.ready);
     }
 }
 
@@ -253,6 +286,6 @@ int main()
     ReplayRecordedStarts();
     ReplayTryThreeFromStart();
     TurnsAndBreath();
-    UnreachableTrackReturnsToFollow();
+    IdleTrackReturnsToFollow();
     StopsAndScope();
 }

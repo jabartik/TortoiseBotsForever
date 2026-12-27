@@ -1653,9 +1653,10 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
     if (escaping)
     {
         ownerShore.resume |= ownerShore.spline && ownerShore.Distance(ownerShore.goal, position) > 1.0f;
-        ownerShore.ResetJoinAttempts();
+        ownerShore.surfaces = 0;
         ownerShore.spline.reset();
         ownerShore.ready = false;
+        ownerShore.UpdateStall(now, position);
         return;
     }
     bool const botWet = bot->IsInWater() || bot->IsUnderWater() || ai::InSwimmableWater(bot, wet);
@@ -1667,7 +1668,10 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
     bool const wasReady = ownerShore.ready;
     ownerShore.Interrupt(following, fighting, blocked, live, stop);
     if (!following || fighting || blocked)
+    {
+        ownerShore.UpdateStall(now, position);
         return;
+    }
 
     bool const breath = ai::SurfacingForBreath(this);
     if (wet && breath)
@@ -1682,6 +1686,7 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         ownerShore.spline.reset();
     }
     ownerShore.ready = ownerShore.Ready(botWet, now, position);
+    ownerShore.UpdateStall(now, position);
     if (wet && ownerShore.ready && !wasReady && !breath && !ai::FollowShutDoorRoundHasPriority(this, bot))
     {
         auto const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();

@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
-- Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They briefly resume ordinary follow when they cannot reach your route, stop for packs they can see along it, and finish escaping damaging liquid first. The water-track setting is off by default.
+- Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They briefly resume ordinary follow after five seconds waiting more than 8 yards behind on your route, stop for packs with a clear line of sight along it, and finish escaping damaging liquid first. The water-track setting is off by default.
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
 - Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.
