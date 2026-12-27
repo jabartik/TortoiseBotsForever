@@ -94,7 +94,11 @@ class PlayerbotAI;
 
 constexpr uint32 kResurrectionSpellId = 2006;
 enum { CMSG_CAST_SPELL, TARGET_FLAG_CORPSE_ALLY };
-struct WorldPacket { int opcode; };
+struct WorldPacket
+{
+    int opcode;
+    WorldPacket(int code = 0) : opcode(code) { }
+};
 namespace WorldPackets::Spells
 {
     struct CastSpell
