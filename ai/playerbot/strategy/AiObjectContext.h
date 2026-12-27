@@ -109,6 +109,7 @@ namespace ai
     public:
         virtual void Update();
         virtual void Reset();
+        void ResetTriggers() { triggerContexts.Reset(); }
         virtual void AddShared(NamedObjectContext<UntypedValue>* sharedValues)
         {
             valueContexts.Add(sharedValues);

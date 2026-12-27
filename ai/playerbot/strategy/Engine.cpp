@@ -1309,21 +1309,24 @@ void Engine::ProcessTriggers(bool minimal)
     auto* const turnCost = aiObjectContext->TurnCost();
     bool const sampleTriggers = turnCost && turnCost->sampleTriggers;
     triggerCheckCount = 0;
-    std::list<TriggerNode*>::iterator i = triggers.begin();
-    // Reset on the way out, a throw included: an order a trigger holds is taken once. After a throw only up to the
-    // trigger that failed: one not looked at yet keeps its order for the next tick.
-    TortoiseBots::orderguard::AtExit const resetTriggers([this, &i]
+    bool checkedAll = false;
+    TortoiseBots::orderguard::AtExit const resetTriggers([this, &checkedAll]
     {
-        std::list<TriggerNode*>::iterator const end = i == triggers.end() ? i : std::next(i);
-        for (std::list<TriggerNode*>::iterator used = triggers.begin(); used != end; used++)
+        // An external order can reach a trigger before this engine resolves its node.
+        if (!checkedAll)
         {
-            Trigger* trigger = (*used)->getTrigger();
-            if (trigger) trigger->Reset();
+            aiObjectContext->ResetTriggers();
+            return;
+        }
+        for (TriggerNode* node : triggers)
+        {
+            Trigger* trigger = node ? node->getTrigger() : nullptr;
+            if (trigger)
+                trigger->Reset();
         }
     });
-    for (; i != triggers.end(); i++)
+    for (TriggerNode* node : triggers)
     {
-        TriggerNode* node = *i;
         if (!node)
             continue;
 
@@ -1389,6 +1392,7 @@ void Engine::ProcessTriggers(bool minimal)
                 trigger->IsExternalEvent() ? "command" : "trigger", trigger);
             LogAction("T:%s src=%s", trigger->getName().c_str(), event.getSource().c_str());
         }
+    checkedAll = true;
     }
 }
 

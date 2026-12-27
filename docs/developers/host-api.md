@@ -105,6 +105,8 @@ Rules the manager enforces:
 - **Seller during shutdown.** The seller pauses its updates and keeps its one-time error log available for creation failures.
 - **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
+- **Saved bot settings.** Logout writes values only after a successful read of that bot's default settings in the session.
+- **Pool bot settings.** An unassigned pool bot keeps its stored values until it loads them after a player takes it.
 - **Startup travel graph.** `GenTileScope` holds each `TerrainInfo` through startup travel graph loading.
   It tracks newly opened navigation tiles from construction and releases them before dropping its terrain references.
 - **Ship boarding.** A finished movement spline lets the ride start its approach even when a movement flag is still set.

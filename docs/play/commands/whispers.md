@@ -54,7 +54,7 @@ A whisper or party line can carry several commands separated by the configured s
 /w Tanky follow\\co +focus
 ```
 
-The bot splits the line and runs the words in order. The separator is `AiPlayerbot.CommandSeparator`; with it empty, nothing is split.
+The separator is `AiPlayerbot.CommandSeparator`. An empty separator makes the bot handle the whole line as one command.
 
 ## Chat filters: choosing which bots obey a line
 

@@ -92,10 +92,11 @@ bool ReactionEngine::FindReaction(bool isStunned)
             {
                 const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
                 float reactionRelevance = reactionItem->getRelevance();
-                const Event& reactionEvent = reactionItem->getEvent();
+                const Event reactionEvent = reactionItem->getEvent();
 
                 // Extract the reaction from the queue (removed)
                 ActionNode* reactionNode = queue.Pop(reactionItem);
+                TortoiseBots::orderguard::AtExit const freeNode([&reactionNode] { delete reactionNode; });
                 if (reactionNode)
                 {
                     Action* reaction = InitializeAction(reactionNode);
@@ -104,7 +105,6 @@ bool ReactionEngine::FindReaction(bool isStunned)
                         // Stood down after a failed execution: let its alternatives take this
                         // tick, as when isPossible says no.
                         MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03, false, reactionEvent, "alt");
-                        delete reactionNode;
                         continue;
                     }
                     if (reaction)
@@ -136,6 +136,7 @@ bool ReactionEngine::FindReaction(bool isStunned)
                                 {
                                     // Add this reaction to the queue again to be processed after the prerequisite
                                     PushAgain(reactionNode, reactionRelevance + 0.01, reactionEvent);
+                                    reactionNode = nullptr;
                                     continue;
                                 }
                             }
@@ -146,7 +147,6 @@ bool ReactionEngine::FindReaction(bool isStunned)
                                 // Reaction found
                                 incomingReaction.SetAction(reaction);
                                 incomingReaction.SetEvent(reactionEvent);
-                                delete reactionNode;
                                 break;
                             }
                             else
@@ -157,9 +157,6 @@ bool ReactionEngine::FindReaction(bool isStunned)
                             }
                         }
                     }
-
-                    // Delete the reaction node
-                    delete reactionNode;
                 }
             }
         }

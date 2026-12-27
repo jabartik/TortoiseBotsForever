@@ -420,10 +420,15 @@ void Dispose(Brain* brain)
     }
     // PlayerbotAIAdapter::Shutdown (:149-158): RemoveAI first (hooks resolve the AI through the registry, so none can
     // reach it afterwards), then the action log, then the AI itself.
-    // Piece c-store: the saved values go to characters.ai_playerbot_db_store before the AI is gone (by guidLow: the
-    // Player may be mid-logout, so no Player is touched). A brain that never entered the world saved nothing anyway.
+    // The Player may be mid-logout, so use the stored guid.
     if (brain->ai && brain->guidLow)
-        ai::slice::aistore::SaveValues(brain->ai, brain->guidLow, std::string());
+    {
+        if (brain->ai->GetDefaultValuesReadGuid() == brain->guidLow)
+            ai::slice::aistore::SaveValues(brain->ai, brain->guidLow, std::string());
+        else
+            sLog.outString("TortoiseBots: skipped saving unread default settings for character %u at logout",
+                brain->guidLow);
+    }
     if (brain->bot)
         PlayerbotAIStorage::Instance().RemoveAI(brain->bot);
     if (brain->guidLow)

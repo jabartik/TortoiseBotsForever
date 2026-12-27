@@ -4222,7 +4222,8 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // run-leader or commander included), recorded for the trace.
     TortoiseBots::WhyTraceService::Instance().NoteOrder(this, &fromPlayer, filtered);
 
-    if (filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
+    if (!sPlayerbotAIConfig.commandSeparator.empty() &&
+        filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
     {
         std::vector<std::string> commands;
         split(commands, filtered, sPlayerbotAIConfig.commandSeparator.c_str());

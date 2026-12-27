@@ -1041,6 +1041,8 @@ public:
     AddonBagState& GetAddonBagState() { return addonBagState; }
     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
     void SetAiObjectContext(AiObjectContext* aiObjectContext) { this->aiObjectContext = aiObjectContext; }
+    uint32 GetDefaultValuesReadGuid() const { return defaultValuesReadGuid; }
+    void SetDefaultValuesReadGuid(uint32 guid) { defaultValuesReadGuid = guid; }
     ChatHelper* GetChatHelper() { return &chatHelper; }
     bool IsOpposing(Player* player);
     static bool IsOpposing(uint8 race1, uint8 race2);
@@ -1546,6 +1548,7 @@ protected:
     AddonBagState addonBagState;
 	uint32 accountId;
     AiObjectContext* aiObjectContext;
+    uint32 defaultValuesReadGuid = 0;
     Engine* currentEngine;
     ReactionEngine* reactionEngine;
     Engine* engines[(uint8)BotState::BOT_STATE_ALL];
