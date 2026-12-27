@@ -272,8 +272,9 @@ Hire restock uses the guarded equip path for bagged thrown weapons. It logs each
 A failed swap after a successful equip check logs once per hire in the same cache.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
-Bot creation can proceed while the guild order store retries. The store checks newly created bots for old orders and
-debts before guild work resumes. Auction, vendor, repair and trainer charges use the same guild order spending check.
+Bot creation clears guild orders, refunds and relists for the new character number in the character save transaction.
+An unanswered cleanup read refuses bot creation. The player creation hook runs the same cleanup and logs if it cannot proceed.
+Auction, vendor, repair and trainer charges use the same guild order spending check.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.

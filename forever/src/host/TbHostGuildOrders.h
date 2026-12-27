@@ -26,6 +26,7 @@ bool IsOrderStoreAvailable();
 bool MayBotSpend();
 void TrackNewBotCharacter(uint32_t botGuidLow);
 void ConfirmNewBotCharacter(uint32_t botGuidLow, bool created);
+void ForgetCreatedCharacterRelists(uint32_t guidLow);
 // An unread snapshot also returns empty. An action that depends on absence must check the store first.
 std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint32_t botGuidLow);
 // Records a farm zone the death rule moved the leg out of (memory only).

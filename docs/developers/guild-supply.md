@@ -82,9 +82,8 @@ A craft order's reagent leg records the first reagent it found no source for (`H
 - Guild work, bot purchases, paid repairs, training and refunds wait until both the orders and refund ledger can be read.
 - A confirmed missing order table disables guild orders for the run. Bots can still be created, log in and spend gold.
 - A guild bank visit reports no guild order work when the order table is missing.
-- Bot creation continues during a read retry. The creation deletes old order rows of the new bot's number in its own
-  transaction, except rows that still hold guild gold. The store checks new bot numbers for old orders and debts before
-  guild work resumes.
+- A new bot starts without an earlier character's orders, refund debts or relist rows. The creation transaction clears them.
+- Bot creation requires an answer to each cleanup read and logs any held copper and items before the transaction.
 - Startup checks the character table and checks the character cache for conflicting entries before removing rows.
   Restorable characters keep their orders and debts. The log records uncertain character checks and older orders
   that still hold gold.
