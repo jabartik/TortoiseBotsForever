@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <ctime>
 #include <map>
 #include <mutex>
@@ -530,8 +531,8 @@ std::optional<uint32_t> ReadWantedBotRank(uint32_t guildId, uint32_t rankCount)
 }
 
 bool BankAccessReadDue(uint32_t guildId);
-bool DeferBankAccess(uint32_t guildId);
-std::optional<std::vector<BankTabState>> ReadVerifiedBankTabs(uint32_t guildId, uint32_t rankId);
+bool DeferBankAccess(uint32_t guildId, bool tabRowPending = false);
+std::optional<std::vector<BankTabState>> ReadVerifiedBankTabs(Guild const& guild, uint32_t rankId);
 
 bool RanksMatchCore(Guild const& guild, std::vector<RankRow> const& ranks)
 {
@@ -641,9 +642,8 @@ bool SetBotRank(uint32_t guildId, uint32_t wanted, std::string* outCode, std::st
         return false;
     }
     uint32_t const rankId = RankIdsByOrder(ranks)[wanted];
-    if (!ReadVerifiedBankTabs(guildId, rankId))
+    if (!ReadVerifiedBankTabs(*guild, rankId))
     {
-        DeferBankAccess(guildId);
         Refuse(outCode, outDetail, "store-unavailable", "The current guild bank rights could not be verified.");
         return false;
     }
@@ -692,7 +692,8 @@ std::unordered_map<uint32_t, std::unordered_set<ObjectGuid>>& PendingJoinRanks()
 bool ApplyJoinedBotRank(Guild& guild, ObjectGuid const& guid)
 {
     uint32_t const guildId = static_cast<uint32_t>(guild.GetId());
-    if (!std::as_const(guild).GetMember(guid) || !IsOrderBot(guid.GetCounter()))
+    Guild::Member const* member = std::as_const(guild).GetMember(guid);
+    if (!member || !BotRankMayMoveMember(static_cast<uint8_t>(member->GetRankId())) || !IsOrderBot(guid.GetCounter()))
         return true;
     if (!BankAccessReadDue(guildId))
         return false;
@@ -707,8 +708,8 @@ bool ApplyJoinedBotRank(Guild& guild, ObjectGuid const& guid)
     uint32_t rankId = 0;
     if (!RankIdOfOrder(*ranks, *wanted, rankId))
         return true;
-    if (!ReadVerifiedBankTabs(guildId, rankId))
-        return DeferBankAccess(guildId);
+    if (!ReadVerifiedBankTabs(guild, rankId))
+        return false;
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     guild.ChangeMemberRank(trans, guid, GuildRankId(static_cast<uint8_t>(rankId)));
     CharacterDatabase.CommitTransaction(trans);
@@ -910,13 +911,6 @@ std::unordered_set<uint32_t> TakePendingBankAccess()
     return pending;
 }
 
-// The core's buy event precedes its asynchronous commit.
-std::unordered_map<uint32_t, uint8_t>& LastCoreBankTab()
-{
-    static std::unordered_map<uint32_t, uint8_t> bought;
-    return bought;
-}
-
 std::unordered_map<uint32_t, TbCharStore::ReadRetry>& BankAccessRetries()
 {
     static std::unordered_map<uint32_t, TbCharStore::ReadRetry> pending;
@@ -930,25 +924,29 @@ bool BankAccessReadDue(uint32_t guildId)
     return it == retries.end() || it->second.Due();
 }
 
-std::optional<std::vector<BankTabState>> ReadVerifiedBankTabs(uint32_t guildId, uint32_t rankId)
+std::optional<std::vector<BankTabState>> ReadVerifiedBankTabs(Guild const& guild, uint32_t rankId)
 {
+    uint32_t const guildId = static_cast<uint32_t>(guild.GetId());
     auto read = ReadBankTabs(guildId, rankId);
     if (!read)
+    {
+        DeferBankAccess(guildId);
         return std::nullopt;
-    auto const bought = LastCoreBankTab().find(guildId);
-    if (bought != LastCoreBankTab().end() &&
-        std::none_of(read->begin(), read->end(),
-            [tabId = bought->second](BankTabState const& tab) { return tab.tabId == tabId; }))
+    }
+    if (!BankTabsMatchCore(*read, guild.GetPurchasedTabsSize()))
+    {
+        DeferBankAccess(guildId, true);
         return std::nullopt;
+    }
     return read;
 }
 
-bool DeferBankAccess(uint32_t guildId)
+bool DeferBankAccess(uint32_t guildId, bool tabRowPending)
 {
     ForgetBankTabs(guildId);
     auto& retry = BankAccessRetries()[guildId];
     if (retry.Due())
-        retry.Finish(false, "guild bank access");
+        retry.Finish(false, "guild bank access", std::chrono::seconds(tabRowPending && !retry.Waiting() ? 2 : 30));
     return false;
 }
 
@@ -991,22 +989,15 @@ public:
             return;
         ForgetBotRankManagement(static_cast<uint32_t>(guild->GetId()));
         uint32_t const guildId = static_cast<uint32_t>(guild->GetId());
-        LastCoreBankTab().erase(guildId);
         BankAccessRetries().erase(guildId);
         PendingJoinRanks().erase(guildId);
     }
 
-    void OnBankEvent(Guild* guild, uint8 eventType, uint8 tabId, ObjectGuid::LowType,
+    void OnBankEvent(Guild* guild, uint8 eventType, uint8 /*tabId*/, ObjectGuid::LowType,
         uint64 /*itemOrMoney*/, uint16 /*itemStackCount*/, uint8 /*destTabId*/) override
     {
         if (guild && eventType == GUILD_BANK_LOG_BUY_TAB)
-        {
-            // The core logs the purchase after the guild already lists the tab
-            // and before the characters row commits.
-            uint32_t const guildId = static_cast<uint32_t>(guild->GetId());
-            LastCoreBankTab()[guildId] = tabId < GUILD_BANK_MAX_TABS ? tabId : uint8_t(0);
-            QueueBankAccess(guildId);
-        }
+            QueueBankAccess(static_cast<uint32_t>(guild->GetId()));
     }
 };
 } // namespace
@@ -1103,7 +1094,7 @@ bool EnsureGuildBankAccessIn(Guild& guild, std::unordered_set<uint32_t> const& p
     bool const realMember = GuildHasRealPlayerMemberIn(guild, pool);
     bool const applies = BotRankAppliesInGuild(realMember, *botRank);
     if (BankAccessRetries().count(guildId))
-        SetManagementBlocked(guildId, BotRankAppliesInGuild(GuildHasRealPlayerMember(guild), *botRank));
+        SetManagementBlocked(guildId, applies);
     bool const botLed = PoolHas(pool, guild.GetLeaderGUID());
     uint32_t rankId = 0;
     if ((!botLed && !applies) || !RankIdOfOrder(*ranks, *botRank, rankId))
@@ -1113,9 +1104,9 @@ bool EnsureGuildBankAccessIn(Guild& guild, std::unordered_set<uint32_t> const& p
     }
 
     ForgetBankTabs(guildId);
-    auto read = ReadVerifiedBankTabs(guildId, rankId);
+    auto read = ReadVerifiedBankTabs(guild, rankId);
     if (!read)
-        return DeferBankAccess(guildId);
+        return false;
     auto& tabs = *read;
 
     BankAccessReadComplete(guildId);
@@ -1145,10 +1136,7 @@ bool EnsureGuildBankAccessIn(Guild& guild, std::unordered_set<uint32_t> const& p
                 guildId, master->GetName(), need);
         }
         guild.HandleBuyBankTab(master->GetSession(), 0);
-        // The core raises the buy-tab event synchronously from inside
-        // HandleBuyBankTab, so an absent mark means the purchase did not run;
-        // the characters row is still uncommitted here and proves nothing.
-        if (!LastCoreBankTab().count(guildId))
+        if (!guild.GetPurchasedTabsSize())
         {
             TC_LOG_WARN("tortoisebots", "[W9] bank-tab-1 guild={} not bought (bank={} master={})",
                 guildId, guild.GetBankMoney(), master->GetName());
@@ -1156,7 +1144,7 @@ bool EnsureGuildBankAccessIn(Guild& guild, std::unordered_set<uint32_t> const& p
         }
         TC_LOG_INFO("tortoisebots", "[W9] bank-tab-1 guild={} master={} bought=1",
             guildId, master->GetName());
-        // The buy event queues a fresh read after the core has committed the tab.
+        // The buy event queues a fresh read, which may run before the commit.
         return false;
     }
     // The guild master already has full rights on every tab (the core forces
@@ -1220,6 +1208,7 @@ void FlushPendingGuildBankAccess()
     std::time_t const now = std::time(nullptr);
     if (now >= nextRetryScan)
     {
+        constexpr std::size_t maxGuildsPerRetryScan = 8;
         nextRetryScan = now + 1;
         {
             State& s = Store();
@@ -1228,10 +1217,10 @@ void FlushPendingGuildBankAccess()
                 EnsureStoredRanksLocked(s);
         }
         for (auto const& [guildId, retry] : BankAccessRetries())
-            if (retry.Due())
+            if (retry.Due() && pending.size() < maxGuildsPerRetryScan)
                 pending.insert(guildId);
         for (auto const& entry : PendingJoinRanks())
-            if (BankAccessReadDue(entry.first))
+            if (BankAccessReadDue(entry.first) && pending.size() < maxGuildsPerRetryScan)
                 pending.insert(entry.first);
     }
     if (pending.empty())

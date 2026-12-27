@@ -232,7 +232,8 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
 
 Guild orders and guild bank access wait for verified database reads before changing held value or rights. The world
-update retries unreadable snapshots after 30 seconds.
+update retries unreadable snapshots after 30 seconds. If a purchase is visible in the core and its tab row is still
+pending, the first retry is after two seconds. Grants cover the full set of purchased tabs.
 
 `TbOnyxiaGround` provides the saved stance to the save and dismissal hooks until the player orders a stance for that pet.
 

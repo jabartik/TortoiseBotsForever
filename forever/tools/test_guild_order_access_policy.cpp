@@ -164,5 +164,22 @@ int main()
     assert(PlanBotRankTabGrants({ { 0, kBankRightDepositItem, 10 } }, false).empty());
     assert(PlanBotRankTabGrants({ { 0, kBankRightDepositItem, 10 } }, true).empty());
 
+    for (uint8_t purchased : { 1, 2, 6 })
+    {
+        std::vector<BankTabState> rows;
+        for (uint8_t tab = 0; tab + 1 < purchased; ++tab)
+            rows.push_back({ tab, kBankRightDepositItem, kBotRankTabSlots });
+        assert(!BankTabsMatchCore(rows, purchased));
+
+        uint8_t const newTab = purchased - 1;
+        rows.push_back({ newTab, 0, 0 });
+        assert(BankTabsMatchCore(rows, purchased));
+        auto const writes = PlanBotRankTabGrants(rows, true);
+        assert(writes.size() == 1 && writes.front().tabId == newTab);
+        rows.back().rights = static_cast<uint8_t>(writes.front().rights);
+        rows.back().slots = writes.front().slots;
+        assert(PlanBotRankTabGrants(rows, true).empty());
+    }
+
     return 0;
 }

@@ -294,7 +294,7 @@ bool AttemptScatter(Player* bot, bool fresh, std::int64_t now)
 
 void ScatterFreshBot(Player* bot)
 {
-    if (!bot)
+    if (!bot || !pool::lineage::store::Ready())
         return;
 
     std::uint32_t const key = static_cast<uint32>(bot->GetGUID().GetCounter());
@@ -317,7 +317,7 @@ void ScatterFreshBot(Player* bot)
 
 bool ScatterSweepBot(Player* bot)
 {
-    if (!bot || !sPlayerbotAIConfig.enableRandomTeleports)
+    if (!bot || !sPlayerbotAIConfig.enableRandomTeleports || !pool::lineage::store::Ready())
         return false;
 
     std::uint32_t const key = static_cast<uint32>(bot->GetGUID().GetCounter());

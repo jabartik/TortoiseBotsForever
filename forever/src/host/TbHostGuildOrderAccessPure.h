@@ -45,6 +45,16 @@ struct BankTabState
     int32_t slots = 0;
 };
 
+inline bool BankTabsMatchCore(std::vector<BankTabState> const& tabs, std::size_t purchasedTabs)
+{
+    if (tabs.size() != purchasedTabs)
+        return false;
+    for (std::size_t i = 0; i < tabs.size(); ++i)
+        if (tabs[i].tabId != i)
+            return false;
+    return true;
+}
+
 // A deposit move needs VIEW|PUT (Guild.cpp:933-940). A withdrawal move is not
 // an extra right bit: the core asks for VIEW and a positive daily slot budget
 // (Guild.cpp:3421-3435), so a positive stored budget is the stand-in for one.

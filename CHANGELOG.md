@@ -89,8 +89,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Guild surplus waits for the auction ledger to be readable before it is listed.
 - Guild orders wait for their saved orders before replacing an order or moving its gold.
 - Guild bank grants wait for the saved ranks, tabs and rights to be verified.
+- After a bank tab purchase, bots get missing access on all bought tabs once the purchase is saved.
+- A bot that becomes guild master while waiting for its join rank keeps the master rank.
+- Guild bank access checks reuse the pool roster and retry a few guilds at a time.
 - Disenchant requests and their items wait safely while the queue is being read again.
 - Pool bots wait for their saved family history before creating more alts.
+- Pool bots also wait for their family history before choosing a starting kit or moving to a new zone.
 - New pool bots start with some gold for their level.
 - Free supplies that bots get cannot be sold or traded.
 - Group finder and quest list faults are fixed.

@@ -115,6 +115,46 @@ class ReadFirst(unittest.TestCase):
         self.assertLess(grants.index("if (!read)"), grants.index("ApplyRankRightsToCore("))
         self.assertEqual(db.snapshot(), [(0, 7, 12)])
 
+    def test_purchased_tabs_wait_for_the_last_row(self):
+        access = (ROOT / "TbHostGuildOrderAccess.cpp").read_text()
+        event = body(access, "void OnBankEvent(Guild*")
+        for core_count in (1, 2, 6):
+            with self.subTest(purchased_tab=core_count):
+                db = Database("(tab PRIMARY KEY, rights, slots)")
+                db.db.executemany("INSERT INTO stock VALUES (?, 7, 12)", ((tab,) for tab in range(core_count - 1)))
+                self.assertIsNone(db.read())
+                before_commit = db.snapshot()
+                db.db.execute("INSERT INTO stock VALUES (?, 0, 0)", (core_count - 1,))
+                after_commit = db.snapshot()
+
+                self.assertEqual(len(before_commit), core_count - 1)
+                self.assertEqual(len(after_commit), core_count)
+                self.assertEqual([tab + 1 for tab, rights, slots in after_commit if not rights or not slots], [core_count])
+                self.assertNotIn("tabId", event)
+                verify = body(access, "ReadVerifiedBankTabs(Guild const& guild, uint32_t rankId)\n{")
+                defer = body(access, "bool DeferBankAccess(uint32_t guildId, bool tabRowPending)\n{")
+                self.assertIn("BankTabsMatchCore(*read, guild.GetPurchasedTabsSize())", verify)
+                self.assertIn("DeferBankAccess(guildId, true)", verify)
+                self.assertIn("tabRowPending && !retry.Waiting() ? 2 : 30", defer)
+
+    def test_late_join_rank_protects_the_guild_master(self):
+        access = (ROOT / "TbHostGuildOrderAccess.cpp").read_text()
+        apply = body(access, "bool ApplyJoinedBotRank(")
+        self.assertIn("std::as_const(guild).GetMember(guid)", apply)
+        self.assertIn("BotRankMayMoveMember(", apply)
+        self.assertLess(apply.index("BotRankMayMoveMember("), apply.index("guild.ChangeMemberRank("))
+
+    def test_spawn_and_scatter_wait_for_lineage(self):
+        spawn = (ROOT / "pool/TbPoolSpawn.cpp").read_text()
+        scatter = (ROOT / "pool/TbPoolScatter.cpp").read_text()
+        for method, first_use in (
+            (body(spawn, "SpawnState Resolve("), "store::IsAlt("),
+            (body(scatter, "void ScatterFreshBot("), "TakeFreshSpawnScatter("),
+            (body(scatter, "bool ScatterSweepBot("), "AttemptScatter("),
+        ):
+            self.assertIn("store::Ready()", method)
+            self.assertLess(method.index("store::Ready()"), method.index(first_use))
+
     def test_disenchant_waits_before_intake_or_disposal(self):
         db = Database("(item PRIMARY KEY, pending)", (52, 1))
         self.assertIsNone(db.snapshot())
