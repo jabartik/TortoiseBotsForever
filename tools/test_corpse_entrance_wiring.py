@@ -100,7 +100,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertLess(MGR.index("DeadBackstop(bot, me);\n            RepopDoorWatch(bot, me);"), MGR.index("Think(bot, me);\n        }"))
         # Every release path asks the one function: normal release, stale-corpse wake, the late rescue.
         self.assertIn("PickRepopEntrance(bot, bot->GetMapId(),", RELEASE)
-        self.assertIn("repopDoor_ = PickRepopEntrance(bot,", RELEASE)
+        self.assertIn("door = PickRepopEntrance(bot, corpse->GetMapId(),", RELEASE)
         self.assertIn("ai::PickRepopEntrance(me, map->GetId(),", MGR)
 
     def test_the_cross_map_leg_walks_to_the_door_on_the_ghost_map(self):
@@ -136,7 +136,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
     def test_a_map_with_several_doors_and_none_recorded_asks_for_the_partys_wing(self):
         fallback = func(ACTION, "uint32 ai::MapEntranceFallbackDoor(")
         # a recorded entrance wins: the pick is only for an instance without one
-        self.assertLess(fallback.index("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()))"),
+        self.assertLess(fallback.index("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation())"),
                         fallback.index("SeveralDoors(map->GetId())"))
         for part in ("TortoiseBots::run::PlanStartFor(", "g_arrivals.Find(", "UnrecordedDoorRef(", "FindEntranceTriggerByRules("):
             self.assertIn(part, fallback)
@@ -154,10 +154,10 @@ class CorpseEntranceWiringTest(unittest.TestCase):
 
     def test_the_release_answers_the_door_nearest_the_body(self):
         # The pick runs before the corpse is woken, because waking drops the corpse and its position.
-        wake = func(RELEASE, "void WakeStaleCorpseBones()")
-        self.assertIn("repopDoor_ = PickRepopEntrance(bot,", wake)
-        self.assertLess(wake.index("repopDoor_ = PickRepopEntrance("), wake.index("bot->SpawnCorpseBones();"))
-        release = func(RELEASE, "bool RepopRequest()")
+        wake = func(RELEASE, "static uint32 WakeStaleCorpseBones(Player* bot)")
+        self.assertIn("door = PickRepopEntrance(bot,", wake)
+        self.assertLess(wake.index("door = PickRepopEntrance("), wake.index("bot->SpawnCorpseBones();"))
+        release = func(RELEASE, "static bool RepopRequest(")
         self.assertIn("script->SetTemporaryEntranceLocation(door);", release)
         self.assertIn("PickRepopEntrance(bot, bot->GetMapId(),", release)
         self.assertIn("script->SetTemporaryEntranceLocation(0);", release)

@@ -106,8 +106,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - A run can guide you as the tank: you pull, the bots follow and heal. It is off by default.
 - When you die, a healer walks back to raise you and tells you if the way is blocked.
 - In dungeons you lead, a healer keeps walking to the same fallen party member between legs of a safe route.
-- After you release in a five-player dungeon you lead, your dead bots still wait for survivors in your copy and obey wait orders. They also wait up to 30 seconds for anyone alive outside, still loading, or ready to raise themselves. Offline members are skipped.
-- If a bot cannot release on its own after a wipe, it can still come back at the entrance after the usual bounded wait.
+- In a five-player dungeon you lead, dead bots can still wait for a raise while you are alive. After a wipe they release within two seconds of your release, subject to your wait orders.
+- Bots that release after a wipe revive at the entrance inside your dungeon copy, including dungeons with an outdoor graveyard.
+- Bots already alive at the graveyard follow you into the same copy within 60 seconds of your return. If entry fails, each bot tells you why once. Use `.bot summon` to bring it in.
 - Bots wait for you after a death or a wipe, and stay in your dungeon copy for a short time while you are a ghost.
 - Your bot tank helps you and the healer when you are attacked, and turns to the enemy you open on.
 - Bots in your party keep away from packs you have not pulled.

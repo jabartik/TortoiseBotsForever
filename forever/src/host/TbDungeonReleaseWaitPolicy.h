@@ -6,7 +6,9 @@
 namespace tbhost::dungeonwait
 {
 inline constexpr std::uint32_t kAliveGraceMs = 60000;
-inline constexpr std::uint32_t kWipeGraceMs = 30000;
+inline constexpr std::uint32_t kWipeReleaseMs = 2000;
+inline constexpr std::uint32_t kWipeGraceMs = 1000;
+inline constexpr std::uint32_t kWipeReturnMs = 60000;
 
 struct Copy
 {
@@ -18,7 +20,20 @@ struct Copy
     {
         return instance != 0 && map == mapId && instance == instanceId;
     }
+    bool AllowsLeader(bool inInstance, std::uint32_t mapId, std::uint32_t instanceId) const
+    {
+        return !inInstance || Matches(mapId, instanceId);
+    }
 };
+
+enum class WipeEntrance { Missing, Graveyard, Portal };
+
+inline WipeEntrance EntranceForWipe(bool insideSafeLoc, bool portalLanding)
+{
+    if (insideSafeLoc)
+        return WipeEntrance::Graveyard;
+    return portalLanding ? WipeEntrance::Portal : WipeEntrance::Missing;
+}
 
 inline bool WipeReleaseScope(bool dungeon, bool raid, bool battleground, bool playerLeadsParty, bool botLedRun)
 {

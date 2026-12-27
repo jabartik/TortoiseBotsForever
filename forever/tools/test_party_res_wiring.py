@@ -319,7 +319,7 @@ class PartyReturnWiring(unittest.TestCase):
 
     def test_entrance_mark_set_on_a_release_revive(self):
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
-        reloc = body(src, "void RelocateDungeonRevive(uint32 entranceId)", "// A dead, non-ghost player")
+        reloc = body(src, "void RelocateDungeonRevive(", "// A dead, non-ghost player")
         self.assertIn("InPlayerLedDungeon()", reloc)
         self.assertIn("SetPartyReturnWait()", reloc)
         self.assertIn("if (released)", src)
