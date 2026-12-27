@@ -49,6 +49,7 @@ the part of the route where it would pass them.
 Fighting, a stay or attack order, or a stun interrupts the route. After the fight the bot rejoins at the nearest point it
 can reach. After coming up for air, it waits until its breath is full, then swims down to within about 5 yards of where you
 are now if the water between you is clear.
+If that swim is blocked, the follower can take a clear route to a recent point on your trail while you stay still.
 A follower near you underwater stays there until its breath runs low.
 The follower finishes escaping lava or other damaging liquid before it tries to follow your route.
 

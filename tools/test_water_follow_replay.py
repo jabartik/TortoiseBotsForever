@@ -141,6 +141,7 @@ struct TravelPath
 {
     void addPath(std::vector<WorldPosition>) {}
     void ClipPath(struct PlayerbotAI*, Unit*, bool, PackHoldResult*) {}
+    void ClipBeforePack(struct PlayerbotAI*, Unit*, bool, PackHoldResult&, bool) {}
 };
 enum class FormationSlotRead { Clear, Replaced, Waiting, NoSpot };
 struct FormationStationMemory { FormationSlotRead slotRead = FormationSlotRead::Clear; int formation = 1; };
@@ -583,6 +584,41 @@ static void TestFollowingHealerToDeadMemberWaitsForBreath()
     assert(follow.Execute(event) && follow.walks == 1 && follow.walkEnd.z == healer.z);
 }
 
+static void TestRecordedOffsetDive(bool blocked)
+{
+    Map map;
+    map.id = 48;
+    map.terrain.surface = -56.0f;
+    Unit bot{&map, -306.2f, 217.0f, -56.0f}, swimmer{&map, -325.0f, 205.2f, -68.6f};
+    FollowTrailPoint const turn{-328.5f, 207.1f, -68.65f};
+    // The trace records positions. This wall models a blocked direct line with a clear route around its end.
+    if (blocked)
+        map.sight = [](float x1, float y1, float x2, float y2)
+        {
+            return (y1 > 206.0f) == (y2 > 206.0f) || x1 + (x2 - x1) * (206.0f - y1) / (y2 - y1) < -325.8f;
+        };
+    PlayerbotAI brain;
+    brain.target = &swimmer;
+    brain.shoreReady = true;
+    brain.shore.Record({-331.1f, 208.5f, -68.7f}, true, 1);
+    brain.shore.Record(turn, true, 2);
+    brain.shore.Record({swimmer.x, swimmer.y, swimmer.z}, true, 3);
+    assert(!OwnerShoreWetGoal(brain.shore.ReplayPoints(), 1, false));
+    FollowAction follow(&brain, &bot, &swimmer);
+    follow.observeStall = false;
+    follow.usualMoved = true;
+    Event event;
+    WorldTimer::now = 1000;
+    assert(follow.SwimLegClear(WorldPosition(&bot), WorldPosition(&swimmer), true, true) == !blocked);
+    assert(follow.Execute(event) && follow.firstSwimMs == 1000 && follow.followCalls == 0);
+    assert(follow.swimEnd.distance(WorldPosition(&swimmer)) <= 5.05f);
+    assert(brain.shore.spline == bot.movespline->GetId());
+    if (blocked)
+        assert(follow.swimEnd.distance(WorldPosition(48, turn.x, turn.y, turn.z)) < 0.01f);
+    else
+        assert(std::fabs(follow.swimEnd.distance(WorldPosition(&swimmer)) - 5.0f) < 0.01f);
+}
+
 int main()
 {
     Map map;
@@ -740,12 +776,20 @@ int main()
     TestDryLedge();
     TestSwimAfterBreathWhenTrackYields();
     TestRecordedDive();
+    TestRecordedOffsetDive(false);
+    TestRecordedOffsetDive(true);
     TestFollowingHealerToDeadMemberWaitsForBreath();
 }
 """
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_blocked_dive_tries_the_recorded_track_before_ordinary_follow(self):
+        dive = body(FOLLOW, "bool FollowAction::FollowWaterDepth(")
+        self.assertIn("shore.ReplayPoints()", dive)
+        self.assertLess(dive.index("SwimLegClear(start, goal, true, true)"), dive.index("shore.ReplayPoints()"))
+        self.assertLess(dive.index("OwnerShoreJoin("), dive.index("TrySwimLeg(end,"))
+
     def test_depth_follow_precedes_the_wet_track_and_ordinary_follow(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
         self.assertIn("waterTrack && SurfacingForBreath(ai)", execute)
