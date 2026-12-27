@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <random>
+#include <set>
 #include <string_view>
 
 namespace TortoiseBots::charrows
@@ -14,6 +15,7 @@ constexpr char kDisenchantTable[] = "tortoise_bots_guild_disenchant";
 constexpr char kAuditTable[] = "tb_character_row_audit";
 std::atomic<bool> g_sweepPending{false};
 std::vector<Table> g_playerCreationTables;
+std::set<std::uint32_t> g_newPlayerNumbers; // World thread only.
 
 void ReadPlayerCreationTables()
 {
@@ -293,13 +295,21 @@ bool AuditCreation(std::uint64_t guid)
 CharacterDatabaseTransaction PlayerCreationCleanup(std::uint64_t guid)
 {
     auto const key = SavedKey(guid);
-    if (!key || !*key || g_playerCreationTables.empty())
+    if (!key || !*key)
+        return {};
+    g_newPlayerNumbers.insert(*key);
+    if (g_playerCreationTables.empty())
         return {};
 
     CharacterDatabaseTransaction const trans = CharacterDatabase.BeginTransaction();
     for (Table const& table : g_playerCreationTables)
         trans->Append(CreationDelete(table, *key).c_str());
     return trans;
+}
+
+bool TakeNewPlayerNumber(std::uint32_t guid)
+{
+    return g_newPlayerNumbers.erase(guid) != 0;
 }
 
 bool SweepPending()

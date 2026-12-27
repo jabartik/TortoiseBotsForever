@@ -277,7 +277,7 @@ Unfinished cleanup retries once immediately and again on the next configuration 
 After removal commits, a retry only reports the recorded removals. Guild order stores wait until cleanup finishes.
 If the audit table is missing, the warning names the required SQL file. If the table is incomplete, it names the table.
 While startup cleanup is pending, configuration load records the available tables for the player creation hook.
-The hook queues one transaction for the new number and returns. Login still reads contract kills synchronously.
+The hook remembers the new number and queues its cleanup. The first contract kill load consumes that number and starts empty.
 Module bot creation clears its allocated number in the save transaction.
 Deletion evicts cached gear modes and contract kills. Restorable characters keep their saved rows.
 The sweep skips a database with a character number above 4,294,967,295 and excludes saved rows above that limit in its query.

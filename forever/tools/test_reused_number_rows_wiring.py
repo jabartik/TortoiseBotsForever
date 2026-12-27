@@ -73,6 +73,15 @@ class SavedRows(unittest.TestCase):
         for _ in range(2):
             self.assertNotRegex(login, r"charrows::|PendingCleanup|ClearBeforeLogin")
 
+    def test_first_login_skips_saved_contract_kills_for_new_numbers(self):
+        tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
+        login = func(tiers, "void OnLogin(Player* player, bool /*firstLogin*/) override")
+        self.assertLess(login.index("LoadKills(GuidLow(player))"), login.index("SyncContracts(player)"))
+        load = func(tiers, "void LoadKills(")
+        self.assertRegex(load, r"if \(!charrows::TakeNewPlayerNumber\(guidLow\) && KillTableReady\(\)\)")
+        self.assertIn("g_newPlayerNumbers.insert(*key)", func(ROWS, "CharacterDatabaseTransaction PlayerCreationCleanup("))
+        self.assertIn("g_newPlayerNumbers.erase(guid)", func(ROWS, "bool TakeNewPlayerNumber("))
+
     def test_rolled_back_deletion_keeps_presets_and_kills(self):
         hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override")
         kills = (SRC / "host/hire/TbHireTiers.cpp").read_text()
@@ -368,15 +377,18 @@ class TableList(unittest.TestCase):
         self.assertIn("RESULT: PASS", out.stdout)
 
     @unittest.skipUnless(shutil.which("g++"), "no g++")
-    def test_player_creation_returns_with_all_deletes_queued_before_login(self):
+    def test_player_creation_queues_cleanup_and_first_login_uses_no_saved_kills(self):
         create = func(SCRIPTS, "void OnCreate(Player* player) override").replace(") override", ")", 1)
-        read_tables = func(ROWS, "void ReadPlayerCreationTables()")
-        cleanup = func(ROWS, "CharacterDatabaseTransaction PlayerCreationCleanup(")
-        setup = ("namespace TortoiseBots::charrows {\nstd::vector<Table> g_playerCreationTables;\n"
-                 f"{read_tables}\n{cleanup}\n}}\n")
+        tables = ROWS[ROWS.index("std::vector<Table> g_playerCreationTables;"):ROWS.index("std::string CharacterRows(")]
+        cleanup = ROWS[ROWS.index("CharacterDatabaseTransaction PlayerCreationCleanup("):ROWS.index("bool SweepPending()")]
+        setup = f"namespace TortoiseBots::charrows {{\n{tables}\n{cleanup}\n}}\n"
+        tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
+        kill_store = "\n".join(func(tiers, entry) for entry in ("void LoadKills(", "void DropKills(",
+                                                               "bool AddKill(", "std::vector<uint32> RecordedKills("))
         with tempfile.TemporaryDirectory(prefix="player-char-rows-") as tmp:
             source = pathlib.Path(tmp) / "creation.cpp"
-            source.write_text(PLAYER_CREATION_FAKES + setup + create + PLAYER_CREATION_CASES)
+            source.write_text(PLAYER_CREATION_FAKES + setup + create + "\n#undef CharacterDatabase\n" +
+                              kill_store + PLAYER_CREATION_CASES)
             exe = build(tmp, source, ROOT / "forever/tools/char_rows_fakes", SRC, ROOT)
             subprocess.run([str(exe)], check=True, cwd=tmp)
 
@@ -389,6 +401,11 @@ namespace charrows = TortoiseBots::charrows;
 bool pending = false;
 bool charrows::SweepPending() { return pending; }
 void charrows::WarnUnsupportedSavedKey() { assert(false); }
+
+std::mutex g_killMutex;
+std::map<uint32, std::set<uint32>> g_kills;
+bool KillTableReady() { return true; }
+namespace GameTime { uint32 GetGameTime() { return 1; } }
 
 struct Session
 {
@@ -412,22 +429,23 @@ struct QueuedDatabase
 """
 
 PLAYER_CREATION_CASES = r"""
-#undef CharacterDatabase
 int main()
 {
     for (char const* table : {"tortoise_bots_gear_mode", "tortoise_bots_hire_unlock_kills"})
     {
         CharacterDatabase.tables[table].insert("guid");
         for (uint64 guid : {1, 2, 3})
-            CharacterDatabase.rows.push_back({table, {{"guid", guid}}});
+            CharacterDatabase.rows.push_back({table, {{"guid", guid}, {"boss_entry", 101}}});
     }
     charrows::ReadPlayerCreationTables();
     TbCharStore::ForgetColumnCounts();
-    CharacterDatabase.answer = false;
 
     Player player;
     OnCreate(&player);
     assert(queue.queued.empty());
+    LoadKills(1);
+    assert(CharacterDatabase.killReads == 1 && RecordedKills(1) == std::vector<uint32>{101});
+    DropKills(1);
 
     pending = true;
     player.session.bot = true;
@@ -435,9 +453,13 @@ int main()
     assert(queue.queued.empty());
 
     player.session.bot = false;
+    CharacterDatabase.answer = false;
     OnCreate(&player);
+    CharacterDatabase.answer = true;
     auto const& rows = CharacterDatabase.rows;
     assert(rows.size() == 6 && queue.queued.size() == 1);
+    LoadKills(1);
+    assert(CharacterDatabase.killReads == 1 && RecordedKills(1).empty());
     auto const& statements = queue.queued.front()->statements;
     assert(statements.size() == 2);
     for (std::string const& sql : statements)
@@ -445,6 +467,11 @@ int main()
     assert(rows.size() == 4);
     for (auto const& row : rows)
         assert(row.columns.at("guid") != 1);
+
+    assert(AddKill(1, 202));
+    DropKills(1);
+    LoadKills(1);
+    assert(CharacterDatabase.killReads == 2 && RecordedKills(1) == std::vector<uint32>{202});
 }
 """
 

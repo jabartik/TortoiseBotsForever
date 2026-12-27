@@ -1,5 +1,4 @@
-// A characters database small enough for char_rows_check.cpp: information_schema probes over `tables`, and the DELETE shape
-// host/TbCharRows.h writes (`DELETE FROM t WHERE c = N [AND held = 0]...`) applied to `rows`.
+// Characters database for the row cleanup checks: schema probes, targeted deletes and contract kills.
 #pragma once
 
 #include <cstddef>
@@ -18,12 +17,14 @@ using uint64 = std::uint64_t;
 struct Field
 {
     uint64 value = 0;
+    uint32 GetUInt32() const { return static_cast<uint32>(value); }
     uint64 GetUInt64() const { return value; }
 };
 struct ResultSet
 {
     Field field;
     Field* Fetch() { return &field; }
+    bool NextRow() { return false; }
 };
 using QueryResult = std::shared_ptr<ResultSet>;
 struct QueryCallback {};
@@ -49,6 +50,7 @@ struct FakeCharacterDatabase
     std::string silentFor;      // no answer to a question that names this table or column
     unsigned transactions = 0;
     unsigned singles = 0;
+    unsigned killReads = 0;
 
     static std::vector<std::string> Between(std::string const& text, char mark)
     {
@@ -66,6 +68,15 @@ struct FakeCharacterDatabase
     {
         if (!answer)
             return nullptr;
+        unsigned guid = 0;
+        if (std::sscanf(text, "SELECT `boss_entry` FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = %u", &guid) == 1)
+        {
+            ++killReads;
+            for (auto const& row : rows)
+                if (row.table == "tortoise_bots_hire_unlock_kills" && row.columns.at("guid") == guid)
+                    return std::make_shared<ResultSet>(ResultSet{Field{row.columns.at("boss_entry")}});
+            return nullptr;
+        }
         std::vector<std::string> const quoted = Between(text, '\'');   // the table, then the columns asked for
         for (std::string const& name : quoted)
             if (!silentFor.empty() && name == silentFor)
@@ -101,7 +112,17 @@ struct FakeCharacterDatabase
         rows = std::move(kept);
     }
 
-    void DirectExecute(char const* text) { ++singles; Apply(text); }
+    void DirectExecute(char const* text)
+    {
+        ++singles;
+        unsigned guid = 0;
+        unsigned boss = 0;
+        if (std::sscanf(text, "INSERT IGNORE INTO `tortoise_bots_hire_unlock_kills` "
+                       "(`guid`, `boss_entry`, `killed_at`) VALUES (%u, %u", &guid, &boss) == 2)
+            rows.push_back({"tortoise_bots_hire_unlock_kills", {{"guid", guid}, {"boss_entry", boss}}});
+        else
+            Apply(text);
+    }
     void Execute(char const* text) { DirectExecute(text); }
     QueryCallback AsyncQuery(char const*) { return QueryCallback(); }
     CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(); }

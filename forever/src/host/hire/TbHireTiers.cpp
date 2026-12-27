@@ -12,6 +12,7 @@
 
 #include "host/hire/TbHireTiersPure.h"
 
+#include "host/TbCharRows.h"
 #include "host/TbCharStore.h"
 #include "host/TbSqlNames.h"
 #include "host/TbWorldWrite.h"
@@ -138,7 +139,7 @@ void LoadKills(uint32 guidLow)
     if (!guidLow)
         return;
     std::set<uint32> kills;
-    if (KillTableReady())
+    if (!charrows::TakeNewPlayerNumber(guidLow) && KillTableReady())
     {
         QueryResult rows = TbCharStore::Query("SELECT `boss_entry` FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
         if (rows)

@@ -69,6 +69,7 @@ inline bool CreationStatements(std::uint64_t guid, std::vector<std::string>& sta
 
 bool AuditCreation(std::uint64_t guid);
 CharacterDatabaseTransaction PlayerCreationCleanup(std::uint64_t guid);
+bool TakeNewPlayerNumber(std::uint32_t guid);
 bool SweepPending();
 bool SweepGone();
 } // namespace charrows
