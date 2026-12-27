@@ -32,6 +32,13 @@ class PlayerDoorWalkPlay(unittest.TestCase):
         code = [definition(cpp, name) for name in names]
         for name, found in zip(names, code):
             self.assertTrue(found, f"function {name} not found")
+        running_gate = definition(cpp, "RunWalkDoorGate")
+        code[:0] = [
+            running_gate, definition(cpp[cpp.index(running_gate) + len(running_gate):], "RunWalkDoorGate"),
+            definition(cpp, "RunRouteDoorVetoed"),
+            definition(cpp, "RunWalkDoorVetoed"),
+            definition(cpp, "RunWalkDoorNet"),
+        ]
         doors = re.search(r"struct PlayerDungeonDoors\s*\{.*?\} playerDungeonDoors;", text(MEMORY), re.S)
         self.assertIsNotNone(doors, "struct PlayerDungeonDoors not found")
         retry = re.search(r"^constexpr uint32 kPlayerDungeonDoorRetryMs = \d+;", cpp, re.M)

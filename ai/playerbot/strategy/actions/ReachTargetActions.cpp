@@ -2753,8 +2753,16 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 bool ai::RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
     char const* action, bool recover, std::vector<G3D::Vector3>* approach)
 {
-    if (points.size() < 2 || !RunWalkDoorGate(ai, bot, action))
+    if (points.size() < 2)
         return false;
+    if (!RunWalkDoorGate(ai, bot, action))
+    {
+        // A new point walk can replace a run follow. A route probe does not replace the live walk.
+        if (recover && ai && bot && !TortoiseBots::run::BotInRunningRun(bot) &&
+            TortoiseBots::run::BotRunNearGates(bot, true))
+            ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().runDoorAction.clear();
+        return false;
+    }
     // Launch replaces the first vertex with the bot's position.
     std::vector<WorldPosition> route{WorldPosition(bot)};
     route.reserve(points.size());
@@ -3369,7 +3377,11 @@ Player* PlayerDungeonFollowLeader(PlayerbotAI* ai, Player* bot)
         !bot->GetMap()->IsNonRaidDungeon() || bot->InBattleground() || ai->IsRealPlayer())
         return nullptr;
     Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
-    return leader && TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed ? leader : nullptr;
+    if (leader && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
+        (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn() || TortoiseBots::run::BotInRunningRun(bot) ||
+            !TortoiseBots::run::BotRunNearGates(bot, true)))
+        return nullptr;
+    return leader;
 }
 
 std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Player* bot, Player* leader,

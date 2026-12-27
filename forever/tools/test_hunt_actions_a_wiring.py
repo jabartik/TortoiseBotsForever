@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Wiring checks for the A-F action crash-hunt repairs."""
 import pathlib
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -56,22 +58,114 @@ class HuntActionsAWiring(unittest.TestCase):
         source = (ACTIONS / "ChooseTravelTargetAction.cpp").read_text()
         body = function(source, "bool FocusTravelTargetAction::Execute")
         self.assertNotIn("stoi(text)", body)
-        self.assertIn("ParseSigned(text, questId)", body)
         self.assertIn("ParseSigned(qualifier, questId)", body)
         self.assertIn('#include "playerbot/ChatLinkScan.h"', source)
 
     def test_focus_travel_target_keeps_choice_for_an_unusable_number(self):
         source = (ACTIONS / "ChooseTravelTargetAction.cpp").read_text()
         body = function(source, "bool FocusTravelTargetAction::Execute")
-        self.assertIn("ParseSigned(text, questId) && questId > 0", body)
         self.assertIn("ParseSigned(qualifier, questId) && questId > 0", body)
-        guard = body.index("if (questIds.empty() && unusable)")
+        guard = body.index("if (unusable)")
         stored = body.index('SET_AI_VALUE(focusQuestTravelList, "focus travel target", questIds)')
         self.assertLess(guard, stored)
         blocked = body[guard:stored]
         self.assertIn("I cannot read that quest number; my choice stays as it is.", blocked)
         self.assertIn("return false;", blocked)
         self.assertIn('out << "I will now do all quests.";', body[stored:])
+
+    def test_focus_rejects_partial_numbers_and_oversized_links(self):
+        source = (ACTIONS / "ChooseTravelTargetAction.cpp").read_text()
+        body = function(source, "bool FocusTravelTargetAction::Execute")
+        self.assertNotIn("isValidNumberString", body)
+        self.assertIn("ParseUnsigned(", body)
+        self.assertRegex(body, r"if \(unusable\)\s+\{\s+ai->TellPlayerNoFacing")
+
+
+class FocusTravelPlay(unittest.TestCase):
+    def test_bad_quest_orders_leave_focus_and_travel_alone(self):
+        source = (ACTIONS / "ChooseTravelTargetAction.cpp").read_text()
+        action = function(source, "bool FocusTravelTargetAction::Execute")
+        chat = (ACTIONS.parents[1] / "ChatHelper.cpp").read_text()
+        quest_links = function(chat, "std::set<uint32> ChatHelper::ExtractAllQuestIds")
+        named_context = (ACTIONS.parent / "NamedObjectContext.h").read_text()
+        qualifiers = named_context.split("static std::vector<std::string> getMultiQualifiers", 1)[1]
+        qualifiers = qualifiers.split("static bool isValidNumberString", 1)[0]
+        check_number = function(named_context, "static bool isValidNumberString")
+        setup = r"""
+#include "ai/playerbot/ChatLinkScan.h"
+#include <cassert>
+#include <cctype>
+#include <regex>
+#include <set>
+#include <sstream>
+using uint32 = std::uint32_t;
+using int32 = std::int32_t;
+struct Player {};
+struct Quest {};
+struct Event {
+    std::string text;
+    Player* GetOwner() { return nullptr; }
+    std::string GetParam() { return text; }
+};
+struct TravelTarget {
+    unsigned expiry = 5000;
+    void SetExpireIn(unsigned ms) { expiry = ms; }
+};
+struct ChatHelper {
+    static std::string formatQuest(Quest const*) { return {}; }
+    static std::set<uint32> ExtractAllQuestIds(std::string const&);
+};
+struct ObjectMgr { Quest const* GetQuestTemplate(uint32) { return nullptr; } } objects;
+auto* sObjectMgr = &objects;
+enum class PlayerbotSecurityLevel { PLAYERBOT_SECURITY_ALLOW_ALL };
+enum class BotState { BOT_STATE_NON_COMBAT };
+struct AI {
+    std::string reply;
+    void TellPlayerNoFacing(Player*, std::string const& line, PlayerbotSecurityLevel, bool) { reply = line; }
+    bool HasStrategy(char const*, BotState) { return true; }
+    void TellError(Player*, char const*) { assert(false); }
+};
+#define AI_VALUE(type, name) Read<type>()
+#define SET_AI_VALUE(type, name, value) selected = value
+using focusQuestTravelList = std::set<uint32>;
+struct FocusTravelTargetAction {
+    AI brain;
+    AI* ai = &brain;
+    focusQuestTravelList selected{7};
+    TravelTarget target;
+    Player* GetMaster() { return nullptr; }
+    template<typename T> T Read();
+    bool Execute(Event&);
+};
+template<> focusQuestTravelList FocusTravelTargetAction::Read() { return selected; }
+template<> TravelTarget* FocusTravelTargetAction::Read() { return &target; }
+"""
+        cases = r"""
+int main()
+{
+    FocusTravelTargetAction action;
+    for (auto text : {"42x", "42,42x", "|Hquest:4294967296:1|h[Quest]|h",
+            "|Hquest:42:1|h[Quest]|h |Hquest:4294967296:1|h[Quest]|h"})
+    {
+        Event order{text};
+        assert(!action.Execute(order));
+        assert(action.selected == focusQuestTravelList{7} && action.target.expiry == 5000);
+        assert(action.brain.reply == "I cannot read that quest number; my choice stays as it is.");
+    }
+    Event valid{"|Hquest:42:1|h[Quest]|h"};
+    assert(action.Execute(valid));
+    assert(action.selected == focusQuestTravelList{42} && action.target.expiry == 1000);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "play"
+            code = setup + "\nstruct Qualified { static std::vector<std::string> getMultiQualifiers"
+            code += qualifiers + check_number + "\n};\n" + quest_links + "\n" + action + cases
+            built = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), "-x", "c++", "-", "-o", str(exe)],
+                                   input=code, capture_output=True, text=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=15)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
 
 
 if __name__ == "__main__":

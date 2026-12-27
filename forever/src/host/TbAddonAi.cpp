@@ -161,7 +161,7 @@ void ResetBotAi(Player* bot, PlayerbotAI* ai)
         }
     }
     ai->ResetStrategies(false);
-    sPlayerbotDbStore.Save(ai, "");
+    sPlayerbotDbStore.SaveExplicit(ai);
 }
 
 bool ExecuteAiOp(Player* bot, PlayerbotAI* ai, ParsedAiArgs const& parsed, std::vector<std::string>& lines, std::string& detail)
@@ -170,7 +170,7 @@ bool ExecuteAiOp(Player* bot, PlayerbotAI* ai, ParsedAiArgs const& parsed, std::
     switch (parsed.op)
     {
     case AiOp::Save:
-        sPlayerbotDbStore.Save(ai, parsed.preset);
+        sPlayerbotDbStore.SaveExplicit(ai, parsed.preset);
         detail = parsed.preset.empty() ? "save:(default)" : ("save:" + parsed.preset);
         lines.push_back("Strategies saved");
         return true;

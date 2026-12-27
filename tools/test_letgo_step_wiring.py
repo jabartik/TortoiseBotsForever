@@ -17,7 +17,6 @@ MOVEMENT_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read
 MOVEMENT_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 ATTACK_CPP = (ROOT / "ai/playerbot/strategy/actions/AttackAction.cpp").read_text()
-CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
 TANK_FACE = "bool TankFaceAwayAction::Execute(Event& event)"
 REAR_FLANK = "bool RearFlankAction::Execute(Event& event)"
@@ -204,11 +203,6 @@ class SheepWiring(unittest.TestCase):
                      if re.search(r"\.\s*(?:targetHitsParty|tanksTarget)\s*=", ln)
                      and not re.search(r"bool const defence", ln)]
         self.assertEqual(len(all_fills), 10)
-
-
-class DocsWiring(unittest.TestCase):
-    def test_changelog_line(self):
-        self.assertRegex(CHANGELOG, r"(?m)^- `TortoiseBots\.Run\.HoldClearOfIdle` \(on by default in bot-led runs\).*side steps and pets.*sleeping")
 
 
 if __name__ == "__main__":

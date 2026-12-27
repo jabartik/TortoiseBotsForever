@@ -9,6 +9,7 @@ import re
 RULES = ("World", "Stability", "SQL", "Travel map", "Ship links", "Skipped points")
 GRAPH_RULES = ("Outdoor groups", "Start areas")
 SHIP_TYPES = {3, 7}
+SHIP_LINK_HEADER = "type\tnode_id\tto_node_id\tobject"
 STARTS_BY_SIDE = (("Human", "Dwarf and Gnome", "Night Elf"), ("Orc and Troll", "Undead", "Tauren"))
 CAPITALS_BY_SIDE = (((0, "Stormwind"), (0, "Ironforge"), (1, "Darnassus")),
                     ((1, "Orgrimmar"), (0, "Undercity"), (1, "Thunder Bluff")))
@@ -87,6 +88,8 @@ def select_start(paths, start):
 
 def ship_count(path, label):
     rows = read_lines(path, label)
+    if rows[0][1] == SHIP_LINK_HEADER:
+        return count_ship_links(rows[1:], label)
     if rows[0][1] == "type\tcount":
         rows = rows[1:]
     if not rows:
@@ -104,21 +107,44 @@ def ship_count(path, label):
     ship_rows = [row for link_type, row in counts.items() if link_type in SHIP_TYPES]
     if not ship_rows:
         first, last = rows[0][0], rows[-1][0]
-        return 0, f"{label}:{first}-{last} has no type 3 or 7 rows", 0
+        return 0, f"{label}:{first}-{last} has no type 3 or 7 rows", 0, None
     total = sum(count for _, count in ship_rows)
-    return total, ", ".join(f"{label}:{number}" for number, _ in ship_rows), counts.get(7, (0, 0))[1]
+    locations = ", ".join(f"{label}:{number}" for number, _ in ship_rows)
+    return total, locations, counts.get(7, (0, 0))[1], None
+
+
+def count_ship_links(rows, label):
+    seen = set()
+    rides = {}
+    old = 0
+    for number, line in rows:
+        if not re.fullmatch(r"(?:3|7)\t[0-9]{1,8}\t[0-9]{1,8}\t[0-9]{1,20}", line):
+            raise MissingEvidence(f"{label}:{number} expected a ship link type, source node, target node and object")
+        link_type, source, target, obj = map(int, line.split("\t"))
+        pair = (source, target)
+        if pair in seen:
+            raise MissingEvidence(f"{label}:{number} repeated node pair {source} to {target}")
+        seen.add(pair)
+        if link_type == 7:
+            rides[pair] = obj
+        elif obj:
+            old += 1
+    location = f"{label}:2-{rows[-1][0]}" if len(rows) > 1 else f"{label}:{2 if rows else 1}"
+    return old + len(rides), location, len(rides), rides
 
 
 def check_ships(args, upgrades):
     try:
-        count, locations, dock_rides = ship_count(args.links, "links")
+        count, locations, dock_rides, ride_pairs = ship_count(args.links, "links")
         evidence = f"{count} ship links at {locations}"
         if not count:
             return "FAIL", evidence
         if args.mode == "update":
             if args.before is None:
                 raise MissingEvidence(f"{evidence}. Update mode needs --before for comparison")
-            before, location, before_rides = ship_count(args.before, "before")
+            before, location, before_rides, before_pairs = ship_count(args.before, "before")
+            if (ride_pairs is None) != (before_pairs is None):
+                raise MissingEvidence("Use the same ship link columns in --links and --before")
             evidence += f", {before} before at {location}"
             new, kept, replaced, unchanged = 0, 0, 0, False
             if upgrades:
@@ -130,6 +156,11 @@ def check_ships(args, upgrades):
             old = count - dock_rides
             old_kept = old >= kept
             rides_kept = dock_rides >= before_rides + new - replaced
+            if ride_pairs is not None:
+                usable = {pair for pair, obj in ride_pairs.items() if obj}
+                saved = {pair for pair, obj in before_pairs.items() if obj}
+                # A row with no ship cannot take a rider. Filling that dock pair is already in the new-link count.
+                rides_kept = saved <= usable and len(usable) >= len(saved) + new - replaced
             parts = f"{old} rows of type 3, {kept} kept by the server; {dock_rides} rows of type 7, {before_rides} before"
             if count < before:
                 # The ship upgrade replaces old rows, so a complete one can end with fewer.
@@ -323,9 +354,9 @@ def stability_message(match):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log", type=Path, action="append", required=True, help="log file, repeat in capture order")
-    parser.add_argument("--links", type=Path, required=True, help="TSV of link type and count after startup")
+    parser.add_argument("--links", type=Path, required=True, help="TSV of ship links or link counts after startup")
     parser.add_argument("--mode", choices=("first", "update", "again"), required=True)
-    parser.add_argument("--before", type=Path, help="TSV of link type and count before an update")
+    parser.add_argument("--before", type=Path, help="TSV of ship links or link counts before an update")
     parser.add_argument("--start", type=int, help="one-based start number in a log with several starts")
     parser.add_argument("--nodes", type=Path, help="TSV of node id, map id and name after startup")
     parser.add_argument("--edges", type=Path, help="TSV of source id, target id and link type after startup")

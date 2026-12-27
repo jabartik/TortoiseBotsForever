@@ -54,7 +54,7 @@ A whisper or party line can carry several commands separated by the configured s
 /w Tanky follow\\co +focus
 ```
 
-The bot splits the line and runs the words in order. The separator is `AiPlayerbot.CommandSeparator`; with it empty, nothing is split.
+The separator is `AiPlayerbot.CommandSeparator`. An empty separator makes the bot handle the whole line as one command.
 
 ## Chat filters: choosing which bots obey a line
 
@@ -165,7 +165,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `quests` | none | Owner or GM | Lists active quests and objective progress. |
 | `q` | `<quest id or title>` | Owner or GM | One quest from the bot's log: status and per-objective progress. An item link instead asks what the bot would do with that item and which quest needs it. |
 | `talk` | `[<option number>]` | Owner or GM | Greets your selected NPC and lists its gossip options; a number picks that option. |
-| `doquest` | `[<quest id>]` or `?` | Owner or GM | Focuses the bot's travel on the named quests (`?` lists them); an unreadable quest number keeps the present choice. |
+| `doquest` | `[<quest id>]` or `?` | Owner or GM | Focuses the bot's travel on the named quests (`?` lists them). An invalid quest number or quest link keeps the present choice. |
 | `accept` | none | Owner or GM | Accepts the quest offered by the target NPC. |
 | `share` | none | Owner or GM | Shares eligible quests with the party. |
 | `drop` | `<quest link or name>` | Owner or GM | Abandons the quest. |

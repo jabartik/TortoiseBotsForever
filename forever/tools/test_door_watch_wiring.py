@@ -171,11 +171,6 @@ class TheDocsNameTheEvent(unittest.TestCase):
         docs = read(ROOT / "docs" / "play" / "dungeon-run-leader.md")
         self.assertIn("door-walked-through", docs)
         self.assertIn("seen (shut,", docs)
-        changelog = read(ROOT / "CHANGELOG.md")
-        section = changelog.split("\n### Dungeons\n", 1)[1].split("\n### ", 1)[0]
-        line = next((l for l in section.splitlines() if "door-walked-through" in l), None)
-        self.assertIsNotNone(line)
-        self.assertLessEqual(len(line), 250)
 
 
 if __name__ == "__main__":

@@ -47,6 +47,15 @@ def definition(source, name):
 
 
 class RaiseActionPlay(unittest.TestCase):
+    def test_map_change_clears_only_the_departing_healers_claim(self):
+        claim = definition(text(AI_CPP), "PartyRaiseCompanyPlayer")
+        before_master = claim.split("GetLiveMaster()", 1)[0]
+        self.assertIn("bot->GetMapId()", before_master)
+        self.assertIn("bot->GetInstanceId()", before_master)
+        for reset in ("raiseCompanyBody_ = {};", "raiseCompanyRefused_ = false;", "raiseClaimStall_.Reset();"):
+            self.assertIn(reset, before_master)
+        self.assertNotIn("PlayerbotAIStorage", before_master)
+
     def test_the_real_raise_action(self):
         header, cpp, ai = text(ACTION_H), text(ACTION_CPP), text(AI_CPP)
         leg = re.search(r"^ *struct RaiseWalkLeg\s*\{[^}]*\};$", header, re.M)

@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
+import tempfile
 import unittest
 
 
@@ -233,6 +235,17 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("atDestinationDock = ai::IsShipAtArrival(", RIDE)
         self.assertNotRegex(RIDE, r"dock\.GetExactDist\(")
 
+    def test_a_zero_cost_saved_ride_is_rebuilt_only_with_a_usable_replacement(self):
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        route = upgrade.split("auto const hasRoute = ", 1)[1].split("};", 1)[0]
+        self.assertIn("!(path.getCost() > 0)", route)
+        self.assertIn("path->getCost() > 0 && ai::CanRide(", upgrade)
+
+    def test_a_zero_cost_saved_walk_cannot_connect_a_dock_to_land(self):
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        self.assertRegex(upgrade, r"return path\.getPathType\(\) == TravelNodePathType::walk && path\.getCost\(\) > 0;")
+        self.assertRegex(upgrade, r"if \(usableWalk\(\*path\)\)\s+\{\s+walksFrom\[node\]")
+
     def test_a_new_dock_walk_never_ends_at_another_dock(self):
         # Both ends of every ride are dock nodes, so no anchor can share a node pair with a ship link.
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
@@ -262,6 +275,88 @@ class TransportGraphWiring(unittest.TestCase):
     def test_graph_rides_have_no_unused_movement_state(self):
         self.assertNotIn("WaitForTransport", MOVE)
         self.assertNotIn("lastTransportEntry", MOVE)
+
+
+class TransportUpgradePlay(unittest.TestCase):
+    def test_zero_cost_links_cannot_replace_the_old_direction(self):
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        walk = upgrade.split("auto const usableWalk", 1)[1].split("\n    };", 1)[0]
+        ride = upgrade.split("auto const hasRoute", 1)[1].split("\n    };", 1)[0]
+        code = r"""
+#include "ai/playerbot/policy/travel/TransportGraphPolicy.h"
+#include <cassert>
+#include <cmath>
+using uint64 = std::uint64_t;
+enum class TravelNodePathType { walk, transport };
+struct WorldPosition {
+    std::uint32_t map;
+    float x;
+    std::uint32_t GetMapId() const { return map; }
+    float distance(WorldPosition const& other) const { return std::abs(x - other.x); }
+};
+struct TravelNode {
+    WorldPosition pos;
+    std::uint32_t GetMapId() const { return pos.map; }
+    WorldPosition const* getPosition() const { return &pos; }
+};
+struct TravelNodePath {
+    TravelNodePathType type;
+    float cost;
+    std::vector<WorldPosition> points;
+    uint64 getPathObject() const { return 41; }
+    TravelNodePathType getPathType() const { return type; }
+    float getCost() const { return cost; }
+    auto const& getPathView() const { return points; }
+};
+struct Link { TravelNode* from; TravelNode* to; TravelNodePath path; };
+
+int main()
+{
+    constexpr float kSavedDockReach = 20.0f;
+    auto const mapPoint = [](WorldPosition const& point) { return ai::MapPoint{point.map, point.x, 0, 0}; };
+    TravelNode first{{0, 10}}, second{{1, 20}};
+    TravelNodePath forward{TravelNodePathType::transport, 30, {first.pos, second.pos}};
+    TravelNodePath back{TravelNodePathType::transport, 30, {second.pos, first.pos}};
+    std::vector<Link> rides{{&first, &second, forward}, {&second, &first, back}};
+"""
+        code += "\nauto const usableWalk" + walk + "\n};\nauto const hasRoute" + ride + "\n};"
+        code += r"""
+    std::vector<ai::SavedShipLink> saved{
+        {10, 11, 41, 0, 1}, {11, 10, 41, 1, 0}, {10, 20, 41, 0, 0},
+        {20, 10, 41, 0, 0}, {11, 21, 41, 1, 1}, {21, 11, 41, 1, 1}};
+    forward.cost = 0;
+    saved.push_back({20, 21, 41, 0, 1, true, hasRoute(&first, &second, 41, forward)});
+    saved.push_back({21, 20, 41, 1, 0, true, hasRoute(&second, &first, 41, back)});
+    std::vector<ai::NewShipRide> rebuilt{{20, 21, 41, 0, 1}, {21, 20, 41, 1, 0}};
+    auto const repaired = ai::PlanShipUpgrade(saved, rebuilt);
+    assert(repaired.write[0] && !repaired.write[1] && repaired.rideSaved);
+    assert(std::count(repaired.replace.begin(), repaired.replace.end(), true) == 7);
+    assert(repaired.replace[6] && !repaired.replace[7]);
+
+    TravelNodePath dockWalk{TravelNodePathType::walk, 0, {}};
+    ai::WalkMap<int> walksTo;
+    if (usableWalk(dockWalk))
+        walksTo[20].push_back(30);
+    ai::DockWays const firstDock{ai::WalkReachesLand(walksTo, 20, [](int node) { return node < 30; }), true};
+    rebuilt[0].usable = ai::CanRide(firstDock, {true, true});
+    auto const waiting = ai::PlanShipUpgrade(saved, rebuilt);
+    assert(!waiting.write[0] && !waiting.replace[0] && !waiting.replace[6]);
+
+    rebuilt[0].usable = true;
+    auto healthy = saved[6];
+    healthy.whole = hasRoute(&first, &second, 41, rides[0].path);
+    auto const unchanged = ai::PlanShipUpgrade({healthy, saved[7]}, rebuilt);
+    assert(unchanged.rideSaved && !unchanged.write[0] && !unchanged.write[1]);
+    assert(!unchanged.replace[0] && !unchanged.replace[1]);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "play"
+            built = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), "-x", "c++", "-", "-o", str(exe)],
+                                   input=code, capture_output=True, text=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=15)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
 
 
 class TransportStoreSql(unittest.TestCase):

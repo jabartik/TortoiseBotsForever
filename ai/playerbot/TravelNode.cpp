@@ -4991,11 +4991,15 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         TravelNodePath path;
     };
 
-    auto const hasWalkLink = [](TravelNode* node)
+    // The route search's baseline cost tells us whether a walk or ride has a positive cost at startup.
+    auto const usableWalk = [](TravelNodePath& path)
+    {
+        return path.getPathType() == TravelNodePathType::walk && path.getCost() > 0;
+    };
+    auto const hasWalkLink = [&](TravelNode* node)
     {
         auto const& links = *node->GetLinks();
-        return std::any_of(links.begin(), links.end(), [](auto const& link)
-            { return link.second->getPathType() == TravelNodePathType::walk; });
+        return std::any_of(links.begin(), links.end(), [&](auto const& link) { return usableWalk(*link.second); });
     };
     auto const carriesDockRide = [](TravelNode* node, uint64 entry)
     {
@@ -5047,7 +5051,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     ai::WalkMap<TravelNode*> walksTo;
     for (TravelNode* node : m_nodes)
         for (auto const& [target, path] : *node->GetLinks())
-            if (path->getPathType() == TravelNodePathType::walk)
+            if (usableWalk(*path))
             {
                 walksFrom[node].push_back(target);
                 walksTo[target].push_back(node);
@@ -5081,8 +5085,12 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             if (!LinkTravelNodesDetour(&dockProbe, &anchorProbe) || !anchorProbe.hasLinkTo(&dockProbe))
                 continue;
 
-            dockWalks.push_back({dock, candidate, *dockProbe.getPathTo(&anchorProbe)});
-            dockWalks.push_back({candidate, dock, *anchorProbe.getPathTo(&dockProbe)});
+            TravelNodePath& fromDock = *dockProbe.getPathTo(&anchorProbe);
+            TravelNodePath& toDock = *anchorProbe.getPathTo(&dockProbe);
+            if (!usableWalk(fromDock) || !usableWalk(toDock))
+                continue;
+            dockWalks.push_back({dock, candidate, fromDock});
+            dockWalks.push_back({candidate, dock, toDock});
             joined = true;
             break;
         }
@@ -5110,7 +5118,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             TravelNode* to = dockNodes.at(target);
             uint64 const entry = path->getPathObject();
             TransportShip const& ship = ships.at(entry);
-            bool const usable = ai::CanRide(ways.at(dock), ways.at(target)) &&
+            bool const usable = path->getCost() > 0 && ai::CanRide(ways.at(dock), ways.at(target)) &&
                 (!from->hasLinkTo(to) || from->getPathTo(to)->getPathType() == TravelNodePathType::transport);
             newRides.push_back({ids.at(from), ids.at(to), entry, stopOfDock(ship, dock), stopOfDock(ship, target), usable});
             TravelNodePath ride = *path;
@@ -5138,8 +5146,10 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     };
     // A saved ride has its route: it starts at its own dock, and the point the rider leaves by is where this ship
     // stops for that ride, which is where the new ride ends.
-    auto const hasRoute = [&](TravelNode* from, TravelNode* to, uint64 entry, TravelNodePath const& path)
+    auto const hasRoute = [&](TravelNode* from, TravelNode* to, uint64 entry, TravelNodePath& path)
     {
+        if (!(path.getCost() > 0))
+            return false;
         auto const& points = path.getPathView();
         if (points.empty() || points.front().GetMapId() != from->GetMapId() ||
             points.front().distance(*from->getPosition()) > kSavedDockReach)

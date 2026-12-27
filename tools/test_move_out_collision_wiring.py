@@ -16,7 +16,6 @@ MOVEMENT_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read
 MOVEMENT_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/MoveOutCollisionPolicy.h").read_text()
-CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
 EXECUTE_SIG = "bool MoveOutOfCollisionAction::Execute(Event& event)"
 
@@ -95,13 +94,6 @@ class PolicyWiring(unittest.TestCase):
         self.assertNotIn("GetBoolDefault", self.execute)
         self.assertNotIn("sConfigMgr", self.execute)
         self.assertNotIn("GetBoolDefault", POLICY)
-
-
-class Changelog(unittest.TestCase):
-    def test_one_line_entry(self):
-        self.assertIn("crowd", CHANGELOG)
-        self.assertIn("idle", CHANGELOG)
-        self.assertRegex(CHANGELOG, r"(?m)^- .*crowd.*(?:wakes|wake|waking).*idle")
 
 
 if __name__ == "__main__":

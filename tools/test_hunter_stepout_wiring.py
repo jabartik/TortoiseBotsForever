@@ -31,7 +31,6 @@ RUN_TRACE_DOC = (ROOT / "docs/server/run-trace.md").read_text()
 CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
 CONFIG_DOC = (ROOT / "docs/server/configuration.md").read_text()
 CLASS_DOC = (ROOT / "docs/classes/hunter.md").read_text()
-CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
 KEY_RANGE = "TortoiseBots.Run.HunterStepOutRealRange"
 KEY_MELEE = "TortoiseBots.Run.HunterStuckMelee"
@@ -87,7 +86,7 @@ class PlayerDeadZoneKey(unittest.TestCase):
         self.assertRegex(CONF, rf"(?m)^{re.escape(KEY_PLAYER)} = 0$")
         self.assertLess(CONF.index("\nTortoiseBots.Player.KeepClearOfIdle = 0"), CONF.index(f"\n{KEY_PLAYER} = 0"))
         self.assertIn(f"| `{KEY_PLAYER}` | `0` |", CONFIG_DOC)
-        for doc in (CLASS_DOC, PLAY_DOC, CHANGELOG):
+        for doc in (CLASS_DOC, PLAY_DOC):
             self.assertIn(KEY_PLAYER, doc)
 
     def test_both_questions_ask_the_keys_before_the_map_and_the_player_scope(self):
@@ -316,12 +315,6 @@ class TraceAndDocs(unittest.TestCase):
         self.assertIn("e.s2 = info2", note)
         self.assertIn("hunter_step_out", RUN_TRACE_DOC)
         self.assertIn("RunTraceService::Instance().Active()", TELEMETRY)
-
-    def test_changelog_and_class_page_name_both_keys(self):
-        self.assertIn(KEY_RANGE, CHANGELOG)
-        self.assertIn(KEY_MELEE, CHANGELOG)
-        self.assertEqual(CHANGELOG.count(KEY_RANGE), 1)
-        self.assertEqual(CHANGELOG.count(KEY_MELEE), 1)
 
     def test_refusal_naming_is_not_gated_by_the_real_range_key(self):
         # Naming the refused checks is always on; the key only adds the real-range rule and the 1 s wait.

@@ -35,6 +35,17 @@ class PositionReturnDoors(unittest.TestCase):
         self.assertIn("RunWalkDoorGate(ai, bot, memory.runDoorAction.c_str())", net)
         self.assertIn("CHASE_MOTION_TYPE", net)
 
+    def test_paused_spell_walk_replaces_a_remembered_follow(self):
+        reach = read(REACH)
+        walk = function_body(reach, r"bool ai::RunWalkDoorVetoed\(")
+        exempt = walk.split("std::vector<WorldPosition> route", 1)[0]
+        self.assertIn("recover", exempt)
+        self.assertIn("BotRunNearGates(bot, true)", exempt)
+        self.assertIn("runDoorAction.clear()", exempt)
+        point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
+        self.assertIn("RunWalkDoorGate(ai, bot, action)", point)
+        self.assertLess(point.index("runDoorAction.clear()"), point.index("mm.MovePoint("))
+
     def test_crossings_are_counted_during_a_players_pause(self):
         watch = read("forever/src/host/run/TbRunDoorWatch.cpp")
         tick = function_body(watch, r"void DoorWatchTick\(")

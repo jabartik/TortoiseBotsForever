@@ -33,6 +33,8 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 Temporary bot kit items cannot be mailed, traded, banked or auctioned.
 
+Names in `position <name> set` cannot contain an equals sign, a caret, or a comma.
+
 ### `.bot action` and the addon's `action` verb
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
@@ -68,7 +70,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot tactics [boss] [setting]` / `.bot tactics reset all` | Shows or sets your plan for a boss: `.bot tactics` lists the bosses you changed in your instance, `.bot tactics <boss>` shows one (the boss is part of its name, its entry or `target`), and a setting word changes it: `adds-first`, `boss-first`, `default-order`, `no-aoe`, `default-aoe`, `no-fear`, `default-fear`, `no-cc`, `default-cc`, `tank-here`, `default-spot`, `reset`. The own kill order is set in the addon only. Off with `TortoiseBots.Player.BossPlans = 0`. | [Boss Tactics](../boss-tactics.md#boss-plans) |
 | `.bot follow <bot> [member]` | The bot follows you, the named member or your target. | [Party Actions](party-actions.md) |
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
-| `.bot attack <bot>` | The bot attacks your selected target. Dungeon [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. | [Party Actions](party-actions.md) |
+| `.bot attack <bot>` | The bot attacks your selected target. During a paused dungeon run, you can order an attack on your side of a shut door. Dungeon [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
 | `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, `raid [status\|tankface\|douse]`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
 | `.bot raid status\|tankface\|douse` | The raid tactics: what raid work each scoped bot runs, one step that turns a held boss's front away from the raid, or one rune doused with the quintessence in the bot's bags. | [Party Actions](party-actions.md) |
@@ -207,6 +209,8 @@ After your character has sent TBM during this server run, the addon can retry th
 The addon talks to the server as addon messages prefixed `TBM`, and the server answers on the TBM lines listed in the [Addon](addon.md) page. The verbs the server registers are `action`, `add`, `ai`, `alts`, `armory`, `autogear`, `behavior`, `blessing`, `bossplan`, `cc`, `choice`, `command`, `corpse`, `corpserun`, `downtime`, `dungeon`, `features`, `focus`, `formation`, `free`, `hire`, `inv`, `inventory`, `invite`, `item`, `learn`, `lease`, `list`, `logout`, `loot`, `lootlog`, `maintenance`, `order`, `professions`, `ready`, `release`, `remove`, `revive`, `role`, `roster`, `run`, `service`, `stats`, `status`, `strategy`, `summon`, `talents`, `totem`, `trade` and `who`. With commander commands available, they also include `commander` and `cmd`. Anything else answers `TBM:ACTION_ERR|<verb>|unsupported|not available on this server yet`.
 
 ## Whispers
+
+An invalid quest number or quest link in `doquest` leaves the bot's current quest choice in place.
 
 The words a bot obeys by whisper or party chat, their tiers and their parameters are on the [Whisper Commands](whispers.md) page. On a server that turns on `TortoiseBots.World.GuildAcceptPlayers`, a guildless player can also ask a bot of a bot-run guild for an invite by whispering it `ginv`, `can i join` or `invite me`; that request is answered before the command list and has no tier. The `.bot command <BotName> <words>` proxy hands the words to that bot through the same path as a whisper, so a macro can route an order without addressing the bot ([Whisper Commands](whispers.md#the-bot-command-proxy)).
 

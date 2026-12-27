@@ -163,6 +163,23 @@ class StartVerdictTest(unittest.TestCase):
         self.check(self.run_case(log, links="3\t0\n7\t2\n", mode="update", before="3\t6\n"), "PASS",
                    "PASS Ship links", "2 ship links", "6 before", "(2 new, 0 kept)")
 
+    def test_objectless_ride_exchange_counts_once(self):
+        header = "type\tnode_id\tto_node_id\tobject\n"
+        before = header + "7\t20\t21\t0\n7\t21\t20\t41\n"
+        after = header + "7\t20\t21\t41\n7\t21\t20\t41\n"
+        line = "TortoiseBots: stored ship routes: 1 new links, 0 old links kept.\n"
+        log = AGAIN.removesuffix(READY) + line + READY
+        self.check(self.run_case(log, links=after, mode="update", before=before), "PASS",
+                   "PASS Ship links", "2 ship links", "2 before")
+
+    def test_a_ride_lost_in_one_direction_cannot_be_made_up_elsewhere(self):
+        header = "type\tnode_id\tto_node_id\tobject\n"
+        before = header + "7\t20\t21\t0\n7\t21\t20\t41\n"
+        after = header + "7\t20\t21\t41\n7\t21\t22\t41\n"
+        line = "TortoiseBots: stored ship routes: 1 new links, 0 old links kept.\n"
+        log = AGAIN.removesuffix(READY) + line + READY
+        self.check(self.run_case(log, links=after, mode="update", before=before), "FAIL", "saved full rides are missing")
+
     def test_saved_full_rides_that_are_gone_fail(self):
         upgraded = "TortoiseBots: stored ship routes: 4 new links, 2 old links kept.\n"
         for name, lines, before, after in (

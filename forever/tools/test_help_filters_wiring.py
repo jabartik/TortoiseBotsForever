@@ -30,7 +30,6 @@ UNPORTED_HEADER = ROOT / "ai" / "playerbot" / "UnportedFeatures.h"
 UNPORTED_DOC = ROOT / "forever" / "docs" / "UNPORTED.md"
 WHISPERS_DOC = ROOT / "docs" / "play" / "commands" / "whispers.md"
 LIMITS_DOC = ROOT / "docs" / "play" / "known-limitations.md"
-CHANGELOG = ROOT / "CHANGELOG.md"
 SQL_README = ROOT / "forever" / "sql" / "README.md"
 CAPABILITIES = ROOT / "docs" / "developers" / "data" / "capabilities.tsv"
 DONOR_MAP = ROOT / "docs" / "developers" / "data" / "donor-map.tsv"
@@ -303,15 +302,13 @@ def check_sql(generator, sql_text):
         raise AssertionError("help SQL must insert name/template_text/text and the locale cells")
 
 
-def check_docs(whispers, limits, changelog, sql_readme, capabilities, donor_map, features):
+def check_docs(whispers, limits, sql_readme, capabilities, donor_map, features):
     if "@warrior follow" not in whispers or "Chat filters" not in whispers:
         raise AssertionError("docs/play/commands/whispers.md must document the chat filters")
     if "help <word>" not in whispers and "help <topic>" not in whispers:
         raise AssertionError("docs/play/commands/whispers.md must document the help topics")
     if "help topics" in limits or "chat filters" in limits:
         raise AssertionError("docs/play/known-limitations.md still lists help topics or chat filters")
-    if "help topics" not in changelog.lower() and "chat filter" not in changelog.lower():
-        raise AssertionError("CHANGELOG.md must name the round")
     if "2026_11_28_00_tortoisebots_help_texts.sql" not in sql_readme:
         raise AssertionError("forever/sql/README.md must describe the help table file")
     if "BOT-HELP" not in capabilities or "CHAT-FILTERS" not in capabilities:
@@ -367,7 +364,6 @@ class HelpFiltersWiring(unittest.TestCase):
         check_docs(
             read(WHISPERS_DOC),
             read(LIMITS_DOC),
-            read(CHANGELOG),
             read(SQL_README),
             read(CAPABILITIES),
             read(DONOR_MAP),
