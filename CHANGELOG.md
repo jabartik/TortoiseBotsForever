@@ -5,7 +5,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## After 1.0
 
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
-- Startup cleanup keeps records of unspent guild gold held by deleted bots.
+- Startup writes a log line with the guild and the amount when a deleted bot still held guild gold.
 - Replacing an order that holds guild gold checks where the gold went before a bot can repay it.
 - The release checks cover current guild refunds, shutdown, door safety, player orders, travel and dungeon items.
 

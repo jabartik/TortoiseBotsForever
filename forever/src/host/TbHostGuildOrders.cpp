@@ -3111,7 +3111,7 @@ OrderRecord ParseOrderRow(Field* fields)
 std::string OrderDeleteSql(uint32_t botGuidLow)
 {
     return Trinity::StringFormat(
-        "DELETE FROM `tortoise_bots_guild_order` WHERE `bot_guid` = {} AND `guild_gold_held` = 0", botGuidLow);
+        "DELETE FROM `tortoise_bots_guild_order` WHERE `bot_guid` = {}", botGuidLow);
 }
 
 // One order row: the table now holds history rows for the same bot.
@@ -3224,11 +3224,16 @@ bool LoadOrdersLocked(StoreState& s)
                 continue;
             // A row whose bot is gone from the characters table can never run
             // and cannot be cancelled by name; the cache holds only live
-            // characters, so a miss is a deleted bot. Keep any debt for recovery.
+            // characters, so a miss is a deleted bot. Drop every row of it: the
+            // core gives its number to a new character, who must not get the
+            // order or its debt. The bot's purse is gone, so the log is the record.
             std::string name;
             if (!sCharacterCache->GetCharacterNameByGuid(
                     ObjectGuid::Create<HighGuid::Player>(record.botGuidLow), name))
             {
+                if (record.guildGoldHeld)
+                    TC_LOG_WARN("tortoisebots", "[W9] deleted bot={} still held {} copper of guild={}",
+                        record.botGuidLow, record.guildGoldHeld, record.guildId);
                 orphans.push_back(record.botGuidLow);
                 continue;
             }
@@ -3245,7 +3250,7 @@ bool LoadOrdersLocked(StoreState& s)
     for (uint32_t botGuidLow : orphans)
     {
         TbCharStore::Execute(OrderDeleteSql(botGuidLow));
-        TC_LOG_INFO("tortoisebots", "[W9] removed guild orders without debt for missing bot={}", botGuidLow);
+        TC_LOG_INFO("tortoisebots", "[W9] dropped guild order of missing bot={}", botGuidLow);
     }
     for (OrderRecord const& stale : split.stale)
     {
@@ -3863,7 +3868,8 @@ bool DeleteOrderRowLocked(StoreState& s, uint32_t botGuidLow)
     }
     else
     {
-        // A cache miss can leave a debt on disk.
+        // No live row in memory: this is a stale-cache cleanup, so remove the
+        // bot's remaining rows (its history included) as before.
         TbCharStore::Execute(OrderDeleteSql(botGuidLow));
         s.finishedOrders.erase(std::remove_if(s.finishedOrders.begin(), s.finishedOrders.end(),
             [botGuidLow](OrderRecord const& row) { return row.botGuidLow == botGuidLow; }),

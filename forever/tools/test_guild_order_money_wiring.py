@@ -189,9 +189,14 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertLess(load.index("} while (result->NextRow());"),
                         load.index("TbCharStore::Execute(OrderDeleteSql(botGuidLow));"))
 
-    def test_deleted_bot_cleanup_keeps_rows_that_hold_guild_gold(self):
-        delete = body(read(ORDERS), "std::string OrderDeleteSql(uint32_t botGuidLow)")
-        self.assertIn("WHERE `bot_guid` = {} AND `guild_gold_held` = 0", delete)
+    def test_a_reused_character_number_gets_no_old_order(self):
+        orders = read(ORDERS)
+        delete = body(orders, "std::string OrderDeleteSql(uint32_t botGuidLow)")
+        self.assertIn("WHERE `bot_guid` = {}\", botGuidLow", delete)
+        load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
+        missing = load[load.index("GetCharacterNameByGuid("):load.index("loaded.push_back(")]
+        self.assertLess(missing.index("if (record.guildGoldHeld)"), missing.index("orphans.push_back(record.botGuidLow);"))
+        self.assertIn("record.guildGoldHeld, record.guildId", missing)
 
     def test_docs_name_the_giver_right(self):
         settings = read("docs/server/settings/guild-orders.md")
