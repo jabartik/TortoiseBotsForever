@@ -487,13 +487,19 @@ python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
 ```
 
 - Use `first` for a new travel map that must build and save, and `again` for a start that must load a saved map.
-- For `update`, save the same query output before the update and add `--before before.tsv`. The map can load or rebuild.
+- For `update`, save the query below before and after the update and add `--before before.tsv`. The map can load or rebuild.
   A smaller total passes only when the log says that the upgrade replaced old links.
-  The full ship rides saved before the update must still be there, with the new ones on top.
+  The verdict checks each direction between docks. Replacing a row with no ship assigned counts as one ride for that pair.
 - Repeat `--log` for consecutive parts of a capture, in order. If it contains several starts, select one with `--start N`
   and use the link counts from that start.
 - The tool reads only the supplied files. It reports readiness, crashes, SQL failures, travel map evidence, and ship counts.
   It lists skipped travel points by map as information. The exit codes are 0 for PASS, 1 for FAIL, and 2 for NOT SEEN.
+
+```sql
+SELECT type, node_id, to_node_id, `object`
+FROM ai_playerbot_travelnode_link WHERE type IN (3, 7)
+ORDER BY node_id, to_node_id;
+```
 
 To check outdoor walking routes, save these two queries as `nodes.tsv` and `edges.tsv` from the same start.
 

@@ -141,6 +141,7 @@ struct Unit
     ObjectGuid guid;
     std::string name;
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    uint32 mapId = 0;
     bool alive = true;
     ObjectGuid GetGUID() const { return guid; }
     std::string const& GetName() const { return name; }
@@ -149,7 +150,7 @@ struct Unit
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
     float GetCollisionHeight() const { return 2.0f; }
-    uint32 GetMapId() const { return 0; }
+    uint32 GetMapId() const { return mapId; }
     uint32 GetInstanceId() const { return 1; }
     bool IsInWorld() const { return true; }
     bool IsAlive() const { return alive; }
@@ -181,7 +182,7 @@ struct Player : Unit
     bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
-    Map* FindMap() { return &g_map; }
+    Map* FindMap() { return mapId ? &g_otherMap : &g_map; }
     int GetPhaseShift() const { return 0; }
     bool inCombat = false;
     bool IsInCombat() const { return inCombat; }
@@ -190,6 +191,7 @@ struct Player : Unit
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
     PlayerbotAI* ai = nullptr;
     inline static Map g_map;
+    inline static Map g_otherMap;
 };
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
@@ -459,6 +461,7 @@ public:
     Player* PartyRaiseCompanyHealer(bool claimOnly = false);
     bool UsesPartyRaiseRoute(Unit* target);
     bool StartPartyRaiseCompany(Unit* target, bool claim = true);
+    void ClearPartyRaiseClaim();
     bool PartyRaiseCompanyWait(Unit* target);
     void PartyRaiseStallCheck();
     void NotePartyRaiseWay(std::vector<TortoiseBots::partyraise::RaiseSpot> way) { raiseClaimWay_ = std::move(way); }
@@ -482,6 +485,9 @@ public:
 
 #include "walk.inc"
 #include "members.inc"
+
+namespace TortoiseBots::h3 { void ForgetMapAnchors(Player*) {} }
+#include "map_change.inc"
 
 // The target value, as far as its own code goes: the party is the fake group.
 struct IsTargetOfResurrectSpell {};
@@ -1911,6 +1917,28 @@ static void ATakeoverEndsTheOldClaimForGood(bool fell)
     CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
 }
 
+static void AHealerWhoReturnsToTheMapLeavesTheSecondClaimInPlace()
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
+    a.ai.raiseClaimStall_.key = a.ai.raiseCompanyBody_;
+    a.ai.raiseClaimStall_.sinceMs = g_now;
+    a.bot.mapId = 1;
+    OnMapChanged(&a.bot);
+    CHECK(b.WalksWithin(8));
+    a.bot.mapId = 0;
+    OnMapChanged(&a.bot);
+    CHECK(!a.ai.raiseCompanyBody_.first && !a.ai.raiseCompanyRefused_ && !a.ai.raiseClaimStall_.sinceMs);
+    a.Tick();
+    CHECK(!g_walk.checked && !g_walk.unchecked);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    b.Tick();
+    CHECK(g_walk.checked);
+}
+
 // A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
 static void ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(bool player)
 {
@@ -2205,6 +2233,7 @@ int main()
     AHealerWalkingALongWayInPartsKeepsTheClaim();
     ATakeoverEndsTheOldClaimForGood(true);
     ATakeoverEndsTheOldClaimForGood(false);
+    AHealerWhoReturnsToTheMapLeavesTheSecondClaimInPlace();
     AFarBodyWithNoDirectWayIsWalkedToFirst(517.0f);
     AFarBodyWithNoDirectWayIsWalkedToFirst(790.0f);
     ABlockedPlayerDoesNotStopRaisesOnClearWays();

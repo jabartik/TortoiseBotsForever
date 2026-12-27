@@ -63,6 +63,7 @@
 #include <optional>
 #include <iomanip>
 #include <mutex>
+#include <regex>
 #include "Globals/ObjectMgr.h"
 #include "DB2Stores.h"
 #include "Cache/CharacterCache.h"
@@ -4286,38 +4287,34 @@ bool FocusTravelTargetAction::Execute(Event& event)
         return true;
     }
 
-    std::set<uint32> questIds = ChatHelper::ExtractAllQuestIds(text);
+    std::set<uint32> questIds;
     bool unusable = false;
-
-    if (questIds.empty() && !text.empty())
+    static std::regex const questLink(R"(Hquest:([^:|]*))");
+    auto link = std::sregex_iterator(text.begin(), text.end(), questLink);
+    if (link != std::sregex_iterator())
     {
-        if (Qualified::isValidNumberString(text))
+        for (; link != std::sregex_iterator(); ++link)
+        {
+            uint32 questId = 0;
+            if (ai::chatlink::ParseUnsigned((*link)[1].str(), questId) && questId > 0)
+                questIds.insert(questId);
+            else
+                unusable = true;
+        }
+    }
+    else if (!text.empty())
+    {
+        for (auto const& qualifier : Qualified::getMultiQualifiers(text, ","))
         {
             int32 questId = 0;
-            if (ai::chatlink::ParseSigned(text, questId) && questId > 0)
+            if (ai::chatlink::ParseSigned(qualifier, questId) && questId > 0)
                 questIds.insert(uint32(questId));
             else
                 unusable = true;
         }
-        else
-        {
-            std::vector<std::string> qualifiers = Qualified::getMultiQualifiers(text, ",");
-
-            for (auto& qualifier : qualifiers)
-            {
-                if (!Qualified::isValidNumberString(qualifier))
-                    continue;
-
-                int32 questId = 0;
-                if (ai::chatlink::ParseSigned(qualifier, questId) && questId > 0)
-                    questIds.insert(uint32(questId));
-                else
-                    unusable = true;
-            }
-        }
     }
 
-    if (questIds.empty() && unusable)
+    if (unusable)
     {
         ai->TellPlayerNoFacing(requester, "I cannot read that quest number; my choice stays as it is.",
                                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);

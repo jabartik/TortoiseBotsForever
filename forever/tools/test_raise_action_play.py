@@ -46,7 +46,22 @@ def definition(source, name):
     raise AssertionError(f"unbalanced body of {name}")
 
 
+def map_change_hook():
+    script = text("forever/src/TbScripts.cpp").split("class tortoisebots_player", 1)[1]
+    body = script.split("void OnMapChanged(Player* player) override", 1)[1].split("\n    }", 1)[0]
+    return "void OnMapChanged(Player* player)" + body + "\n    }\n"
+
+
 class RaiseActionPlay(unittest.TestCase):
+    def test_map_change_clears_only_the_departing_healers_claim(self):
+        hook = map_change_hook()
+        self.assertIn("PlayerbotAIStorage::Instance().GetAI(player)", hook)
+        self.assertIn("ai->ClearPartyRaiseClaim();", hook)
+        claim = definition(text(AI_CPP), "ClearPartyRaiseClaim")
+        for reset in ("raiseCompanyBody_ = {};", "raiseCompanyRefused_ = false;", "raiseClaimStall_.Reset();"):
+            self.assertIn(reset, claim)
+        self.assertNotIn("LiveGroupMembers", claim)
+
     def test_the_real_raise_action(self):
         header, cpp, ai = text(ACTION_H), text(ACTION_CPP), text(AI_CPP)
         leg = re.search(r"^ *struct RaiseWalkLeg\s*\{[^}]*\};$", header, re.M)
@@ -82,7 +97,8 @@ class RaiseActionPlay(unittest.TestCase):
             (folder / "value.inc").write_text(value)
             (folder / "raise_search.inc").write_text(search)
             (folder / "walk.inc").write_text("\n".join(walk))
-            (folder / "members.inc").write_text("\n".join(members))
+            (folder / "members.inc").write_text("\n".join(members) + definition(ai, "ClearPartyRaiseClaim"))
+            (folder / "map_change.inc").write_text(map_change_hook())
             (folder / "action.inc").write_text(action)
             (folder / "buff_guard.inc").write_text(guard.group(0) + "\n")
             exe = folder / "play"

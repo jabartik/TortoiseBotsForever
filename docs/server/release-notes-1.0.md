@@ -105,6 +105,7 @@ Raid routes remain experimental and are off by default.
 - In a dungeon you lead, ranged bots and healers avoid walks that would draw in another pack.
 - A low-mana healer can finish drinking while you stay nearby. An order to follow, attack or summon gets the healer moving again.
 - Healers can walk to raise fallen party members when the path is clear and explain when they cannot reach a body.
+- A healer who leaves the map gives up her raise claim, so another healer can continue when she returns.
 - After a wipe in a dungeon you lead, a healer can walk part of a long way to a dead player and check again from there.
   She says once that she is still looking if the search takes long, and tells you when she cannot get there.
 - In five-player dungeons with you, outside bot-led runs, bots do not hurt a group member that an enemy has mind-controlled.
@@ -214,6 +215,7 @@ Raid routes remain experimental and are off by default.
 - Without a travel link, bots refuse long walks. Saved travel maps drop unusable walk links and write changed points and
   flight costs.
 - Boats and zeppelins on older saved travel maps now let bots off at the right stop.
+- The saved ship route upgrade checks that the route search can use each ride and its dock walks before replacing old links.
 - New travel maps try to join separate outdoor areas by walking, such as the orc and troll start area. A saved map gets
   these links if you switch on `AiPlayerbot.UpgradeStoredShipRoutes`.
 - Hired rogues and warriors can fill an empty ranged slot from their bags or a starter thrown weapon. Bots avoid
@@ -223,6 +225,8 @@ Raid routes remain experimental and are off by default.
 ### Tools for server owners
 
 - The module is more robust against orders it cannot use.
+- An invalid quest number or quest link leaves the bot's quest focus as it was.
+- Startup checks treat a replacement as the same ride when it serves the same docks in the same direction.
 - At startup the module reports explicit dungeon settings that differ from the tested values. The [switches guide](switches.md) explains selected shipped values.
 - `.bot version` and `.tb version` show which module and core build is running when you report a fault.
 - Pool resets and purges stop if the database does not answer. A reset protects bots in a player's party, even while the player is offline.

@@ -940,6 +940,7 @@ public:
     bool UsesPartyRaiseRoute(Unit* target);
     // claim false only asks: the claim is made once a usable part of the way is found.
     bool StartPartyRaiseCompany(Unit* target, bool claim = true);
+    void ClearPartyRaiseClaim();
     bool PartyRaiseCompanyWait(Unit* target);
     // The claim of a walk that gets no step closer is given back to a healer who can go.
     void PartyRaiseStallCheck();

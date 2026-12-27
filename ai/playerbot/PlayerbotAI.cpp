@@ -8832,6 +8832,13 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
     return true;
 }
 
+void PlayerbotAI::ClearPartyRaiseClaim()
+{
+    raiseCompanyBody_ = {};
+    raiseCompanyRefused_ = false;
+    raiseClaimStall_.Reset();
+}
+
 bool PlayerbotAI::PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const
 {
     return raiseYieldBody_ == death &&
