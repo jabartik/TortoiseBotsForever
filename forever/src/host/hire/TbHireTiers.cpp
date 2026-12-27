@@ -139,7 +139,8 @@ void LoadKills(uint32 guidLow)
     if (!guidLow)
         return;
     std::set<uint32> kills;
-    if (!charrows::TakeNewPlayerNumber(guidLow) && KillTableReady())
+    // Characters with valid saved kills see them again on their next login after cleanup succeeds.
+    if (!charrows::SweepPending() && KillTableReady())
     {
         QueryResult rows = TbCharStore::Query("SELECT `boss_entry` FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
         if (rows)

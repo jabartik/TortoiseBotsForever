@@ -73,14 +73,13 @@ class SavedRows(unittest.TestCase):
         for _ in range(2):
             self.assertNotRegex(login, r"charrows::|PendingCleanup|ClearBeforeLogin")
 
-    def test_first_login_skips_saved_contract_kills_for_new_numbers(self):
+    def test_login_skips_saved_contract_kills_while_cleanup_is_pending(self):
         tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
         login = func(tiers, "void OnLogin(Player* player, bool /*firstLogin*/) override")
         self.assertLess(login.index("LoadKills(GuidLow(player))"), login.index("SyncContracts(player)"))
         load = func(tiers, "void LoadKills(")
-        self.assertRegex(load, r"if \(!charrows::TakeNewPlayerNumber\(guidLow\) && KillTableReady\(\)\)")
-        self.assertIn("g_newPlayerNumbers.insert(*key)", func(ROWS, "CharacterDatabaseTransaction PlayerCreationCleanup("))
-        self.assertIn("g_newPlayerNumbers.erase(guid)", func(ROWS, "bool TakeNewPlayerNumber("))
+        self.assertRegex(load, r"if \(!charrows::SweepPending\(\) && KillTableReady\(\)\)\s*\{\s*"
+                               r"QueryResult rows = TbCharStore::Query\(")
 
     def test_rolled_back_deletion_keeps_presets_and_kills(self):
         hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override")
@@ -377,7 +376,7 @@ class TableList(unittest.TestCase):
         self.assertIn("RESULT: PASS", out.stdout)
 
     @unittest.skipUnless(shutil.which("g++"), "no g++")
-    def test_player_creation_queues_cleanup_and_first_login_uses_no_saved_kills(self):
+    def test_player_creation_queues_cleanup_and_logins_skip_saved_kills_while_pending(self):
         create = func(SCRIPTS, "void OnCreate(Player* player) override").replace(") override", ")", 1)
         tables = ROWS[ROWS.index("std::vector<Table> g_playerCreationTables;"):ROWS.index("std::string CharacterRows(")]
         cleanup = ROWS[ROWS.index("CharacterDatabaseTransaction PlayerCreationCleanup("):ROWS.index("bool SweepPending()")]
@@ -458,8 +457,15 @@ int main()
     CharacterDatabase.answer = true;
     auto const& rows = CharacterDatabase.rows;
     assert(rows.size() == 6 && queue.queued.size() == 1);
-    LoadKills(1);
-    assert(CharacterDatabase.killReads == 1 && RecordedKills(1).empty());
+    for (int login = 0; login < 2; ++login)
+    {
+        LoadKills(1);
+        assert(CharacterDatabase.killReads == 1 && RecordedKills(1).empty());
+        DropKills(1);
+    }
+    LoadKills(2);
+    assert(CharacterDatabase.killReads == 1 && RecordedKills(2).empty());
+    DropKills(2);
     auto const& statements = queue.queued.front()->statements;
     assert(statements.size() == 2);
     for (std::string const& sql : statements)
@@ -469,9 +475,17 @@ int main()
         assert(row.columns.at("guid") != 1);
 
     assert(AddKill(1, 202));
+    assert(rows.size() == 5);
     DropKills(1);
     LoadKills(1);
+    assert(CharacterDatabase.killReads == 1 && RecordedKills(1).empty());
+    DropKills(1);
+
+    pending = false;
+    LoadKills(1);
     assert(CharacterDatabase.killReads == 2 && RecordedKills(1) == std::vector<uint32>{202});
+    LoadKills(2);
+    assert(CharacterDatabase.killReads == 3 && RecordedKills(2) == std::vector<uint32>{101});
 }
 """
 
