@@ -129,6 +129,8 @@ Lasting refusals are remembered for the hire's level and thrown skill. The cache
 
 Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
 
+A healer's party raise check clears her claim, refused mark and stall timer when the map or instance changes.
+
 Player-facing entry points:
 
 | Entry | Thread and handling |

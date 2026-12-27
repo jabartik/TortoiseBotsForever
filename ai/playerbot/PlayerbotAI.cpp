@@ -8397,6 +8397,7 @@ void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector
     if (target && target == PartyRaiseCompanyPlayer())
     {
         raiseCompanyBody_ = PartyRaiseDeathKey(target);
+        raiseClaimLocation_ = std::make_pair(bot->GetMapId(), bot->GetInstanceId());
         raiseCompanyRefused_ = true;
     }
 }
@@ -8743,6 +8744,15 @@ bool PlayerbotAI::PartyReclaimHeld()
 
 Player* PlayerbotAI::PartyRaiseCompanyPlayer()
 {
+    if (raiseClaimLocation_ &&
+        (raiseClaimLocation_->first != bot->GetMapId() || raiseClaimLocation_->second != bot->GetInstanceId()))
+    {
+        raiseCompanyBody_ = {};
+        raiseCompanyRefused_ = false;
+        raiseClaimStall_.Reset();
+        raiseClaimLocation_.reset();
+    }
+
     Player* const player = GetLiveMaster();
     if (!player || !player->IsInWorld() || player->IsAlive() || player->HasPlayerFlag(PLAYER_FLAGS_GHOST) ||
         sServerFacade.getDeathState(player) != CORPSE || !InPlayerLedDungeon() ||
@@ -8817,6 +8827,7 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
     if (fresh)
     {
         raiseCompanyBody_ = death;
+        raiseClaimLocation_ = std::make_pair(bot->GetMapId(), bot->GetInstanceId());
         raiseClaimStall_.Reset();
         uint32 const now = WorldTimer::getMSTime();
         for (Player* member : LiveGroupMembers(bot->GetGroup()))

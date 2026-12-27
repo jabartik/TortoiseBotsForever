@@ -1342,6 +1342,7 @@ public:
     std::map<uint64, uint32> partyMemberDeadSinceMs_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
+    std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
     // Her way to the player was refused: no claim. The others follow her only while nobody holds one.
     bool raiseCompanyRefused_ = false;
     TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
