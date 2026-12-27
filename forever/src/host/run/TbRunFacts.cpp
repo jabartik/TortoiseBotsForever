@@ -3074,10 +3074,15 @@ void ReadLead(Ctx& c, Facts& f)
     if (PlayerbotAI* const pullAi = PlayerbotAIStorage::Instance().GetAI(lead))
         if (ai::PullStrategy* const pull = ai::PullStrategy::Get(pullAi))
         {
-            ObjectGuid const dropped = pull->TakeDeadZoneCancel();
-            if (!dropped.IsEmpty() && c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull &&
-                c.H(dropped) == c.rec->run.pullGuid)
+            ai::DeadZoneCancellation dropped = pull->TakeDeadZoneCancel();
+            if (!dropped.target.IsEmpty() && c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull &&
+                c.H(dropped.target) == c.rec->run.pullGuid)
+            {
                 f.pullDeadZoneCancelled = true;
+                f.pullDeadZoneWhy = std::move(dropped.why);
+                Unit const* const unit = pullAi->GetUnit(dropped.target);
+                f.pullDeadZoneCanWait = ReadCreatureRandomMoves(unit) && ReadCreatureHomeYd(unit) > 0.0f;
+            }
         }
     // The lead bot's swing at the unit of its pull (Facts::pullSwung). An attack the core refuses sets no victim: the
     // pull's own target then. A unit running home (evade) cannot be hit for that while only: not read.

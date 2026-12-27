@@ -3807,6 +3807,8 @@ struct Facts
     bool pullCastLosFailed = false;
     // The lead bot dropped its dead-zone pull (PullStrategy::CancelDeadZonePull), read once.
     bool pullDeadZoneCancelled = false;
+    bool pullDeadZoneCanWait = false;
+    std::string pullDeadZoneWhy;
     // The lead bot swings at the unit of its pull: in melee reach and sight, that unit is its victim, or one the core
     // does not let it attack.
     bool pullSwung = false;
@@ -4651,6 +4653,8 @@ struct Run
     // the pull ends, so a tick where another stand-pull sub-rule runs first still ends it). 0: none.
     std::uint64_t pullLosFailedGuid = 0;
     std::uint32_t pullCancels = 0; // dead-zone pulls dropped on this step (DeadZonePullCancelTick)
+    std::uint64_t deadZoneRetryAt = 0;
+    std::uint64_t deadZoneRetryUntil = 0;
     bool pullSwung = false;        // this pull's first swing was seen (Facts::pullSwung), at pullSwungMs of its wait
     std::uint32_t pullSwungMs = 0;
     std::uint32_t pullEntry = 0;
@@ -9013,6 +9017,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullEntry = 0;
     r.pulls = 0;
     r.pullCancels = 0;
+    r.deadZoneRetryAt = 0;
+    r.deadZoneRetryUntil = 0;
     r.pullCapStartMs = 0;
     r.pullTries.clear();
     r.pullOwed.clear();
@@ -29967,24 +29973,21 @@ inline std::string PulledUnitText(Facts const& f, std::uint64_t guid)
     return "unit " + GuidArg(guid);
 }
 
-// A dead-zone pull the tank dropped (no way to hit the unit without leaving its point or waking another pack), said as
-// such. A pull row's first one counts as a try; its second pauses a row no failed pull may skip (FailedPullPauses), else
-// ends it as skipped, never as cleared, and leaves the unit in no list, so the next steps' idle-pack reads still know it.
-// A hop pull is left out of the hop picks as any that drew no fight; every other row kind waits as for any pull without
-// a fight.
+// A cancelled approach spends one of the row's two attempts unless a wanderer can move back into reach.
 inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
     if (!f.pullDeadZoneCancelled || f.anyInCombat || f.leadInCombat || r.phase != Phase::AwaitPull || r.pullGuid == 0 ||
         !s || (s->kind != PlanStepKind::Pull && !r.pullHop) || r.pullGuid == r.waitWalkerOutGuid)
         return false;
-    std::string const why = "the pull at " + PulledUnitText(f, r.pullGuid) +
-        " was cancelled: no way to hit it without leaving the stand or waking another pack";
+    std::string const why = "the pull at " + PulledUnitText(f, r.pullGuid) + " was cancelled: " +
+        (f.pullDeadZoneWhy.empty() ? "no safe approach inside the weapon's minimum range" : f.pullDeadZoneWhy);
     Run::EventNote event;
     event.name = "pull-cancelled";
     event.why = "step " + std::to_string(r.step) + ": " + why;
     r.runEvents.push_back(event);
     bool const hop = r.pullHop;
+    std::uint64_t const pulled = r.pullGuid;
     if (hop)
         r.neverCame.insert(r.pullGuid);
     ClearStandTankHold(r);
@@ -29997,7 +30000,24 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     r.bodyPullOrder.clear();
     r.standPullShotGuid = 0;
     r.standStepOffGuid = 0;
-    if (!hop && ++r.pullCancels >= kPullTriesPerUnit)
+    std::uint32_t const waitMs = std::min<std::uint32_t>(Tuning().standPullWanderWaitMs, 30000);
+    bool const canWait = !hop && !r.walkBack && f.pullDeadZoneCanWait && waitMs > 0;
+    if (canWait && r.deadZoneRetryUntil == 0)
+        r.deadZoneRetryUntil = r.runMs + waitMs;
+    std::uint64_t const retryAt = r.runMs + std::min<std::uint32_t>(3000, waitMs / 2);
+    if (canWait && retryAt < r.deadZoneRetryUntil)
+    {
+        auto const tried = r.pullTries.find(pulled);
+        if (tried != r.pullTries.end() && tried->second > 0)
+            --tried->second;
+        if (r.pulls > 0)
+            --r.pulls;
+        r.deadZoneRetryAt = retryAt;
+        r.note = "waiting for the target to wander into reach; " + why;
+        EnterPhase(r, Phase::Begin);
+        return true;
+    }
+    if (!hop && (++r.pullCancels >= kPullTriesPerUnit || canWait))
     {
         // A row no failed pull may skip pauses here too; only ordinary trash is passed.
         if (FailedPullPauses(*s))
@@ -45275,6 +45295,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     }
     if (DeadZonePullCancelTick(r, f) || PullNoAnswerTick(r, f) || StandPullShotLosFailedTick(r, f, s))
         return;
+    if (Tuning().standPullWanderWaitMs && r.runMs < r.deadZoneRetryAt && !f.anyInCombat && !f.leadInCombat)
+    {
+        r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+        return;
+    }
+    r.deadZoneRetryAt = 0;
     if (StandPullAwayPullTick(r, f, dt, order))
         return;
     if (StandPullShotWalkBound(r, f, s, dt, order))

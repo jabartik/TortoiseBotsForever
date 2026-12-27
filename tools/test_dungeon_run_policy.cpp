@@ -75434,6 +75434,75 @@ static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
     }
 }
 
+static void TestUldamanScorpidDeadZoneRetries()
+{
+    RunTuning tuning = BeforeOnePointOh();
+    tuning.standPullWanderWaitMs = 60000;
+    SetTuning(tuning);
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1] = PullStep(-21.17f, {7405});
+    plan.steps[1].y = 332.25f;
+    plan.steps[1].z = -46.64f;
+    plan.steps[1].radius = 16.2f;
+    Facts f = Party(0);
+    f.leadX = -20.0f;
+    f.leadY = 321.0f;
+    f.leadZ = -39.9f;
+    f.seen = true;
+    UnitFact scorpid = Unit(9, 7405, 9.2f);
+    scorpid.spawnId = 20027477;
+    scorpid.x = -18.0f;
+    scorpid.y = 327.0f;
+    scorpid.z = -46.6f;
+    f.units = {scorpid};
+    f.pullDeadZoneCancelled = true;
+    f.pullDeadZoneCanWait = true;
+    f.pullDeadZoneWhy = "inside weapon minimum range, out of melee reach; step point would wake entry 4855 spawn 20027510";
+    Run r = Start(&plan, 1);
+    r.runMs = 1610000;
+    auto const cancel = [&]
+    {
+        r.pullGuid = scorpid.guid;
+        r.pullTries[scorpid.guid] = 1;
+        r.pulls = 1;
+        EnterPhase(r, Phase::AwaitPull);
+        CHECK(DeadZonePullCancelTick(r, f));
+    };
+    cancel();
+    CHECK(Has(r.note, "spawn 20027477, 9.2 yd"));
+    CHECK(Has(r.note, "would wake entry 4855 spawn 20027510"));
+    CHECK(r.step == 1 && r.deadZoneRetryAt == 1613000 && r.deadZoneRetryUntil == 1640000);
+    CHECK(r.pulls == 0 && r.pullTries[scorpid.guid] == 0 && r.pullCancels == 0);
+    r.runMs = 1612000;
+    f.pullDeadZoneCancelled = false;
+    std::string order;
+    FightStep(r, f, plan.steps[1], {}, kTickMs, order);
+    CHECK(order.empty() && r.step == 1 && r.pullGuid == 0);
+
+    Run recovered = r;
+    recovered.runMs = 1613000;
+    Facts inShot = f;
+    inShot.units[0].y = 331.0f;
+    inShot.units[0].distLead = 12.2f;
+    inShot.units[0].losLead = true;
+    FightStep(recovered, inShot, plan.steps[1], {}, kTickMs, order);
+    CHECK(order == "pullback 9" && recovered.phase == Phase::AwaitPull && recovered.pulls == 1);
+
+    f.pullDeadZoneCancelled = true;
+    f.leadX = -15.9f;
+    f.leadY = 321.8f;
+    f.leadZ = -39.2f;
+    f.units[0].distLead = 9.3f;
+    for (r.runMs = 1613000; r.runMs < 1637000; r.runMs += 3000)
+    {
+        cancel();
+        CHECK(r.step == 1 && r.deadZoneRetryAt == r.runMs + 3000 && !r.notCleared.count(1));
+        CHECK(Has(r.note, "spawn 20027477, 9.3 yd"));
+    }
+    cancel();
+    CHECK(r.step == 2 && r.notCleared.count(1) && Has(r.note, "pack skipped, not cleared"));
+}
+
 // A trash row's pull at unit 9 under way, the tank not yet at it.
 static Run UnansweredPull(DungeonPlan const& plan)
 {
@@ -134250,6 +134319,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestKillOrderSheepInTheFight)
     RUN_CASE(TestHoldStandsTakeTheirOwnFloor)
     RUN_CASE(TestDeadZonePullCancelledSkipsATrashRowAfterTwo)
+    RUN_CASE(TestUldamanScorpidDeadZoneRetries)
     RUN_CASE(TestAPullThatNeverAnswersIsPassedAfterOneTry)
     RUN_CASE(TestAPassedLivingUnitIsASkippedRowNotACleared)
     RUN_CASE(TestAPackPassedForNoAnswerPlaysTheNextRowOnce)

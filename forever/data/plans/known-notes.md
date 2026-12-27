@@ -62,6 +62,29 @@ can let the party fight them separately. The later rows are “patrol after grou
 The scout counts three level 1 rats as living enemies near walks at leg and step 0/1, 3/1, 3/2 and 7/4.
 The rats do not fight back, and the supplied run with the three rat walks reached all 309 steps.
 
+## Uldaman
+
+- The 27 December run's `uld.ev` lines 257 and 259 record cancellations at 9.2 and 9.3 yd. Line 260 records the skip.
+- The tank could not shoot inside its weapon's minimum range. The melee approach guard refused the step. Leg 7/5 was a
+  plain pull, so the stand leash and sweeping hold could not set a distance limit. The recorded event omits line of sight
+  and the blocking spawn. Line of sight alone could not cancel this pull.
+- At its home position, spawn 20027484 of the same listed pack was 13.2 to 13.6 yd from the proposed melee endpoints
+  in the horizontal plane. The nearest separate creature at its home position was spawn 20027510 (entry 4855),
+  27.5 to 28.6 yd from those points. These are estimates from the snapshot and rounded trace coordinates.
+- Spawn 20027477 has random movement (`MovementType = 1`, no waypoint path). The trace shows it move from
+  `(-18.0, 327.0, -46.6)` at 1610.5 s to `(-17.8, 328.4, -46.8)` at 1620 s while idle and at full health.
+  The snapshot has no `wander_distance` column. Read `creature.MovementType` and `creature.wander_distance` for
+  `map = 70 AND guid = 20027477` to confirm the radius.
+- The ramp approach that worked in the earlier route is documented by `9f0ee6c2e3`. The 23 December full run cleared
+  all 63 pulls with the same approach coordinates. The 24 December changes `4a2cac34ea` and `8520cc3d74` added the
+  approach veto and the skip after two cancellations. The earlier run did not use that veto.
+- The new approach uses the tank's recorded walk point at 1605.5 s. A live run must confirm the shot or safe opening,
+  all ten scorpids dead including 20027477, and the next pack still waiting for its own pull. To identify the original
+  blocker, replay the old approach with the cancellation report and check the spawn, distance and sight. A full run
+  must have zero skips, including the separate 7321 skip recorded at line 395.
+- Build the pinned core with the module enabled and `TORTOISEBOTS_SLICE1` set to `ON` and `OFF`. Run
+  `TestUldamanScorpidDeadZoneRetries` and the two existing `TestDeadZonePullCancelled` cases before the live check.
+
 ## Baseline scope
 
 The route evidence comes from the shipped Blackrock Depths migration dated 2026-12-26 (04) and the Gnomeregan
