@@ -27,7 +27,7 @@ FACTS = "forever/src/host/run/TbRunFacts.cpp"
 def run_harness(test, code):
     with tempfile.TemporaryDirectory() as folder:
         exe = Path(folder) / "test"
-        build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), "-x", "c++", "-", "-o", exe],
+        build = subprocess.run(["g++", "-std=c++20", "-I", str(ROOT), "-x", "c++", "-", "-o", exe],
                                input=code, capture_output=True, text=True)
         test.assertEqual(build.returncode, 0, build.stderr)
         run = subprocess.run([exe], cwd=folder, capture_output=True, text=True)
@@ -119,7 +119,8 @@ int main()
 DROP_NAME_HARNESS = r"""
 #include "runtime/DungeonRunPolicy.h"
 #include <cassert>
-using namespace TortoiseBots::DungeonRun;
+namespace DungeonRun = TortoiseBots::DungeonRun;
+using namespace DungeonRun;
 
 std::string DropName(Run const& run, UnitFact const& unit)
 {
