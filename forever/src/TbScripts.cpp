@@ -1109,6 +1109,27 @@ public:
         TortoiseBots::place::HandleChat(player, msg, group);
     }
 
+    void OnCreate(Player* player) override
+    {
+        if (!charrows::SweepPending() || !player || !player->GetSession() || player->GetSession()->IsBot())
+            return;
+
+        std::vector<std::string> statements;
+        if (charrows::CreationStatements(player->GetGUID().GetCounter(), statements))
+        {
+            if (statements.empty())
+                return;
+
+            CharacterDatabaseTransaction const trans = CharacterDatabase.BeginTransaction();
+            for (std::string const& statement : statements)
+                trans->Append(statement.c_str());
+            // The next login reads saved rows through a synchronous database connection.
+            if (CharacterDatabase.AsyncCommitTransaction(trans).m_future.get())
+                return;
+        }
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: could not clear saved rows for a newly created character.");
+    }
+
     void OnLogin(Player* player, bool /*firstLogin*/) override
     {
         if (BotMgr::Instance().IsBot(player->GetGUID()))

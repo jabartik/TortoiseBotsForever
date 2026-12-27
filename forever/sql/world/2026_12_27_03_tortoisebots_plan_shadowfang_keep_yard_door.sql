@@ -826,8 +826,10 @@ SELECT CASE WHEN @g_sfk_yard = 1 THEN 'Shadowfang Keep yard door: applying'
     THEN 'Shadowfang Keep yard door: already applied'
   ELSE 'Shadowfang Keep yard door: skipped because the route differs' END AS migration_status;
 
-DELETE FROM `ai_route_skip` WHERE @g_sfk_yard = 1 AND `map` = 33 AND `skipped` = 1
-  AND `file` = '2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql';
+-- Keep the floor update's success on replay, since its guard cannot match the new door route.
+INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT
+  '2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql', 33, 0
+  FROM DUAL WHERE @g_sfk_yard = 1 ON DUPLICATE KEY UPDATE `skipped` = 0;
 
 UPDATE `ai_dungeon_step` SET `x` = -177.0, `z` = 79.76
   WHERE @g_sfk_yard = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 4 AND `seq` IN (17, 18);

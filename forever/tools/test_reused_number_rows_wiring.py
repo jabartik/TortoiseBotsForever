@@ -56,9 +56,14 @@ def build(tmp, source, *include):
 
 
 class SavedRows(unittest.TestCase):
-    def test_player_creation_keeps_saved_rows_when_database_is_unavailable(self):
-        self.assertNotIn("charrows::CreationStatements(", SCRIPTS)
-        self.assertNotIn("charrows::AuditCreation(", SCRIPTS)
+    def test_new_player_creation_clears_saved_rows_only_while_startup_cleanup_is_pending(self):
+        self.assertIn("void OnCreate(Player* player) override", SCRIPTS)
+        create = func(SCRIPTS, "void OnCreate(Player* player) override")
+        self.assertLess(create.index("charrows::SweepPending()"), create.index("charrows::CreationStatements("))
+        self.assertIn("player->GetGUID().GetCounter()", create)
+        self.assertIn("IsBot()", create)
+        self.assertIn("AsyncCommitTransaction(trans).m_future.get()", create)
+        self.assertNotIn("DirectCommitTransaction", create)
 
     def test_logins_keep_saved_rows_when_database_is_unavailable(self):
         login = func(SCRIPTS, "void OnLogin(Player* player, bool /*firstLogin*/) override")
@@ -260,13 +265,14 @@ class Startup(unittest.TestCase):
             db.execute("INSERT INTO characters VALUES (1, NULL), (2, 42)")
             for table, column in guild_tables:
                 db.execute(f"CREATE TABLE `{table}` (`{column}` INTEGER, held INTEGER)")
-                db.execute(f"INSERT INTO `{table}` VALUES (0, 3), (1, 5), (2, 7), (3, 9)")
+                db.execute(f"INSERT INTO `{table}` VALUES (0, 3), (1, 5), (2, 7), (3, 9), "
+                           "(4294967295, 11), (4294967296, 13)")
                 joined_rows = sql.format(table, column)
-                self.assertEqual(db.execute(f"SELECT r.`{column}`{joined_rows}").fetchall(), [(3,)])
+                self.assertEqual(db.execute(f"SELECT r.`{column}`{joined_rows}").fetchall(), [(3,), (4294967295,)])
                 # SQLite uses a subquery for the target rows of a joined delete.
                 db.execute(f"DELETE FROM `{table}` WHERE rowid IN (SELECT r.rowid{joined_rows})")
                 self.assertEqual(db.execute(f"SELECT * FROM `{table}` ORDER BY `{column}`").fetchall(),
-                                 [(0, 3), (1, 5), (2, 7)], table)
+                                 [(0, 3), (1, 5), (2, 7), (4294967296, 13)], table)
 
     def test_restart_audits_exact_saved_keys_after_permanent_deletion(self):
         table = "ai_playerbot_db_store"
@@ -342,10 +348,10 @@ class Startup(unittest.TestCase):
 
 
 class DeletionCallers(unittest.TestCase):
-    def test_only_bot_creation_requests_a_character_wipe(self):
+    def test_only_creation_requests_a_character_wipe(self):
         callers = {str(p.relative_to(SRC)): len(CALL.findall(p.read_text()))
                    for p in SRC.rglob("*.cpp") if CALL.search(p.read_text())}
-        self.assertEqual(callers, {"TbBotMgr.cpp": 1})
+        self.assertEqual(callers, {"TbBotMgr.cpp": 1, "TbScripts.cpp": 1})
 
 
 class TableList(unittest.TestCase):
@@ -357,6 +363,82 @@ class TableList(unittest.TestCase):
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("RESULT: PASS", out.stdout)
+
+    @unittest.skipUnless(shutil.which("g++"), "no g++")
+    def test_player_creation_waits_for_its_queued_deletes(self):
+        create = func(SCRIPTS, "void OnCreate(Player* player) override").replace(") override", ")", 1)
+        with tempfile.TemporaryDirectory(prefix="player-char-rows-") as tmp:
+            source = pathlib.Path(tmp) / "creation.cpp"
+            source.write_text(PLAYER_CREATION_FAKES + create + PLAYER_CREATION_CASES)
+            exe = build(tmp, source, ROOT / "forever/tools/char_rows_fakes", SRC, ROOT)
+            subprocess.run([str(exe)], check=True, cwd=tmp)
+
+
+PLAYER_CREATION_FAKES = r"""
+#include "host/TbCharRows.h"
+#include <cassert>
+
+#define TC_LOG_ERROR(...) assert(false)
+namespace charrows = TortoiseBots::charrows;
+bool pending = false;
+bool charrows::SweepPending() { return pending; }
+void charrows::WarnUnsupportedSavedKey() { assert(false); }
+
+struct Session
+{
+    bool bot = false;
+    bool IsBot() const { return bot; }
+};
+struct Guid { uint64 GetCounter() const { return 1; } };
+struct Player
+{
+    Session session;
+    Session* GetSession() { return &session; }
+    Guid GetGUID() const { return {}; }
+};
+struct QueuedDatabase
+{
+    struct Future
+    {
+        CharacterDatabaseTransaction transaction;
+        bool get()
+        {
+            for (auto const& statement : transaction->statements)
+                CharacterDatabase.Apply(statement);
+            return true;
+        }
+    };
+    struct Callback { Future m_future; };
+    auto BeginTransaction() { return CharacterDatabase.BeginTransaction(); }
+    Callback AsyncCommitTransaction(CharacterDatabaseTransaction const& transaction) { return {{transaction}}; }
+} queue;
+#define CharacterDatabase queue
+"""
+
+PLAYER_CREATION_CASES = r"""
+#undef CharacterDatabase
+int main()
+{
+    char const* table = "tortoise_bots_hire_unlock_kills";
+    CharacterDatabase.tables[table].insert("guid");
+    for (uint64 guid : {1, 2, 3})
+        CharacterDatabase.rows.push_back({table, {{"guid", guid}}});
+
+    Player player;
+    OnCreate(&player);
+    assert(CharacterDatabase.rows.size() == 3);
+
+    pending = true;
+    player.session.bot = true;
+    OnCreate(&player);
+    assert(CharacterDatabase.rows.size() == 3);
+
+    player.session.bot = false;
+    OnCreate(&player);
+    auto const& rows = CharacterDatabase.rows;
+    assert(rows.size() == 2 && rows[0].columns.at("guid") == 2 && rows[1].columns.at("guid") == 3);
+}
+"""
 
 
 DRIVER = """

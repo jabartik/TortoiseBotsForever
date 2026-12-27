@@ -6,7 +6,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
-- Player creation and login keep saved settings. Bot creation still clears its allocated number in the save transaction.
 - Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.
 - Restorable characters keep their saved settings and contract kills.
 - Character numbers above 4,294,967,295 skip startup cleanup and the stores that use 32-bit keys.
@@ -41,6 +40,9 @@ All notable changes to TortoiseBotsForever are documented here.
  - The SQL catalog lists every shipped characters database update.
  - A configuration reload retries an unfinished cleanup report without removing saved rows again.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
+ - While startup cleanup is pending, a new player character starts with its own settings and contract progress.
+ - Startup cleanup preserves saved rows for character numbers above 4,294,967,295.
+ - The route guard tools run on Python 3.9.
  - Updated release checks for saved settings, death counts, deliveries, grouped farm travel and hire creation.
  - The player-led check leaves out openers while the tank is dead or on a stay order, stops the tank clock when an enemy targets or strikes the tank, counts one player cast as one opener, and reports helper openers.
  - The player-led check ends a tank stay order on a free or guard order to the tank and on a group follow or free order.
@@ -55,8 +57,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- Healer bots in a player's dungeon group pause mana-costing damage spells against five or more attackers. Heals, wands,
-  Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
+- Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
+  instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
 - Many dungeon routes are new or safer: better places to pull from, rests before hard fights and fewer extra packs.
 - The settings the successful test runs used are now the defaults. Automatic crowd control is off in five-player dungeon runs.
@@ -67,6 +69,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and five walks stop farther from doors that close on their own or take the party farther through them.
 - Eight walk points in Shadowfang Keep's courtyard now cross solid floor.
 - In Shadowfang Keep, each faction frees its prisoner and waits for the courtyard door before walking into the yard.
+- Reapplying both Shadowfang Keep courtyard updates leaves no startup skip warning for the installed route.
 - Three northern courtyard pulls start from solid paving.
 - Four pulls leave the Black Rat alone.
 - Shadowfang Keep bots fight the prisoner to 1% health and let him leave. The entrance figure stops assisting nearby worgs.

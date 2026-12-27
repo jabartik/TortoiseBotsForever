@@ -32,6 +32,8 @@ take them from those files, or from a scratch database with all of them applied.
 
 forever/tools/test_route_guard.py fails a new migration that replaces plan rows without this.
 """
+from __future__ import annotations
+
 import hashlib
 import math
 import re

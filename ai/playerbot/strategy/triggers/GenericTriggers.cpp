@@ -226,7 +226,7 @@ bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target)
     bool hasRealPlayer = false;
     for (Player* member : LiveGroupMembers(group))
     {
-        if (ai->IsRealPlayer(member))
+        if (member->IsInWorld() && member->FindMap() == map && ai->IsRealPlayer(member))
         {
             hasRealPlayer = true;
             break;

@@ -23,7 +23,7 @@ std::string GoneRows(Table const& table)
 {
     return Trinity::StringFormat(
         " FROM `{0}` AS r LEFT JOIN `characters` AS c ON c.`guid` = r.`{1}`"
-        " WHERE r.`{1}` <> 0 AND c.`guid` IS NULL", table.table, table.column);
+        " WHERE r.`{1}` BETWEEN 1 AND 4294967295 AND c.`guid` IS NULL", table.table, table.column);
 }
 
 struct HeldRow

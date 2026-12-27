@@ -43565,9 +43565,10 @@ def test_shadowfang_keep_yard_door():
                             matches = route_guard.compare(table, scope, rows, count, want)[0]
                         if not matches:
                             problems.append(f'{label}: {table} differs from the played rows')
-                want_floor = [] if old_floor and not skip else [(33, int(old_floor))]
+                want_floor = [(33, skip)] if old_floor else [(33, 0)]
                 for run in (1, 2):
                     if run == 2:
+                        case.apply_path(os.path.join(ROOT, 'sql', 'world', floor))
                         case.apply_path(path)
                     records = [(r['map'], r['skipped']) for r in case.rows('ai_route_skip') if r['file'] == name]
                     if state(case) != after or records != [(33, skip)]:

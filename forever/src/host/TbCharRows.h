@@ -1,4 +1,5 @@
 // Saved rows are swept at startup. Module bot creation clears the allocated number in the insert transaction.
+// While the sweep is pending, the player creation hook clears the new character's number before login.
 //
 // Not listed, each with its own owner: `tb_hire` (the hire lifecycle's record of the deletion itself), `tb_pool_account` and
 // `tb_pool_character` (the pool registry), `tortoise_bots_lineage` (history that stays after a removal) and

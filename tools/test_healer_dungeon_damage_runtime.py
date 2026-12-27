@@ -206,7 +206,7 @@ namespace ai
 CASES = r"""
 int main()
 {
-    Map map;
+    Map map, otherInstance;
     Player bot, tank, player;
     Unit pet, guardian;
     Group group{{&bot, &tank}};
@@ -241,6 +241,12 @@ int main()
     assert(mana.GetValue(&smite) == 1.0f);
 
     group.members.push_back(&player);
+    player.map = &otherInstance;
+    assert(player.GetMapId() == bot.GetMapId());
+    assert(!HealerHoldsDungeonDamage(&ai, ai.current));
+    assert(mana.GetValue(&smite) == 1.0f);
+
+    player.map = &map;
     pet.attackers.clear();
     assert(!HealerHoldsDungeonDamage(&ai, ai.current));
     assert(mana.GetValue(&smite) == 1.0f);
@@ -318,6 +324,10 @@ int main()
 
 
 class HealerDungeonDamageRuntimeTest(unittest.TestCase):
+
+    def test_real_group_member_must_be_in_the_healers_instance(self):
+        hold = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(")
+        self.assertRegex(hold, r"if \(member->IsInWorld\(\) && member->FindMap\(\) == map && ai->IsRealPlayer\(member\)\)")
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_large_pull_cast_decisions(self):
         definitions = (
