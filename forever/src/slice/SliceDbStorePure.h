@@ -293,9 +293,10 @@ inline std::string BuildSelectValueOnlySql(uint32_t guid, std::string preset,
         " AND `preset` = '" + preset + "' AND `key` = 'value'";
 }
 
-inline std::string BuildDeleteAllValuesSql(uint32_t guid)
+inline std::string BuildDeleteDefaultValuesSql(uint32_t guid)
 {
-    return "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) + " AND `key` = 'value'";
+    return "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
+        " AND `preset` = '' AND `key` = 'value'";
 }
 
 inline std::string BuildSelectDistinctPresetsSql(uint32_t guid)

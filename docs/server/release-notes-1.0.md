@@ -131,6 +131,7 @@ Raid routes remain experimental and are off by default.
 - Most dungeon guides now tell you how to lead the four bots yourself, with boss order, doors and places to stop for mana.
 - The addon refreshes free bag slots, keeps roster details and behaviour settings, lists crafting spells, and reports
   the result of mailing from a bot's bag.
+- Resetting a bot's AI keeps the positions and wait times you saved in named presets.
 - Bots that refuse an equipment swap during combat now say “I can't do that in combat”.
 - Your alts, hires and claimed bots refuse duels from strangers. Client party invitations explain refusals, and invites
   leave hires in their existing party.
@@ -140,6 +141,7 @@ Raid routes remain experimental and are off by default.
   show the time left on a summon cooldown.
 - When chat hiring is disabled, `.bot hire` points you to a recruiter. Dismissal reports whether it was queued, and
   eligible hires get raid keys and attunements you already have.
+- After saved character cleanup finishes, hire contracts read your saved boss kills before awarding more credit.
 - Where deep-water routing is enabled, swimmers can take a clear route toward allies and come up for air before
   following again. Healers can cast underwater as soon as they are in range and can see the patient.
 - A party bot explains when your follow order would wake enemies. A stealthed rogue or prowling druid takes its
@@ -151,6 +153,7 @@ Raid routes remain experimental and are off by default.
 
 ### Classes in a fight
 
+- The rule that saves healer mana against five or more enemies uses the bot's combat strategies.
 - Bots use more of the highest spell ranks they have learned, and healers low on mana can use a cheaper heal over time or shield.
 - Bots retry area spells when ready. Besides urgent actions and orders, a channel can stop if targets clear out or a crowd-controlled enemy enters.
 - Priests cast Holy Nova in place. Healers need at least three nearby enemies already fighting the party and avoid breaking crowd control. Priests save party stamina and spirit buffs for safer moments.

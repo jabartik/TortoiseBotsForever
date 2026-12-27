@@ -365,11 +365,11 @@ QueryResult QueryValuesOnly(uint32_t guid, std::string const& preset)
     return TbCharStore::Query(BuildSelectValueOnlySql(guid, preset, Escape));
 }
 
-void DeleteAllValues(uint32_t guid)
+void DeleteDefaultValues(uint32_t guid)
 {
     if (!SchemaReady())
         return;
-    TbCharStore::Execute(BuildDeleteAllValuesSql(guid));
+    TbCharStore::Execute(BuildDeleteDefaultValuesSql(guid));
 }
 
 QueryResult QueryDistinctPresets(uint32_t guid)
@@ -437,7 +437,7 @@ QueryResult DbStoreQueryValuesCompat(uint64 guid)
 void DbStoreDeleteValuesCompat(uint64 guid)
 {
     if (auto const key = TortoiseBots::charrows::SavedKey(guid))
-        ai::slice::aistore::DeleteAllValues(*key);
+        ai::slice::aistore::DeleteDefaultValues(*key);
 }
 
 QueryResult DbStoreQueryPresetsCompat(uint64 guid)

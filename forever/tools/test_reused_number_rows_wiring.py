@@ -77,9 +77,9 @@ class SavedRows(unittest.TestCase):
         tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
         login = func(tiers, "void OnLogin(Player* player, bool /*firstLogin*/) override")
         self.assertLess(login.index("LoadKills(GuidLow(player))"), login.index("SyncContracts(player)"))
-        load = func(tiers, "void LoadKills(")
-        self.assertRegex(load, r"if \(!charrows::SweepPending\(\) && KillTableReady\(\)\)\s*\{\s*"
-                               r"QueryResult rows = TbCharStore::Query\(")
+        load = func(tiers, "bool LoadKills(")
+        self.assertRegex(load, r"if \(!guidLow \|\| charrows::SweepPending\(\)\)\s*return false;")
+        self.assertLess(load.index("charrows::SweepPending()"), load.index("TbCharStore::Query("))
 
     def test_contract_kills_pause_before_credit_or_writes(self):
         tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
@@ -87,7 +87,7 @@ class SavedRows(unittest.TestCase):
         self.assertRegex(credit, r"if \(!AddKill\(GuidLow\(member\), encounter\)\)\s*return;")
         self.assertLess(credit.index("if (!AddKill("), credit.index("member->KilledMonsterCredit("))
         add = func(tiers, "bool AddKill(")
-        self.assertRegex(add, r"\{\s*if \(charrows::SweepPending\(\)\)\s*return false;")
+        self.assertRegex(add, r"\{\s*if \(!LoadKills\(guidLow\)\)\s*return false;")
 
     def test_rolled_back_deletion_keeps_presets_and_kills(self):
         hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override")
@@ -159,8 +159,8 @@ class SavedRows(unittest.TestCase):
         self.assertIn("SavedKey(player->GetGUID().GetCounter())", func(kills, "uint32 GuidLow("))
         self.assertIn("SavedKey(slot.guid.GetCounter())", func(kills, "void OnCreatureKill("))
         self.assertIn("SavedKey(guid.GetCounter())", func(kills, "void OnDelete("))
-        for signature in ("void LoadKills(", "bool AddKill(", "std::vector<uint32> RecordedKills(", "void DropKills("):
-            self.assertIn("if (!guidLow)", func(kills, signature), signature)
+        for signature in ("bool LoadKills(", "std::vector<uint32> RecordedKills(", "void DropKills("):
+            self.assertIn("if (!guidLow", func(kills, signature), signature)
 
     def test_failed_startup_retries_on_config_load(self):
         config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
@@ -391,7 +391,7 @@ class TableList(unittest.TestCase):
         cleanup = ROWS[ROWS.index("CharacterDatabaseTransaction PlayerCreationCleanup("):ROWS.index("bool SweepPending()")]
         setup = f"namespace TortoiseBots::charrows {{\n{tables}\n{cleanup}\n}}\n"
         tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
-        kill_store = "\n".join(func(tiers, entry) for entry in ("void LoadKills(", "void DropKills(",
+        kill_store = "\n".join(func(tiers, entry) for entry in ("bool LoadKills(", "void DropKills(",
                                                                "bool AddKill(", "std::vector<uint32> RecordedKills("))
         with tempfile.TemporaryDirectory(prefix="player-char-rows-") as tmp:
             source = pathlib.Path(tmp) / "creation.cpp"
@@ -480,21 +480,26 @@ int main()
     }
     LoadKills(2);
     assert(CharacterDatabase.killReads == 1 && RecordedKills(2).empty());
-    DropKills(2);
     CharacterDatabase.Apply(statements.back());
     assert(rows.size() == 4);
     for (auto const& row : rows)
         assert(row.columns.at("guid") != 1);
 
     pending = false;
+    CharacterDatabase.answer = false;
+    assert(!AddKill(2, 101) && RecordedKills(2).empty());
+    CharacterDatabase.answer = true;
+    assert(!AddKill(2, 101));
+    assert(CharacterDatabase.killReads == 2 && RecordedKills(2) == std::vector<uint32>{101});
+    assert(CharacterDatabase.singles == 0);
     assert(AddKill(1, 202));
     assert(CharacterDatabase.singles == 1 && rows.size() == 5);
     DropKills(1);
     LoadKills(1);
-    assert(CharacterDatabase.killReads == 2 && RecordedKills(1) == std::vector<uint32>{202});
+    assert(CharacterDatabase.killReads == 4 && RecordedKills(1) == std::vector<uint32>{202});
     assert(!AddKill(1, 202) && CharacterDatabase.singles == 1);
     LoadKills(2);
-    assert(CharacterDatabase.killReads == 3 && RecordedKills(2) == std::vector<uint32>{101});
+    assert(CharacterDatabase.killReads == 4 && RecordedKills(2) == std::vector<uint32>{101});
 }
 """
 

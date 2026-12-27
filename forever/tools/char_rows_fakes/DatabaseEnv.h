@@ -77,6 +77,14 @@ struct FakeCharacterDatabase
                     return std::make_shared<ResultSet>(ResultSet{Field{row.columns.at("boss_entry")}});
             return nullptr;
         }
+        if (std::sscanf(text, "SELECT COUNT(*) FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = %u", &guid) == 1)
+        {
+            uint64 count = 0;
+            for (auto const& row : rows)
+                if (row.table == "tortoise_bots_hire_unlock_kills" && row.columns.at("guid") == guid)
+                    ++count;
+            return std::make_shared<ResultSet>(ResultSet{Field{count}});
+        }
         std::vector<std::string> const quoted = Between(text, '\'');   // the table, then the columns asked for
         for (std::string const& name : quoted)
             if (!silentFor.empty() && name == silentFor)

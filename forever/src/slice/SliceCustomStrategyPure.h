@@ -56,7 +56,7 @@ inline std::string SelectPresetValueRowsSql(uint32_t guid)
 inline std::string DeleteDefaultValuesSql(uint32_t guid)
 {
     return "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
-        " AND `key` = 'value'";
+        " AND `preset` = '' AND `key` = 'value'";
 }
 
 enum class AiOp

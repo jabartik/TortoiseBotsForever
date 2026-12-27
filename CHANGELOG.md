@@ -57,7 +57,8 @@ All notable changes to TortoiseBotsForever are documented here.
  - The SQL catalog lists every shipped characters database update.
  - A configuration reload retries an unfinished cleanup report without removing saved rows again.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
- - Saved contract kills are visible again on the next login after startup cleanup succeeds.
+ - After saved character cleanup finishes, hire contracts read saved boss kills before awarding more credit.
+ - Resetting a bot's AI keeps positions and wait times saved in named presets.
  - Boss kills stop counting toward hire contracts while startup cleanup is pending.
  - Startup cleanup preserves saved rows for character numbers above 4,294,967,295.
  - The route guard tools run on Python 3.9.
@@ -76,8 +77,9 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - With `AiPlayerbot.PlayerDungeonTankPickup` enabled, a tank bot in a player-led dungeon takes one reachable attacker off the party after three seconds, with healers first. The tank taunts only the chosen attacker and keeps any boss it holds, even if the player dies. The setting is off by default.
-- Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
-  instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
+- Bots with a combat healing strategy pause mana-costing damage spells against five or more attackers when a player
+  in their group is in the same dungeon instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and
+  player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
 - Many dungeon routes are new or safer: better places to pull from, rests before hard fights and fewer extra packs.
 - The settings the successful test runs used are now the defaults. Automatic crowd control is off in five-player dungeon runs.

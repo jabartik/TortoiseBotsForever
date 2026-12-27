@@ -84,6 +84,22 @@ class Registration(unittest.TestCase):
 
 
 class StoreWiring(unittest.TestCase):
+    def test_ai_reset_keeps_named_preset_values(self):
+        custom = ROOT / "forever/src/slice/SliceCustomStrategyPure.h"
+        for path, builder in ((custom, "DeleteDefaultValuesSql"), (STORE_H, "BuildDeleteDefaultValuesSql")):
+            with self.subTest(builder=builder), sqlite3.connect(":memory:") as db:
+                expression = path.read_text().split(f"{builder}(", 1)[1].split("return ", 1)[1].split(";", 1)[0]
+                tokens = re.findall(r'"[^"]*"|std::to_string\(guid\)', expression)
+                sql = "".join("7" if part == "std::to_string(guid)" else part[1:-1] for part in tokens)
+                db.execute("CREATE TABLE ai_playerbot_db_store (guid INTEGER, preset TEXT, key TEXT, value TEXT)")
+                kept = [(7, "", "co", "+heal"), (8, "", "value", "wait for attack time>8")]
+                for preset in ("dungeons", "solo"):
+                    kept.extend([(7, preset, "value", "position>1,2,3"), (7, preset, "value", "wait for attack time>5")])
+                defaults = [(7, "", "value", "position>4,5,6"), (7, "", "value", "wait for attack time>3")]
+                db.executemany("INSERT INTO ai_playerbot_db_store VALUES (?, ?, ?, ?)", kept + defaults)
+                db.execute(sql)
+                self.assertCountEqual(db.execute("SELECT * FROM ai_playerbot_db_store").fetchall(), kept)
+
     def test_load_query_returns_a_marker_even_without_saved_rows(self):
         pure = STORE_H.read_text()
         expression = pure.split("inline std::string SelectValuesSql(", 1)[1].split("return ", 1)[1].split(";", 1)[0]
@@ -198,7 +214,7 @@ class StoreWiring(unittest.TestCase):
         store = code_only(STORE_CPP.read_text())
         # every statement runs after the schema probe, through the characters-DB guard
         for func in ("LoadValues", "SaveValues", "LoadAll", "SaveAll", "ResetAll", "InvalidateStrategySnapshots",
-                     "QueryValuesOnly", "DeleteAllValues", "QueryDistinctPresets"):
+                     "QueryValuesOnly", "DeleteDefaultValues", "QueryDistinctPresets"):
             m = re.search(r"(?:void|QueryResult) %s\(.*?\)\n\{(.*?)\n\}\n" % func, store, re.S)
             self.assertIsNotNone(m, func)
             body = m.group(1)
