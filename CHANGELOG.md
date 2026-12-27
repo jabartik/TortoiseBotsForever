@@ -50,7 +50,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
- - Bots in arenas, battlegrounds or test fights skip automatic dungeon entry and catch-up teleports.
+ - Party bots resume playing when they arrive in a battleground, arena or test fight.
+ - Bots in those fights stop any dungeon portal walk and skip automatic dungeon entry and catch-up teleports.
  - Living bots stay inside a five-player dungeon after their leader dies, for up to ten minutes once the leader is alive outside.
  - A healer can offer to raise the released leader at their body in the dungeon when the spell allows it.
  - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
