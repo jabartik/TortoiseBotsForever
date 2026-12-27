@@ -187,15 +187,19 @@ instance, normal portal follow gets the rest of the wait.
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
-Each checked portal walk waits for movement control, stands the bot up before moving and can retry after an outside fight.
+One guard covers new and pending portal entries and catch-up teleports for bots in arenas, battlegrounds or test fights.
+A checked portal walk into a player-led five-player dungeon waits for movement control and stands the bot up before moving.
+Portal walks can retry after an outside fight.
 A distant errand can be reported while its own movement continues.
 
 A ghost departure from a player-led five-player dungeon records the corpse's map and party instance. The bot manager
 holds automatic exit and keeps the engine running until the player enters an instance, gives a follow or summon order,
 leaves the party, logs out, or spends 60 seconds alive outside. A leader change or raid conversion lifts the hold and
 preserves exit permission. The corpse walk uses the stored copy to find a bot's body from outside.
-The world tick checks the source instance for survivors, including the leader, before recording the dead bots together.
-Each release checks again for survivors. The bounded wait can release a recorded bot through the core if its engine cannot act.
+The world tick checks every party slot before recording the dead bots together, and each release checks the slots again.
+A living member in the copy holds the release. Loading, life outside the copy, or a ready self-resurrection can hold it
+for up to 30 seconds after the leader releases. Offline slots do not hold it. The bounded wait can release a recorded bot
+through the core if its engine cannot act.
 
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an

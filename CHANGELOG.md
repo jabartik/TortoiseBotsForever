@@ -16,6 +16,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They briefly resume ordinary follow after five seconds waiting more than 8 yards behind on your route, stop for packs with a clear line of sight along it, and finish escaping damaging liquid first. The water-track setting is off by default.
 - Nearby party bots stop eating or drinking to follow you through a dungeon portal.
+- Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They try ordinary follow immediately if the route gives them no move, and can swim back down once their breath is full. Water tracking is off by default.
+- Nearby party bots stop eating or drinking for the portal into a five-player dungeon you lead.
 - A bot attacked outside a dungeon can try the portal again after combat.
 - The outside notice explains which followers are too far from the entrance, including bots away on errands.
 - Bots no longer flee their own or friendly ground spells.
@@ -52,6 +54,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Bots in arenas, battlegrounds or test fights skip automatic dungeon entry and catch-up teleports.
  - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
  - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
  - The SQL catalog lists every shipped characters database update.
@@ -116,9 +119,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - New routes let you lead four bots through most dungeons, with boss order, doors and places to stop for mana.
 - A run can guide you as the tank: you pull, the bots follow and heal. It is off by default.
 - When you die, a healer walks back to raise you and tells you if the way is blocked.
-- After a wipe in a dungeon you lead, dead bots release together as soon as you release, unless you ordered them to wait.
 - In dungeons you lead, a healer keeps walking to the same fallen party member between legs of a safe route.
-- After a wipe in a dungeon you lead, dead bots release when you do if nobody is alive in your copy and you have not ordered them to wait.
+- After you release in a five-player dungeon you lead, your dead bots still wait for survivors in your copy and obey wait orders. They also wait up to 30 seconds for anyone alive outside, still loading, or ready to raise themselves. Offline members are skipped.
 - If a bot cannot release on its own after a wipe, it can still come back at the entrance after the usual bounded wait.
 - Bots wait for you after a death or a wipe, and stay in your dungeon copy for a short time while you are a ghost.
 - Your bot tank helps you and the healer when you are attacked, and turns to the enemy you open on.

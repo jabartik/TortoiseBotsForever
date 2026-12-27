@@ -6,6 +6,7 @@
 namespace tbhost::dungeonwait
 {
 inline constexpr std::uint32_t kAliveGraceMs = 60000;
+inline constexpr std::uint32_t kWipeGraceMs = 30000;
 
 struct Copy
 {
@@ -25,9 +26,14 @@ inline bool WipeReleaseScope(bool dungeon, bool raid, bool battleground, bool pl
 }
 
 inline bool WipeRelease(bool leaderRequestedRelease, bool leaderAlive, bool leaderGhost,
-    bool livingMemberHere, bool encounter)
+    bool memberHolds, bool encounter)
 {
-    return leaderRequestedRelease && (leaderAlive || leaderGhost) && !livingMemberHere && !encounter;
+    return leaderRequestedRelease && (leaderAlive || leaderGhost) && !memberHolds && !encounter;
+}
+
+inline bool WipeMemberHolds(bool livingHere, bool unclear, std::uint32_t elapsed)
+{
+    return livingHere || (unclear && elapsed < kWipeGraceMs);
 }
 
 struct Wait

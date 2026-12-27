@@ -519,9 +519,11 @@ private:
     {
         ObjectGuid leader;
         tbhost::dungeonwait::Copy copy;
+        uint32 requestedAt;
         std::unordered_set<ObjectGuid> bodies;
         std::unordered_set<ObjectGuid> released;
     };
+    bool DungeonWipeMemberHolds(DungeonWipeRelease const& release, ObjectGuid guid, Player* member, uint32 now) const;
     std::unordered_map<ObjectGuid, DungeonWipeRelease> _dungeonWipeReleases;
 #endif
     void RepopDoorWatch(Bot& bot, Player* me);

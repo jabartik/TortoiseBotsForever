@@ -111,7 +111,6 @@ namespace ai {
     bool InSwimmableWater(Unit*, bool) { return false; }
     bool StandLeashHoldsMember(PlayerbotAI*, Unit*) { return false; }
     bool SurfacingForBreath(PlayerbotAI*) { return false; }
-    bool FollowShutDoorRoundHasPriority(PlayerbotAI*, Unit*) { return false; }
     bool ExitLatchBlocks(PlayerbotAI*, Unit*) { return false; }
 }
 """
@@ -222,16 +221,15 @@ class OwnerShoreWiring(unittest.TestCase):
             self.assertIn("OwnerShoreReady()", body(FOLLOW, f"bool FormationStationAction::{method}("))
         self.assertIn("OwnerShoreReady()", RANGE.split("class UpdateFollowTrigger", 1)[1].split("\n    };", 1)[0])
 
-    def test_wet_track_takes_over_running_follow_before_it_can_detour(self):
-        update = body(AI, "void PlayerbotAI::UpdateOwnerShoreTrail(")
-        self.assertRegex(update, r"if \(wet && ownerShore.ready && !wasReady[^\n]*\)\s*\{[^}]+StopMoving\(\);")
+    def test_wet_track_takes_over_running_follow_once_it_has_a_route(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
         self.assertIn("!ai->OwnerShoreReady() && trail->swimSpline", execute)
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
-        self.assertLess(replay.index("SurfacingForBreath("), replay.index("MovebyPath("))
+        self.assertLess(execute.index("SurfacingForBreath("), execute.index("ExecuteFollow("))
         self.assertLess(replay.index("if (live)"), replay.index("OwnerShoreWetGoal("))
+        self.assertLess(replay.index("if (points.size() < 2)"), replay.rindex("ai->StopMoving();"))
         urgent = RANGE.split("class OutOfFreeMoveRangeTrigger", 1)[1]
-        self.assertIn("(!shore.WaitingForSwimmer() || shore.stallTick) && shore.ProbeDue(", urgent)
+        self.assertIn("shore.ProbeDue(WorldTimer::getMSTime()) || !shore.spline", urgent)
 
     def test_idle_track_releases_follow_for_wet_and_dry_guides(self):
         update = body(AI, UPDATE)
@@ -240,9 +238,36 @@ class OwnerShoreWiring(unittest.TestCase):
         self.assertIn("ready && !spline && AlongGap(bot) > 8.0f", policy)
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertIn("if (wet || !shore.TrySurface())", replay)
-        self.assertEqual(replay.count("return wet || shore.resume || shore.stallTick;"), 2)
+        self.assertNotIn("return wet || shore.resume || shore.stallTick;", replay)
         self.assertRegex(replay, r"if \(init.Launch\(\) <= 0\)\s*\{[^}]+\}\s*shore.ResetStall\(\);")
         self.assertEqual(replay.count("shore.ResetStall();"), 1)
+
+    def test_a_short_wet_track_yields_to_follow_on_the_same_turn(self):
+        replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
+        ordinary = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertRegex(replay, r"if \(!endPoint\)\s*return false;")
+        self.assertRegex(ordinary, r"if \(ai->OwnerShoreReady\(\) && FollowOwnerShore\(followTarget\)\)\s*return true;")
+        self.assertLess(ordinary.index("FollowOwnerShore("), ordinary.index("moved = Follow("))
+
+    def test_first_stand_does_not_claim_follow_after_the_spline_stops(self):
+        replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
+        self.assertRegex(replay, r"if \(!shore.ProbeDue\(now\)\)\s*return live \|\| inRange\(\);")
+        self.assertRegex(replay, r"if \(points.size\(\) < 2\)\s*\{[^}]+return inRange\(\);")
+
+    def test_second_stand_resumes_swimming_after_a_breath(self):
+        update = body(AI, UPDATE)
+        self.assertRegex(update, r"if \(wet && breath\)\s*\{[^}]+ownerShore.lastProbe.reset\(\);")
+        self.assertNotIn("WaitingForSwimmer", FOLLOW + RANGE)
+        execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
+        self.assertIn("if (moved && ai->OwnerShoreReady())", execute)
+
+    def test_third_stand_can_try_swimming_when_the_track_has_no_visible_join(self):
+        replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
+        self.assertRegex(replay, r"if \(surface\)\s*\{\s*if \(wet \|\| !shore.TrySurface\(\)\)\s*return false;")
+        execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
+        self.assertIn("if (!moved && swimWater && FollowPlayerSwim(", execute)
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        self.assertIn("!ai->OwnerShoreReady() && !trail.FailureReady(", swim)
 
     def test_liquid_escape_owns_its_spline_until_it_finishes(self):
         update = body(AI, "void PlayerbotAI::UpdateOwnerShoreTrail(")
@@ -250,7 +275,7 @@ class OwnerShoreWiring(unittest.TestCase):
         self.assertRegex(update, r"if \(escaping\)\s*\{[^}]*ownerShore.spline.reset\(\);\s*"
                                  r"ownerShore.ready = false;\s*ownerShore.UpdateStall\(now, position\);\s*return;")
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
-        self.assertIn("if (ai->LiquidEscapeRunning() || SurfacingForBreath(ai))", replay)
+        self.assertIn("if (ai->LiquidEscapeRunning())", replay)
         for action in ("StepTowardsParty", "BookWalk", "Execute"):
             self.assertIn("ai->NoteLiquidEscape();", body(MOVEMENT, f"LeaveMagmaAction::{action}("))
 
@@ -275,7 +300,7 @@ class OwnerShoreWiring(unittest.TestCase):
     def test_launch_uses_recorded_vertices_and_safety_checks(self):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         for call in ("OwnerShoreJoin", "ReplayPoints", "OwnerShoreOpenPrefix", "PlayerDungeonShutDoorOnWay",
-                     "ClipBeforePack", "SurfacingForBreath", "MovebyPath", "Launch", "playerDungeonDoors.splineId"):
+                     "ClipBeforePack", "MovebyPath", "Launch", "playerDungeonDoors.splineId"):
             self.assertIn(call, replay)
         self.assertNotIn("getPathStepFrom", replay)
         self.assertNotIn("TrySwimLeg", replay)

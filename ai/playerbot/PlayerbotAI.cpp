@@ -1665,7 +1665,6 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
     bool const blocked = !CanMove() || bot->GetTransport() || bot->GetVehicle() || bot->IsFlying() ||
         PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
         !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
-    bool const wasReady = ownerShore.ready;
     ownerShore.Interrupt(following, fighting, blocked, live, stop);
     if (!following || fighting || blocked)
     {
@@ -1678,7 +1677,7 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
     {
         if (ownerShore.spline)
             stop();
-        ownerShore.NoteBreath();
+        ownerShore.lastProbe.reset();
     }
     if (ownerShore.spline && (!live || (wet && breath)))
     {
@@ -1687,12 +1686,6 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
     }
     ownerShore.ready = ownerShore.Ready(botWet, now, position);
     ownerShore.UpdateStall(now, position);
-    if (wet && ownerShore.ready && !wasReady && !breath && !ai::FollowShutDoorRoundHasPriority(this, bot))
-    {
-        auto const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-        if (bot->movespline->Finalized() || movement.directFollowerSplineId != bot->movespline->GetId())
-            StopMoving();
-    }
 }
 
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs

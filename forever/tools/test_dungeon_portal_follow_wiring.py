@@ -31,12 +31,16 @@ class PortalFollow(unittest.TestCase):
         self.assertLess(quiet, update.index("HandleAreaTriggerOpcode(packet)", quiet))
         self.assertLess(quiet, update.index("me->TeleportTo(", quiet))
 
-    def test_portal_walk_stands_each_resting_bot_before_moving(self):
+    def test_portal_walk_stands_resting_bots_only_for_player_led_five_player_dungeons(self):
         start = MGR.index("void BotMgr::UpdateEntry(")
         end = MGR.index("BotMgr::EntryInfo BotMgr::GetEntryInfo(", start)
         update = MGR[start:end]
         walk = update[update.index("// A walk after a player through a portal:"):]
-        self.assertRegex(walk, r"if \(e\.portal && leaderIn\)\s*\{\s*if \(me->HasUnitState\(")
+        stand_branch = walk[:walk.index("me->SetStandState(UNIT_STAND_STATE_STAND)")]
+        self.assertIn("if (e.portal && leaderIn)", stand_branch)
+        self.assertRegex(stand_branch, r"if \(InFivePlayerInstance\(player\) && PlayerLeadsDungeonParty\(me, player\) &&"
+                         r"\s*run::BotLedRunLeadOfParty\(player\).IsEmpty\(\)\)")
+        self.assertIn("if (me->HasUnitState(", stand_branch)
         stand = walk.index("me->SetStandState(UNIT_STAND_STATE_STAND)")
         self.assertLess(stand, walk.index("me->GetMotionMaster()->MovePoint("))
         self.assertLess(stand, walk.index("HandleAreaTriggerOpcode(packet)"))

@@ -109,7 +109,6 @@
 #include "BattlenetAccountMgr.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
-#include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Event.h"
 #include "PlayerbotAIStorage.h"
@@ -128,6 +127,7 @@
 #include <memory>
 #include <optional>
 #include <shared_mutex>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -2288,17 +2288,23 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     // A walk after a player through a portal: the door is picked again from where he stands now, as the bot is placed.
     if (e.portal && leaderIn)
     {
-        if (me->HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_POSSESSED) ||
-            me->IsCharmed() || me->IsInFlight() || me->IsFalling() || engine::InFlight(bot.brain.get()))
-            return;
-        if (me->GetStandState() != UNIT_STAND_STATE_STAND)
-            me->SetStandState(UNIT_STAND_STATE_STAND);
-        if (me->IsMovementPreventedByCasting())
-            return;
-
         if (Player* const player = ObjectAccessor::FindPlayer(e.leader);
             player && player->IsInWorld() && player->GetMapId() == e.targetMap)
         {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (InFivePlayerInstance(player) && PlayerLeadsDungeonParty(me, player) &&
+                run::BotLedRunLeadOfParty(player).IsEmpty())
+            {
+                if (me->HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING |
+                        UNIT_STATE_POSSESSED) || me->IsCharmed() || me->IsInFlight() || me->IsFalling() ||
+                    engine::InFlight(bot.brain.get()))
+                    return;
+                if (me->GetStandState() != UNIT_STAND_STATE_STAND)
+                    me->SetStandState(UNIT_STAND_STATE_STAND);
+                if (me->IsMovementPreventedByCasting())
+                    return;
+            }
+#endif
             bool const returning = e.leader == bot.master &&
                 PortalReturnFor(player, _returnThroughPortal, bot.returnInstance);
             if (DoorPick const door = PortalDoorFor(me, player, returning); door.triggerId)
@@ -2555,7 +2561,23 @@ void BotMgr::NoteDungeonWipeRelease(Player* leader)
         PlayerLeadsDungeonParty(leader, leader), !run::BotLedRunLeadOfParty(leader).IsEmpty()))
         return;
     _dungeonWipeReleases[leader->GetGroup()->GetGUID()] = {
-        leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}, {}, {}};
+        leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}, uint32(GameTime::GetGameTimeMS()), {}, {}};
+}
+
+bool BotMgr::DungeonWipeMemberHolds(DungeonWipeRelease const& release, ObjectGuid guid, Player* member,
+    uint32 now) const
+{
+    uint32 const elapsed = now - release.requestedAt;
+    WorldSession* const session = member ? member->GetSession() : nullptr;
+    if (!session)
+        return tbhost::dungeonwait::WipeMemberHolds(false, LoginPending(guid), elapsed);
+
+    bool const loading = !member->IsInWorld() || member->IsBeingTeleported() || session->PlayerLoading();
+    bool const livingHere = !loading && member->IsAlive() &&
+        release.copy.Matches(member->GetMapId(), member->GetInstanceId());
+    bool const selfRaise = !loading && !member->IsAlive() && !member->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+        SelfResurrectPossibleCompat(member);
+    return tbhost::dungeonwait::WipeMemberHolds(livingHere, loading || member->IsAlive() || selfRaise, elapsed);
 }
 
 void BotMgr::UpdateDungeonWipeReleases()
@@ -2580,21 +2602,24 @@ void BotMgr::UpdateDungeonWipeReleases()
 
         if (release.bodies.empty())
         {
-            bool livingMemberHere = false;
+            uint32 const now = GameTime::GetGameTimeMS();
+            bool memberHolds = false;
             bool fighting = false;
             std::vector<Player*> bodies;
-            for (Player* member : LiveGroupMembers(group))
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
-                if (!release.copy.Matches(member->GetMapId(), member->GetInstanceId()))
+                Player* const member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+                memberHolds |= DungeonWipeMemberHolds(release, slot.guid, member, now);
+                if (!member || !member->IsInWorld() ||
+                    !release.copy.Matches(member->GetMapId(), member->GetInstanceId()))
                     continue;
-                livingMemberHere |= member->IsAlive();
                 fighting |= member->IsAlive() && member->IsInCombat();
                 if (!member->IsAlive() && !member->HasPlayerFlag(PLAYER_FLAGS_GHOST) && member->GetSession() &&
                     member->GetSession()->IsBot() && IsBot(member->GetGUID()))
                     bodies.push_back(member);
             }
             InstanceScript* const script = bodies.empty() ? nullptr : bodies.front()->GetInstanceScript();
-            if (tbhost::dungeonwait::WipeRelease(true, leader->IsAlive(), ghost, livingMemberHere,
+            if (tbhost::dungeonwait::WipeRelease(true, leader->IsAlive(), ghost, memberHolds,
                     script && script->IsEncounterInProgress()))
             {
                 for (Player* bot : bodies)
@@ -2604,7 +2629,8 @@ void BotMgr::UpdateDungeonWipeReleases()
                         ai->ClearActionClock();
                 }
             }
-            else if (!bodies.empty() || fighting)
+            else if (!bodies.empty() || fighting ||
+                (memberHolds && now - release.requestedAt < tbhost::dungeonwait::kWipeGraceMs))
             {
                 ++it;
                 continue;
@@ -2641,11 +2667,13 @@ bool BotMgr::DungeonWipeReleaseReady(Player* bot) const
         return false;
     if (InstanceScript* const script = bot->GetInstanceScript(); script && script->IsEncounterInProgress())
         return false;
-    // A self-resurrection between bot turns can still provide a raiser.
-    for (Player* member : LiveGroupMembers(group))
-        if (member->IsAlive() && member->FindMap() == bot->FindMap() &&
-            !release.released.contains(member->GetGUID()))
+    uint32 const now = GameTime::GetGameTimeMS();
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* const member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+        if (!release.released.contains(slot.guid) && DungeonWipeMemberHolds(release, slot.guid, member, now))
             return false;
+    }
     return true;
 }
 
@@ -3287,7 +3315,7 @@ void BotMgr::Update(uint32 diff)
             }
             bot.landing.pending = false;
         }
-        if (bot.entry.active)
+        if (bot.entry.active && !bot.entry.portal)
         {
             perfguard::Work("entry", "walk", bot.entry.phase.c_str());
             UpdateEntry(bot, me, diff);
@@ -3296,7 +3324,6 @@ void BotMgr::Update(uint32 diff)
         bot.thinkMs += sinceLastMs;
         if (bot.thinkMs >= ThinkIntervalMs)
         {
-            bot.thinkMs = 0;
             perfguard::Work("think", "think", "");
             TrackLife(bot, me);
             EnsureEntrance(bot, me);
@@ -3971,6 +3998,7 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 
 void BotMgr::Think(Bot& bot, Player* me)
 {
+    uint32 const elapsed = std::exchange(bot.thinkMs, 0u);
     // A level gained since the last turn (NoteLevelUp): the new tier's rations and the bag pass.
     if (bot.levelSync)
     {
@@ -3987,14 +4015,35 @@ void BotMgr::Think(Bot& bot, Player* me)
     fieldkit::TickTopUp(me);
     // W1: a free bot has no master and no host steering: its engine plays the world (grind, food, loot, roll, buff) and the
     // dead kit (release, corpse run, spirit healer). Think only builds the brain once and otherwise stays out of the way.
-    if (bot.free)
+    if (bot.free && !bot.entry.portal)
     {
         FreeThink(bot, me);
         return;
     }
     // No master: the bot only does what the console tells it (WalkBy, AttackNearest).
-    if (bot.master.IsEmpty())
+    if (bot.master.IsEmpty() && !bot.entry.portal)
         return;
+
+    Player* master = ObjectAccessor::FindPlayer(bot.master);
+    bool const sameMap = master && me->GetMap() == master->GetMap();
+    if (me->InBattleground() || me->GetMap()->IsBattlegroundOrArena() ||
+        !tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID())))
+    {
+        if (bot.entry.portal)
+        {
+            bot.entry = Entry();
+            bot.portalTriedInstance = 0;
+        }
+        bot.followBlocked = false;
+        return;
+    }
+    if (bot.entry.portal)
+    {
+        perfguard::Work("entry", "walk", bot.entry.phase.c_str());
+        UpdateEntry(bot, me, elapsed);
+        return;
+    }
+
     bool summoned = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     summoned = PlayerConvenience::Instance().IsBusy(me->GetGUID());
@@ -4004,7 +4053,6 @@ void BotMgr::Think(Bot& bot, Player* me)
     if (bot.entry.active)
         return;
 
-    Player* master = ObjectAccessor::FindPlayer(bot.master);
     if (!master)
     {
         // Master gone (logged out or on a loading screen for a long time is handled by the caller's next ticks). The engine goes with it
@@ -4047,7 +4095,6 @@ void BotMgr::Think(Bot& bot, Player* me)
     // a dungeon by its own entry in slice 4, or by an explicit console command); on the same continent map only when it is over 100 yd away and has
     // waited 10 s out of line of sight unless it just reclaimed its body. Catch-up has a 30 s cooldown.
     // A refused catch-up sets the blocked reason shown by `.tb state`.
-    bool const sameMap = me->GetMap() == master->GetMap();
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
     if (bot.dungeonWait.copy && master->GetMap()->Instanceable())
@@ -4117,12 +4164,6 @@ void BotMgr::Think(Bot& bot, Player* me)
             // A live bot-led run's party is never put next to its master, and the brake comes before the instanceExit
             // lift above: the `.tb master` commander may stand outside the instance, and the run regroups its own
             // party (the lead on the plan map, a member beside the lead) instead.
-            wanted = false;
-            bot.followBlocked = false;
-        }
-        else if (!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID())))
-        {
-            // The arena holds its bot on GM Island on purpose. A master on another map took it home before the fight began.
             wanted = false;
             bot.followBlocked = false;
         }

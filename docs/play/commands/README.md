@@ -43,6 +43,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
+With water tracking enabled, ordinary follow and the swim retry can start on the same turn when the recorded route gives no move.
 
 ## Player commands (`.bot`)
 
