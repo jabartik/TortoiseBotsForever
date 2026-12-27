@@ -1130,6 +1130,48 @@ class PlayerLedVerdict(unittest.TestCase):
         tank = report['rules'][2]
         self.assertEqual((tank['count'], tank['median']), (1, 1.0))
 
+    def test_periodic_hit_without_group_opens_nothing(self):
+        def event_rows(events, kind):
+            rows = []
+            for i in range(9):
+                target = f'client-{i}'
+                rows.append(combat(10 + 2 * i, 'spell_damage', 'Player', target, amount=40, spell_id=100))
+                rows.append(combat(11 + 2 * i, 'melee', TANK, target, amount=70))
+            rows.append(combat(32, kind, 'Player', 'client-extra', amount=20, spell_id=200))
+            rows.append(combat(33, 'melee', TANK, 'client-extra', amount=70))
+            rows.append(combat(100, 'spell_aura_removed'))
+            rows.sort(key=lambda event: event['time'])
+            for seq, event in enumerate(rows):
+                event['seq'] = seq
+            return rows
+
+        for kind, code, count, status in (('spell_periodic_damage', 3, 9, 'NOT SEEN'),
+                                          ('spell_damage', 0, 10, 'PASS')):
+            with self.subTest(kind=kind):
+                report = self.check(self.recording(tank_delay=None,
+                                                   event_rows=lambda events: event_rows(events, kind)),
+                                    code, 3, status)
+                self.assertEqual(report['rules'][2]['count'], count)
+
+    def test_periodic_hit_without_group_keeps_last_damage_time(self):
+        def event_rows(events):
+            rows = []
+            for i in range(9):
+                target = f'client-{i}'
+                rows.append(combat(10 + 2 * i, 'spell_damage', 'Player', target, amount=40, spell_id=100))
+                rows.append(combat(11 + 2 * i, 'melee', TANK, target, amount=70))
+            rows.append(combat(32, 'spell_periodic_damage', 'Player', 'client-extra', amount=20, spell_id=200))
+            rows.append(combat(35, 'spell_damage', 'Player', 'client-extra', amount=40, spell_id=200))
+            rows.append(combat(36, 'melee', TANK, 'client-extra', amount=70))
+            rows.append(combat(100, 'spell_aura_removed'))
+            rows.sort(key=lambda event: event['time'])
+            for seq, event in enumerate(rows):
+                event['seq'] = seq
+            return rows
+
+        report = self.check(self.recording(tank_delay=None, event_rows=event_rows), 3, 3, 'NOT SEEN')
+        self.assertEqual(report['rules'][2]['count'], 9)
+
     def test_helpers_beside_the_tank_result_stay_counted(self):
         def trace_rows(rows):
             rows = list(rows)

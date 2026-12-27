@@ -36,6 +36,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - The player-led check leaves out openers while the tank is dead or on a stay order, stops the tank clock when an enemy targets or strikes the tank, counts one player cast as one opener, and reports helper openers.
  - The player-led check ends a tank stay order on a free or guard order to the tank and on a group follow or free order.
  - The player-led check counts an enemy already on the tank at an opener only with a fresh target sample and a four-second hold or a tank hit.
+ - The player-led check opens no pull on a periodic damage hit of a spell with no cast or group, and the hit still moves the last damage time for the next direct hit.
 
 ### Before you update
 

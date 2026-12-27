@@ -630,14 +630,16 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
         if not target or not is_damage(row) or target_name in bots or to_player:
             continue
         spell_id = row.get('spell_id')
+        periodic = name(kind).startswith(('periodic_', 'spell_periodic_'))
         if from_player and spell_id is not None:
             cast_key = recorded_casts.get(spell_id)
             if cast_key is None:
                 state = fallback_groups.get(spell_id)
-                periodic = name(kind).startswith(('periodic_', 'spell_periodic_'))
                 if periodic and state is not None:
                     state['targets'].add(target)
                     cast_key = state['key']
+                elif periodic:
+                    cast_key = None
                 elif state is None or at - state['first'] > CAST_WINDOW or target in state['targets']:
                     cast_key = next_group
                     next_group += 1
@@ -648,7 +650,7 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
         else:
             cast_key = None
         previous_hit = last_damage.get(target, -math.inf)
-        if from_player and low <= at and at - previous_hit > 4000:
+        if from_player and not (periodic and cast_key is None) and low <= at and at - previous_hit > 4000:
             key = cast_key if cast_key is not None else ('single', len(pulls))
             pull = Pull(at, target, cast=key)
             pulls.append(pull)
