@@ -73,6 +73,7 @@ class RoleWiring(unittest.TestCase):
         self.assertLess(role, stored)
         self.assertLess(stored, spec, "the role is stored before the spec tab")
         self.assertLess(spec, kit, "one kit rebuild after both stores")
+        self.assertEqual(body[role:].count("ApplyKit("), 1)
         self.assertLess(kit, refit, "the gear refit follows the kit rebuild")
         # A real player has no bot kit: the tank rule and the role map are for bot characters.
         self.assertIn("bool const hostBot = BotMgr::Instance().IsBot(guid);", body)
@@ -96,8 +97,13 @@ class RoleWiring(unittest.TestCase):
         self.assertNotIn("rec->stopped", holds)
         # No engine: the stored values wait for the first tick, and the strategy snapshots are invalidated. A role-only write
         # carries no spec change, so it must invalidate them too (#5).
-        self.assertIn("ai::slice::aistore::InvalidateStrategySnapshots(guid.GetCounter());", body)
-        self.assertIn("else if (hostBot && (specChanged || eff.roleSet))", body)
+        self.assertIn(
+            "else if (hostBot && (specChanged || eff.roleSet))\n"
+            "    {\n"
+            "        if (auto const key = charrows::SavedKey(guid.GetCounter()))\n"
+            "            ai::slice::aistore::InvalidateStrategySnapshots(*key);",
+            body,
+        )
         # The gear mode is refitted only when the tab really changed, so a bare role does not re-gear a hire.
         self.assertIn("bool const specChanged = eff.specTab >= -1 && eff.specTab != oldSpecTab;", body)
         self.assertIn("if (specChanged)\n            autogear::RefitRecordedGearMode(bot);", body)

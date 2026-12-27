@@ -147,9 +147,11 @@ class TestGuildOrderNeedList(unittest.TestCase):
         self.assertIn("tbhost::guild_order_farm::LendTripMovement(bot, ai)", deliver)
         # The lifted follow row outlives the trip (a delivery still owns the
         # walk) and comes back once the row is over.
-        self.assertIn("LiftedFollow().insert(bot->GetGUID().GetCounter());", farm)
-        self.assertIn("void RestoreLiftedFollow(Player* bot)", farm)
-        self.assertIn('ChangeStrategy("+follow", BotState::BOT_STATE_NON_COMBAT)', farm)
+        self.assertIn("if (auto const key = SavedKey(bot->GetGUID().GetCounter()))\n"
+                      "            LiftedFollow().insert(*key);", lend)
+        restore = farm.split("void RestoreLiftedFollow(Player* bot)", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (row && !row->cancelled && !IsFinished(row->state))\n            return;", restore)
+        self.assertIn('ChangeStrategy("+follow", BotState::BOT_STATE_NON_COMBAT)', restore)
         self.assertIn('ChangeStrategy("-travel once", BotState::BOT_STATE_NON_COMBAT)', farm)
         self.assertIn("RestoreLiftedFollow(bot);", read(HOST_CPP))
         # A stay or guard is the player's own movement order: the leg does
