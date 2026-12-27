@@ -14,6 +14,7 @@
 #include "playerbot/policy/world/CapitalErrandPolicy.h"
 #include "playerbot/policy/world/PoolCompositionPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
+#include "playerbot/PullAggroEstimatePolicy.h"
 
 #include <chrono>
 #include <iomanip>
@@ -1320,7 +1321,8 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
 // a bot once it is already in the pack. Reads the cached "possible targets" list
 // (recalculated at most once a second by its own cache; the pull and step-out code
 // read the same list), so this adds no grid search of its own.
-void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold)
+void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold,
+    bool alongRoute)
 {
     bool const reuseTargets = packHold.reuseTargets;
     packHold = PackHoldResult();
@@ -1340,8 +1342,13 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
     // (dead, gone or pulled shows on the units themselves); refresh the list
     // only while walking, where a new pack can come into sight. With
     // SharedEnemyScan it refreshes standing too, to see a patrol arrive.
-    std::list<ObjectGuid> nearby = EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ? AI_VALUE_LAZY(std::list<ObjectGuid>, "possible targets")
-                                                : AI_VALUE(std::list<ObjectGuid>, "possible targets");
+    std::list<ObjectGuid> nearby;
+    if (alongRoute)
+        nearby = AI_VALUE2(std::list<ObjectGuid>, "possible targets no los", std::to_string(
+            static_cast<int>(sPlayerbotAIConfig.sightDistance)) + ":1");
+    else
+        nearby = EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ?
+            AI_VALUE_LAZY(std::list<ObjectGuid>, "possible targets") : AI_VALUE(std::list<ObjectGuid>, "possible targets");
     if (nearby.empty())
         return;
 
@@ -1361,20 +1368,26 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         // another member: the gate keeps the bot out of combat). Not held for: in a
         // dungeon such a creature also pulls a passer-by, but that fight is
         // already on and the bot joining it is acceptable.
-        if (creature->IsInCombat() || creature->GetVictim())
+        if (creature->IsInCombat() || creature->GetVictim() || !creature->IsHostileTo(mover))
             continue;
 
-        if (!creature->IsHostileTo(mover) || !creature->CanStartAttack(mover, false))
+        // The bot can be below the bank now and only enter the pack's range and sight on the route.
+        bool const canAggro = alongRoute ? creature->HasReactState(REACT_AGGRESSIVE) && !creature->IsNeutralToAll() &&
+            !creature->IsInEvadeMode() && creature->IsValidAttackTarget(mover) && mover->IsValidAttackTarget(creature) :
+            creature->CanStartAttack(mover, false);
+        if (!canAggro)
             continue;
 
-        float const radius = creature->GetAttackDistance(mover);
-        if (radius <= 0.0f)
+        float const attackDistance = creature->GetAttackDistance(mover);
+        if (attackDistance <= 0.0f)
             continue;
+        float const radius = alongRoute ? AggroWakeRangeYd(attackDistance, creature->m_CombatDistance,
+            creature->GetCombatReach(), mover->GetCombatReach()) : attackDistance;
 
-        // Core vertical gate: GetDistanceZ(who) > CREATURE_Z_ATTACK_RANGE, where
-        // GetDistanceZ subtracts both bounding radii, so the band is 3 yd plus both.
+        float const reach = alongRoute ? creature->m_CombatDistance + creature->GetCombatReach() + mover->GetCombatReach() :
+            creature->GetBoundingRadius() + mover->GetBoundingRadius();
         float const zRange = creature->CanFly() ? 0.0f :
-            kDungeonFollowHoldZRangeYd + creature->GetBoundingRadius() + mover->GetBoundingRadius();
+            kDungeonFollowHoldZRangeYd + reach;
         packs.push_back(FollowHoldPack{ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
             radius, zRange });
         packGuids.push_back(guid);

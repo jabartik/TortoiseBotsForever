@@ -965,6 +965,9 @@ namespace ai
                 return ai->PartyRaiseCompanyFollowNeeded(healer);
             if (ai->IsFollowDrinkHold())
                 return false;
+            auto const& shore = ai->GetOwnerShoreTrail();
+            if (ai->OwnerShoreReady() && shore.Wet())
+                return !shore.WaitingForSwimmer() && shore.ProbeDue(WorldTimer::getMSTime());
             return !AI_VALUE(bool, "can free move");
         };
     };

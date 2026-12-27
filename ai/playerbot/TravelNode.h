@@ -434,7 +434,8 @@ namespace ai
         // packHold non-null: also end the route just outside the aggro radius of the
         // first unpulled hostile creature on it, and report that creature there.
         void ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult* packHold = nullptr);
-        void ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold);
+        void ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold,
+            bool alongRoute = false);
         std::ostringstream print();
     private:
         std::vector<PathNodePoint>::iterator getNextPoint(WorldPosition startPos, float maxDist, bool onTransport);

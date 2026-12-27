@@ -38,10 +38,12 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - A bot coming up for air finishes that move before it resumes the approach.
 
 With `AiPlayerbot.FollowPlayerWaterTrack = 1` (off by default), followers in dungeons with the breath watch remember your last
-120 yards in and out of water. Once you have been dry for a second, a swimming follower takes the latest point it can
-reach directly and follows your recorded route to shore. If it cannot reach the route, it tries surfacing up to three
-times before returning to ordinary follow. Shut doors and hostile packs stop the follower. Combat, a stay or attack
-order, a stun, or your return to the water interrupts the route. The breath watch can still bring the bot up for air.
+120 yards in and out of water. While you swim, a follower that would swim after you or falls more than about 8 yards
+behind uses your route in place of ordinary follow and formation. It aims about 5 yards behind you at the depth you swam.
+Once you have been dry for a second, a swimming follower follows your recorded route ashore. If it cannot reach the route,
+it tries surfacing up to three times before returning to ordinary follow. Shut doors and idle hostile packs stop the follower.
+Fighting, a stay or attack order, or a stun interrupts the route. After the fight the bot rejoins at the nearest point it
+can reach. The breath watch can still bring it up for air, and if you stop underwater it waits there for you to move.
 
 ## Pulling
 

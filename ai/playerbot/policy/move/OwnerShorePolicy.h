@@ -13,39 +13,62 @@ namespace ai
     struct OwnerShoreTrail
     {
         std::vector<FollowTrailPoint> points;
-        std::optional<FollowTrailPoint> latest;
+        std::optional<FollowTrailPoint> latest, breathPoint;
         std::optional<uint32_t> drySince, spline, lastProbe;
         FollowTrailPoint goal;
         float yards = 0.0f;
+        std::size_t pointsThroughLastWet = 0;
         unsigned surfaces = 0;
         bool ready = false, resume = false, exhausted = false;
+        bool swimming = false, nearest = false;
 
         static float Distance(FollowTrailPoint const& a, FollowTrailPoint const& b)
         {
             return TrailDist(a.x, a.y, a.z, b.x, b.y, b.z);
         }
 
+        bool Wet() const { return latest && !drySince; }
+        bool DrySettled(uint32_t now) const { return drySince && now - *drySince >= 1000; }
+        bool ProbeDue(uint32_t now) const { return !lastProbe || now - *lastProbe >= (Wet() ? 1000u : 500u); }
+        void NoteBreath() { breathPoint = latest; }
+        bool WaitingForSwimmer() const { return Wet() && breathPoint && Distance(*breathPoint, *latest) < 1.5f; }
+
         bool Record(FollowTrailPoint const& point, bool wet, uint32_t now)
         {
             bool const reset = latest && Distance(*latest, point) > kTrailTeleportYd;
             if (reset)
                 *this = {};
+            bool const changingWater = latest && wet != Wet();
             if (wet)
+            {
+                if (drySince)
+                {
+                    exhausted = false;
+                    surfaces = 0;
+                }
                 drySince.reset();
+            }
             else if (!drySince)
+            {
                 drySince = now;
+                breathPoint.reset();
+            }
             latest = point;
             float gap = points.empty() ? 0.0f : Distance(points.back(), point);
-            if (points.empty() || gap >= 1.5f)
+            if (points.empty() || gap >= 1.5f || (changingWater && gap > 0.05f))
             {
                 points.push_back(point);
                 yards += gap;
                 gap = 0.0f;
             }
+            if (wet)
+                pointsThroughLastWet = points.size();
             while (points.size() > 1 && yards + gap > 120.0f)
             {
                 yards -= Distance(points[0], points[1]);
                 points.erase(points.begin());
+                if (pointsThroughLastWet)
+                    --pointsThroughLastWet;
             }
             return reset;
         }
@@ -58,10 +81,46 @@ namespace ai
             return copy;
         }
 
-        bool Ready(bool allowed, bool botWet, uint32_t now) const
+        float AlongGap(FollowTrailPoint const& bot) const
         {
-            return allowed && !exhausted && (botWet || resume || spline) && points.size() >= 2 &&
-                drySince && now - *drySince >= 1000;
+            float gap = 0.0f, bestGap = 0.0f, best = Distance(*latest, bot);
+            auto next = *latest;
+            for (auto i = points.rbegin(); i != points.rend(); ++i)
+            {
+                gap += Distance(*i, next);
+                next = *i;
+                float const distance = Distance(*i, bot);
+                if (distance < best)
+                {
+                    best = distance;
+                    bestGap = gap;
+                }
+            }
+            return bestGap;
+        }
+
+        bool Ready(bool botWet, uint32_t now, FollowTrailPoint const& bot) const
+        {
+            if (exhausted)
+                return false;
+            if (spline)
+                return true;
+            if (Wet())
+                return botWet || resume || AlongGap(bot) > 8.0f;
+            return pointsThroughLastWet && points.size() >= 2 && (botWet || resume) && (ready || DrySettled(now));
+        }
+
+        template<class Stop>
+        void Interrupt(bool following, bool fighting, bool blocked, bool live, Stop stop)
+        {
+            if (following && !fighting && !blocked && !(Wet() && spline && !swimming))
+                return;
+            stop();
+            bool const rejoin = following && fighting && pointsThroughLastWet;
+            bool const wasReplaying = resume || ready || live;
+            Cancel();
+            nearest = rejoin;
+            resume = rejoin && wasReplaying;
         }
 
         void Cancel()
@@ -69,15 +128,20 @@ namespace ai
             spline.reset();
             lastProbe.reset();
             surfaces = 0;
-            ready = resume = exhausted = false;
+            ready = resume = exhausted = nearest = false;
+        }
+
+        void Exhaust()
+        {
+            ready = resume = nearest = false;
+            exhausted = true;
         }
 
         bool TrySurface()
         {
             if (surfaces == 3)
             {
-                ready = resume = false;
-                exhausted = true;
+                Exhaust();
                 return false;
             }
             ++surfaces;
@@ -85,13 +149,36 @@ namespace ai
         }
     };
 
-    template<class ClearLine>
-    std::size_t OwnerShoreJoin(std::vector<FollowTrailPoint> const& track, ClearLine clear)
+    inline std::size_t OwnerShoreWetGoal(std::vector<FollowTrailPoint> const& track)
     {
-        for (std::size_t i = track.size(); i > 0; --i)
-            if (clear(track[i - 1]))
-                return i - 1;
+        float gap = 0.0f;
+        for (std::size_t i = track.size(); i > 1; --i)
+        {
+            gap += OwnerShoreTrail::Distance(track[i - 1], track[i - 2]);
+            if (gap >= 5.0f)
+                return i - 2;
+        }
         return track.size();
+    }
+
+    template<class ClearLine>
+    std::size_t OwnerShoreJoin(std::vector<FollowTrailPoint> const& track, FollowTrailPoint const& bot, bool nearest,
+        ClearLine clear)
+    {
+        std::size_t join = track.size();
+        float best = 0.0f;
+        for (std::size_t i = track.size(); i > 0; --i)
+        {
+            float const distance = OwnerShoreTrail::Distance(track[i - 1], bot);
+            if ((join == track.size() || distance < best) && clear(track[i - 1]))
+            {
+                if (!nearest)
+                    return i - 1;
+                join = i - 1;
+                best = distance;
+            }
+        }
+        return join;
     }
 
     template<class BlockedPrefix>

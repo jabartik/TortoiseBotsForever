@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/move/OwnerShorePolicy.h"
+#include "../ai/playerbot/DungeonFollowHoldPolicy.h"
 
 #include <array>
 #include <cstdlib>
@@ -44,7 +45,7 @@ static void ReplayRecordedStarts()
         for (int j = 1; j <= steps; ++j)
             shore.Record(Between(route[i - 1], route[i], float(j) / steps), i < 7, unsigned(i * 2000 + j));
     }
-    CHECK(shore.Ready(true, true, 40000));
+    CHECK(shore.Ready(true, 40000, {}));
     std::array<FollowTrailPoint, 3> const starts{{
         {-816.8f, -118.8f, -37.1f}, {-786.6f, -102.5f, -36.9f}, {-815, -116.5f, -33.6f},
     }};
@@ -57,11 +58,11 @@ static void ReplayRecordedStarts()
         };
         if (i == 0)
         {
-            CHECK(OwnerShoreJoin(track, visible) == track.size());
+            CHECK(OwnerShoreJoin(track, start, false, visible) == track.size());
             CHECK(shore.TrySurface());
             start.z = -33.6f;
         }
-        auto const join = OwnerShoreJoin(track, visible);
+        auto const join = OwnerShoreJoin(track, start, false, visible);
         CHECK(join < track.size() - 1 && visible(track[join]));
         for (std::size_t j = join + 1; j < track.size(); ++j)
         {
@@ -81,14 +82,83 @@ static void ReplayRecordedStarts()
     }
 }
 
+static void ReplayTryThreeFromStart()
+{
+    // Initial positions from the four sections of the half-second timeline.
+    std::array<FollowTrailPoint, 4> const starts{{
+        {-787.4f, -96.3f, -34}, {-777.4f, -104.6f, -33}, {-786.5f, -96.5f, -33.5f}, {-784.6f, -103, -36.8f},
+    }};
+    for (auto const start : starts)
+    {
+        OwnerShoreTrail shore;
+        FollowTrailPoint bot = start;
+        uint32_t now = 0;
+        // The approach before the timer starts gives the sampler its first points.
+        for (std::size_t i = 0; i <= 3; ++i)
+            shore.Record(route[i], true, now++);
+        for (std::size_t i = 4; i < std::size(route); ++i)
+        {
+            int const samples = static_cast<int>(std::ceil(Distance(route[i - 1], route[i]) / 1.5f));
+            for (int j = 1; j <= samples; ++j)
+            {
+                now += 1000;
+                bool const wet = i < 7;
+                shore.Record(Between(route[i - 1], route[i], float(j) / samples), wet, now);
+                if (!shore.Ready(true, now, bot))
+                {
+                    CHECK(!wet);
+                    continue;
+                }
+                auto const track = shore.ReplayPoints();
+                auto const end = wet ? OwnerShoreWetGoal(track) : track.size() - 1;
+                auto const join = OwnerShoreJoin(track, bot, wet, [&](FollowTrailPoint p) { return Distance(p, bot) < 18; });
+                if (join <= end && end < track.size())
+                    for (auto k = join; k <= end; ++k)
+                    {
+                        CHECK(track[k].x <= start.x + 3);
+                        bot = track[k];
+                    }
+            }
+        }
+        CHECK(Distance(bot, route[std::size(route) - 1]) < 0.1f);
+    }
+}
+
+static void TurnsAndBreath()
+{
+    OwnerShoreTrail shore;
+    for (int x = 0; x <= 24; x += 2)
+        shore.Record({float(x), 0, -5}, true, unsigned(x) * 100);
+    auto track = shore.ReplayPoints();
+    CHECK(!shore.Ready(false, 2400, {20, 0, -4}));
+    CHECK(shore.Ready(false, 2400, {12, 0, -4}));
+    CHECK(track[OwnerShoreWetGoal(track)].x == 18);
+    for (int x = 22; x >= 8; x -= 2)
+        shore.Record({float(x), 0, -5}, true, unsigned(48 - x) * 100);
+    track = shore.ReplayPoints();
+    auto const join = OwnerShoreJoin(track, {18, 0, -5}, true, [](FollowTrailPoint) { return true; });
+    auto const end = OwnerShoreWetGoal(track);
+    CHECK(join < end && track[join].x == 18 && track[end].x == 14);
+    for (auto i = join; i <= end; ++i)
+        CHECK(track[i].z == -5);
+    shore.NoteBreath();
+    CHECK(shore.WaitingForSwimmer());
+    shore.Record({8, 0, -5}, true, 5000);
+    CHECK(shore.WaitingForSwimmer());
+    shore.Record({6, 0, -5}, true, 6000);
+    CHECK(!shore.WaitingForSwimmer());
+    shore.lastProbe = 6000;
+    CHECK(!shore.ProbeDue(6999));
+    CHECK(shore.ProbeDue(7000));
+}
+
 static void StopsAndScope()
 {
     OwnerShoreTrail shore;
     shore.Record({0, 0, -5}, true, 0);
     shore.Record({2, 0, 0}, false, 1000);
-    CHECK(!shore.Ready(true, true, 1999));
-    CHECK(shore.Ready(true, true, 2000));
-    CHECK(!shore.Ready(false, true, 2000));
+    CHECK(!shore.Ready(true, 1999, {}));
+    CHECK(shore.Ready(true, 2000, {}));
     CHECK(!OwnerShoreEnabled(true, false, true, true));
     CHECK(!OwnerShoreEnabled(true, true, false, true));
     CHECK(!OwnerShoreEnabled(true, true, true, false));
@@ -98,24 +168,52 @@ static void StopsAndScope()
     auto const door = [](std::size_t count) { return count >= 4; };
     CHECK(OwnerShoreOpenPrefix(7, door) == 3);
     CHECK(OwnerShoreOpenPrefix(2, door) == 2);
-    shore.resume = true;
-    CHECK(!shore.Ready(false, true, 2000)); // Fight, stun or an order takes movement.
-    shore.Cancel();
-    CHECK(shore.Ready(true, true, 2001));
+    FollowHoldPoint const climb[]{{0, 0, -9}, {4, 0, -5}, {8, 0, 0}, {12, 0, 0}};
+    FollowHoldPack const onBank{12, 0, 0, 4, 3};
+    auto const hold = FindFollowHoldPoint(climb, std::size(climb), &onBank, 1, 1);
+    CHECK(hold.hold && hold.segment == 1);
+    for (int reason = 0; reason < 3; ++reason)
+    {
+        shore.ready = true;
+        shore.spline = 12;
+        bool stopped = false;
+        shore.Interrupt(reason != 0, reason == 1, reason == 2, true, [&] { stopped = true; });
+        CHECK(stopped && !shore.ready && !shore.spline);
+        CHECK(shore.nearest == (reason == 1));
+        CHECK(shore.Ready(true, 2000, {}));
+    }
+    shore.spline = 12;
     shore.Record({4, 0, -5}, true, 2100);
-    CHECK(!shore.Ready(true, true, 4000)); // The player dives again.
+    bool stopped = false;
+    shore.Interrupt(true, false, false, true, [&] { stopped = true; });
+    CHECK(stopped && !shore.spline); // A dive stops the dry replay before rejoining the wet route.
+    CHECK(shore.Ready(true, 4000, {}));
+    shore.Exhaust();
+    CHECK(!shore.Ready(true, 4000, {}));
+    shore.Record({4, 0, 0}, false, 4001);
+    shore.Record({4, 0, -5}, true, 4002);
+    CHECK(shore.Ready(true, 4002, {}));
+    shore.swimming = true;
+    shore.spline = 13;
+    stopped = false;
+    shore.Interrupt(true, false, false, true, [&] { stopped = true; });
+    CHECK(!stopped && shore.spline == 13); // Another member's fight leaves the bot's swim running.
+    shore.spline.reset();
     shore.Record({6, 0, 0}, false, 4100);
-    CHECK(shore.Ready(true, true, 5100));
+    CHECK(shore.Ready(true, 5100, {}));
     for (int i = 0; i < 3; ++i)
         CHECK(shore.TrySurface());
     CHECK(!shore.TrySurface());
-    CHECK(!shore.Ready(true, true, 5100));
+    CHECK(!shore.Ready(true, 5100, {}));
     for (int i = 8; i <= 138; i += 2)
         shore.Record({float(i), 0, 0}, false, 5200 + unsigned(i));
     auto const track = shore.ReplayPoints();
     CHECK(Distance(track.front(), track.back()) <= 120);
+    CHECK(!shore.pointsThroughLastWet);
     shore.Record({200, 0, 0}, false, 6000);
     CHECK(shore.ReplayPoints().size() == 1);
+    shore.Record({204, 0, 0}, false, 6100);
+    CHECK(!shore.Ready(true, 7200, {})); // A wet bot alone cannot arm a dry route.
     shore = {};
     CHECK(shore.ReplayPoints().empty());
 }
@@ -123,5 +221,7 @@ static void StopsAndScope()
 int main()
 {
     ReplayRecordedStarts();
+    ReplayTryThreeFromStart();
+    TurnsAndBreath();
     StopsAndScope();
 }

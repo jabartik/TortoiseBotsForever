@@ -1648,25 +1648,37 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         stop();
         return;
     }
-    bool const botWet = !wet && (bot->IsInWater() || bot->IsUnderWater() || ai::InSwimmableWater(bot));
+    ai::FollowTrailPoint const position{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    bool const botWet = bot->IsInWater() || bot->IsUnderWater() || ai::InSwimmableWater(bot, wet);
     bool const following = HasStrategy("follow", BOT_STATE_NON_COMBAT) && !HasStrategy("stay", BOT_STATE_NON_COMBAT);
-    if (wet || !following || bot->IsInCombat() || guide->IsInCombat() || IsStateActive(BOT_STATE_COMBAT) ||
-        ((live || ownerShore.resume || botWet) &&
-            (!CanMove() || bot->GetTransport() || bot->GetVehicle() || bot->IsFlying() ||
-            PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
-            !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty())))
-    {
-        stop();
-        ownerShore.Cancel();
+    bool const fighting = bot->IsInCombat() || guide->IsInCombat();
+    bool const blocked = !CanMove() || bot->GetTransport() || bot->GetVehicle() || bot->IsFlying() ||
+        PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
+        !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+    bool const wasReady = ownerShore.ready;
+    ownerShore.Interrupt(following, fighting, blocked, live, stop);
+    if (!following || fighting || blocked)
         return;
-    }
-    if (ownerShore.spline && !live)
+
+    bool const breath = ai::SurfacingForBreath(this);
+    if (wet && breath)
     {
-        ownerShore.resume |= ownerShore.Distance(ownerShore.goal,
-            {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}) > 1.0f;
+        if (ownerShore.spline)
+            stop();
+        ownerShore.NoteBreath();
+    }
+    if (ownerShore.spline && (!live || (wet && breath)))
+    {
+        ownerShore.resume |= ownerShore.Distance(ownerShore.goal, position) > 1.0f;
         ownerShore.spline.reset();
     }
-    ownerShore.ready = ownerShore.Ready(true, botWet, now);
+    ownerShore.ready = ownerShore.Ready(botWet, now, position);
+    if (wet && ownerShore.ready && !wasReady && !breath && !ai::FollowShutDoorRoundHasPriority(this, bot))
+    {
+        auto const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+        if (bot->movespline->Finalized() || movement.directFollowerSplineId != bot->movespline->GetId())
+            StopMoving();
+    }
 }
 
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
