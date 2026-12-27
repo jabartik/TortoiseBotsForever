@@ -886,14 +886,18 @@ void ai::NoteDungeonArrival(Player* bot)
             DoorRef{ true, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() });
 }
 
-uint32 ai::MapEntranceFallbackDoor(Player* bot)
+uint32 ai::MapEntranceFallbackDoor(Player* bot, WorldLocation const** landing)
 {
     Map const* const map = bot ? bot->FindMap() : nullptr;
     if (!map || !map->IsDungeon())
         return 0;
     InstanceScript const* const script = bot->GetInstanceScript();
-    if (!script || sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()))
+    if (!script && !landing)
         return 0;
+    if (script)
+        if (auto const* safe = sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation());
+            safe && (!landing || safe->Loc.GetMapId() == map->GetId()))
+            return 0;
     AreaTriggerTeleport const* first = sObjectMgr->GetMapEntranceTrigger(map->GetId());
     MapEntry const* const dungeonMap = sMapStore.LookupEntry(map->GetId());
     if (dungeonMap && SeveralDoors(map->GetId()))
@@ -917,6 +921,8 @@ uint32 ai::MapEntranceFallbackDoor(Player* bot)
     }
     if (!first || first->Loc.GetMapId() != map->GetId())
         return 0;
+    if (landing)
+        *landing = &first->Loc;
     WorldSafeLocsEntry const* const loc = sObjectMgr->GetWorldSafeLoc(first->ID);
     return loc && loc->Loc.GetMapId() == map->GetId() ? first->ID : 0;
 }

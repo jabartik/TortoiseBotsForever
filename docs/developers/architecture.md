@@ -196,10 +196,11 @@ A ghost departure from a player-led five-player dungeon records the corpse's map
 holds automatic exit and keeps the engine running until the player enters an instance, gives a follow or summon order,
 leaves the party, logs out, or spends 60 seconds alive outside. A leader change or raid conversion lifts the hold and
 preserves exit permission. The corpse walk uses the stored copy to find a bot's body from outside.
-The world tick checks every party slot before recording the dead bots together, and each release checks the slots again.
-A living member in the copy holds the release. Loading, life outside the copy, or a ready self-resurrection can hold it
-for up to 30 seconds after the leader releases. Offline slots do not hold it. The bounded wait can release a recorded bot
-through the core if its engine cannot act.
+The world tick confirms the leader's release and checks the party slots for survivors before releasing the bodies.
+It treats bots already returning from a death in that copy as part of the recovery. The core's normal entrance revive
+is used when the script has an inside safe location. The portal's own landing can also be used for a same-copy revive.
+An outside survivor returning from a death in that copy uses the existing checked portal entry. The 60-second entry
+window starts when the leader returns to the original copy. Logout or a different copy cancels the recovery.
 
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an

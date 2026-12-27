@@ -106,13 +106,13 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         # crew; a player-led party releases at the map's own entrance trigger, for that release only.
         fb = body(ACTION, "uint32 FallbackEntrance() const", "\n        }\n")
         self.assertIn("return MapEntranceFallbackDoor(bot);", fb)
-        door = body(REVIVE, "uint32 ai::MapEntranceFallbackDoor(Player* bot)", "\n}\n")
+        door = body(REVIVE, "uint32 ai::MapEntranceFallbackDoor(", "\n}\n")
         self.assertIn("sObjectMgr->GetMapEntranceTrigger(map->GetId())", door)
         self.assertIn("sObjectMgr->GetWorldSafeLoc(first->ID)", door)
         known = body(ACTION, "bool InstanceEntranceKnown() const", "\n        }\n")
         self.assertIn("|| FallbackEntrance() != 0", known)
-        repop = body(ACTION, "bool RepopRequest()", "\n        }\n")
-        self.assertIn("if (!door)\n                door = FallbackEntrance();", repop)
+        repop = body(ACTION, "static bool RepopRequest(", "\n        }\n")
+        self.assertIn("if (!door)\n                door = MapEntranceFallbackDoor(", repop)
         self.assertIn("script->SetTemporaryEntranceLocation(door);", repop)
         self.assertIn("script->SetTemporaryEntranceLocation(0);", repop)
 

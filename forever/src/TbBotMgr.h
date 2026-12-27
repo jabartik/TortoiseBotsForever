@@ -22,6 +22,7 @@
 #include <set>
 #include <unordered_set>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <ctime>
@@ -312,8 +313,6 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     static Player* DungeonWipeLeader(Player* member);
     void NoteDungeonWipeRelease(Player* leader);
-    void NoteDungeonWipeBotReleased(Player* bot);
-    bool DungeonWipeReleaseReady(Player* bot) const;
 #endif
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
@@ -367,6 +366,8 @@ private:
         bool direct = false;
         bool portal = false;           // the player's walk through a portal took it along (FollowThroughPortal): he reads a failure
         bool portalRangeBypassed = false;
+        std::optional<uint32> wipeInsideSince;
+        bool wipeDirect = false;
         uint32 loadingMs = 0;          // a portal walk: time waited for its player to finish loading
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
@@ -423,6 +424,9 @@ private:
         bool instanceExit = false;
         ObjectGuid instanceExitMaster;
         tbhost::dungeonwait::Wait dungeonWait;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::dungeonwait::Copy dungeonDeathCopy;
+#endif
         void EndDungeonReleaseWait()
         {
             if (!dungeonWait.copy)
@@ -483,7 +487,7 @@ private:
     std::map<ObjectGuid, PortalOutsideBatch<ObjectGuid>> _portalOutside;
     bool PortalStaysOutside(Bot const& bot, Player* me) const;
     void TellPortalOutside();
-    bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
+    bool FollowThroughPortal(Bot& bot, Player* me, Player* master, std::optional<uint32> wipeInsideSince = {});
     void Think(Bot& bot, Player* me);
 public:
     // N1: the one guarded call of Map::PlayerCannotEnter: "" = no objection, else the reason (see TbBotMgr.cpp).
@@ -520,10 +524,11 @@ private:
         ObjectGuid leader;
         tbhost::dungeonwait::Copy copy;
         uint32 requestedAt;
+        bool confirmed = false;
+        std::optional<uint32> insideSince;
         std::unordered_set<ObjectGuid> bodies;
-        std::unordered_set<ObjectGuid> released;
+        std::unordered_set<ObjectGuid> outside;
     };
-    bool DungeonWipeMemberHolds(DungeonWipeRelease const& release, ObjectGuid guid, Player* member, uint32 now) const;
     std::unordered_map<ObjectGuid, DungeonWipeRelease> _dungeonWipeReleases;
 #endif
     void RepopDoorWatch(Bot& bot, Player* me);

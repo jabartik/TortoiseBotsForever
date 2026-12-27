@@ -21,6 +21,48 @@ AI = read("ai/playerbot/PlayerbotAI.cpp")
 
 
 class DungeonReleaseWait(unittest.TestCase):
+    def test_confirmed_wipe_releases_on_the_world_tick(self):
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        self.assertIn("if (slot.guid == release.leader)", release)
+        self.assertIn("bot->IsAlive()", release)
+        self.assertIn("ReleaseSpiritAction::ReleaseAtDungeonEntrance(bot, ai, reason)", release)
+        self.assertNotIn("ClearActionClock()", release)
+        self.assertIn("kWipeReleaseMs", release)
+
+    def test_repop_uses_the_inside_portal_landing_without_a_graveyard(self):
+        source = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
+        self.assertIn("static bool RepopRequest(", source)
+        repop = body(source, "static bool RepopRequest(", "static void RelocateDungeonRevive(")
+        self.assertIn("MapEntranceFallbackDoor(bot, wipeRefusal ? &landing : nullptr)", repop)
+        self.assertIn("TELE_REVIVE_AT_TELEPORT", repop)
+        self.assertIn("SetTemporaryEntranceLocation(door)", repop)
+        self.assertIn("HandleRepopRequest(packet)", repop)
+        self.assertIn("bot->GetInstanceId()", repop)
+
+    def test_wipe_return_uses_checked_portal_entry_and_its_deadline(self):
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        self.assertIn("FollowThroughPortal(bot, member, leader, release.insideSince)", release)
+        self.assertIn("TellStaysOutside(leader, member,", release)
+        follow = body(MGR, "bool BotMgr::FollowThroughPortal(", "void BotMgr::Think(")
+        self.assertIn("wipeInsideSince || PortalReturnFor", follow)
+        self.assertIn("StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false)", follow)
+        entry = body(MGR, "void BotMgr::UpdateEntry(", "BotMgr::EntryInfo BotMgr::GetEntryInfo(")
+        self.assertIn("e.wipeInsideSince", entry)
+        self.assertIn("kWipeReturnMs", entry)
+        self.assertIn("leader->GetInstanceId() != e.instanceId", entry)
+
+    def test_logout_and_another_copy_cancel_wipe_recovery(self):
+        logout = body(MGR, "void BotMgr::OnPlayerLogout(", "auto itr = _bots.find(leaving)")
+        self.assertIn("_dungeonWipeReleases.erase(it)", logout)
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        self.assertIn("release.copy.AllowsLeader", release)
+        self.assertIn("_dungeonWipeReleases.erase(it)", release)
+
+    def test_a_living_player_can_still_keep_a_bot_at_its_body_for_a_raise(self):
+        source = read("runtime/RunReleaseHold.h")
+        rule = source[source.index("inline AutoRelease PlayerMasterInstanceRelease("):]
+        self.assertIn("if (livingRezzerOnMap || crewInCombat)\n        return AutoRelease::Wait;", rule)
+
     def test_host_teleport_already_refuses_a_dead_player(self):
         self.assertLess(THINK.index("!master->IsAlive()"), THINK.index('reason = "dead"'))
         self.assertLess(THINK.index('reason = "dead"'), THINK.index("if (wanted && reason.empty())"))
@@ -110,52 +152,24 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("NoteDungeonWipeRelease(session->GetPlayer())", scripts)
         update = body(MGR, "void BotMgr::Update(uint32 diff)", "auto updateOne =")
         self.assertIn("UpdateDungeonWipeReleases()", update)
-        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::DungeonWipeReleaseReady(")
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
         self.assertIn("PlayerLeadsDungeonParty", release)
         self.assertIn("release.copy.Matches(member->GetMapId(), member->GetInstanceId())", release)
         self.assertIn("release.bodies.insert", release)
-        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
-        self.assertIn("!release.released.contains(slot.guid)", ready)
+        self.assertLess(release.index("WipeRelease(true"), release.index("ReleaseAtDungeonEntrance(bot"))
 
-    def test_wipe_release_uses_the_existing_auto_release_and_keeps_the_dead_engine(self):
-        self.assertIn("DungeonWipeReleaseReady(me)", THINK)
-        source = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
-        auto = body(source, "class AutoReleaseSpiritAction", "class CorpseRunAction")
-        self.assertIn("bool const wipeReady = manager.DungeonWipeReleaseReady(bot)", auto)
-        wipe = body(auto, "if (wipeReady)", "if (bot->GetCorpse())")
-        for guard in ("IsResurrectRequested()", "InstanceEntranceKnown()", "PetLoadPending(bot)", "HeldByRun(bot)"):
-            self.assertIn(guard, wipe)
-        self.assertLess(auto.index("if ((leader || wipeReady)"), auto.index("if (wipeReady)"))
-        self.assertIn("if (!RepopRequest())", auto)
+    def test_wipe_release_obeys_orders_and_leaves_self_resurrection_available(self):
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        for guard in ('== "stay"', "PartyPlayerComingToRaise()", "HeldByRun(bot)", "IsResurrectRequested()"):
+            self.assertLess(release.index(guard), release.index("ReleaseAtDungeonEntrance(bot"))
         dead = read("ai/playerbot/strategy/generic/DeadStrategy.cpp")
         self.assertIn('new NextAction("self resurrect", relevance + 3.0f)', dead)
 
-    def test_returned_leader_counts_before_and_after_the_wipe_is_recorded(self):
-        scan = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::DungeonWipeReleaseReady(")
-        self.assertNotIn("member == leader", scan)
-        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
-        self.assertNotIn("member->GetGUID() != release.leader", ready)
-
-    def test_wipe_checks_every_slot_before_recording_and_before_releasing(self):
-        scan = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::DungeonWipeReleaseReady(")
-        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
-        for check in (scan, ready):
-            self.assertIn("group->GetMemberSlots()", check)
-            self.assertIn("ObjectAccessor::FindConnectedPlayer(slot.guid)", check)
-            self.assertIn("DungeonWipeMemberHolds(", check)
-        member = body(MGR, "bool BotMgr::DungeonWipeMemberHolds(", "void BotMgr::UpdateDungeonWipeReleases()")
-        for signal in ("LoginPending(", "IsBeingTeleported()", "PlayerLoading()", "SelfResurrectPossibleCompat(",
-                       "requestedAt"):
-            self.assertIn(signal, member)
-
-    def test_wipe_backstop_uses_core_release_when_the_engine_cannot_release(self):
-        backstop = body(MGR, "void BotMgr::DeadBackstop(", "void BotMgr::TrackLife(")
-        self.assertIn("wipeReady = DungeonWipeReleaseReady(me);", backstop)
-        self.assertIn("if (!wipeReady || released)", backstop)
-        fallback = backstop[backstop.index("if (!wipeReady || released)"):]
-        self.assertLess(fallback.index("HandleRepopRequest(packet)"), fallback.index("NoteDungeonWipeBotReleased(me)"))
-        self.assertIn("RelocateDungeonRevive(", fallback)
-        self.assertIn('bot.move.On(me->GetMapId()) == "stay"', backstop)
+    def test_wipe_checks_every_slot_and_skips_offline_members(self):
+        scan = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        for signal in ("group->GetMemberSlots()", "ObjectAccessor::FindConnectedPlayer(slot.guid)",
+                       "LoginPending(", "IsBeingTeleported()", "PlayerLoading()", "SelfResurrectPossibleCompat("):
+            self.assertIn(signal, scan)
 
     def test_the_wipe_release_scope_preserves_other_release_paths(self):
         scope = body(MGR, "Player* BotMgr::DungeonWipeLeader(", "void BotMgr::NoteDungeonWipeRelease(")
@@ -166,8 +180,6 @@ class DungeonReleaseWait(unittest.TestCase):
                          r"map->IsRaid\(\), map->IsBattlegroundOrArena\(\),\s+"
                          r"PlayerLeadsDungeonParty\(leader, leader\), !run::BotLedRunLeadOfParty\(leader\).IsEmpty\(\)\)\)"
                          r"\s+return;\s+_dungeonWipeReleases")
-        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
-        self.assertIn("DungeonWipeLeader(bot)", ready)
         party = body(MGR, "bool InFivePlayerInstance(", "bool PartyInFivePlayerInstance(")
         for gate in ("->IsDungeon()", "!who->GetMap()->IsRaid()", "!group->isRaidGroup()", "group->IsLeader("):
             self.assertIn(gate, party)
