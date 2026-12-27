@@ -131,6 +131,7 @@ namespace ai
             bool found = false;
             bool edge = false;
         } meshHole;
+        std::optional<TortoiseBots::MeshHole::Point> meshHolePullExit;
 
         std::vector<AoeHazardCircle> walkClouds;
         Map const* walkCloudMap = nullptr;
@@ -144,6 +145,7 @@ namespace ai
         LastMovement(LastMovement& other)
         {
             meshHole = other.meshHole;
+            meshHolePullExit = other.meshHolePullExit;
             taxiNodes = other.taxiNodes;
             taxiMaster = other.taxiMaster;
             lastFollow = other.lastFollow;

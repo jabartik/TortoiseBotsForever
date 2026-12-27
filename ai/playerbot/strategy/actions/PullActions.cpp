@@ -5,6 +5,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "PullActions.h"
 #include "host/run/TbRunPlan.h"   // WaitWalkerStillVetted: the walker pull's isolation, re-read before its opener
 #include "host/run/TbRunHooks.h"  // BotRunPullShotStop: the run's pull row asks for the shot stop
@@ -342,6 +343,7 @@ bool PullRequestAction::Execute(Event& event)
         pullPosition.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
     }
     posMap["pull"] = pullPosition;
+    AI_VALUE(LastMovement&, "last movement").meshHolePullExit.reset();
 
     strategy->NotePullPlayerOrdered(playerOrdered);
     strategy->RequestPull(target);

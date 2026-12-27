@@ -1274,6 +1274,12 @@ namespace
 {
 namespace mesh = TortoiseBots::MeshHole;
 
+bool MeshHoleRun(Player* bot)
+{
+    return bot->GetMapId() == mesh::kShadowfangKeep && TortoiseBots::run::BotInRunningRun(bot) &&
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+}
+
 void NoteMeshHole(PlayerbotAI* ai, mesh::Hole const& hole, char const* reason)
 {
     auto& trace = TortoiseBots::RunTraceService::Instance();
@@ -1395,7 +1401,7 @@ std::optional<bool> MeshHoleEscape(PlayerbotAI* ai, Player* bot, LastMovement::M
 static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, WorldPosition& destination,
     char const* action, bool& redirected, MovementAction::LaunchGuard const* launchGuard = nullptr,
     bool walk = false, Unit* enemy = nullptr, float range = 0.0f,
-    std::function<bool()> const& inReach = {})
+    std::function<bool()> const& inReach = {}, bool fixedPoint = true)
 {
     uint32 const map = bot->GetMapId();
     if (map != mesh::kShadowfangKeep || destination.GetMapId() != map || !ai || !bot->IsInWorld() ||
@@ -1406,6 +1412,9 @@ static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, Wor
 
     mesh::Point const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
     mesh::Point const goal{destination.getX(), destination.getY(), destination.getZ()};
+    mesh::Hole const* source = mesh::FindHole(map, from);
+    if (enemy && range >= 8.0f && !source)
+        return std::nullopt;
     mesh::Hole const* const goalHole = mesh::FindHole(map, goal);
     if (!enemy && goalHole && MeshHolePlanPoint(bot, goal))
         return std::nullopt;
@@ -1426,7 +1435,6 @@ static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, Wor
     if (memo.spline && bot->movespline && !bot->movespline->Finalized() && bot->movespline->GetId() == memo.spline)
         return true;
 
-    mesh::Hole const* source = mesh::FindHole(map, from);
     if (memo.edge && memo.hole && from.Distance(memo.end) < 0.1f)
         source = memo.hole;
     if (source)
@@ -1440,7 +1448,16 @@ static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, Wor
 
     if (!goalHole)
         return std::nullopt;
-    mesh::Point const& exit = mesh::ExitForGoal(*goalHole, enemy ? goal : from, goal);
+    auto const free = [&](mesh::Point const& point)
+    {
+        if (from.Distance(point) < 0.05f)
+            return true;
+        WorldPosition const end(map, point.x, point.y, point.z);
+        auto const path = end.getPathStepFrom(WorldPosition(bot), bot, true);
+        return path.size() >= 2 && end.isPathTo(path) && !ai::RouteCrossesShutDoor(bot, path, end);
+    };
+    mesh::Point const* const nearest = fixedPoint ? mesh::ExitForBot(*goalHole, goal, goal, free) : nullptr;
+    mesh::Point const& exit = nearest ? *nearest : mesh::ExitForGoal(*goalHole, enemy ? goal : from, goal);
     if (enemy && !ranged && exit.Distance(goal) >= bot->GetMeleeRange(enemy))
         return std::nullopt;
     NoteMeshHole(ai, *goalHole, "goal");
@@ -1861,6 +1878,8 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
         bool moved = MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard);
         if (moved)
             return true;
+        if (leashSource == ai::StandLeashSource::Flee && fleeMeshHoleRefused)
+            return false;
     }
 
     //ai->TellError("All paths not in LOS");
@@ -3920,10 +3939,13 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     {
         bool redirected = false;
         if (auto const result = PrepareMeshHoleWalk(ai, bot, endPos, getName().c_str(), redirected,
-                launchGuard ? &launchGuard : nullptr, bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING)))
+                launchGuard ? &launchGuard : nullptr, bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING),
+                nullptr, 0.0f, {}, !followTarget))
             return *result;
         if (redirected)
         {
+            if (getName() == "return to pull position")
+                lastMove.meshHolePullExit = mesh::Point{endPos.getX(), endPos.getY(), endPos.getZ()};
             exactRoute = nullptr;
             noPath = false;
         }
@@ -4904,6 +4926,13 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart)
 {
+    if (leashSource == ai::StandLeashSource::Flee && mapId == bot->GetMapId() &&
+        mesh::FindHole(mapId, {x, y, z}) && MeshHoleRun(bot))
+    {
+        fleeMeshHoleRefused = true;
+        return false;
+    }
+
     // A free bot sitting at its campfire stays there: only the camp's own end (its time, combat, the fire going out) stands it up.
     if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
         return false;
@@ -5334,7 +5363,7 @@ std::optional<bool> MovementAction::MeshHoleUnitWalk(Unit* target, float range, 
     bool redirected = false;
     if (auto const result = PrepareMeshHoleWalk(ai, bot, destination, getName().c_str(), redirected,
             launchGuard ? &launchGuard : nullptr, false, follow ? nullptr : target,
-            range, pull ? std::function<bool()>{} : inReach))
+            range, pull ? std::function<bool()>{} : inReach, false))
         return result;
     if (!redirected)
         return std::nullopt;
@@ -7814,6 +7843,10 @@ bool MovementAction::Flee(Unit *target, bool ordered)
         }
     }
 
+    if (mesh::FindHole(bot->GetMapId(), {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}) &&
+        MeshHoleRun(bot))
+        return false;
+    fleeMeshHoleRefused = false;
     fleeIdleRefused = false;
     fleeIdlePacks.clear();
     if (fleeIdleSteps)
@@ -7851,6 +7884,8 @@ bool MovementAction::Flee(Unit *target, bool ordered)
         IdleMobVeto const trailVeto(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, trailDistance);
         if (FleeAlongLeadTrail(target, trailDistance, trailVeto, nowMs))
             return true;
+        if (fleeMeshHoleRefused)
+            return false;
     }
 
     if (group)
@@ -8019,6 +8054,8 @@ bool MovementAction::Flee(Unit *target, bool ordered)
     if (fleeTarget)
     {
         succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto, false, nullptr, playerRouteVeto);
+        if (fleeMeshHoleRefused)
+            return false;
         if (succeeded)
             fleeIdleRefusedMs = 0;
     }
@@ -8085,6 +8122,8 @@ bool MovementAction::Flee(Unit *target, bool ordered)
         IdleMobVeto const idleMobs(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, fleeDistance);
         if (FleeAlongLeadTrail(target, fleeDistance, idleMobs, nowMs))
             return true;
+        if (fleeMeshHoleRefused)
+            return false;
         if (!playerLeash)
             manager.SetIdleMobVeto(&idleMobs);
 
@@ -8184,8 +8223,10 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
         }
         if (ai::OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee", false))
             continue;
-        if (!MoveTo(bot->GetMapId(), point.x, point.y, point.z))
+        if (!MoveTo(bot->GetMapId(), point.x, point.y, point.z) && !fleeMeshHoleRefused)
             continue;
+        if (fleeMeshHoleRefused)
+            return false;
         NoteFleeDispatch(target, heading, startDistance, nowMs);
         return true;
     }
@@ -8300,8 +8341,10 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
             continue;
         if (ai::OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee", false))
             continue;
-        if (!MoveTo(bot->GetMapId(), cand.getX(), cand.getY(), cand.getZ()))
+        if (!MoveTo(bot->GetMapId(), cand.getX(), cand.getY(), cand.getZ()) && !fleeMeshHoleRefused)
             continue;
+        if (fleeMeshHoleRefused)
+            return false;
 
         NoteFleeDispatch(target, heading, startDistance, nowMs);
         lm.fleeNoSpotMs = 0;

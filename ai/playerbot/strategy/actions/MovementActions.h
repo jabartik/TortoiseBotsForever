@@ -596,6 +596,7 @@ namespace ai
         // TortoiseBots.Run.HoldClearOfIdle: the sleeping packs read once at the start of Flee, for every way it can end; a
         // walk refused by them is not ordered again for 2 s (FleeClearIdlePolicy.h).
         bool fleeIdleSteps = false;
+        bool fleeMeshHoleRefused = false;
         bool fleeIdleRefused = false;
         std::uint32_t fleeIdleRefusedMs = 0;
         std::vector<StandPullIdlePack> fleeIdlePacks;
