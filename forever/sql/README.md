@@ -43,6 +43,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_27_02_tortoisebots_sfk_intro_arugal_no_assist.sql` | Shadowfang Keep: nearby worgs no longer call the figure of the entrance scene into their fight. Keeps his other flags and is safe to rerun. | 1 creature template updated |
 | `world/2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql` | Shadowfang Keep moves eight courtyard walk points onto solid floor and accepts the same correction already applied. | 309 steps, 61 pull groups, 135 unit rows |
 | `world/2026_12_27_00_tortoisebots_plan_alcaz_prison_timed_doors.sql` | Alcaz Prison: stops farther from the timed doors before opening them, walks farther past them when crossing back, and adds a walk through Prison Gate 649552 before the bow pull. Guarded and safe to rerun. | 91 to 92 steps, 36 pull groups, 81 unit rows |
 | `world/2026_12_26_09_tortoisebots_plan_hall_of_thanes_north_way.sql` | The Hall of Thanes: leg 0 goes round the shut Iron Door 645392 by the north room and pulls the hall from its east end. Guarded and safe to rerun. | 78 to 80 steps; 59 pull groups and 117 unit rows, unchanged |
