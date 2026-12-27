@@ -5314,7 +5314,9 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         auto const read = ai::PlayerDungeonFollowSpot(ai, bot, spot, false);
         if (read == ai::FormationSlotRead::NoSpot || read == ai::FormationSlotRead::Waiting)
         {
-            AI_VALUE(LastMovement&, "last movement").moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            auto& movement = AI_VALUE(LastMovement&, "last movement");
+            movement.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            movement.heldReason = MOVE_FAIL_HELD_SHUT_DOOR;
             return false;
         }
         auto& doors = AI_VALUE(LastMovement&, "last movement").playerDungeonDoors;
@@ -10849,6 +10851,16 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
         WorldPosition spot(bot->GetMapId(), x, y, z);
         return ai::WalkWakesIdlePack(bot, from, spot, idlePacks);
     };
+    auto const behindDoor = [&](float x, float y, float z)
+    {
+        if (!ai::PlayerDungeonHasShutDoor(ai, bot))
+            return false;
+        WorldPosition const from(bot), to(bot->GetMapId(), x, y, z);
+        std::vector<WorldPosition> route = from.GetPathTo(to, bot);
+        if (route.size() < 2)
+            route = {from, to};
+        return ai::PlayerDungeonShutDoorOnWay(ai, bot, route);
+    };
     auto noMove = [&]()
     {
         if (wakeGuard)
@@ -10884,6 +10896,8 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             if (ai::OwnStepShutDoorPathVetoed(ai, bot, randomPoint.getX(), randomPoint.getY(), randomPoint.getZ(),
                     "move out of collision"))
                 continue;
+            if (behindDoor(randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
+                continue;
             if (MoveTo(bot->GetMapId(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
             {
                 wakeRetrySet = false;
@@ -10906,6 +10920,8 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     if (wakesPack(oldX, oldY, oldZ))
         return noMove();
     if (ai::OwnStepShutDoorPathVetoed(ai, bot, oldX, oldY, oldZ, "move out of collision"))
+        return noMove();
+    if (behindDoor(oldX, oldY, oldZ))
         return noMove();
     if (MoveTo(bot->GetMapId(), oldX, oldY, oldZ))
     {

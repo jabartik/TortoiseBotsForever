@@ -1,6 +1,4 @@
-// The follow spot read of a player-led dungeon in an L-shaped corridor (#1319). The door memory, the door helpers and
-// PlayerDungeonFollowSpot are the real code, cut out by test_player_door_slot_play.py; the corridor, its doors and the
-// path finder are stand-ins.
+// The real door checks for follow spots and crowd sidesteps run against a fake corridor and cage row.
 //
 // The corridor runs along y = 0 to the corner (20, 0) and then up along x = 20. A shut side door stands in the inner
 // wall past the corner (x = 18), so the straight line from a bot before the corner to a spot past it goes through that
@@ -8,6 +6,7 @@
 
 #include "ai/playerbot/FollowTrailPolicy.h"   // ai::OwnerRunRole
 #include "ai/playerbot/FormationStationPolicy.h"
+#include "ai/playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "runtime/OwnStepDoorVetoPolicy.h"
 
 #include <algorithm>
@@ -29,6 +28,7 @@ namespace DoorVeto = TortoiseBots::DoorVeto;
 
 static uint32 gNow = 10000;
 static std::vector<uint32> gSearches; // the time of each path search
+static bool gRunningBotLed = false;
 
 struct WorldTimer
 {
@@ -48,6 +48,8 @@ struct AABox
     Vector3 const& high() const { return hi; }
 };
 }
+
+static std::optional<G3D::Vector3> gSidestep;
 
 struct ObjectGuid
 {
@@ -102,7 +104,10 @@ struct GameObject
 struct Map
 {
     std::vector<GameObject*> objects;
-    uint32 GetId() const { return 36; }
+    uint32 id = 36;
+    uint32 GetId() const { return id; }
+    bool IsDungeon() const { return true; }
+    bool IsRaid() const { return false; }
     bool IsNonRaidDungeon() const { return true; }
     GameObject* GetGameObject(ObjectGuid guid) const
     {
@@ -170,8 +175,8 @@ namespace TortoiseBots
 {
 namespace run
 {
-ai::OwnerRunRole RunRoleOf(Player*) { return ai::OwnerRunRole::None; }
-bool BotInRunningRun(Player*) { return false; }
+ai::OwnerRunRole RunRoleOf(Player*) { return gRunningBotLed ? ai::OwnerRunRole::BotLed : ai::OwnerRunRole::None; }
+bool BotInRunningRun(Player*) { return gRunningBotLed; }
 std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool) { return nullptr; }
 bool PlainClickGate(GameObject*) { return false; }
 void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) {}
@@ -199,6 +204,21 @@ struct WorldPosition
     float getY() const { return y; }
     float getZ() const { return z; }
     float distance(WorldPosition const& to) const { return std::hypot(std::hypot(x - to.x, y - to.y), z - to.z); }
+
+    bool GetReachableRandomPointOnGround(Player*, float)
+    {
+        if (!gSidestep)
+            return false;
+        *this = WorldPosition(mapId, gSidestep->x, gSidestep->y, gSidestep->z);
+        gSidestep.reset();
+        return true;
+    }
+
+    std::vector<WorldPosition> GetPathTo(WorldPosition const& to, Player*) const
+    {
+        gSearches.push_back(gNow);
+        return {*this, to};
+    }
 };
 
 class LastMovement
@@ -212,6 +232,7 @@ bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision = n
 FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, WorldPosition& goal, bool station);
 bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
     WorldPosition const& goal);
+bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
 }
 
 using namespace ai;
@@ -227,6 +248,7 @@ public:
     bool IsRealPlayer() const { return false; }
     bool IsRealPlayer(Player const* player) const { return player == real; }
     uint64 GetTransitionGeneration() const { return 1; }
+    float GetRange(char const*) const { return 4.0f; }
     void TellPlayerNoFacing(Player*, std::string const& line, PlayerbotSecurityLevel, bool, bool) { said.push_back(line); }
 };
 
@@ -290,6 +312,36 @@ bool FollowDoorShut(GameObject* go);
 
 #include "helpers.inc"
 #include "spots.inc"
+
+namespace ai
+{
+void CollisionIdlePacksRead(PlayerbotAI*, Player*, std::vector<StandPullIdlePack>&) {}
+bool WalkWakesIdlePack(Player*, WorldPosition const&, WorldPosition const&, std::vector<StandPullIdlePack> const&)
+{
+    return false;
+}
+bool SpotInExitTrigger(Player*, Map*, float, float, float) { return false; }
+bool OwnStepShutDoorPathVetoed(PlayerbotAI*, Player*, float, float, float, char const*) { return false; }
+}
+
+struct Event {};
+
+struct MoveOutOfCollisionAction
+{
+    PlayerbotAI* ai;
+    Player* bot;
+    bool wakeRetrySet = false;
+    uint32 wakeRetryMs = 0;
+
+    bool Execute(Event& event);
+    bool EndPointInCreatureAuraKeepout(float, float, float) { return false; }
+    bool MoveTo(uint32, float, float, float) { return true; }
+};
+
+static uint32 urand(uint32 first, uint32) { return first; }
+static bool SameLevelFloorHeight(Map*, float, float, float, float&) { return false; }
+
+#include "sidestep.inc"
 
 static int checks = 0;
 #define CHECK(x) do { \
@@ -394,10 +446,49 @@ static void TestDoorAcrossTheWay()
     CHECK(party.brain.said.size() == 1 && party.brain.said[0] == "I am waiting for the door to open.");
 }
 
+static void TestCageRowSidestep()
+{
+    Party party(false);
+    party.map.id = 209;
+    GameObject cages[] = {
+        {141071, 1880.33f, 1297.46f, 1882.33f, 1297.46f},
+        {141074, 1882.33f, 1298.99f, 1884.33f, 1298.99f},
+        {141073, 1885.88f, 1298.94f, 1887.88f, 1298.94f},
+        {141072, 1888.76f, 1297.68f, 1890.76f, 1297.68f},
+        {141070, 1889.96f, 1294.47f, 1891.96f, 1294.47f},
+    };
+    cages[2].state = GO_STATE_ACTIVE;
+    party.map.objects.clear();
+    for (GameObject& cage : cages)
+        party.map.objects.push_back(&cage);
+    party.bot.x = 1882.2f;
+    party.bot.y = 1296.5f;
+    party.leader.x = 1886.88f;
+    party.leader.y = 1296.5f;
+
+    auto const sidestep = [&](float x, float y) {
+        gSidestep = G3D::Vector3{x, y, 0.0f};
+        Event event;
+        MoveOutOfCollisionAction action{&party.brain, &party.bot};
+        return action.Execute(event);
+    };
+    CHECK(!sidestep(1882.6f, 1300.5f));
+    CHECK(sidestep(1882.2f, 1294.0f));
+    CHECK(gSearches.size() == 2);
+
+    gRunningBotLed = true;
+    gNow += 1000;
+    CHECK(sidestep(1882.6f, 1300.5f));
+    CHECK(gSearches.size() == 2);
+    CHECK(party.brain.memory.playerDungeonDoors.scannedMs == gNow - 1000);
+    gRunningBotLed = false;
+}
+
 int main()
 {
     TestSideDoorOnTheInnerCorner();
     TestDoorAcrossTheWay();
+    TestCageRowSidestep();
     std::printf("RESULT: PASS (%d checks)\n", checks);
     return 0;
 }

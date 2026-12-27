@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Plays the player-led follow spot read at shut doors (#1319): the door memory, the door helpers, the follow leader
-and gate reads and PlayerDungeonFollowSpot are cut out of the module sources and compiled with the real
-FormationStationPolicy.h against the L-shaped corridor of player_door_slot_fakes/scenarios.cpp. Calls g++: run on a
-build machine only.
+"""Plays the player-led door checks for follow spots and crowd sidesteps.
+
+The real door reads and actions are cut out of the module sources and compiled against the fake corridor and cage row.
+Calls g++: run on a build machine only.
 
 Run: python3 -m unittest forever/tools/test_player_door_slot_play.py
 """
@@ -15,11 +15,13 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCENARIOS = ROOT / "forever/tools/player_door_slot_fakes/scenarios.cpp"
 ACTION_CPP = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
+MOVEMENT_CPP = "ai/playerbot/strategy/actions/MovementActions.cpp"
 MEMORY_H = "ai/playerbot/strategy/values/LastMovementValue.h"
 
 HELPERS = ("HasNearbyShutDoor", "WalkCrossesShutDoor", "FirstShutDoorOnRoute", "FollowDoorObject", "FollowDoorShut",
            "PlayerDungeonRealPlayer", "PlayerDungeonFollowLeader", "PlayerDungeonGates")
-SPOTS = ("PlayerDungeonHasShutDoor", "PlayerDungeonFollowSpot", "PlayerDungeonFollowRouteBlocked")
+SPOTS = ("PlayerDungeonHasShutDoor", "PlayerDungeonFollowSpot", "PlayerDungeonFollowRouteBlocked",
+         "PlayerDungeonShutDoorOnWay")
 
 
 def text(rel):
@@ -57,6 +59,8 @@ def cuts():
     if not doors or not retry:
         raise AssertionError("the door memory or its retry time was not found")
     found = {name: definition(cpp, name) for name in HELPERS + SPOTS}
+    sidestep = "MoveOutOfCollisionAction::Execute"
+    found[sidestep] = definition(text(MOVEMENT_CPP), sidestep)
     missing = [name for name, code in found.items() if not code]
     if missing:
         raise AssertionError(f"not found: {missing}")
@@ -64,6 +68,7 @@ def cuts():
         "doors.inc": doors.group(0) + "\n",
         "helpers.inc": retry.group(0) + "\n" + "\n".join(found[name] for name in HELPERS),
         "spots.inc": "\n".join(found[name] for name in SPOTS),
+        "sidestep.inc": found[sidestep],
     }
 
 
