@@ -36,7 +36,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
- - The update guide and startup warning name the SQL file needed to reopen guild orders and let bots spend gold after cleanup.
+ - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
+ - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
+ - The SQL catalog lists every shipped characters database update.
  - A configuration reload retries an unfinished cleanup report without removing saved rows again.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
  - The player-led check leaves out openers while the tank is dead or on a stay order, stops the tank clock when an enemy targets or strikes the tank, counts one player cast as one opener, and reports helper openers.

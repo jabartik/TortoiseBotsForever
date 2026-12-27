@@ -143,13 +143,19 @@ std::string DeleteKeysSql(Table const& table, std::string const& batch)
         " WHERE a.`batch` = '{}' AND a.`row_table` = '{}'", table.table, table.column, key, batch, table.table);
 }
 
-bool AuditTableReady(bool& missing)
+bool AuditTableReady(char const*& auditTableWarning)
 {
     bool answered = false;
     bool const ready = TbCharStore::HasColumns(
         kAuditTable, { "batch", "row_table", "guid", "row_key", "gold", "items", "guild" }, &answered);
-    missing = answered && !ready;
-    return ready;
+    auditTableWarning = nullptr;
+    if (ready || !answered)
+        return ready;
+    bool const present = TbCharStore::HasColumns(kAuditTable, {}, &answered);
+    if (answered)
+        auditTableWarning = present ? "The tb_character_row_audit table is incomplete."
+            : "Apply forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql to the characters database.";
+    return false;
 }
 
 bool ReadTables(std::vector<Table>& tables)
@@ -215,7 +221,7 @@ bool ReportAudit()
     return true;
 }
 
-bool Sweep(bool& auditTableMissing)
+bool Sweep(char const*& auditTableWarning)
 {
     static bool committed = false;
     if (committed)
@@ -234,7 +240,7 @@ bool Sweep(bool& auditTableMissing)
         return false;
     if (tables.empty())
         return true;
-    if (!AuditTableReady(auditTableMissing))
+    if (!AuditTableReady(auditTableWarning))
         return false;
 
     CharacterDatabaseTransaction const trans = CharacterDatabase.BeginTransaction();
@@ -285,16 +291,14 @@ bool SweepGone()
     static bool complete = false;
     if (complete)
         return true;
-    bool auditTableMissing = false;
-    complete = Sweep(auditTableMissing) || Sweep(auditTableMissing);
+    char const* auditTableWarning = nullptr;
+    complete = Sweep(auditTableWarning) || Sweep(auditTableWarning);
     g_sweepPending.store(!complete);
     if (!complete)
         TC_LOG_WARN("tortoisebots",
             "TortoiseBots: {} Guild orders stay closed and bots spend no gold (vendor, repair, trainer, auction) "
             "until saved character cleanup finishes on a configuration load.",
-            auditTableMissing ? "Apply forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql "
-                "to the characters database."
-                              : "Saved character cleanup is incomplete.");
+            auditTableWarning ? auditTableWarning : "Saved character cleanup is incomplete.");
     return complete;
 }
 } // namespace TortoiseBots::charrows

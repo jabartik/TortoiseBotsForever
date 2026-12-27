@@ -180,6 +180,9 @@ mysql -u USER -p characters < forever/sql/characters/2026_11_20_02_tb_pool_rows.
 mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
 ```
 
+Apply `forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql` to the characters database.
+Guild orders stay closed and bots spend no gold until startup cleanup finishes.
+
 Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. If your world database has another name, remove the prefix from them. By hand:
 
 ```bash

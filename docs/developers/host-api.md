@@ -275,6 +275,7 @@ The seller uses the write confirmation or a later read of the listing to settle 
 The first configuration load locks, journals and removes saved rows of characters absent from the character table.
 Unfinished cleanup retries once immediately and again on the next configuration load.
 After removal commits, a retry only reports the recorded removals. Guild order stores wait until cleanup finishes.
+If the audit table is missing, the warning names the required SQL file. If the table is incomplete, it names the table.
 Player creation and login leave saved rows alone. Module bot creation clears its allocated number in the save transaction.
 Deletion evicts cached gear modes and contract kills. Restorable characters keep their saved rows.
 The sweep skips a database with a character number above 4,294,967,295. Stores with 32-bit keys also skip those characters.
