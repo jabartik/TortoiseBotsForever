@@ -114,6 +114,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
+Bots carry out a waiting order only while its original sender is connected.
 
 The `.bot dungeon` summary reports summons started by the order. Bots can also follow on their own.
 If another dungeon trip orders the same bot, the newer order takes priority even after that trip finishes.

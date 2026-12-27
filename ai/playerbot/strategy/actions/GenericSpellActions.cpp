@@ -1488,7 +1488,7 @@ bool HealHotPartyMemberAction::isUseful()
 bool CastShootAction::isPossible()
 {
     // Check if the bot has a ranged weapon equipped and has ammo
-    UpdateWeaponInfo();
+    Item const* rangedWeapon = UpdateWeaponInfo();
     if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
         // Check if the target exist and it can be shot
@@ -1533,7 +1533,7 @@ bool CastShootAction::Execute(Event& event)
 
     bool succeeded = false;
 
-    UpdateWeaponInfo();
+    Item const* rangedWeapon = UpdateWeaponInfo();
     if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
         // Prevent calling the shoot spell when already active on the same target; cancel a mismatched repeat.
@@ -1565,78 +1565,43 @@ bool CastShootAction::Execute(Event& event)
     return succeeded;
 }
 
-void CastShootAction::UpdateWeaponInfo()
+Item const* CastShootAction::UpdateWeaponInfo()
 {
-    // Check if we have a new ranged weapon equipped
-    const Item* equippedWeapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    if (equippedWeapon)
+    Item const* equippedWeapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (!equippedWeapon)
     {
-        if (equippedWeapon != rangedWeapon)
-        {
-            std::string spellName = "shoot";
-            bool isRangedWeapon = false;
-
-            needsAmmo = true;
-
-            ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
-            switch (itemPrototype->GetSubClass())
-            {
-                case ITEM_SUBCLASS_WEAPON_GUN:
-                {
-                    isRangedWeapon = true;
-                    spellName += " gun";
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_BOW:
-                {
-                    isRangedWeapon = true;
-                    spellName += " bow";
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_CROSSBOW:
-                {
-                    isRangedWeapon = true;
-                    spellName += " crossbow";
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_WAND:
-                {
-                    isRangedWeapon = true;
-                    needsAmmo = false;
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_THROWN:
-                {
-                    isRangedWeapon = true;
-                    spellName = "throw";
-                    break;
-                }
-
-                default: break;
-            }
-
-            // Set the new weapon parameters
-            if (isRangedWeapon)
-            {
-                SetSpellName(spellName);
-                rangedWeapon = equippedWeapon;
-                weaponDelay = itemPrototype->GetDelay() + sPlayerbotAIConfig.globalCoolDown;
-            }
-        }
-
-        // Check the ammunition
-        needsAmmo = (GetSpellName() != "shoot") ? (AI_VALUE2(uint32, "item count", "ammo") <= 0) : false;
-        if (!needsAmmo && 0u == 0)
-        {
-            std::list<Item*> ammo = AI_VALUE2(std::list<Item*>, "inventory items", "ammo");
-            if (!ammo.empty() && ammo.front())
-                bot->SetAmmo(ammo.front()->GetEntry());
-        }
+        rangedWeaponGuid = ObjectGuid::Empty;
+        rangedWeaponEntry = 0;
+        return nullptr;
     }
-    else
+
+    ObjectGuid const weaponGuid = equippedWeapon->GetGUID();
+    uint32 const weaponEntry = equippedWeapon->GetEntry();
+    if (weaponGuid != rangedWeaponGuid || weaponEntry != rangedWeaponEntry)
     {
-        rangedWeapon = nullptr;
+        ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
+        switch (itemPrototype->GetSubClass())
+        {
+            case ITEM_SUBCLASS_WEAPON_GUN: SetSpellName("shoot gun"); break;
+            case ITEM_SUBCLASS_WEAPON_BOW: SetSpellName("shoot bow"); break;
+            case ITEM_SUBCLASS_WEAPON_CROSSBOW: SetSpellName("shoot crossbow"); break;
+            case ITEM_SUBCLASS_WEAPON_WAND: SetSpellName("shoot"); break;
+            case ITEM_SUBCLASS_WEAPON_THROWN: SetSpellName("throw"); break;
+            default: return nullptr;
+        }
+        rangedWeaponGuid = weaponGuid;
+        rangedWeaponEntry = weaponEntry;
+        weaponDelay = itemPrototype->GetDelay() + sPlayerbotAIConfig.globalCoolDown;
     }
+
+    needsAmmo = (GetSpellName() != "shoot") ? (AI_VALUE2(uint32, "item count", "ammo") <= 0) : false;
+    if (!needsAmmo && 0u == 0)
+    {
+        std::list<Item*> ammo = AI_VALUE2(std::list<Item*>, "inventory items", "ammo");
+        if (!ammo.empty() && ammo.front())
+            bot->SetAmmo(ammo.front()->GetEntry());
+    }
+    return equippedWeapon;
 }
 
 bool StopWandAction::isUseful()

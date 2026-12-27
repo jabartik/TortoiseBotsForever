@@ -9,15 +9,15 @@ namespace ai
     {
         bool IsValid() const { return action != nullptr; }
         bool IsActive() const { return IsValid() ? duration > 100U : false; }
-        void Reset() { action = nullptr; duration = 0U; }
+        void Reset() { action = nullptr; duration = 0U; event = Event(); }
 
         bool Update(uint32 elapsed);
 
         void SetAction(Action* inAction);
         Action* GetAction() const { return action; }
 
-        void SetEvent(const Event& inEvent) { event = Event(inEvent); }
-        Event& GetEvent() { return event; }
+        void SetEvent(const Event& inEvent) { event = inEvent; }
+        Event const& GetEvent() const { return event; }
 
         uint32 GetDuration() const { return duration; }
         void SetDuration(uint32 inDuration) { duration = inDuration; }

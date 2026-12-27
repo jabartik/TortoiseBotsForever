@@ -10670,13 +10670,17 @@ static bool PointAheadOnSpline(Player* bot, float distance, float& x, float& y)
 
 bool JumpAction::Execute(ai::Event &event)
 {
+    Player* const owner = event.GetOwner();
+    if (!owner && event.HasOwner())
+        return false;
+
     // Audit fix 125: no automatic jumps inside dungeons/raids (strategies);
     // an explicit player `jump` command (event has an owner) still works.
-    if (!ai::JumpAllowedOnMap(bot->GetMap() && bot->GetMap()->IsDungeon(), event.GetOwner() != nullptr))
+    if (!ai::JumpAllowedOnMap(bot->GetMap() && bot->GetMap()->IsDungeon(), owner != nullptr))
         return false;
 
     // don't jump while casting without real player command
-    if (!event.GetOwner() && bot->IsNonMeleeSpellCast(false, false, true))
+    if (!owner && bot->IsNonMeleeSpellCast(false, false, true))
         return false;
 
     std::string param = event.GetParam();
@@ -10684,7 +10688,7 @@ bool JumpAction::Execute(ai::Event &event)
     std::string options = !param.empty() ? param : !qualify.empty() ? qualify : "";
     std::string const asked = options;
     // Any new order of a player replaces a kept one, whatever it asks for.
-    ai->HearJumpOrder(event.GetOwner() != nullptr, event.getSource() == "jump order");
+    ai->HearJumpOrder(owner != nullptr, event.getSource() == "jump order");
     bool jumpInPlace = false;
     bool jumpBackward = false;
     bool showLanding = false;
@@ -10711,7 +10715,7 @@ bool JumpAction::Execute(ai::Event &event)
     {
         jumpInPlace = !sServerFacade.isMoving(bot) && bot->movespline->Finalized() && !bot->IsMounted();
         // Disable automatic standing jumps because their landing animation can end before touchdown.
-        if (!event.GetOwner() && jumpInPlace)
+        if (!owner && jumpInPlace)
             return false;
         jumpBackward = false;
     }
@@ -10747,10 +10751,10 @@ bool JumpAction::Execute(ai::Event &event)
 
         if (options == "tome")
         {
-            if (!event.GetOwner())
+            if (!owner)
                 return false;
 
-            dest = WorldPosition(event.GetOwner());
+            dest = WorldPosition(owner);
         }
 
         if (options == "follow")
@@ -10815,7 +10819,7 @@ bool JumpAction::Execute(ai::Event &event)
         }
 
         // A bot's own wait after a failed automatic try; a player's `jump` order is never made to wait.
-        bool const automatic = !event.GetOwner();
+        bool const automatic = !owner;
         if (automatic && retryPause.Waits(WorldTimer::getMSTime(), dest.getX(), dest.getY(), dest.getZ()))
             return false;
 
@@ -10836,7 +10840,7 @@ bool JumpAction::Execute(ai::Event &event)
         }
         // A player's order that found nothing for want of time is tried again on the next turns.
         if (!automatic)
-            ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",
+            ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwnerGuid(), event.getSource() == "jump order",
                 WorldTimer::getMSTime(), bot->IsInCombat());
         // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
@@ -10944,7 +10948,7 @@ bool JumpAction::Execute(ai::Event &event)
     if (jumpLanding)
     {
         // not jump randomly in the water
-        if ((options == "r" || options == "random") && !event.GetOwner() && (jumpLanding.isInWater() || jumpLanding.isUnderWater()))
+        if ((options == "r" || options == "random") && !owner && (jumpLanding.isInWater() || jumpLanding.isUnderWater()))
         {
             sLog.outDetail("%s: Jump random fail: landing in water!", (bot->GetName().c_str()));
             return false;

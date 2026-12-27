@@ -611,7 +611,7 @@ namespace ai
     class CastShootAction : public CastSpellAction
     {
     public:
-        CastShootAction(PlayerbotAI* ai) : CastSpellAction(ai, "shoot"), rangedWeapon(nullptr), weaponDelay(0), needsAmmo(false) {}
+        CastShootAction(PlayerbotAI* ai) : CastSpellAction(ai, "shoot") {}
         ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         bool Execute(Event& event) override;
         bool isPossible() override;
@@ -621,12 +621,12 @@ namespace ai
         virtual std::string GetReachActionName() override { return "reach spell"; }
 
     private:
-        void UpdateWeaponInfo();
+        Item const* UpdateWeaponInfo();
 
-    private:
-        const Item* rangedWeapon;
-        uint32 weaponDelay;
-        bool needsAmmo;
+        ObjectGuid rangedWeaponGuid;
+        uint32 rangedWeaponEntry = 0;
+        uint32 weaponDelay = 0;
+        bool needsAmmo = false;
     };
     // The airborne-boss wand row (OnyxiaFightStrategy): "shoot", unless AirborneWandYields.
     class CastAirborneShootAction : public CastShootAction

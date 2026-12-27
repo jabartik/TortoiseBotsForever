@@ -1,6 +1,7 @@
 #pragma once
 
 #include "playerbot/strategy/Trigger.h"
+#include <utility>
 
 namespace ai
 {
@@ -11,9 +12,7 @@ namespace ai
 
         virtual void ExternalEvent(std::string param, Player* owner = NULL) override
         {
-            this->param = param;
-            this->owner = owner;
-            triggered = true;
+            ExternalEventForce(std::move(param), owner);
         }
 
         virtual Event Check() override
@@ -21,7 +20,7 @@ namespace ai
             if (!triggered)
                 return Event();
 
-            return Event(getName(), param, owner);
+            return Event(getName(), param, ownerGuid);
         }
 
         virtual void Reset() override

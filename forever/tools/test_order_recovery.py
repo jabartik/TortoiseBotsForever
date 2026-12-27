@@ -596,7 +596,9 @@ namespace ai { bool ForceRebuffPending(uint32, uint32) { return false; } }
 struct Event
 {
     std::string source;
+    bool ownerGone = false;
     bool operator!() const { return source.empty(); }
+    bool IsOwnerGone() const { return ownerGone; }
     std::string const& getSource() const { return source; }
 };
 struct NextAction {};
@@ -607,6 +609,7 @@ struct Trigger
     bool Check_fails = false;
     bool due = true;
     bool external = false;
+    bool ownerGone = false;
     int resets = 0;
     bool IsAlreadyTriggered() { return triggered; }
     bool needCheck() { return due; }
@@ -616,7 +619,7 @@ struct Trigger
     {
         if (Check_fails)
             throw std::out_of_range("unusable");
-        return triggered ? Event{ name } : Event{};
+        return triggered ? Event{ name, ownerGone } : Event{};
     }
     bool IsBuffTrigger() const { return false; }
     bool IsDebuffTrigger() const { return false; }
@@ -724,6 +727,14 @@ int main()
     assert(tick(engine));
     assert(engine.pushed.size() == 1 && engine.pushed[0] == "third");
     assert(!third.triggered);
+
+    first.triggered = second.triggered = third.triggered = true;
+    first.external = second.external = true;
+    third.external = false;
+    first.ownerGone = true;
+    engine.pushed.clear();
+    assert(tick(engine));
+    assert((engine.pushed == std::vector<std::string>{ "second", "third" }));
     return 0;
 }
 '''
@@ -731,7 +742,12 @@ int main()
 REACTION = r'''
 #include "runtime/policy/OrderGuardPolicy.h"
 namespace TortoiseBots::perfguard { void Work(char const*, char const*, char const*, int, int) {} }
-struct Event { int order; };
+struct Event
+{
+    int order;
+    bool ownerGone = false;
+    bool IsOwnerGone() const { return ownerGone; }
+};
 struct Action
 {
     void setRelevance(float) {}
@@ -819,6 +835,12 @@ int main()
     assert(ActionNode::live == 0);
 
     engine.queue.ready = true;
+    engine.queue.basket.event.ownerGone = true;
+    assert(!engine.FindReaction(false));
+    assert(!engine.incomingReaction.IsValid() && ActionNode::live == 0);
+
+    engine.queue.ready = true;
+    engine.queue.basket.event.ownerGone = false;
     engine.fail = false;
     assert(engine.FindReaction(false));
     assert(engine.incomingReaction.event.order == 3 && ActionNode::live == 0);
