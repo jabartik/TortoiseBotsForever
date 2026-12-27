@@ -44,10 +44,11 @@ bool AuditCreation(std::uint64_t guid)
         std::string const count = items ? std::string("`") + table.alsoHeld + "`" : "0";
         std::string const key = table.auditKey ? std::string("`") + table.auditKey + "`" : "0";
         // The extra row distinguishes a successful empty read from a failed query.
-        QueryResult const result = TbCharStore::Query("SELECT CAST(" + copper + " AS UNSIGNED), CAST(" + count +
-            " AS UNSIGNED), CAST(`guild_id` AS UNSIGNED), CAST(" + key + " AS UNSIGNED) FROM `" + table.table +
-            "` WHERE `" + table.column + "` = " + std::to_string(guid) +
-            " AND (" + copper + " > 0 OR " + count + " > 0) UNION ALL SELECT 0, 0, 0, 0");
+        QueryResult const result = TbCharStore::Query("SELECT CAST(" + copper + " AS UNSIGNED) AS held_copper, CAST(" + count +
+            " AS UNSIGNED) AS held_items, CAST(`guild_id` AS UNSIGNED) AS held_guild, CAST(" + key +
+            " AS UNSIGNED) AS held_key FROM `" + table.table + "` WHERE `" + table.column + "` = " + std::to_string(guid) +
+            " AND (" + copper + " > 0 OR " + count + " > 0) UNION ALL SELECT CAST(0 AS UNSIGNED), CAST(0 AS UNSIGNED), "
+            "CAST(0 AS UNSIGNED), CAST(0 AS UNSIGNED)");
         if (!result)
             return false;
         do
