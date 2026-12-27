@@ -43,6 +43,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_28_00_tortoisebots_plan_uldaman_keepers_north_stand.sql` | Uldaman uses the closer stand for both pulls by the Keepers' door. Safe to rerun. | 1 walk row updated |
 | `world/2026_12_27_03_tortoisebots_plan_shadowfang_keep_yard_door.sql` | Shadowfang Keep uses each faction's cell lever and prisoner to open the yard door, pulls from solid paving and leaves rats out of four pulls. Safe to rerun. | 309 to 324 steps, 61 to 62 pulls, 135 to 131 unit rows |
 | `world/2026_12_27_02_tortoisebots_sfk_intro_arugal_no_assist.sql` | Shadowfang Keep: nearby worgs no longer call the figure of the entrance scene into their fight. Keeps his other flags and is safe to rerun. | 1 creature template updated |
 | `world/2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql` | Shadowfang Keep moves eight courtyard walk points onto solid floor and accepts the same correction already applied. | 309 steps, 61 pull groups, 135 unit rows |

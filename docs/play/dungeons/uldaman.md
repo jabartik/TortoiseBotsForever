@@ -88,7 +88,7 @@ are Horde-only boss steps.
 | 6 | `ancient_stone_keeper` | 20 | 10 | Ten packs across the cave to the Ancient Stone Keeper. |
 | 7 | `galgann` | 14 | 6 | The forge hall to Galgann Firehammer; group 4 is pulled from a stand. |
 | 8 | `grimlok` | 15 | 7 | The tunnel to Grimlok. |
-| 9 | `keepers_door` | 15 | 6 | The Keeper's door packs; the last pack is pulled in two halves from a stand, then door 124368 opens. |
+| 9 | `keepers_door` | 15 | 6 | Two separate pulls use the closer stand before door 124368 opens. |
 | 10 | `keepers_altar` | 7 | 3 | Three packs to the altar, a full rest, then its ritual (object 130511). |
 | 11 | `keepers` | 2 | — | The hold that fights the summoned Stone Keepers (4857) on the spot until instance data 1 reads three, then door 124367. |
 | 12 | `descent` | 8 | 4 | Down the ramp: the lane Stone Steward, then three packs. |
