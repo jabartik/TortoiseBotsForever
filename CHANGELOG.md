@@ -55,6 +55,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - The routes of the Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut door.
 - The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and five walks stop farther from doors that close on their own or take the party farther through them.
 - Eight walk points in Shadowfang Keep's courtyard now cross solid floor.
+- In Shadowfang Keep, each faction frees its prisoner and waits for the courtyard door before walking into the yard.
+- Three northern courtyard pulls start from solid paving.
+- Four pulls leave the Black Rat alone.
 - Shadowfang Keep bots fight the prisoner to 1% health and let him leave. The entrance figure stops assisting nearby worgs.
 - Bot-only parties open locked doors with a key or a rogue, and open doors again that shut in front of them.
 - Bot-led parties reopen a timed gate that shuts between the whole party and the enemies they are fighting.
