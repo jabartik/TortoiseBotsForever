@@ -25,6 +25,7 @@
 #include "host/TbAutoCc.h"
 #include "host/TbCharStore.h"
 #include "host/cmd/TbPlace.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "DatabaseEnv.h"
 
 #include <algorithm>
@@ -185,20 +186,43 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
             ai::slice::LogWarn("TortoiseBots: the stored strategies of character " + std::to_string(guid) + " name '" + foreign
                 + "', another class's specialization: not loaded, the default strategies stay");
         LoadPlan plan = foreign.empty() ? BuildLoadPlan(rows) : LoadPlan();
+        auto const listOf = [ai](BotState state)
+        {
+            std::vector<std::string> out;
+            for (std::string_view name : ai->GetStrategies(state))
+                out.emplace_back(name);
+            return out;
+        };
+        std::vector<std::string> const kitCombat = listOf(BotState::BOT_STATE_COMBAT);
+        std::vector<std::string> const kitNonCombat = listOf(BotState::BOT_STATE_NON_COMBAT);
         if (plan.clearCombat)
             ai->ClearStrategies(BotState::BOT_STATE_COMBAT);
         if (plan.clearNonCombat)
             ai->ClearStrategies(BotState::BOT_STATE_NON_COMBAT);
         for (LoadOp const& op : plan.ops)
         {
-            if (op.key == "co")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_COMBAT);
-            else if (op.key == "nc")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_NON_COMBAT);
-            else if (op.key == "dead")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_DEAD);
-            else if (op.key == "react")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION);
+            TortoiseBots::orderguard::Run([&]
+            {
+                if (op.key == "co")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_COMBAT);
+                else if (op.key == "nc")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_NON_COMBAT);
+                else if (op.key == "dead")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_DEAD);
+                else if (op.key == "react")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION);
+            }, [&](char const*)
+            {
+                sLog.outError("TortoiseBots: a stored value of character %u cannot be read and is skipped: %s", guid, op.key.c_str());
+                // The engine emptied for the row goes back to what the kit built: an empty list must not be saved.
+                if (op.key == "co" || op.key == "nc")
+                {
+                    BotState const state = op.key == "co" ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT;
+                    ai->ClearStrategies(state);
+                    for (std::string const& name : op.key == "co" ? kitCombat : kitNonCombat)
+                        ai->ChangeStrategy("+" + name, state);
+                }
+            });
         }
         // Older combat lists predate the move of mana recovery to the combat engine.
         if (plan.clearCombat && !combatPotionsSaved &&

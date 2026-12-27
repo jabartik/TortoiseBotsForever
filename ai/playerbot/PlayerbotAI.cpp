@@ -3595,6 +3595,8 @@ void PlayerbotAI::HandleCommands()
         }
 
         std::string command = holder.GetCommand();
+        // Named here, at the run: two lines can be handed over in one tick.
+        lastOrderWord = TortoiseBots::orderguard::FirstWord(command);
         // The sender is looked up now. One who has logged out since takes his command with him.
         ObjectGuid const ownerGuid = holder.GetOwnerGuid();
         Player* owner = ownerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(ownerGuid);
@@ -5884,7 +5886,14 @@ void PlayerbotAI::ResetStrategies(bool autoLoad)
     AiFactory::AddDefaultNonCombatStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_NON_COMBAT]);
     AiFactory::AddDefaultDeadStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_DEAD]);
     AiFactory::AddDefaultReactionStrategies(bot, this, reactionEngine);
-    if (autoLoad && HasPlayerRelation()) sPlayerbotDbStore.Load(this);
+    // A load that fails as a whole (a single bad row never gets here) ends the load only: the rebuild goes on, so the bot
+    // keeps working triggers.
+    if (autoLoad && HasPlayerRelation() && !TortoiseBots::orderguard::Run([this] { sPlayerbotDbStore.Load(this); },
+        [this](char const* what)
+        {
+            sLog.outError("TortoiseBots: the stored settings of %s could not be loaded, the bot goes on without the rest: %s", bot->GetName().c_str(), what);
+        }))
+        ReleasePullHold();   // the load did not reach its own release of a stored pull anchor
 
     // A role handed out by the dungeon finder wins over both the talent spec
     // and the stored strategy set - hence applied last. addStrategy() drops the

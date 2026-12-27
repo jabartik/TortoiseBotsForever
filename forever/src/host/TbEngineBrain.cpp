@@ -103,7 +103,6 @@ struct Brain
     uint32 pendingMs = 0;        // R4: world time the engine has not been given yet (Tick hands it over in steps of kMinEngineStepMs)
     ObjectGuid autoCcGroupGuid;  // last group/master facts ApplyAutoCcDefault saw; a change re-applies the auto CC default
     ObjectGuid autoCcMasterGuid;
-    std::string lastOrderWord;   // first word of the last chat order handed to the engine, for the dropped-order log line
 };
 
 namespace
@@ -371,7 +370,7 @@ void DeliverChat(Brain* brain)
             chatin::Drop(brain->guidLow);
             continue;
         }
-        brain->lastOrderWord = orderguard::FirstWord(line.text);
+        brain->ai->lastOrderWord = orderguard::FirstWord(line.text);
         // The owner's guild management words (guild invite/join/leave/promote/demote/remove/leader) are
         // answered by the guild host driver; every other line keeps going to the legacy chat commands.
         if (tbhost::guildjoin::HandleWhisper(brain->bot, sender, line.text))
@@ -1082,7 +1081,7 @@ void Tick(Brain* brain, uint32 diff)
     {
         // An order, or a step of the engine, that cannot be read or carried out ends this tick. Every queue hands an
         // order over before it runs, so it does not come again; the world update goes on.
-        NoteDroppedOrder(brain->bot, brain->lastOrderWord, e.what());
+        NoteDroppedOrder(brain->bot, brain->ai->lastOrderWord, e.what());
     }
 }
 

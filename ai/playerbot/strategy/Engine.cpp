@@ -112,6 +112,43 @@ namespace
 #endif
 
 using namespace ai;
+
+namespace
+{
+// One check of one action node. The order mark set here is taken back and the node is freed on every way out, a throw
+// included. Whoever frees the node or hands it on before that sets the pointer to nullptr.
+class NodeCheck
+{
+public:
+    explicit NodeCheck(ActionNode*& node) : node(node) { }
+    ~NodeCheck()
+    {
+        Unmark();
+        delete node;
+        node = nullptr;
+    }
+    NodeCheck(NodeCheck const&) = delete;
+    NodeCheck& operator=(NodeCheck const&) = delete;
+
+    void Mark(Action* action, bool playerOrder)
+    {
+        marked = action;
+        action->SetPlayerOrder(playerOrder);
+    }
+
+    void Unmark()
+    {
+        if (marked)
+            marked->SetPlayerOrder(false);
+        marked = nullptr;
+    }
+
+private:
+    ActionNode*& node;
+    Action* marked = nullptr;
+};
+}
+
 // M1 decision trail: short engine-state label so TICK lines identify which of
 // the four engines (combat/non-combat/dead/reaction) emitted a decision.
 static const char* BotStateName(BotState state)
@@ -533,6 +570,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             }
             // NOTE: queue.Pop() deletes basket
             ActionNode* actionNode = queue.Pop();
+            NodeCheck check(actionNode);
             if (turnCost)
                 ++turnCost->counts.actionsTried;
             // The candidate is the unit the timing names: its construction, usefulness check, multipliers,
@@ -582,7 +620,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             {
                 bool isUseful = false;
                 ai->ClearLastCastCheckFail();
-                action->SetPlayerOrder(event.IsPlayerOrder());
+                check.Mark(action, event.IsPlayerOrder());
                 if ((!isStunned || action->isUsefulWhenStunned()) && TankFetchAllowsAction(ai->GetBot(), action, event))
                 {
                     // E2E green: PerformanceMonitor stub
@@ -594,7 +632,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     NoteSlowRunnerVeto(ai, action, "stunned", event);
                     NoteAreaRefusal(ai, action->getName(), "control");
                 }
-                action->SetPlayerOrder(false);
+                check.Unmark();
                 // The bot's own area channel runs on: its harmful spells wait (Action::HoldsForOwnAreaChannel).
                 if (isUseful && action->HoldsForOwnAreaChannel(event.IsPlayerOrder()))
                 {
@@ -660,6 +698,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                         NoteOutcome(action, 'V');
                         actionExecutionListeners.Outcome(action, ActionOutcome::Backoff, event, oldRelevance, relevance);
                         delete actionNode;
+                        actionNode = nullptr;
                         continue;
                     }
 
@@ -667,7 +706,11 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     if (relevance < oldRelevance && peekAction && peekAction->getRelevance() > relevance) //Relevance changed. Try again.
                     {
                         modifiedActions.push_back(action);
-                        pushWithLoan(relevance, ownRelevance, false, [&] { PushAgain(actionNode, relevance, event); });
+                        pushWithLoan(relevance, ownRelevance, false, [&]
+                        {
+                            PushAgain(actionNode, relevance, event);
+                            actionNode = nullptr;
+                        });
                         continue;
                     }
 
@@ -690,8 +733,11 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                         {
                             NoteOutcome(action, 'P');
                             actionExecutionListeners.Outcome(action, ActionOutcome::Prereq, event, oldRelevance, relevance);
-                            pushWithLoan(static_cast<float>(relevance + 0.01), ownRelevance, false,
-                                         [&] { PushAgain(actionNode, relevance + 0.01, event); });
+                            pushWithLoan(static_cast<float>(relevance + 0.01), ownRelevance, false, [&]
+                            {
+                                PushAgain(actionNode, relevance + 0.01, event);
+                                actionNode = nullptr;
+                            });
                             continue;
                         }
                     }
@@ -837,6 +883,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             }
             if (actionNode)
                 delete actionNode;
+            actionNode = nullptr;
         }
     }
     while (basket && ++iterations <= iterationsPerTick);
@@ -1050,7 +1097,7 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
     ActionNode* actionNode = CreateActionNode(name);
     if (actionNode)
     {
-        std::unique_ptr<ActionNode> const owned(actionNode);
+        NodeCheck check(actionNode);
         // An explicit action runs inside whatever step asked for it: its own name is the mark for the
         // length of the call, and the caller's mark comes back when it returns.
         TortoiseBots::perfguard::ScopedWork perfWork("engine", "check", name.c_str());
@@ -1065,12 +1112,9 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // E2E green: PerformanceMonitor stub
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
             bool const ordered = PlayerOrderedEvent(ai, event);
-            action->SetPlayerOrder(ordered);
-            bool isUseful = false;
-            {
-                TortoiseBots::orderguard::AtExit const unmark([action] { action->SetPlayerOrder(false); });
-                isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
-            }
+            check.Mark(action, ordered);
+            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
+            check.Unmark();
             if (isUseful && action->HoldsForOwnAreaChannel(ordered))
             {
                 NoteSlowRunnerVeto(ai, action, "own area channel", event);
@@ -1139,10 +1183,11 @@ bool Engine::CanExecuteAction(const std::string& name, bool isUseful, bool isPos
     ActionNode* actionNode = CreateActionNode(name);
     if (actionNode)
     {
+        NodeCheck check(actionNode);
         Action* action = InitializeAction(actionNode);
         if (action)
         {
-            action->SetPlayerOrder(playerOrder);
+            check.Mark(action, playerOrder);
             if (isUseful)
             {
                 result &= action->isUseful();
@@ -1152,10 +1197,7 @@ bool Engine::CanExecuteAction(const std::string& name, bool isUseful, bool isPos
             {
                 result &= action->isPossible();
             }
-            action->SetPlayerOrder(false);
         }
-
-        delete actionNode;
     }
 
     return result;
@@ -1267,16 +1309,19 @@ void Engine::ProcessTriggers(bool minimal)
     auto* const turnCost = aiObjectContext->TurnCost();
     bool const sampleTriggers = turnCost && turnCost->sampleTriggers;
     triggerCheckCount = 0;
-    // Every trigger is reset on the way out, a throw included: an order a trigger holds is taken once.
-    TortoiseBots::orderguard::AtExit const resetTriggers([this]
+    std::list<TriggerNode*>::iterator i = triggers.begin();
+    // Reset on the way out, a throw included: an order a trigger holds is taken once. After a throw only up to the
+    // trigger that failed: one not looked at yet keeps its order for the next tick.
+    TortoiseBots::orderguard::AtExit const resetTriggers([this, &i]
     {
-        for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
+        std::list<TriggerNode*>::iterator const end = i == triggers.end() ? i : std::next(i);
+        for (std::list<TriggerNode*>::iterator used = triggers.begin(); used != end; used++)
         {
-            Trigger* trigger = (*i)->getTrigger();
+            Trigger* trigger = (*used)->getTrigger();
             if (trigger) trigger->Reset();
         }
     });
-    for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
+    for (; i != triggers.end(); i++)
     {
         TriggerNode* node = *i;
         if (!node)

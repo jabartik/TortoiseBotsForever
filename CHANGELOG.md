@@ -11,6 +11,62 @@ All notable changes to TortoiseBotsForever are documented here.
 - Update the module, the core (ForeverCore 0.1.44) and the core's database files together, and back up first.
 - Your config files keep their values. Old lines keep the old behaviour: compare them with the new templates and delete the lines where you want the new default.
 - On the new core most dungeon trash hits much less hard, some bosses hit harder, and many spells do less damage.
+- The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.
+
+- After a fight a bot no longer stands still in the combat state because a healer of its own party had walked to it; it follows you again at once.
+
+- Bots: an order with an unusable number is ignored and logged (#1319).
+
+- A saved setting that cannot be read no longer stops a bot or costs its other saved settings; only that one is skipped (#1319).
+
+- An order is no longer lost when something else the bot looks at in the same moment fails (#1319).
+
+- After an order fails, the bot no longer keeps treating that spell or action as ordered by you (#1319).
+
+- `set value guild size -1` and `set value rpg style -1` mean random again; numbers out of range are refused (#1319).
+
+- In a five-player dungeon you lead, after a wipe the healer also finds the way back to you when you lie more than 300 yards from the entrance.
+
+- A bot doing the roleplay enchant action for a player without a bot AI no longer stops the server; it does nothing instead.
+
+- Several questions and orders to a bot no longer stop the server when the data they need is missing.
+- The doquest command now reads every quest id in a list.
+
+- A dungeon run waiting at a shut boss door now gives the door a full 30 seconds again after the party has revived a member who died there.
+
+- A dungeon run gathering the party inside a boss door no longer uses up its 90 seconds while a fallen member is being revived.
+
+- When a dungeon run pauses because the party did not gather, a member standing on another floor close to the lead bot is now named.
+
+- In a group led by a bot, shamans and hunters no longer lay Magma Totem or Explosive Trap beside a party member a creature has charmed (`AiPlayerbot.DungeonRunCharmYield` on, or a charm that breaks on damage).
+
+- A dungeon run that leaves a living enemy alone as friendly now records why in its run events: factions, reactions and unit flags.
+
+- A good server start no longer logs errors that Group Finder, its fill and bot LFG wait for the engine configuration; those lines now come only when it is still not loaded at the end of the start.
+
+- The group finder could crash the server when a listing ended while a bot joined the party; it no longer does. Thanks to PixelOfChaos. [!1415](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1415)
+
+- A dungeon run no longer stops at a lever beside a shut door when the bot has to step back to it after a fight.
+
+- The startup check now fails the travel map on every log line that says the map could not be loaded, built or upgraded.
+- The switches page again matches the shipped settings.
+- The outdoor walk repair now gives a race start a walk back to a capital of its side when its walks only lead into it, and names a start that still has none.
+- Updating a saved travel map now handles each boat and zeppelin link on its own: a stop without a walkable dock no longer blocks the new routes of every ship, and old links that have no new ride are kept.
+- The ship route update keeps the old links when a saved dock ride has no route points or its dock has no walk.
+- With `AiPlayerbot.UpgradeStoredShipRoutes = 1` each start now checks every ship ride, so a dock that gets its walk later gets its routes then.
+- Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
+- `.tb gearup` gives your own bots bags for their empty bag slots and no longer picks retired items; the first hour guide is corrected.
+
+- Arena and spell check distinguish unknown names, offline characters, and players, and show how to start a bot's engine when it is off.
+
+### Raid hiring
+
+- The addon shows Raid Hire when hiring, hiring away from a recruiter, and raid groups are enabled.
+- The Raid Hire page receives your companion limit, fee settings, unlocked tier, roster defaults, and class spread.
+- Quote checks the planned roster and total fee without hiring companions, spending gold, or changing your group.
+- Stop ends the current raid hire and reports how many companions were already hired.
+- The addon shows progress for each attempted seat and the final summary while chat keeps its readable summary.
+- Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
 

@@ -25,7 +25,7 @@ bool SetValueAction::Execute(Event& event)
             return false;
         }
 
-        int8 type = static_cast<int8>(parsed);
+        int32 const type = parsed;
 
         switch (type)
         {
@@ -38,7 +38,7 @@ bool SetValueAction::Execute(Event& event)
         case 5:
         case 20:
         case 40:
-            SET_AI_VALUE2(int32, "manual saved int", "grouper override", uint32(type));
+            SET_AI_VALUE2(int32, "manual saved int", "grouper override", type);
 
             if (type == -1)
             {
@@ -65,30 +65,26 @@ bool SetValueAction::Execute(Event& event)
         value = param.substr(std::string("guild size ").size());
 
         int32 parsed = 0;
-        if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed))
+        if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed) || parsed < -1 || parsed > 250)
         {
-            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number from -1 to 250.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return false;
         }
 
         std::vector<int32> ranges = { 0,30,50,70,120,250 };
 
-        uint8 type = static_cast<uint8>(parsed);
+        int32 type = parsed;
 
-        if (type < -1)
-            type = -1;
-        if (type > 250)
-            type = 250;
-
+        // -1 is "random": it is not rounded up to a size.
         for (auto& r : ranges)
         {
-            if (type > r)
+            if (type == -1 || type > r)
                 continue;
 
             type = r;
             break;
         }
-        SET_AI_VALUE2(int32, "manual saved int", "guilder override", uint32(type));
+        SET_AI_VALUE2(int32, "manual saved int", "guilder override", type);
 
         if (type == -1)
         {
@@ -96,7 +92,7 @@ bool SetValueAction::Execute(Event& event)
             value = std::to_string((uint8)ai->GetGuilderType());
         }
 
-        ai->TellPlayer(requester, "Prefered guild size set to " + std::to_string(type), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayer(requester, "Prefered guild size set to " + (type == -1 ? value : std::to_string(type)), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         return true;
     }
     else if (param.find("rpg style ") == 0)
@@ -104,22 +100,15 @@ bool SetValueAction::Execute(Event& event)
         value = param.substr(std::string("rpg style ").size());
 
         int32 parsed = 0;
-        if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed))
+        if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed) || parsed < -1 || parsed > 100)
         {
-            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number from -1 to 100.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return false;
         }
 
-        std::vector<int32> ranges = { 0,30,50,70,120,250 };
+        int32 const style = parsed;
 
-        uint8 style = static_cast<uint8>(parsed);
-
-        if (style < -1)
-            style = -1;
-        if (style > 100)
-            style = 100;
-
-        SET_AI_VALUE2(int32, "manual saved int", "rpg style override", uint32(style));
+        SET_AI_VALUE2(int32, "manual saved int", "rpg style override", style);
 
         if (style == -1)
         {
@@ -127,7 +116,7 @@ bool SetValueAction::Execute(Event& event)
             value = std::to_string((uint8)ai->GetFixedBotNumber(BotTypeNumber::RPG_STYLE_NUMBER, 100));
         }
 
-        ai->TellPlayer(requester, "Prefered rpg style set to " + std::to_string(style), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayer(requester, "Prefered rpg style set to " + (style == -1 ? value : std::to_string(style)), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         return true;
     }
 

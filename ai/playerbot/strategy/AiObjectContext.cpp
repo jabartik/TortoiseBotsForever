@@ -3,6 +3,7 @@
 #include "Action.h"
 #include "AiObjectContext.h"
 #include "NamedObjectContext.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 
 
 using namespace ai;
@@ -127,9 +128,15 @@ void AiObjectContext::Load(std::list<std::string> data)
         std::string name = parts[0];
         std::string text = (parts.size() == 2) ? parts[1] : "";
 
-        UntypedValue* value = GetUntypedValue(name);
-        if (!value) continue;
-
-        value->Load(text);
+        // A row that cannot be read is skipped and logged; the other rows are read as usual.
+        TortoiseBots::orderguard::Run([&]
+        {
+            if (UntypedValue* value = GetUntypedValue(name))
+                value->Load(text);
+        }, [&](char const*)
+        {
+            sLog.outError("TortoiseBots: a stored value of character %llu cannot be read and is skipped: %s",
+                static_cast<unsigned long long>(ai->GetBot()->GetGUID().GetCounter()), name.c_str());
+        });
     }
 }

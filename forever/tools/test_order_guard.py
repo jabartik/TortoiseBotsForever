@@ -114,6 +114,7 @@ struct PlayerbotAI
     int aiObjectContext = 0;
     Player* bot = nullptr;
     std::queue<ChatCommandHolder> chatCommands;
+    std::string lastOrderWord;
     bool IsRealPlayer(Player* player) { return !player->GetSession()->IsBot(); }
     void ClearPartyReclaimHold() {}
     void TellPlayer(Player*, char const*) {}
@@ -124,7 +125,6 @@ struct Brain
 {
     Player* bot = nullptr;
     PlayerbotAI* ai = nullptr;
-    std::string lastOrderWord = "broken";
 };
 '''
 
@@ -140,6 +140,7 @@ int main()
     ai.chatCommands.push(ChatCommandHolder("broken value", &sender, CHAT_MSG_WHISPER));
     ai.chatCommands.push(ChatCommandHolder("follow", &sender, CHAT_MSG_WHISPER));
 
+    ai.lastOrderWord = "follow";                      // two lines handed over in one tick: the log names the one run
     Update(&brain);                                   // does not leave the update
     assert(ran.size() == 1 && ran[0] == "broken value");
     assert(logged.size() == 1);
@@ -229,7 +230,7 @@ class OrderGuardWiring(unittest.TestCase):
         self.assertIn("AtExit const tickMarks(", walk)
         self.assertLess(walk.index("inDoNextAction = true;"), walk.index("AtExit const tickMarks("))
         self.assertIn("AtExit const resetTriggers(", body(engine, "void Engine::ProcessTriggers("))
-        self.assertIn("AtExit const unmark(", body(engine, "ActionResult Engine::ExecuteAction("))
+        self.assertIn("NodeCheck check(actionNode);", body(engine, "ActionResult Engine::ExecuteAction("))
         self.assertIn("AtExit restoreInitMode(", body(engine, "void Engine::ChangeStrategy("))
         reaction = read("ai/playerbot/strategy/ReactionEngine.cpp")
         self.assertIn("AtExit const taken(", body(reaction, "bool ReactionEngine::StartReaction()"))
