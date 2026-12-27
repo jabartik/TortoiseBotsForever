@@ -85328,8 +85328,8 @@ static void TestShadowfangBystanderWalksBeforeAnyCombatDrop()
     plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
     UnitFact bystander = Engaged(Unit(1, 4444, 4));
     bystander.heldFromStart = ScriptHoldsBystander(plan.map, bystander.entry);
-    bystander.health = 500;
-    bystander.maxHealth = 500;
+    bystander.health = 5;
+    bystander.maxHealth = 573;
     UnitFact idleCaster = Engaged(Unit(2, 10000, 20));
     idleCaster.attackable = false;
     UnitFact add = Engaged(Unit(3, 3853, 5));
@@ -85356,7 +85356,7 @@ static void TestShadowfangBystanderWalksBeforeAnyCombatDrop()
     f.members[0].engaged.pop_back();
     Tick(r, f);
     CHECK(r.walkPastHeld && CombatLetGo(r) && r.heldCombatMs == 0);
-    // The party walks on: a lead bot that stands still pauses a move step before the 60 s are over.
+    // The party walks on: a lead bot that stands still pauses a move step before the fallback is due.
     auto const walkOn = [&f]() { f.members[0].x = f.leadX += 1.0f; };
     for (std::uint32_t elapsed = kTickMs; elapsed < kHeldWalkDropMs; elapsed += kTickMs)
     {
@@ -85371,6 +85371,61 @@ static void TestShadowfangBystanderWalksBeforeAnyCombatDrop()
     Tick(r, f);
     CHECK(r.heldCombatDue);
     CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"tank"});
+}
+
+static void TestHeldBystanderWalkPastGivesTheScriptTimeToEvade()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact prisoner = Engaged(Unit(1, 4444, 4));
+    prisoner.health = 567;
+    prisoner.maxHealth = 573;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {prisoner};
+    MemberFact tank = Mem("tank", 0);
+    tank.inCombat = tank.engagedRead = tank.attackablePartner = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    f.carrier = "tank";
+    Run r = Start(&plan);
+
+    Tick(r, f);
+    CHECK(Pullable(r, f, prisoner));
+    CHECK(!r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+
+    prisoner.health = 5;
+    prisoner.heldFromStart = true;
+    f.engagedUnits = f.members[0].engaged = {prisoner};
+    f.members[0].attackablePartner = false;
+    Tick(r, f);
+    CHECK(r.walkPastHeld && r.heldCombatMs == 0);
+    CHECK(!Pullable(r, f, prisoner) && r.combatDrops.empty() && !r.heldCombatDue);
+
+    // The floor and the walk started on the same tick. The next read can still see him at 60 s.
+    for (std::uint32_t elapsed = kTickMs; elapsed <= 60000; elapsed += kTickMs)
+    {
+        f.members[0].x = f.leadX += 1.0f;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+    }
+    Tick(r, Party(f.leadX));
+    CHECK(r.state == State::Running && !r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+}
+
+static void TestHeldBystanderScriptHealthFloor()
+{
+    struct Case { std::uint64_t health, maxHealth; bool atFloor; };
+    Case const cases[] = {
+        {1, 50, true}, {5, 573, true}, {6, 573, false}, {6, 600, true}, {7, 600, false},
+        {1, 0, true}, {2, 0, false}, {0, 573, false}, {573, 573, false},
+    };
+    for (Case const& c : cases)
+    {
+        CHECK(ScriptHoldsNow(true, c.health, c.maxHealth) == c.atFloor);
+        CHECK(ScriptHoldsNow(false, c.health, c.maxHealth));
+    }
 }
 
 static void TestHeldBystanderWithAPlayerInCombatIsLetGo()
@@ -85404,7 +85459,7 @@ static void TestHeldBystanderWithAPlayerInCombatIsLetGo()
     for (int i = 0; i < 20 && r.step == 0 && r.state == State::Running; ++i)
         Tick(r, f);
     CHECK(r.state == State::Running && r.step == 1 && r.combatDrops.empty() && !r.heldCombatDue);
-    // The last way out still runs, after 60 s.
+    // The fallback still runs while a player is in combat.
     Run d = Start(&plan);
     for (std::uint32_t ms = kTickMs; ms < kHeldWalkDropMs; ms += kTickMs)
         CHECK(!HeldCombatDropTick(d, f, kTickMs));
@@ -133618,6 +133673,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit)
     RUN_CASE(TestHeldCombatDropWaitsTheRearmAfterAReAggro)
     RUN_CASE(TestShadowfangBystanderWalksBeforeAnyCombatDrop)
+    RUN_CASE(TestHeldBystanderWalkPastGivesTheScriptTimeToEvade)
+    RUN_CASE(TestHeldBystanderScriptHealthFloor)
     RUN_CASE(TestHeldBystanderWithAMembersOwnFightStays)
     RUN_CASE(TestHeldBystanderBesideAUnitThatCannotDieNow)
     RUN_CASE(TestUnattackableGraceStartsAgainAfterARealFight)

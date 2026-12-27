@@ -1932,6 +1932,7 @@ struct UnitFact
     // group cannot attack is never pulled, picked up, engaged, focused or crowd-controlled by the run, and a
     // fight with only such units left is no fight (UnattackableOnlyFight). Unread: true.
     bool attackable = true;
+    // The run avoids this bystander now because of a permanent flag or its listed script.
     bool heldFromStart = false;
     // The engaged read's original entry and boss flag, for the bystander rules only (formOf and coreBoss stay unset).
     std::uint32_t engagedFormOf = 0;
@@ -1982,6 +1983,21 @@ struct UnitFact
     std::uint32_t charmedByEntry = 0;
     std::string charmedAllyName;
 };
+
+inline bool HpHeldLow(std::uint64_t health, std::uint64_t maxHealth)
+{
+    return health == 1 || (health && health <= maxHealth / 100u);
+}
+
+inline bool HpHeldLow(const UnitFact& u)
+{
+    return HpHeldLow(u.health, u.maxHealth);
+}
+
+inline bool ScriptHoldsNow(bool engaged, std::uint64_t health, std::uint64_t maxHealth)
+{
+    return !engaged || HpHeldLow(health, maxHealth);
+}
 
 // The pack a pull step takes, as the firing stand's clearance reads it (AiPlayerbot.DungeonRunStandClearance): the
 // step's own units (Facts::units, the row's living matches within its radius) and the formation each walks in, whose
@@ -6990,8 +7006,8 @@ struct Run
     // watch proved held) while its flags still stand, and whether the glue's drop of every party bot's combat is due.
     // A unit the watch proved held drops at once (its kHpHeldMs stand is the bound); an only-unattackable fight after
     // kHeldCombatDropMs, so a rest never waits on a flag no per-bot drop clears. The drop re-arms heldCombatMs and
-    // heldCombatNextMs: the same hold is due again only kHeldCombatDropMs later. A fight that only a held bystander
-    // and units the run may leave keep on (LeavableHeldFight) waits kHeldWalkDropMs instead, for both.
+    // heldCombatNextMs: the same hold is due again only kHeldCombatDropMs later. A leavable bystander fight uses
+    // kHeldWalkDropMs for both clocks to give the bystander's script time to end combat.
     std::uint32_t heldCombatMs = 0;
     bool heldCombatDue = false;
     std::uint64_t heldCombatNextMs = 0;     // runMs before which the next whole-party drop is not due (0: none yet)
@@ -57732,15 +57748,6 @@ inline std::string PendingHeldSummon(const Run& r)
     return std::string();
 }
 
-// A unit whose hp stands at exactly 1 hp, or at 1 % of its most or less, cannot be finished by damage right now:
-// a script holds its health (Shadowfang Keep's Deathstalker Vincent goes down at low health and is not meant to die
-// there). Only that band counts: a target with more is never held, whatever its shields, heals or armour do (a
-// victim is no proof of damage landing).
-inline bool HpHeldLow(const UnitFact& u)
-{
-    return u.health == 1 || (u.health && u.maxHealth && static_cast<std::uint64_t>(u.health) * 100u <= u.maxHealth);
-}
-
 inline bool PlanOwnsHeldEntry(const Run& r, std::uint32_t entry)
 {
     return entry && r.plan && (r.heldTargetPlanEntries.count(entry) || r.plan->KillFirstRank(entry) >= 0 ||
@@ -58486,10 +58493,10 @@ constexpr std::uint32_t kUnattackableGraceMs = 10000;
 
 // A unit the watch proved held drops at once (kHpHeldMs is its bound), but an only-unattackable fight can stand
 // longer: the glue drops every party bot's combat with it after this long, so the flags cannot hold a rest or the step
-// for minutes (Shadowfang Keep's Deathstalker Vincent 4444; the core kept him on the bots' threat lists).
-// kHeldWalkDropMs is the longer bound of a party walking away from a held bystander.
+// for minutes.
 constexpr std::uint32_t kHeldCombatDropMs = 30000;
-constexpr std::uint32_t kHeldWalkDropMs = 60000;
+// The Shadowfang Keep prisoner takes 60 s to evade once he reaches his health floor.
+constexpr std::uint32_t kHeldWalkDropMs = 75000;
 
 inline bool HasHeldBystander(const Run& r, const Facts& f)
 {
@@ -58505,8 +58512,8 @@ inline bool MemberFightsOwnEnemy(const Facts& f)
         { return m.inCombat && (m.attackablePartner || m.attackableControlledPartner); });
 }
 
-// A bot-led fight that only a bystander held from the start (or a party already walking away from one) and units
-// the run may leave keep on: no member or pet of the party fights anything else.
+// A bot-led fight kept on only by a held bystander (or a party already walking away from one) and units the run may
+// leave: no party member or pet fights anything else.
 inline bool LeavableHeldFight(const Run& r, const Facts& f)
 {
     if (r.playerLed || r.state != State::Running || !f.anyInCombat || !f.engagedRead)

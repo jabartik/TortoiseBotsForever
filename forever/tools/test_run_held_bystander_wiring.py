@@ -1,9 +1,9 @@
 """Source checks for a bot-led run leaving a scripted bystander alone."""
+from contextlib import closing
 from pathlib import Path
 import re
 import shutil
-import subprocess
-import tempfile
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -22,6 +22,137 @@ def source(path, start, end="\n}"):
 POLICY = "runtime/DungeonRunPolicy.h"
 RUN = "forever/src/host/run/TbRun.cpp"
 FACTS = "forever/src/host/run/TbRunFacts.cpp"
+
+
+def run_harness(test, code):
+    with tempfile.TemporaryDirectory() as folder:
+        exe = Path(folder) / "test"
+        build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), "-x", "c++", "-", "-o", exe],
+                               input=code, capture_output=True, text=True)
+        test.assertEqual(build.returncode, 0, build.stderr)
+        run = subprocess.run([exe], cwd=folder, capture_output=True, text=True)
+        test.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+AVOID_HELD_HARNESS = r"""
+#include "runtime/DungeonRunPolicy.h"
+#include <cassert>
+using namespace TortoiseBots;
+constexpr unsigned CREATURE_STATIC_FLAG_UNKILLABLE = 1;
+struct Map { int GetDifficultyID() const { return 0; } };
+struct Guid { unsigned GetEntry() const { return 4444; } };
+struct CreatureStaticFlags
+{
+    bool unkillable = false;
+    bool HasFlag(unsigned) const { return unkillable; }
+};
+struct CreatureDifficulty { CreatureStaticFlags StaticFlags; };
+struct CreatureStaticFlagsOverride { unsigned const* StaticFlags1 = nullptr; };
+struct ObjectMgr
+{
+    CreatureStaticFlagsOverride const* GetCreatureStaticFlagsOverride(int, int) const { return nullptr; }
+} objectMgr, *sObjectMgr = &objectMgr;
+struct Creature;
+struct Unit
+{
+    Creature const* ToCreature() const;
+    unsigned GetMapId() const { return 33; }
+    unsigned GetInstanceId() const { return 1; }
+    unsigned GetEntry() const { return 4444; }
+    Guid GetGUID() const { return {}; }
+};
+struct Creature : Unit
+{
+    CreatureDifficulty difficulty;
+    Map map;
+    std::uint64_t health = 567;
+    bool engaged = true;
+    bool boss = false;
+    bool HasFlag(unsigned flag) const { return difficulty.StaticFlags.HasFlag(flag); }
+    CreatureDifficulty const* GetCreatureDifficulty() const { return &difficulty; }
+    Map const* GetMap() const { return &map; }
+    int GetSpawnId() const { return 1; }
+    bool IsEngaged() const { return engaged; }
+    std::uint64_t GetHealth() const { return health; }
+    std::uint64_t GetMaxHealth() const { return 573; }
+    bool IsDungeonBoss() const { return boss; }
+    bool isWorldBoss() const { return false; }
+};
+Creature const* Unit::ToCreature() const { return static_cast<Creature const*>(this); }
+struct RunRec { DungeonRun::Run run; unsigned instanceId = 1; };
+
+@AVOID@
+
+int main()
+{
+    ai::DungeonPlan plan;
+    plan.map = 33;
+    RunRec rec;
+    rec.run.plan = &plan;
+    Creature prisoner;
+    assert(!AvoidHeldTarget(rec, prisoner)); // Engaged at 99%.
+    prisoner.health = 5;
+    assert(AvoidHeldTarget(rec, prisoner));
+    prisoner.engaged = false;
+    prisoner.health = 573;
+    assert(AvoidHeldTarget(rec, prisoner));
+    prisoner.engaged = true;
+    prisoner.difficulty.StaticFlags.unkillable = true;
+    assert(AvoidHeldTarget(rec, prisoner));
+    rec.run.playerLed = true;
+    assert(!AvoidHeldTarget(rec, prisoner));
+    rec.run.playerLed = false;
+    prisoner.difficulty.StaticFlags.unkillable = false;
+    prisoner.health = 5;
+    prisoner.boss = true;
+    assert(!AvoidHeldTarget(rec, prisoner));
+    prisoner.boss = false;
+    ai::PlanStep step;
+    step.kind = ai::PlanStepKind::Pull;
+    step.entries = {4444};
+    plan.steps = {step};
+    assert(!AvoidHeldTarget(rec, prisoner));
+}
+"""
+
+
+DROP_NAME_HARNESS = r"""
+#include "runtime/DungeonRunPolicy.h"
+#include <cassert>
+using namespace TortoiseBots::DungeonRun;
+
+std::string DropName(Run const& run, UnitFact const& unit)
+{
+    std::string why;
+    bool held = false;
+@NAME@
+    nameUnit(unit);
+    assert(held == !why.empty());
+    return why;
+}
+
+int main()
+{
+    Run run;
+    UnitFact unit;
+    unit.guid = 1;
+    unit.entry = 4444;
+    unit.health = 567;
+    unit.maxHealth = 573;
+    assert(DropName(run, unit).empty());
+    unit.heldFromStart = true;
+    assert(DropName(run, unit) == "entry 4444 (left alone)");
+    unit.health = 5;
+    assert(DropName(run, unit) == "entry 4444 (held at low health)");
+    unit.attackable = false;
+    assert(DropName(run, unit) == "entry 4444 (cannot be attacked)");
+    unit.attackable = true;
+    unit.heldFromStart = false;
+    unit.health = 567;
+    run.hpWatch.emplace(unit.guid, Run::HpWatch{unit.entry, unit.health, kHpHeldMs});
+    assert(DropName(run, unit) == "entry 4444 (held at low health)");
+}
+"""
 
 
 OWN_ENEMY_HARNESS = r"""
@@ -115,6 +246,28 @@ int main()
 
 
 class HeldBystanderWiring(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
+    def test_the_prisoner_can_be_attacked_until_the_script_holds_him(self):
+        avoid = source(RUN, "bool AvoidHeldTarget(RunRec const&") + "\n}"
+        run_harness(self, AVOID_HELD_HARNESS.replace("@AVOID@", avoid))
+
+    @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
+    def test_a_bystander_above_the_health_floor_is_named_left_alone(self):
+        name = source(RUN, "auto const nameUnit = [&](DungeonRun::UnitFact", "\n    };") + "\n    };"
+        run_harness(self, DROP_NAME_HARNESS.replace("@NAME@", name))
+
+    def test_the_entrance_actor_sql_only_adds_npc_immunity_to_entry_10000(self):
+        migration = ROOT / "forever/sql/world/2026_12_27_02_tortoisebots_sfk_intro_arugal_no_assist.sql"
+        sql = migration.read_text()
+        for flags in (0x100, 0x102, 0x300):
+            with self.subTest(flags=flags), closing(sqlite3.connect(":memory:")) as db:
+                db.execute("CREATE TABLE creature_template (entry INTEGER PRIMARY KEY, unit_flags INTEGER)")
+                db.executemany("INSERT INTO creature_template VALUES (?, ?)", [(10000, flags), (4275, 0), (4444, 0)])
+                for _ in range(2):
+                    db.executescript(sql)
+                    rows = db.execute("SELECT entry, unit_flags FROM creature_template ORDER BY entry").fetchall()
+                    self.assertEqual(rows, [(4275, 0), (4444, 0), (10000, flags | 0x200)])
+
     def test_shadowfang_step_13_avoids_the_prisoner_and_walks_before_dropping(self):
         self.assertIn("{33, 4444}", source(POLICY, "bool ScriptHoldsBystander("))
         self.assertIn("CREATURE_STATIC_FLAG_UNKILLABLE", source(RUN, "bool AvoidHeldTarget(RunRec const&"))

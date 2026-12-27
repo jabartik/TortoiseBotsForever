@@ -310,8 +310,10 @@ class RunVerdict(unittest.TestCase):
         drop = DEATH.replace("kind=death", "kind=combat-drop")
         unattackable = "entry 10000 (cannot be attacked)"
         held = "entry 4444 (held at low health)"
+        left_alone = "entry 4444 (left alone)"
         for units, expected in ((f"{held}, {unattackable}", "PASS"), (held, "PASS"),
                                 (unattackable, "PASS"), (f"{unattackable}, entry 123 (attackable)", "FAIL"),
+                                (left_alone, "FAIL"), (f"{unattackable}, {left_alone}", "FAIL"),
                                 (f"entry 123, {held}", "FAIL"), ("the units the group cannot finish", "FAIL")):
             with self.subTest(units=units):
                 reason = f"the party's combat with {units} is dropped (the run goes on)"
