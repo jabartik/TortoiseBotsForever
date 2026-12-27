@@ -1422,7 +1422,7 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         {
             float const t = enter + (exit - enter) * static_cast<float>(i) / steps;
             FollowHoldPoint const point{a.x + dx * t, a.y + dy * t, a.z + dz * t};
-            if (creature->IsWithinLOS(point.x, point.y, point.z + mover->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
+            if (creature->IsWithinLOS(point.x, point.y, point.z, LINEOFSIGHT_ALL_CHECKS))
                 return true;
         }
         return false;

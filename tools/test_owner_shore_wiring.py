@@ -133,6 +133,9 @@ int main(int argc, char** argv)
     ai.ownerShore.swimming = reason != "escape";
     ai.ownerShore.spline = spline.GetId();
     bot.fighting = reason == "combat";
+    guide.fighting = reason == "guide combat";
+    if (reason == "attack order")
+        context.order.value = {1};
     ai.stunned = reason == "stun";
     ai.stay = reason == "stay";
     if (reason == "escape")
@@ -167,8 +170,16 @@ class OwnerShoreWiring(unittest.TestCase):
         for guard in ("followPlayerWaterTrack", "DungeonRunSwimOn", "IsRealPlayer", "GetGroup()", "FindMap()",
                       "IsBeingTeleported()", "IsAlive()"):
             self.assertIn(guard, update)
-        self.assertIn('"explicit attack target"', update)
         self.assertIn("ownerShore = {};", body(AI, "void PlayerbotAI::NoteTeleportAcked("))
+
+    def test_guide_combat_interrupts_replay(self):
+        update = body(AI, UPDATE)
+        self.assertIn("bool const fighting = bot->IsInCombat() || guide->IsInCombat();", update)
+
+    def test_attack_order_interrupts_replay(self):
+        update = body(AI, UPDATE)
+        self.assertRegex(update, r'\|\|\s*!aiObjectContext->GetValue<ObjectGuid>\("explicit attack target"\)'
+                                 r'->Get\(\)\.IsEmpty\(\);')
 
     def test_interruptions_stop_the_actual_replay_spline(self):
         compiler = shutil.which(os.environ.get("CXX", "c++"))
@@ -178,20 +189,29 @@ class OwnerShoreWiring(unittest.TestCase):
         escape_methods = "".join(signature + body(AI, signature) + "\n}\n" for signature in (
             "void PlayerbotAI::NoteLiquidEscape()", "bool PlayerbotAI::LiquidEscapeRunning()"
         ))
-        broken, edits = re.subn(r"bool const live = [^;]+;", "bool const live = false;", update)
-        self.assertEqual(edits, 1)
+        reasons = ("combat", "guide combat", "attack order", "stun", "stay", "escape")
+        variants = [("original", update, ())]
+        for name, pattern, replacement, fails in (
+            ("live spline missed", r"bool const live = [^;]+;", "bool const live = false;", reasons[:-1]),
+            ("guide combat ignored", r" \|\| guide->IsInCombat\(\)", "", ("guide combat",)),
+            ("attack order ignored", r' \|\|\s*!aiObjectContext->GetValue<ObjectGuid>\("explicit attack target"\)'
+                                     r'->Get\(\)\.IsEmpty\(\)', "", ("attack order",)),
+        ):
+            broken, edits = re.subn(pattern, replacement, update)
+            self.assertEqual(edits, 1)
+            variants.append((name, broken, fails))
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "update.cpp"
             executable = Path(folder) / "update.exe"
-            for mutant, implementation in ((False, update), (True, broken)):
+            for variant, implementation, fails in variants:
                 source.write_text(INTERRUPTION_FIXTURE + escape_methods + UPDATE + implementation +
                                   "\n}\n" + INTERRUPTION_CASES)
                 subprocess.run([compiler, "-std=c++17", "-I", str(ROOT), str(source), "-o", str(executable)],
                                check=True)
-                for reason in ("combat", "stun", "stay", "escape"):
-                    with self.subTest(reason=reason, live_forced_false=mutant):
+                for reason in reasons:
+                    with self.subTest(reason=reason, variant=variant):
                         result = subprocess.run([str(executable), reason])
-                        self.assertEqual(result.returncode, int(mutant and reason != "escape"))
+                        self.assertEqual(result.returncode, int(reason in fails))
 
     def test_replay_owns_follow_and_formation(self):
         update = body(AI, "void PlayerbotAI::UpdateAI(")
@@ -211,19 +231,24 @@ class OwnerShoreWiring(unittest.TestCase):
         self.assertLess(replay.index("SurfacingForBreath("), replay.index("MovebyPath("))
         self.assertLess(replay.index("if (live)"), replay.index("OwnerShoreWetGoal("))
         urgent = RANGE.split("class OutOfFreeMoveRangeTrigger", 1)[1]
-        self.assertIn("(!shore.WaitingForSwimmer() || shore.unreachableSince) && shore.ProbeDue(", urgent)
+        self.assertIn("(!shore.WaitingForSwimmer() || shore.stallTick) && shore.ProbeDue(", urgent)
 
-    def test_missed_join_releases_follow_for_wet_and_dry_guides(self):
+    def test_idle_track_releases_follow_for_wet_and_dry_guides(self):
+        update = body(AI, UPDATE)
+        self.assertRegex(update, r"ownerShore.ready = ownerShore.Ready\([^;]+;\s*ownerShore.UpdateStall\(now, position\);")
+        policy = (BOT / "policy/move/OwnerShorePolicy.h").read_text()
+        self.assertIn("ready && !spline && AlongGap(bot) > 8.0f", policy)
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
-        self.assertRegex(replay, r"if \(surface\)\s*\{\s*if \(!shore.WaitForJoin\(now\)\)\s*return false;\s*"
-                                 r"if \(wet \|\| !shore.TrySurface\(\)\)\s*return true;")
-        self.assertLess(replay.index("WaitForJoin(now)"), replay.index("WaitingForSwimmer()"))
+        self.assertIn("if (wet || !shore.TrySurface())", replay)
+        self.assertEqual(replay.count("return wet || shore.resume || shore.stallTick;"), 2)
+        self.assertRegex(replay, r"if \(init.Launch\(\) <= 0\)\s*\{[^}]+\}\s*shore.ResetStall\(\);")
+        self.assertEqual(replay.count("shore.ResetStall();"), 1)
 
     def test_liquid_escape_owns_its_spline_until_it_finishes(self):
         update = body(AI, "void PlayerbotAI::UpdateOwnerShoreTrail(")
         self.assertIn("bool const escaping = LiquidEscapeRunning();", update)
         self.assertRegex(update, r"if \(escaping\)\s*\{[^}]*ownerShore.spline.reset\(\);\s*"
-                                 r"ownerShore.ready = false;\s*return;")
+                                 r"ownerShore.ready = false;\s*ownerShore.UpdateStall\(now, position\);\s*return;")
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertIn("if (ai->LiquidEscapeRunning() || SurfacingForBreath(ai))", replay)
         for action in ("StepTowardsParty", "BookWalk", "Execute"):
@@ -245,7 +270,7 @@ class OwnerShoreWiring(unittest.TestCase):
         pack = body(TRAVEL, "void TravelPath::ClipBeforePack(")
         self.assertIn('"possible targets no los"', pack)
         self.assertRegex(pack, r"alongRoute \?[^;]*:\s*creature->CanStartAttack\(mover, false\)")
-        self.assertIn("creature->IsWithinLOS(point.x, point.y, point.z + mover->GetCollisionHeight()", pack)
+        self.assertIn("creature->IsWithinLOS(point.x, point.y, point.z, LINEOFSIGHT_ALL_CHECKS)", pack)
 
     def test_launch_uses_recorded_vertices_and_safety_checks(self):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
