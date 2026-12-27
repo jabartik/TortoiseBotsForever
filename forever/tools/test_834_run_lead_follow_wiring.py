@@ -103,15 +103,12 @@ class RunLeadFollow(unittest.TestCase):
         # flight are the master-moving helpers that must not take the run's lead.
         update = func(ENGINE, "void PlayerbotAI::DoNextAction(")
         self.assertIn("BotLedRunLead(bot)", update)
-        gate = update.index("runLeadHeld")
-        summon = update.index("RequestSummon(master, bot)")
-        portal = update.index("UpdatePortalFollow(master, group)")
-        flight = update.index("UpdatePartyFlight(master, group)")
-        self.assertLess(gate, summon)
-        self.assertLess(gate, portal)
-        self.assertLess(gate, flight)
-        self.assertIn("if (!runLeadHeld && !(bot->GetMap()->IsDungeon()", update)
-        self.assertIn("if (!runLeadHeld && group", update)
+        self.assertIn("bool const runLeadHeld = !runLead.IsEmpty() && runLead == bot->GetGUID();", update)
+        summon = func(update, "if (!runLeadHeld && !exitHeld && group")
+        helpers = func(update, "if (!runLeadHeld && !exitHeld)")
+        self.assertIn("RequestSummon(master, bot)", summon)
+        self.assertIn("UpdatePortalFollow(master, group)", helpers)
+        self.assertIn("UpdatePartyFlight(master, group)", helpers)
 
     def test_no_master_move_for_the_run_party(self):
         # The catch-up teleport: the run's gate sits before every reason and before the landing teleport, and it

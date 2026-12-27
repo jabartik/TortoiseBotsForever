@@ -258,7 +258,7 @@ class Wiring(unittest.TestCase):
         update = function_body(read(MGR), UPDATE_ENTRY)
         entering = update.index('if (e.phase == "entering")')
         refused = update.index('FailEntry(bot, "teleport-refused"', entering)
-        timeout = update.index('FailEntry(bot, "timeout"')
+        timeout = update.index("if (e.ageMs > EntryTimeoutMs)")
         self.assertLess(refused, timeout, "a refused static-trigger teleport runs into the timeout")
         self.assertIn("e.enteringMs > ServerAtEnteringGraceMs", update[entering:refused],
                       "the refused teleport has no bounded wait")

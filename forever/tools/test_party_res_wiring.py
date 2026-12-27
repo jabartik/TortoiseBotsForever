@@ -319,11 +319,11 @@ class PartyReturnWiring(unittest.TestCase):
 
     def test_entrance_mark_set_on_a_release_revive(self):
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
+        repop = body(src, "static bool RepopRequest(", "\n        }")
         reloc = body(src, "static void RelocateDungeonRevive(", "\n        }")
-        self.assertIn("InPlayerLedDungeon()", reloc)
-        self.assertIn("SetPartyReturnWait()", reloc)
-        self.assertIn("if (released)", src)
-        self.assertRegex(src, r"if \(released\)\s*\{[^}]*RelocateDungeonRevive\([^;]+, bot, ai\);")
+        self.assertRegex(reloc, r"if \(ai && ai->InPlayerLedDungeon\(\) && bot->IsAlive\(\)\)\s*"
+                                r"(?:\{\s*)?ai->SetPartyReturnWait\(\);")
+        self.assertRegex(repop, r"if \(released\)\s*(?:\{\s*)?RelocateDungeonRevive\([^;]+, bot, ai\);")
 
     def test_mark_holds_follow_and_formation_station_with_one_shared_check(self):
         src = text("ai/playerbot/strategy/actions/FollowActions.cpp")

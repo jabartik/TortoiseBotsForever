@@ -2186,8 +2186,11 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     {
         if (e.wipeInsideSince)
         {
-            me->GetMotionMaster()->Clear();
-            me->StopMoving();
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
             return;
         }
         if (e.portal && e.leader == bot.master)

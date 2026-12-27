@@ -262,6 +262,7 @@ With portal return enabled, both door picks use the copy the bot manager recorde
 The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
+The post-wipe entry job preserves a returning bot's knockback motion if combat starts.
 Bots in arenas, battlegrounds or test fights cancel automatic portal walks and skip catch-up summons and post-wipe entry.
 The bot manager still checks the party and starts the engine when the bot reaches its player there.
 
