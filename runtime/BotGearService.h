@@ -61,16 +61,16 @@ public:
     void Update(uint32_t diff);
 
     bool Busy() const { return m_running; }
-    bool IsPinned(uint32_t guidLow) const;
+    bool IsPinned(uint64_t guidLow) const;
     // The cap a pinned bot gears under (0 = no cap recorded). Consulted by
     // the bot's own auto-equip path so a pinned bot never puts an above-cap
     // item back on (raid-w1-r2 item 2).
-    uint32_t PinnedCap(uint32_t guidLow) const;
+    uint32_t PinnedCap(uint64_t guidLow) const;
 
     // Clears the pin. The pin survives logout/relog; it ends only when a new
     // `.bot gear` pass overwrites it, the hire is dismissed, or the
     // character is deleted.
-    void UnpinBot(uint32_t guidLow);
+    void UnpinBot(uint64_t guidLow);
 
 private:
     BotGearService() = default;

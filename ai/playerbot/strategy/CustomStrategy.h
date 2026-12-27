@@ -14,7 +14,7 @@ namespace ai
         void InitNonCombatTriggers(std::list<TriggerNode*> &triggers) override;
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
 
-        void LoadActionLines(uint32 owner);
+        void LoadActionLines(uint64 owner);
 
     private:
         std::list<std::string> actionLines;
@@ -29,7 +29,7 @@ namespace ai
         static void ForgetCached(std::string const& forQualifier);
 
     private:
-        typedef std::pair<std::string, uint32> CacheKey;
+        typedef std::pair<std::string, uint64> CacheKey;
         static std::map<CacheKey, std::list<std::string>> loadedLines;
     };
 }

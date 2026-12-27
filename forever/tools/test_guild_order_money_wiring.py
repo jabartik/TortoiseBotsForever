@@ -184,24 +184,13 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertNotIn("CharacterDatabase.CommitTransaction", orders)
         self.assertIn("TbCharStore::Transaction(statements)", orders)
 
-    def test_a_reused_character_number_gets_no_old_refund(self):
+    def test_guild_reads_leave_saved_rows_for_startup_cleanup(self):
         orders = read(ORDERS)
         load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
         self.assertIn("characters.try_emplace(refund.botGuidLow", load)
-        self.assertLess(load.index("PurgeGoneGuildOrderRows("), load.index("s.refunds = std::move(refunds)"))
-        purge = body(orders, "bool PurgeGoneGuildOrderRows(")
-        self.assertIn("TbCharStore::Transaction(statements)", purge)
-        self.assertIn("OrderDeleteSql(botGuidLow)", purge)
-        self.assertIn("order={}", purge)
-        with sqlite3.connect(":memory:") as db:
-            db.execute("CREATE TABLE tortoise_bots_guild_order (bot_guid, guild_id)")
-            db.execute("CREATE TABLE tortoise_bots_guild_order_refund (bot_guid, guild_id, gold_owed)")
-            db.execute("INSERT INTO tortoise_bots_guild_order_refund VALUES (1, 2, 37), (3, 2, 17)")
-            db.execute(sql_text(body(orders, "std::string OrderDeleteSql("), "DELETE").format(1))
-            db.execute(sql_text(purge, "DELETE").format(1))
-            db.execute("INSERT INTO tortoise_bots_guild_order VALUES (1, 2)")
-            self.assertEqual(db.execute("SELECT bot_guid, gold_owed FROM tortoise_bots_guild_order_refund").fetchall(),
-                             [(3, 17)])
+        self.assertLess(load.index("gone.count(it->second.botGuidLow)"), load.index("s.refunds = std::move(refunds)"))
+        self.assertNotIn("PurgeGoneGuildOrderRows(", orders)
+
     def test_creation_audits_held_guild_value_before_saving(self):
         creation = body(read("forever/src/TbBotMgr.cpp"), "std::string BotMgr::CreateCharacter(")
         self.assertIn("!charrows::AuditCreation(newGuid)", creation)
@@ -305,18 +294,15 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         manager = read("forever/src/TbBotMgr.cpp")
         self.assertNotIn("IsOrderStoreAvailable()", body(manager, "char const* BotMgr::CharacterCreationRefusal()"))
 
-    def test_guild_reads_wait_for_a_pending_creation_with_rows(self):
+    def test_bot_creation_updates_cached_orders_after_the_commit(self):
         manager = read("forever/src/TbBotMgr.cpp")
-        create = body(manager, "std::string BotMgr::CreateCharacter(")
-        self.assertLess(create.index("TrackNewBotCharacter("), create.index("AsyncCommitTransaction("))
         confirm = body(manager, "void BotMgr::ConfirmCreations()")
-        self.assertLess(confirm.index("ConfirmNewBotCharacter("), confirm.index("OnPlayerCreate("))
+        self.assertLess(confirm.index("if (!created)"), confirm.index("ForgetCreatedBotOrders("))
+        self.assertLess(confirm.index("ForgetCreatedBotOrders("), confirm.index("OnPlayerCreate("))
         load = body(read(ORDERS), "bool LoadOrdersLocked(StoreState& s)")
-        self.assertRegex(load, r"if \(s\.newCharacters.count\(botGuidLow\)\)\s+return s\.orderRead\.Finish\(false,")
-        self.assertLess(load.index("s.newCharacters.count(botGuidLow)"), load.index("state = ReadGuildOrderCharacter("))
-        self.assertLess(load.index("PurgeGoneGuildOrderRows("), load.index("s.orderRead.Finish(true"))
-        finish = body(read(ORDERS), "void ConfirmNewBotCharacter(")
-        self.assertRegex(finish, r"if \(created\)\s+s\.relists\.erase\(botGuidLow\);")
+        self.assertNotIn("newCharacters", load)
+        finish = body(read(ORDERS), "void ForgetCreatedBotOrders(")
+        self.assertIn("s.relists.erase(botGuidLow);", finish)
 
     def test_a_missing_order_table_leaves_no_guild_bank_work(self):
         visit = body(read(ORDERS), "GuildBankVisit RunGuildBankVisit(")

@@ -2,18 +2,19 @@
 //   g++ -std=c++17 -O0 -DTORTOISEBOTS_SLICE1 -I forever/tools/pool_registry_fakes -I forever/src -I .
 //       forever/tools/pool_reset_check.cpp forever/src/host/pool/TbPoolRegistry.cpp
 //       forever/src/host/pool/TbPoolCreate.cpp forever/src/host/pool/TbPoolLineageStore.cpp
-//       forever/src/host/pool/TbPoolReset.cpp -o /tmp/pool_reset_check
+//       forever/src/host/gear/TbGearMode.cpp forever/src/host/pool/TbPoolReset.cpp -o /tmp/pool_reset_check
 //       && /tmp/pool_reset_check
 //
-// The three translation units are the module's own; the fake core is pool_registry_fakes (characters and auth
+// The pool and gear code runs against pool_registry_fakes (characters and auth
 // databases, the session table, guild and auction tables, Player::DeleteFromDB). What is exercised is the safety
 // contract the reset exists for:
 //  - a guild led by a pool character that holds a real player's character (or a dangling member row) refuses the
 //    whole reset before any deletion, with no generation recorded;
 //  - an auction listing, a human session, or a character that moved accounts refuses it the same way;
-//  - `once:t1` deletes every ready pool row once, keeps a character on a pool account that has no ready row, cleans the
-//    module's rows, records t1, and a second plan with the same token deletes nothing;
+//  - `once:t1` deletes every ready pool row once, keeps a character on a pool account that has no ready row, leaves saved
+//    character rows for startup, records t1, and a second plan with the same token deletes nothing;
 //  - the real player's character is never deleted and never named by a plan.
+#include "saved_char_key_fake.h"
 #include "DatabaseEnv.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"
@@ -289,7 +290,7 @@ void TestOnceResetRunsOnceAndKeepsUntrackedCharacters()
     SeedTwoPoolCharacters();
     // A character on a pool account with no ready pool row: somebody's, kept and counted.
     CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ "Untracked", 103, 1, false });
-    // The module's own rows for a target, all of which the reset cleans.
+    // Saved rows for a target stay available for the next startup sweep.
     CharacterDatabase.moduleDbStoreGuids = { 101 };
     CharacterDatabase.moduleCustomStrategyOwners = { 101 };
     CharacterDatabase.moduleCommanderGuids = { 101 };
@@ -315,11 +316,11 @@ void TestOnceResetRunsOnceAndKeepsUntrackedCharacters()
     CHECK(HasCoreCharacter(103));                 // kept: not a pool row
     CHECK(HasCoreCharacter(900));                 // the real player's character
     CHECK(HasStateRow("t-ok"));
-    CHECK(CharacterDatabase.moduleDbStoreGuids.empty());
-    CHECK(CharacterDatabase.moduleCustomStrategyOwners.empty());
-    CHECK(CharacterDatabase.moduleCommanderGuids.empty());
-    CHECK(CharacterDatabase.moduleOrderBotGuids.empty());
-    CHECK(CharacterDatabase.moduleDisenchantBotGuids.empty());
+    CHECK(CharacterDatabase.moduleDbStoreGuids == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleCustomStrategyOwners == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleCommanderGuids == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleOrderBotGuids == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleDisenchantBotGuids == std::vector<uint64>{101});
     // The new world has no lineage history: the alt row went with the pool's characters.
     CHECK(CharacterDatabase.lineageRows.empty());
     // Every ready pool row is gone; the kept character has no row.
@@ -437,8 +438,7 @@ void TestAnUnansweredPauseColumnProbeReadsAsPaused()
     CHECK(fakeDeletes.empty());
 }
 
-// A module table's probe: the character is not deleted, or its rows would stay for the next character with its guid.
-void TestAnUnansweredModuleTableProbeDeletesNothing()
+void TestResetLeavesSavedRowsForStartup()
 {
     Reset();
     SeedTwoPoolCharacters();
@@ -447,11 +447,9 @@ void TestAnUnansweredModuleTableProbeDeletesNothing()
     CharacterDatabase.failSchemaTimes = 100;
     pool::Reset::PlanAtStartup("once:t-rows");
     RunToCompletion();
-    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
-    CHECK(fakeDeletes.empty());
-    CHECK(HasCoreCharacter(101) && HasCoreCharacter(102));
+    CHECK(fakeDeletes.size() == 2);
     CHECK(CharacterDatabase.moduleCommanderGuids.size() == 1);
-    CHECK(!HasStateRow("t-rows"));
+    CHECK(HasStateRow("t-rows"));
 }
 
 // A guild gold table's probe: it is not "this install has no such table, so nothing is owed".
@@ -551,26 +549,16 @@ void TestNoClaimsAtAllStillResets()
     CHECK(HasStateRow("t-none"));
 }
 
-// The gear mode row goes with the character, also when the gear store never found its table earlier in this process.
-void TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing()
+void TestResetKeepsSavedGearModes()
 {
     Reset();
     SeedTwoPoolCharacters();
     CharacterDatabase.extraTables["tortoise_bots_gear_mode"] = { "guid", "tier", "ilvl_cap", "updated" };
     CharacterDatabase.moduleGearModeGuids = { 101 };
-    CharacterDatabase.failSchemaMatch = "TABLE_NAME = 'tortoise_bots_gear_mode'";
-    CharacterDatabase.failSchemaTimes = 100;
-    pool::Reset::PlanAtStartup("once:t-gear");
-    RunToCompletion();
-    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
-    CHECK(fakeDeletes.empty());
-
-    CharacterDatabase.failSchemaTimes = 0;
-    pool::Reset::Shutdown();
     pool::Reset::PlanAtStartup("once:t-gear");
     RunToCompletion();
     CHECK(fakeDeletes.size() == 2);
-    CHECK(CharacterDatabase.moduleGearModeGuids.empty());
+    CHECK(CharacterDatabase.moduleGearModeGuids.size() == 1);
 }
 
 // A claims table without some columns: they are named. No table and a whole table name none.
@@ -1054,7 +1042,7 @@ void TestPurgeConfirmDeletesThePoolAndStaysPaused()
     CHECK(HasCoreCharacter(103));                 // not a pool row: kept
     CHECK(HasCoreCharacter(900));                 // the real player's character
     CHECK(CharacterDatabase.accounts.size() == accountsBefore);   // accounts stay
-    CHECK(CharacterDatabase.moduleDbStoreGuids.empty());
+    CHECK(CharacterDatabase.moduleDbStoreGuids == std::vector<uint64>{101});
     CHECK(pool::PoolCharacters() == 1);           // no rebuild: only the kept character is left
     CHECK(pool::Reset::StatusLine().find("applied=") != std::string::npos);
     for (FakePoolDatabase::StateRow const& row : CharacterDatabase.stateRows)
@@ -1361,14 +1349,14 @@ int main()
     TestAnOldCharacterTableGetsTheClaimColumns();
     TestPairsFixRepairsOnlyEligiblePoolBots();
     TestAnUnansweredPauseColumnProbeReadsAsPaused();
-    TestAnUnansweredModuleTableProbeDeletesNothing();
+    TestResetLeavesSavedRowsForStartup();
     TestAnUnansweredGuildGoldProbeDeletesNothing();
     TestARegistryThatDoesNotAnswerAtPlanningKeepsTheToken();
     TestAPurgeRefusesARegistryThatDoesNotAnswer();
     TestAFailedClaimsReadDeletesNothing();
     TestAnUnconfirmedEmptyClaimsReadDeletesNothing();
     TestNoClaimsAtAllStillResets();
-    TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing();
+    TestResetKeepsSavedGearModes();
     TestAReleaseWhileTheClaimsAreUnknownStaysReleased();
     TestAClaimsTableWithoutAColumnIsNamed();
 

@@ -22,6 +22,9 @@ The pinned core commit is in `forever/PINNED_CORE`. The module does not patch th
 
 For what the settings mean, see [How configuration works](configuration.md).
 
+When reusing a deleted character's number, restart to clear its saved rows before assigning the number,
+then restart after the import or copy before the character plays with bots.
+
 ## Prerequisites
 
 A working build environment for the pinned ForeverCore checkout (Git, CMake, a C++ compiler, and the core's

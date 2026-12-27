@@ -8,6 +8,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I forever/tools/guild_disenchant_store_fakes -I forever/src -I .
 //       forever/tools/guild_disenchant_store_check.cpp
 //       forever/src/host/TbHostGuildOrderDisenchantStore.cpp -o /tmp/guild_disenchant_store_check
+#include "saved_char_key_fake.h"
 #include "DatabaseEnv.h"
 
 #include "host/TbCharStore.h"
@@ -17,6 +18,10 @@
 #include <string>
 #include <vector>
 
+namespace TortoiseBots::charrows
+{
+bool SweepPending() { return false; }
+}
 namespace G = tbhost::guild_orders;
 using Entry = TortoiseBots::GuildOrders::DisenchantQueueEntry;
 
@@ -82,6 +87,8 @@ int main()
         CHECK(rows.size() == 1 && rows[0].senderGuidLow == 20);
         CHECK(rows.size() == 1 && rows[0].itemName == "Copper Axe");
         CHECK(rows.size() == 1 && !rows[0].pendingResults);
+        CHECK(G::DisenchantQueued((1ull << 32) + 10).empty());
+        CHECK(!G::DisenchantProtectsItem((1ull << 32) + 10, 5191));
     }
 
     // 3. A write lands, is read back and shows up in memory and in the table.

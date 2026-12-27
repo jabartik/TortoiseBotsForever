@@ -114,6 +114,8 @@
 #include <unordered_set>
 #include <utility>
 
+using TortoiseBots::charrows::SavedKey;
+
 // The engine's room-making pass (ai/playerbot/strategy/actions/LootRollAction.cpp).
 // Declared here, not included: that header pulls the bot-brain tree and the cmangos
 // compat shim, whose function-like macros also rename host calls (GetLeaderGuid).
@@ -242,7 +244,6 @@ struct StoreState
     TbCharStore::ReadRetry relistRead;
     bool available = false;
     bool orderTableMissing = false;
-    std::unordered_set<uint32_t> newCharacters;
     bool warned = false;
     bool refundCreateTried = false;
     bool refundAvailable = false;
@@ -2595,8 +2596,11 @@ class HostDeliveryProvider final : public IDeliveryProvider
 {
     static uint32_t ResolveMailTarget(Player const* bot, uint64_t guildId, uint32_t giverGuidLow, std::string& outReason)
     {
-        uint32_t const botGuidLow = bot->GetGUID().GetCounter();
-        uint32_t const leaderLow = tbhost::guild::GetLeaderGuid(guildId).GetCounter();
+        auto const botKey = SavedKey(bot->GetGUID().GetCounter());
+        if (!botKey)
+            return 0;
+        uint32_t const botGuidLow = *botKey;
+        uint32_t const leaderLow = SavedKey(tbhost::guild::GetLeaderGuid(guildId).GetCounter()).value_or(0);
         uint32_t const probeGuidLow = (giverGuidLow != 0 && giverGuidLow != botGuidLow) ? giverGuidLow : leaderLow;
         bool const targetIsBot = probeGuidLow != 0 &&
             TortoiseBots::BotMgr::Instance().IsBot(ObjectGuid::Create<HighGuid::Player>(probeGuidLow));
@@ -3111,12 +3115,6 @@ OrderRecord ParseOrderRow(Field* fields)
     return record;
 }
 
-std::string OrderDeleteSql(uint32_t botGuidLow)
-{
-    return Trinity::StringFormat(
-        "DELETE FROM `tortoise_bots_guild_order` WHERE `bot_guid` = {}", botGuidLow);
-}
-
 // One order row: the table now holds history rows for the same bot.
 std::string OrderDeleteKeySql(uint32_t botGuidLow, uint64_t createdAt)
 {
@@ -3221,45 +3219,6 @@ CharacterState ReadGuildOrderCharacter(uint32_t botGuidLow)
 
 enum CountColumn { ColRowCount };
 
-bool PurgeGoneGuildOrderRows(std::unordered_set<uint32_t> const& gone, std::vector<OrderRecord> const& orders,
-    std::unordered_map<uint64_t, RefundEntry> const& refunds)
-{
-    std::vector<std::string> statements;
-    for (uint32_t botGuidLow : gone)
-    {
-        statements.push_back(OrderDeleteSql(botGuidLow));
-        statements.push_back(Trinity::StringFormat(
-            "DELETE FROM `tortoise_bots_guild_order_refund` WHERE `bot_guid` = {}", botGuidLow));
-    }
-    // The debt audit must survive a commit whose confirmation cannot be read.
-    for (OrderRecord const& order : orders)
-        if (order.guildGoldHeld && gone.count(order.botGuidLow))
-            TC_LOG_WARN("tortoisebots", "[W9] deleted bot={} still held {} copper of guild={} order={}",
-                order.botGuidLow, order.guildGoldHeld, order.guildId, order.createdAt);
-    for (auto const& [key, refund] : refunds)
-        if (gone.count(refund.botGuidLow))
-            TC_LOG_WARN("tortoisebots", "[W9] deleted bot={} owed {} copper of guild={} order=0",
-                refund.botGuidLow, refund.goldOwed, refund.guildId);
-
-    TbCharStore::Transaction(statements);
-    for (uint32_t botGuidLow : gone)
-    {
-        std::string const where = " WHERE `bot_guid` = " + std::to_string(botGuidLow);
-        QueryResult const orderCount = GuildOrderQueryCompat(
-            "SELECT COUNT(*) AS row_count FROM `tortoise_bots_guild_order`" + where);
-        QueryResult const refundCount = GuildRefundQueryCompat(
-            "SELECT COUNT(*) AS row_count FROM `tortoise_bots_guild_order_refund`" + where);
-        if (!orderCount || !refundCount || orderCount->Fetch()[ColRowCount].GetUInt64() ||
-            refundCount->Fetch()[ColRowCount].GetUInt64())
-            return false;
-    }
-    for (OrderRecord const& order : orders)
-        if (!order.guildGoldHeld && gone.count(order.botGuidLow))
-            TC_LOG_INFO("tortoisebots", "[W9] dropped guild order of missing bot={} guild={} order={} copper=0",
-                order.botGuidLow, order.guildId, order.createdAt);
-    return true;
-}
-
 bool LoadOrdersLocked(StoreState& s)
 {
     if (charrows::SweepPending())
@@ -3316,9 +3275,6 @@ bool LoadOrdersLocked(StoreState& s)
     std::unordered_set<uint32_t> gone;
     for (auto& [botGuidLow, state] : characters)
     {
-        // The queued commit can land between the guild row read and the character read.
-        if (s.newCharacters.count(botGuidLow))
-            return s.orderRead.Finish(false, kOrderAndRefundReads);
         state = ReadGuildOrderCharacter(botGuidLow);
         if (state == CharacterState::Unknown)
         {
@@ -3328,8 +3284,6 @@ bool LoadOrdersLocked(StoreState& s)
         if (state == CharacterState::Gone)
             gone.insert(botGuidLow);
     }
-    if (!gone.empty() && !PurgeGoneGuildOrderRows(gone, loaded, refunds))
-        return s.orderRead.Finish(false, kOrderAndRefundReads);
 
     loaded.erase(std::remove_if(loaded.begin(), loaded.end(), [&gone](OrderRecord const& row)
     {
@@ -3451,31 +3405,22 @@ bool MayBotSpend()
     return s.orderTableMissing || s.orderRead.Ready();
 }
 
-void TrackNewBotCharacter(uint32_t botGuidLow)
+void ForgetCreatedBotOrders(uint32_t botGuidLow)
 {
-    StoreState& s = State();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    s.newCharacters.insert(botGuidLow);
-}
-
-void ConfirmNewBotCharacter(uint32_t botGuidLow, bool created)
-{
-    StoreState& s = State();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    s.newCharacters.erase(botGuidLow);
-    if (created)
+    {
+        StoreState& s = State();
+        std::lock_guard<std::mutex> lock(s.mutex);
         s.relists.erase(botGuidLow);
+    }
+    ForgetCreatedCharacterDisenchant(botGuidLow);
 }
 
-void ForgetCreatedCharacterRelists(uint32_t guidLow)
+std::optional<OrderRecord> FindOrder(uint64_t guid)
 {
-    StoreState& s = State();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    s.relists.erase(guidLow);
-}
-
-std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
-{
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return std::nullopt;
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!s.orderRead.Ready())
@@ -3486,8 +3431,12 @@ std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
     return it->second;
 }
 
-bool HasOpenOrder(uint32_t botGuidLow)
+bool HasOpenOrder(uint64_t guid)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!s.orderRead.Ready())
@@ -3496,9 +3445,9 @@ bool HasOpenOrder(uint32_t botGuidLow)
     return it != s.orders.end() && !it->second.cancelled && !IsFinished(it->second.state);
 }
 
-bool OrderLegDrivesBot(uint32_t botGuidLow)
+bool OrderLegDrivesBot(uint64_t guid)
 {
-    std::optional<OrderRecord> const order = FindOrder(botGuidLow);
+    std::optional<OrderRecord> const order = FindOrder(guid);
     if (!order)
         return false;
     // A cancelled order's final delivery still owns the bot; only the work
@@ -3507,8 +3456,12 @@ bool OrderLegDrivesBot(uint32_t botGuidLow)
         (!order->cancelled && order->state == OrderState::Working);
 }
 
-bool OrderKeepsBotOnline(uint32_t botGuidLow)
+bool OrderKeepsBotOnline(uint64_t guid)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     auto const it = s.orders.find(botGuidLow);
@@ -4082,10 +4035,12 @@ void ReconcileMoveRowsLocked(StoreState& s, uint32_t destinationBotGuidLow, uint
 // the addon shows every row of the guild, so a stale cant/done reads as the
 // result of the give just refused. Rows that still carry value are kept: a
 // cancelled refund stub, a stocked keep watch, and any live row.
-bool ForgetFinishedOrder(uint32_t botGuidLow)
+bool ForgetFinishedOrder(uint64_t guid)
 {
-    if (!botGuidLow)
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
         return false;
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     auto const it = s.orders.find(botGuidLow);
@@ -4417,12 +4372,14 @@ bool CancelBranchRow(OrderRecord const& row, std::string& outAction)
 }
 } // namespace
 
-bool CancelOrder(uint32_t botGuidLow, bool* outDeliveryKept)
+bool CancelOrder(uint64_t guid, bool* outDeliveryKept)
 {
     if (outDeliveryKept)
         *outDeliveryKept = false;
-    if (!botGuidLow)
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
         return false;
+    uint32_t const botGuidLow = *key;
     ForgetBankerLeg(botGuidLow);
 
     std::optional<OrderRecord> target;
@@ -4623,8 +4580,12 @@ bool NoteRelistPosted(uint32_t botGuidLow, uint32_t guildId, uint32_t itemId, ui
     return true;
 }
 
-std::vector<RelistLedgerEntry> RelistEntries(uint32_t botGuidLow)
+std::vector<RelistLedgerEntry> RelistEntries(uint64_t guid)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return {};
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!EnsureRelistsLoadedLocked(s))
@@ -4660,16 +4621,24 @@ bool WriteRelistState(uint32_t botGuidLow, uint32_t seq, RelistState state, uint
     return true;
 }
 
-bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold,
+bool NoteRelistClaimed(uint64_t guid, uint32_t seq, uint32_t mailId, uint32_t gold,
     uint32_t items)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    uint32_t const botGuidLow = *key;
     if (!mailId)
         return false;
     return WriteRelistState(botGuidLow, seq, RelistState::Claimed, mailId, gold, items);
 }
 
-bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items)
+bool NoteRelistReceived(uint64_t guid, uint32_t seq, uint32_t gold, uint32_t items)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    uint32_t const botGuidLow = *key;
     return WriteRelistState(botGuidLow, seq, RelistState::Received, 0, gold, items);
 }
 
@@ -4776,7 +4745,10 @@ Item* FindRelistBagStack(Player* bot, uint32_t itemId)
 // paying it twice. Whatever the bank refused goes back on the row.
 void PayRelistRow(Player* bot, RelistLedgerEntry const& row, ObjectGuid const& bankerGuid)
 {
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     if (row.guildId != bot->GetGuildId())
     {
         // The bot left the row's guild: the value is not that guild's any more.
@@ -4845,7 +4817,10 @@ void TickRelistLedger(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || !bot->GetGuildId())
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     uint64_t const nowSec = uint64_t(std::time(nullptr));
     uint64_t& nextScan = RelistScanTimes()[botGuidLow];
     if (nowSec < nextScan)
@@ -4896,10 +4871,12 @@ void SetGatherCraftProvider(IGatherCraftProvider* provider) { g_gatherCraft = pr
 void SetAuctionBuyProvider(IAuctionBuyProvider* provider) { g_auctionBuy = provider ? provider : &g_hostAuctionBuy; }
 void SetDeliveryProvider(IDeliveryProvider* provider) { g_delivery = provider ? provider : &g_hostDelivery; }
 
-void SetOrderWorking(uint32_t botGuidLow, bool working)
+void SetOrderWorking(uint64_t guid, bool working)
 {
-    if (!botGuidLow)
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
         return;
+    uint32_t const botGuidLow = *key;
     {
         StoreState& s = State();
         std::lock_guard<std::mutex> lock(s.mutex);
@@ -4938,7 +4915,10 @@ void TickOrderWorkClock(Player* bot, uint32_t elapsedMs)
     StoreState& s = State();
     if (!s.workingCount.load(std::memory_order_relaxed))
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     if (!botGuidLow)
         return;
     std::optional<OrderRecord> flush;
@@ -5041,10 +5021,12 @@ static void NoteOrderProgress(uint32_t botGuidLow, uint32_t reportedHave, uint32
         record.reportedHave = reportedHave;
 }
 
-void OnBotLogout(uint32_t botGuidLow)
+void OnBotLogout(uint64_t guid)
 {
-    if (!botGuidLow)
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
         return;
+    uint32_t const botGuidLow = *key;
     DisenchantForgetBot(botGuidLow);
     ForgetGuildOrderQueueSession(botGuidLow);
     ForgetEnchantOrder(botGuidLow);
@@ -5098,7 +5080,10 @@ void OnBotLogin(Player* bot)
 {
     if (!bot || !IsOrderStoreAvailable())
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     std::optional<OrderRecord> const row = FindOrder(botGuidLow);
     if (!row || row->cancelled)
         return;
@@ -5116,8 +5101,12 @@ void OnBotLogin(Player* bot)
     }
 }
 
-bool IsOrderWorking(uint32_t botGuidLow)
+bool IsOrderWorking(uint64_t guid)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     return s.workingBots.count(botGuidLow) > 0;
@@ -5411,7 +5400,10 @@ void TickSubOrderPlacement(uint32_t nowMs)
         {
             for (auto const& entry : guild->GetMembers())
             {
-                uint32_t const guidLow = entry.first.GetCounter();
+                auto const key = SavedKey(entry.first.GetCounter());
+                if (!key)
+                    continue;
+                uint32_t const guidLow = *key;
                 if (guidLow && guidLow != parentBotGuidLow)
                     roster.push_back(guidLow);
             }
@@ -5707,7 +5699,10 @@ bool ProtectedItemForBot(Player const* bot, uint32_t itemId)
 {
     if (!bot || !itemId)
         return false;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    uint32_t const botGuidLow = *key;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if ((!s.orderRead.Ready() && !s.orderTableMissing) || s.relistRead.Waiting())
@@ -5985,7 +5980,10 @@ void TickBotOrder(Player* bot)
             PruneFinishedOrdersLocked(s, nowSec);
         }
     }
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     // An order trip lifts a companion's follow row; a row that ended with the
     // bot still walking to its banker gets it back on this pass.
     tbhost::guild_order_farm::RestoreLiftedFollow(bot);
@@ -6767,7 +6765,10 @@ GuildBankVisit RunGuildBankVisit(Player* bot)
         return out;
     }
 
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return out;
+    uint32_t const botGuidLow = *key;
     std::string failReason;
     switch (RunGuildBankRefundAt(bot, banker, out.refundCopper, &failReason))
     {
@@ -7311,10 +7312,11 @@ namespace TortoiseBots
 namespace GuildOrders
 {
 
-void SetFarmZone(uint32_t botGuidLow, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex, uint32_t farmItemId,
+void SetFarmZone(uint64_t guid, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex, uint32_t farmItemId,
     uint32_t fromZone, OrderReason moveReason)
 {
-    tbhost::guild_orders::FarmStoreSetZone(botGuidLow, zoneId, chance, zoneIndex, farmItemId, fromZone, moveReason);
+    if (auto const key = SavedKey(guid))
+        tbhost::guild_orders::FarmStoreSetZone(*key, zoneId, chance, zoneIndex, farmItemId, fromZone, moveReason);
 }
 
 void NoteFarmZoneGathered(uint32_t botGuidLow, uint32_t zoneId)
@@ -7322,21 +7324,24 @@ void NoteFarmZoneGathered(uint32_t botGuidLow, uint32_t zoneId)
     tbhost::guild_orders::FarmStoreNoteZoneGathered(botGuidLow, zoneId);
 }
 
-void NoteSearchFailed(uint32_t botGuidLow, uint32_t zoneId, bool dropOrSkin, uint32_t zoneDwellSec,
+void NoteSearchFailed(uint64_t guid, uint32_t zoneId, bool dropOrSkin, uint32_t zoneDwellSec,
     bool arrivedInZone, bool travelStuck)
 {
-    tbhost::guild_orders::FarmStoreNoteSearchFailed(botGuidLow, zoneId, dropOrSkin, zoneDwellSec,
-        arrivedInZone, travelStuck);
+    if (auto const key = SavedKey(guid))
+        tbhost::guild_orders::FarmStoreNoteSearchFailed(*key, zoneId, dropOrSkin, zoneDwellSec,
+            arrivedInZone, travelStuck);
 }
 
-void NoteSearchLanded(uint32_t botGuidLow)
+void NoteSearchLanded(uint64_t guid)
 {
-    tbhost::guild_orders::FarmStoreNoteSearchLanded(botGuidLow);
+    if (auto const key = SavedKey(guid))
+        tbhost::guild_orders::FarmStoreNoteSearchLanded(*key);
 }
 
-void NoteFarmZoneTargetFailed(uint32_t botGuidLow, uint32_t zoneId, uint32_t mapId, float x, float y, float z)
+void NoteFarmZoneTargetFailed(uint64_t guid, uint32_t zoneId, uint32_t mapId, float x, float y, float z)
 {
-    tbhost::guild_orders::FarmStoreNoteTargetFailed(botGuidLow, zoneId, mapId, x, y, z);
+    if (auto const key = SavedKey(guid))
+        tbhost::guild_orders::FarmStoreNoteTargetFailed(*key, zoneId, mapId, x, y, z);
 }
 
 std::vector<FarmZoneTargetFailure> FarmZoneFailures(uint32_t botGuidLow, uint32_t zoneId)
@@ -7344,9 +7349,10 @@ std::vector<FarmZoneTargetFailure> FarmZoneFailures(uint32_t botGuidLow, uint32_
     return tbhost::guild_orders::FarmStoreFailures(botGuidLow, zoneId);
 }
 
-void NoteDeath(uint32_t botGuidLow)
+void NoteDeath(uint64_t guid)
 {
-    tbhost::guild_orders::FarmStoreNoteDeath(botGuidLow);
+    if (auto const key = SavedKey(guid))
+        tbhost::guild_orders::FarmStoreNoteDeath(*key);
 }
 
 bool NoteFarmDeathZone(uint32_t botGuidLow, uint32_t itemId, uint32_t zoneId)
@@ -7480,6 +7486,10 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
         Player* bot = FindOnline(words.w[1]);
         if (!bot || !IsHostBot(bot))
             return Fail(handler, words, "guildorder", "no-bot", words.w[1]);
+        auto const botKey = SavedKey(bot->GetGUID().GetCounter());
+        auto const giverKey = sender ? SavedKey(sender->GetGUID().GetCounter()) : botKey;
+        if (!botKey || !giverKey)
+            return Fail(handler, words, "guildorder", "invalid", "Character number is too large to save an order.");
         uint64_t const guildId = tbhost::guild::GetGuildId(bot);
         if (!guildId)
             return Fail(handler, words, "guildorder", "not-in-guild", bot->GetName());
@@ -7553,9 +7563,9 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 
 
         GuildOrders::OrderRecord rec;
-        rec.botGuidLow = bot->GetGUID().GetCounter();
+        rec.botGuidLow = *botKey;
         rec.guildId = static_cast<uint32_t>(guildId);
-        rec.giverGuidLow = sender ? sender->GetGUID().GetCounter() : rec.botGuidLow;
+        rec.giverGuidLow = *giverKey;
         rec.rootGiverGuidLow = rec.giverGuidLow;
         rec.giverCanWithdrawGold = tbhost::guild_orders::GiverMayDrawGuildGold(rec.guildId, rec.giverGuidLow);
         rec.type = orderType;
@@ -7872,10 +7882,14 @@ bool HandleCraftOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
         if (!tbhost::prof::FindCraftRecipeForItem(bot, itemId))
             return Fail(handler, words, "craftorder", "no-recipe", words.w[2]);
 
+        auto const botKey = SavedKey(bot->GetGUID().GetCounter());
+        auto const giverKey = sender ? SavedKey(sender->GetGUID().GetCounter()) : botKey;
+        if (!botKey || !giverKey)
+            return Fail(handler, words, "craftorder", "invalid", "Character number is too large to save an order.");
         GuildOrders::OrderRecord rec;
-        rec.botGuidLow = bot->GetGUID().GetCounter();
+        rec.botGuidLow = *botKey;
         rec.guildId = 0; // personal craft order: deliver by mail to giverGuidLow
-        rec.giverGuidLow = sender ? sender->GetGUID().GetCounter() : rec.botGuidLow;
+        rec.giverGuidLow = *giverKey;
         rec.rootGiverGuidLow = rec.giverGuidLow;
         rec.type = GuildOrders::OrderType::Craft;
         rec.itemId = itemId;

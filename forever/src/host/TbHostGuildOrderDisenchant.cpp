@@ -18,6 +18,7 @@
 //
 // World thread, from BotMgr's per-bot pass beside TickBotOrder and
 // TickGuildMail. No database call here: the store API owns every query.
+#include "host/TbSavedCharKey.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbRunLent.h"
 #include "host/TbBackpackSlots.h"
@@ -60,6 +61,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace tbhost
 {
@@ -433,7 +436,10 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox);
 // failure sets the retry gate; a clean visit clears it.
 void ServeAtMailbox(Player* bot, BotState& st, ObjectGuid const& mailbox)
 {
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     bool progress = false;
 
     for (uint32_t mailed = 0; mailed < kMaxMailsPerVisit; ++mailed)
@@ -507,7 +513,10 @@ void ServeAtMailbox(Player* bot, BotState& st, ObjectGuid const& mailbox)
 // queue goes straight back to the member instead of sitting unshielded.
 void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
 {
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     if (!IsDisenchantStoreAvailable())
     {
         LogRefused(st, bot, "no-store");
@@ -681,7 +690,10 @@ void TickDisenchantService(Player* bot, uint32_t diffMs)
         return;
     if (!IsDisenchantStoreAvailable())
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     BotState& st = States()[botGuidLow];
     st.nowMs += diffMs;
     if (!bot->IsAlive())
@@ -793,12 +805,19 @@ bool HasActiveDisenchantErrand(Player* bot)
 {
     if (!bot)
         return false;
-    auto const found = States().find(bot->GetGUID().GetCounter());
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    auto const found = States().find(*key);
     return found != States().end() && (found->second.walking || found->second.castPending);
 }
 
-void DisenchantForgetBot(uint32_t botGuidLow)
+void DisenchantForgetBot(uint64_t guid)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return;
+    uint32_t const botGuidLow = *key;
     States().erase(botGuidLow);
 }
 

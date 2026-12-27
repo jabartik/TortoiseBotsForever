@@ -3,6 +3,7 @@
 // forever/tools/test_hire_tiers_pure.cpp. This file loads the sets, equips them, resolves the player's unlocks,
 // renders the contracts gossip page and counts boss kills. TortoiseBots reference: host/HireRecruiterScript.cpp
 // (contracts page), host/HireUnlockKillAdapter.cpp (kill credit), runtime/HireProvisionService.cpp (equip pass).
+#include "host/TbSavedCharKey.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbBackpackSlots.h"
 #include "host/hire/TbHireTiers.h"
@@ -134,6 +135,8 @@ bool KillTableReady()
 
 void LoadKills(uint32 guidLow)
 {
+    if (!guidLow)
+        return;
     std::set<uint32> kills;
     if (KillTableReady())
     {
@@ -150,6 +153,8 @@ void LoadKills(uint32 guidLow)
 
 void DropKills(uint32 guidLow)
 {
+    if (!guidLow)
+        return;
     std::lock_guard<std::mutex> lock(g_killMutex);
     g_kills.erase(guidLow);
 }
@@ -157,6 +162,8 @@ void DropKills(uint32 guidLow)
 // Records the encounter once per character, ever; false when it was already there.
 bool AddKill(uint32 guidLow, uint32 encounter)
 {
+    if (!guidLow)
+        return false;
     {
         std::lock_guard<std::mutex> lock(g_killMutex);
         if (!g_kills[guidLow].insert(encounter).second)
@@ -169,15 +176,10 @@ bool AddKill(uint32 guidLow, uint32 encounter)
     return true;
 }
 
-void DeleteKills(uint32 guidLow)
-{
-    DropKills(guidLow);
-    if (KillTableReady())
-        TbCharStore::Execute("DELETE FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
-}
-
 std::vector<uint32> RecordedKills(uint32 guidLow)
 {
+    if (!guidLow)
+        return {};
     std::vector<uint32> out;
     std::lock_guard<std::mutex> lock(g_killMutex);
     auto const it = g_kills.find(guidLow);
@@ -190,7 +192,7 @@ std::vector<uint32> RecordedKills(uint32 guidLow)
 
 uint32 GuidLow(Player* player)
 {
-    return uint32(player->GetGUID().GetCounter());
+    return charrows::SavedKey(player->GetGUID().GetCounter()).value_or(0);
 }
 
 // The quest-log value of one counter: the objective whose credit entry matches, read through the quest slot.
@@ -402,7 +404,9 @@ public:
                 if (!member || !member->IsInWorld())
                     continue;
                 CreditCandidate candidate;
-                candidate.guidLow = uint32(slot.guid.GetCounter());
+                candidate.guidLow = charrows::SavedKey(slot.guid.GetCounter()).value_or(0);
+                if (!candidate.guidLow)
+                    continue;
                 candidate.isBot = BotMgr::Instance().IsBot(slot.guid);
                 candidate.inRewardDistance = member->IsAtGroupRewardDistance(killed);
                 roster.push_back(candidate);
@@ -454,7 +458,7 @@ public:
     {
         if (!guid || !guid.IsPlayer())
             return;
-        DeleteKills(uint32(guid.GetCounter()));
+        DropKills(charrows::SavedKey(guid.GetCounter()).value_or(0));
     }
 };
 

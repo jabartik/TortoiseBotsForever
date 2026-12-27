@@ -16,7 +16,7 @@ namespace tbhost
 namespace guild_orders
 {
 
-bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
+bool ReassignOrder(uint64_t fromGuid, uint64_t toGuid,
     std::string& outCode, std::string& outDetail);
 
 } // namespace guild_orders

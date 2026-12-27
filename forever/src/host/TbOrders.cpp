@@ -5,6 +5,7 @@
 // (TbEngineBrain.cpp) calls right before the bot's UpdateAI: the legacy ACTION is called by its key through
 // PlayerbotAI::DoSpecificAction (PlayerbotAI.h:466), never PlayerbotAI::HandleCommand (spec D1). Both the command and the tick run on the
 // world thread (TbH3.h), so the queue is plain data. The outcome of an order is kept per bot and shown by `.tb state` (ord=<seq>:<result>).
+#include "host/TbSavedCharKey.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
 #include "host/player/TbPlayerGmContext.h"
@@ -4013,7 +4014,10 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
             autogear::RefitRecordedGearMode(bot);
     }
     else if (hostBot && (specChanged || eff.roleSet))
-        ai::slice::aistore::InvalidateStrategySnapshots(guid.GetCounter());
+    {
+        if (auto const key = charrows::SavedKey(guid.GetCounter()))
+            ai::slice::aistore::InvalidateStrategySnapshots(*key);
+    }
 
     // #927: a spec word re-spends the talents into its tree, after the forced tab above is saved (a spec change, or points
     // spent outside the word's tree). A bare role (specTab -1) never respecs here.

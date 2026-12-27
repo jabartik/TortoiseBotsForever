@@ -90,7 +90,7 @@ bool UpdateGearAction::Execute(Event& /*event*/)
         spec = 3;
 
     uint8 const avgPhase = GetMasterAverageProgressionLevel();
-    uint32 const cap = TortoiseBots::BotGearService::Instance().PinnedCap(uint32(bot->GetGUID().GetCounter()));
+    uint32 const cap = TortoiseBots::BotGearService::Instance().PinnedCap(bot->GetGUID().GetCounter());
     uint32 changed = 0;
     for (uint8 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
     {

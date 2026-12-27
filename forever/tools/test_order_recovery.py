@@ -82,6 +82,7 @@ REBUILD = r'''
 #include <utility>
 #include "runtime/policy/OrderGuardPolicy.h"
 #include "forever/src/slice/SliceDbStorePure.h"
+#include "forever/tools/saved_char_key_fake.h"
 enum class BotState : uint8 { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT, BOT_STATE_DEAD, BOT_STATE_REACTION, BOT_STATE_ALL };
 struct Engine
 {
@@ -95,9 +96,9 @@ struct Engine
 };
 struct ObjectGuid
 {
-    unsigned id = 5;
+    std::uint64_t id = 5;
     static ObjectGuid const Empty;
-    unsigned GetCounter() const { return id; }
+    std::uint64_t GetCounter() const { return id; }
     bool operator!=(ObjectGuid other) const { return id != other.id; }
 };
 ObjectGuid const ObjectGuid::Empty{0};
@@ -106,8 +107,9 @@ struct Player
 {
     std::string name = "Bot";
     Group* group = nullptr;
+    ObjectGuid guid;
     std::string const& GetName() const { return name; }
-    ObjectGuid GetGUID() const { return ObjectGuid(); }
+    ObjectGuid GetGUID() const { return guid; }
     Group* GetGroup() const { return group; }
     int GetClass() const { return 8; }
     bool InBattleground() const { return false; }
@@ -466,7 +468,7 @@ struct Session
 struct Brain
 {
     ObjectGuid guid;
-    uint32 guidLow = guid.GetCounter();
+    uint32 guidLow = static_cast<uint32>(guid.GetCounter());
     Player* bot;
     PlayerbotAI* ai;
     Session* session = nullptr;
@@ -482,7 +484,7 @@ namespace ai::botdiag { struct BotActionLog { static void Close(uint32) {} }; }
 STORE_LOGOUT = r'''
 static Brain* Start(Player& bot, bool playerRelated)
 {
-    auto* brain = new Brain{ {}, bot.GetGUID().GetCounter(), &bot, new PlayerbotAI };
+    auto* brain = new Brain{ bot.GetGUID(), static_cast<uint32>(bot.GetGUID().GetCounter()), &bot, new PlayerbotAI };
     brain->ai->bot = &bot;
     brain->ai->playerRelated = playerRelated;
     brain->ai->ResetStrategies(true);
@@ -613,6 +615,15 @@ int main()
     assert(save.Execute(explicitSave));
     assert(writes.size() == 1 && writes.back().front().find("DELETE FROM") == 0);
     assert(saved("co", "+aoe,+default,+tank"));
+
+    int const previousReads = reads;
+    bot.guid.id += 1ull << 32;
+    sPlayerbotDbStore.Load(brain->ai);
+    sPlayerbotDbStore.Save(brain->ai);
+    sPlayerbotDbStore.SaveExplicit(brain->ai);
+    assert(!save.Execute(explicitSave));
+    assert(reads == previousReads && writes.size() == 1);
+    bot.guid.id -= 1ull << 32;
 
     brain->ai->context.GetUntypedValue("manual saved string::choice")->text = "later";
     Dispose(brain);

@@ -60,6 +60,7 @@ private:
 };
 
 using QueryResult = std::shared_ptr<ResultSet>;
+struct QueryCallback {};
 
 class FakeTransaction
 {
@@ -152,6 +153,7 @@ public:
     }
 
     void Execute(char const* text) { DirectExecute(text); }
+    QueryCallback AsyncQuery(char const*) { return {}; }
 
     void DirectExecute(char const* text)
     {

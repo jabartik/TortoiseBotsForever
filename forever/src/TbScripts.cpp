@@ -361,9 +361,10 @@ public:
     void OnConfigLoad(bool reload) override
     {
         tbhost::livekeys::LoadConfig();           // the settings asked for while the server runs, before every other load
-        // Once, before the world opens or any character is made: rows of characters that no longer exist go before
-        // the guild order stores load.
-        if (!reload)
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        bool const retrySweep = reload && charrows::SweepPending();
+#endif
+        if (!reload || charrows::SweepPending())
             charrows::SweepGone();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::ModuleLog::Instance().ApplyConfig();
@@ -440,6 +441,10 @@ public:
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
         tbhost::livekeys::LogMissing();            // one line for every setting the conf lacks: the reads themselves are quiet
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (retrySweep && !charrows::SweepPending() && BotMgr::Instance().Enabled())
+            LoadGuildRanks();
+#endif
     }
 
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and
@@ -996,43 +1001,10 @@ public:
     }
 #endif
 
-    // A player's new character has a number that may have been used before. The module's own creations (a bot session) clear
-    // theirs in the creation's transaction, and may have written fresh rows by the time this runs.
-    void OnCreate(Player* player) override
-    {
-        if (player && player->GetSession() && !player->GetSession()->IsBot())
-        {
-            auto const guid = player->GetGUID().GetCounter();
-            std::vector<std::string> statements;
-            if (!charrows::Statements(guid, statements, charrows::Change::Created) || !charrows::AuditCreation(guid))
-            {
-                TC_LOG_WARN("tortoisebots", "Module rows for new character {} could not be read for cleanup", guid);
-                return;
-            }
-            charrows::Delete(guid, statements);
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            if (guid <= std::numeric_limits<uint32_t>::max())
-            {
-                if (!charrows::CreatedGuildRowsCleared(guid))
-                {
-                    TC_LOG_WARN("tortoisebots", "Guild row cleanup for new character {} could not be confirmed", guid);
-                    return;
-                }
-                tbhost::guild_orders::ForgetCreatedCharacterRelists(static_cast<uint32_t>(guid));
-                tbhost::guild_orders::ForgetCreatedCharacterDisenchant(static_cast<uint32_t>(guid));
-            }
-#endif
-        }
-    }
-
-    // With CharDelete.Method = 1 the character can be restored and keeps its saved rows.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
-        if (guid.IsEmpty() || !guid.IsPlayer())
-            return;
-        TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
-        if (sWorld->getIntConfig(CONFIG_CHARDELETE_METHOD) == CHAR_DELETE_REMOVE)
-            TortoiseBots::charrows::Purge(guid.GetCounter());
+        if (guid.IsPlayer())
+            TortoiseBots::gear::ForgetGearMode(guid.GetCounter());
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
@@ -1142,6 +1114,8 @@ public:
         if (BotMgr::Instance().IsBot(player->GetGUID()))
         {
             TC_LOG_INFO("tortoisebots", "bot {} entered the world on map {}", player->GetName(), player->GetMapId());
+            if (BotMgr::Instance().IsOwnedBot(player->GetGUID()))
+                TortoiseBots::gear::LoadGearMode(player->GetGUID().GetCounter());
             TortoiseBots::arena::OnBotLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             // Every flight path its team can use, learned once at login: the travel layer checks the taxi
