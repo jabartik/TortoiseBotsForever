@@ -33,6 +33,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <utility>
 
 namespace tbhost
 {
@@ -691,7 +692,7 @@ std::unordered_map<uint32_t, std::unordered_set<ObjectGuid>>& PendingJoinRanks()
 bool ApplyJoinedBotRank(Guild& guild, ObjectGuid const& guid)
 {
     uint32_t const guildId = static_cast<uint32_t>(guild.GetId());
-    if (!guild.GetMember(guid) || !IsOrderBot(guid.GetCounter()))
+    if (!std::as_const(guild).GetMember(guid) || !IsOrderBot(guid.GetCounter()))
         return true;
     if (!BankAccessReadDue(guildId))
         return false;
