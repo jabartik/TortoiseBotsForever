@@ -5399,7 +5399,7 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle, boo
         }
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
-    if (auto const result = MeshHoleUnitWalk(target, distance, MeshHoleSpellRange()))
+    if (auto const result = MeshHoleUnitWalk(target, distance, std::max(distance, MeshHoleSpellRange())))
         return *result;
     if (behind)
     {
@@ -7371,7 +7371,7 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
             WorldPosition const& end = path.back();
             if (CloudWalkVerdict(clouds, end.getX(), end.getY(), end.getZ(), chased) != CloudWalk::Allow)
                 return false;
-            if (auto const result = MeshHoleUnitWalk(chased, distance, MeshHoleSpellRange()))
+            if (auto const result = MeshHoleUnitWalk(chased, distance, std::max(distance, MeshHoleSpellRange())))
                 return *result;
             float distance = botPosition.GetPathLength(path);
             mm.Clear();

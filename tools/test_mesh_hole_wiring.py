@@ -147,7 +147,7 @@ class MeshHoleWiringTest(unittest.TestCase):
         for signature, target in (("bool MovementAction::GuardedChase(", "target"),
                                   ("bool MovementAction::ChaseNearTarget(", "chased")):
             with self.subTest(signature=signature):
-                self.assertIn(f"MeshHoleUnitWalk({target}, distance, MeshHoleSpellRange())", body(MOVEMENT, signature))
+                self.assertIn(f"MeshHoleUnitWalk({target}, distance, std::max(distance, MeshHoleSpellRange()))", body(MOVEMENT, signature))
         unit = body(MOVEMENT, "std::optional<bool> MovementAction::MeshHoleUnitWalk(")
         self.assertRegex(unit, r"PrepareMeshHoleWalk\([\s\S]*?stopDistance, spellRange, pull \?")
         prepare = body(MOVEMENT, PREPARE)
