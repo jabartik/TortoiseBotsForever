@@ -1516,7 +1516,6 @@ public:
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
     ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
-    bool CatchUpAt(float x, float y, float z);
 private:
     std::vector<FollowTrailPoint> leadTrail;
     std::vector<FollowTrailPoint> ownTrail;

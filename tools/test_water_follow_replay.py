@@ -33,12 +33,12 @@ struct TerrainInfo
 struct Map
 {
     TerrainInfo terrain;
-    bool clear = true;
+    bool clear = true, dungeon = true;
     bool unevenBottom = false;
     int id = 1;
     std::function<bool(float, float, float, float)> sight;
     mutable std::pair<float, float> staticSight, phasedSight;
-    bool IsDungeon() const { return true; }
+    bool IsDungeon() const { return dungeon; }
     TerrainInfo const* GetTerrain() const { return &terrain; }
     bool ClearsBottom(float startZ, float endZ) const
     {
@@ -51,7 +51,7 @@ struct Map
         return clear && ClearsBottom(startZ, endZ) && (!sight || sight(x1, y1, x2, y2));
     }
 };
-struct Spline { uint32 GetId() const { return 0; } };
+struct Spline { uint32 id = 0; uint32 GetId() const { return id; } };
 struct Motion { int GetCurrentMovementGeneratorType() const { return FOLLOW_MOTION_TYPE; } };
 struct Unit
 {
@@ -69,6 +69,7 @@ struct Unit
     int GetMapId() const { return map->id; }
     bool IsAlive() const { return true; }
     bool IsInCombat() const { return fighting; }
+    bool IsSitState() const { return false; }
     bool IsBeingTeleported() const { return false; }
     bool GetTransport() const { return false; }
     bool IsInFlight() const { return false; }
@@ -82,11 +83,6 @@ struct Unit
     Unit* GetVictim() const { return nullptr; }
 };
 using Player = Unit;
-namespace TortoiseBots::run
-{
-    ai::OwnerRunRole role = ai::OwnerRunRole::None;
-    ai::OwnerRunRole RunRoleOf(Player*) { return role; }
-}
 struct WorldPosition
 {
     int mapId = -1;
@@ -134,15 +130,23 @@ struct PlayerbotAI
     bool breathHold = false;
     bool stay = false;
     PlayerSwimTrail swimTrail;
-    std::optional<FollowTrailPoint> rescue;
+    bool botLed = false;
     bool IsSafe(Unit* unit) const { return unit != nullptr; }
     bool IsStateActive(BotState) const { return combat; }
     BotState GetState() const { return BotState::BOT_STATE_COMBAT; }
     bool HasStrategy(char const*, BotState) const { return stay; }
     bool CanMove() const { return true; }
     float GetRange(char const*) const { return 3.0f; }
-    PlayerSwimTrail* GetPlayerSwimTrail(Unit* unit) { return unit == target ? &swimTrail : nullptr; }
-    bool CatchUpAt(float x, float y, float z) { rescue = FollowTrailPoint{x, y, z}; return true; }
+    PlayerSwimTrail* GetPlayerSwimTrail(Unit* unit)
+    {
+        return unit && unit == target && unit->map->IsDungeon() && !botLed ? &swimTrail : nullptr;
+    }
+    Player* PartyRaiseCompanyHealer() { return nullptr; }
+    bool PartyReturnHoldsMovement(bool) const { return false; }
+    uint32 GetAIInternalUpdateDelay() const { return 100; }
+    void StopPartyRaiseMove() {}
+    bool IsFollowDrinkHold() const { return false; }
+    bool HasSeatedMeal(bool) const { return false; }
     void StopMoving() {}
     void TellDebug(Unit*, char const*, char const*) {}
     template<class T> T value()
@@ -160,6 +164,7 @@ namespace ai
 {
     bool ExitLatchBlocks(PlayerbotAI*, Unit*) { return false; }
     bool FollowShutDoorRoundHasPriority(PlayerbotAI*, Unit*) { return false; }
+    bool StandLeashHoldsMember(PlayerbotAI*, Unit*) { return false; }
     bool FormationWalkRefused(PlayerbotAI*, Unit*, float, float, float) { return false; }
     bool PlayerDungeonHasShutDoor(PlayerbotAI*, Unit*) { return false; }
     void NoteFollowPlace(Unit*, Unit*, float, float, float, char const*) {}
@@ -176,12 +181,15 @@ namespace ai
 }
 struct WorldTimer { static inline uint32 now = 0; static uint32 getMSTime() { return now; } };
 struct ServerFacade { bool IsFriendlyTo(Unit*, Unit*) const { return true; } } sServerFacade;
-using int32 = std::int32_t;
 struct Config { float reactDistance = 150.0f, targetPosRecalcDistance = 0.1f; uint32 reactDelay = 100; }
     sPlayerbotAIConfig;
 
-bool InWaterForApproach(Unit* unit) { return unit->wet; }
-bool InSwimmableWater(Unit* unit) { return unit->wet && !unit->wading; }
+bool InWaterForApproach(Unit* unit) { return unit->wet && unit->z <= -50.0f; }
+bool InSwimmableWater(Unit* unit, bool allowAboveSurface = false)
+{
+    return unit->wet && !unit->wading && unit->z <= (allowAboveSurface ? -49.0f : -50.0f);
+}
+std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI*, Unit*, Unit*) { return {}; }
 bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard)
 {
     level = unit->wading ? unit->z + 0.2f : -50.0f;
@@ -190,9 +198,10 @@ bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard)
     return unit->wet;
 }
 bool SurfacingForBreath(PlayerbotAI* brain) { return brain->breathHold; }
-bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float, bool = true, bool = false)
+bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float,
+    bool allowAboveSurface = true, bool = false)
 {
-    return z >= terrain->Floor(x, y) && z <= -50.0f;
+    return z >= terrain->Floor(x, y) && z <= (allowAboveSurface ? -49.0f : -50.0f);
 }
 bool MapLineOfSight(Map const* map, float, float, float startZ, float, float, float endZ)
 {
@@ -215,7 +224,7 @@ struct MovementAction
     WorldPosition swimEnd, walkEnd;
     unsigned walks = 0;
     bool WaterMovementLive(Unit*, bool = false) { return firstSwimMs.has_value(); }
-    bool WaterMovementResult(bool moved, uint32, Unit*) { return moved; }
+    bool WaterMovementResult(bool moved, uint32, Unit*, bool = false) { return moved; }
     void SetDuration(uint32) {}
     bool MoveTo2(WorldPosition const& end, bool, bool, bool, bool, void*, char const*,
         std::vector<WorldPosition> const*, bool, bool, Unit*, bool = false, bool swim = false)
@@ -224,6 +233,7 @@ struct MovementAction
         {
             assert(!firstSwimMs);
             firstSwimMs = WorldTimer::now;
+            ++bot->spline.id;
             swimEnd = end;
             return true;
         }
@@ -249,8 +259,9 @@ struct FollowAction : MovementAction
     using MovementAction::MovementAction;
     DungeonFollowStallWatch followStallWatch;
     bool holdGateOpen = false;
-    unsigned steps = 0;
-    bool ObserveDungeonFollowStall(Unit*) { return true; }
+    unsigned steps = 0, rescueCalls = 0, followCalls = 0;
+    bool observeStall = true, usualMoved = false;
+    bool ObserveDungeonFollowStall(Unit*) { ++rescueCalls; return observeStall; }
     bool StepUpToLeaderInDungeon(Unit*, bool& moved)
     {
         ++steps;
@@ -259,7 +270,17 @@ struct FollowAction : MovementAction
     bool StepDownOffLedge(Unit*) { return false; }
     Unit* GetMaster() { return leader; }
     bool RescueStalledDungeonFollow(Unit*, bool&);
-    std::optional<bool> FollowPlayerSwim(Unit*);
+    bool FollowPlayerSwim(Unit*, PlayerSwimTrail&, bool);
+    bool WalkPartyRaiseLeg(std::vector<WorldPosition> const&) { return false; }
+    bool Execute(Event&);
+    bool ExecuteFollow(Unit* target)
+    {
+        bool moved = false;
+        if (RescueStalledDungeonFollow(target, moved))
+            return moved;
+        ++followCalls;
+        return usualMoved;
+    }
 };
 """
 
@@ -348,68 +369,94 @@ int main()
     brain.swimTrail.Record({-430.5f, 288.0f, -62.0f});
     brain.swimTrail.Record({-415.0f, 315.0f, -68.0f});
     brain.swimTrail.Record({swimmer.x, swimmer.y, swimmer.z});
-    map.unevenBottom = true;
-    map.sight = [](float, float y1, float, float y2) { return y2 <= 272.27f || y1 <= 261.0f; };
     FollowAction strandedFollow(&brain, &stranded, &swimmer);
+    strandedFollow.observeStall = false;
+    brain.botLed = true;
+    WorldTimer::now = 10;
+    assert(!strandedFollow.Execute(event) && !brain.swimTrail.failedSince);
+    brain.botLed = false;
+    map.dungeon = false;
+    assert(!strandedFollow.Execute(event) && !brain.swimTrail.failedSince);
+    map.dungeon = true;
+    brain.stay = true;
+    assert(!strandedFollow.Execute(event) && !brain.swimTrail.failedSince);
+    brain.stay = false;
+    swimmer.fighting = true;
+    assert(!strandedFollow.Execute(event) && !brain.swimTrail.failedSince);
+    swimmer.fighting = false;
+    stranded.wet = false;
+    assert(!strandedFollow.Execute(event) && !brain.swimTrail.failedSince);
+    stranded.wet = true;
+
+    map.sight = [](float, float, float, float y2) { return y2 <= 272.27f; };
     WorldTimer::now = 100;
-    TortoiseBots::run::role = ai::OwnerRunRole::BotLed;
-    assert(!strandedFollow.FollowPlayerSwim(&swimmer).has_value());
-    TortoiseBots::run::role = ai::OwnerRunRole::PlayerLedMember;
-    assert(strandedFollow.FollowPlayerSwim(&swimmer) == true);
+    assert(!strandedFollow.Execute(event));
+    strandedFollow.usualMoved = true;
+    WorldTimer::now = 200;
+    assert(strandedFollow.Execute(event) && !brain.swimTrail.failedSince);
+    strandedFollow.usualMoved = false;
+    WorldTimer::now = 300;
+    assert(!strandedFollow.Execute(event));
+    WorldTimer::now = 5299;
+    assert(!strandedFollow.Execute(event) && !strandedFollow.firstSwimMs);
+    WorldTimer::now = 5300;
+    assert(strandedFollow.Execute(event));
     assert(strandedFollow.swimEnd.distance(WorldPosition(48, -446.0f, 261.0f, -56.0f)) == 0.0f);
-    assert(strandedFollow.walks == 0 && !brain.rescue);
     assert(map.phasedSight == std::make_pair(stranded.z + 2.0f, -56.0f + 2.0f));
 
-    map.unevenBottom = false;
     strandedFollow.firstSwimMs.reset();
-    stranded.x = -446.0f;
-    stranded.y = 261.0f;
-    stranded.z = -56.0f;
-    map.sight = [](float, float, float, float y2) { return y2 <= 315.0f; };
-    WorldTimer::now = 1000;
-    assert(strandedFollow.FollowPlayerSwim(&swimmer) == true);
+    map.unevenBottom = true;
+    unsigned const oldRescues = strandedFollow.rescueCalls, oldFollows = strandedFollow.followCalls;
+    WorldTimer::now = 20300;
+    assert(!strandedFollow.Execute(event) && !strandedFollow.firstSwimMs);
+    assert(strandedFollow.rescueCalls == oldRescues + 1 && strandedFollow.followCalls == oldFollows + 1);
+
+    map.unevenBottom = false;
+    map.sight = [](float, float, float, float y2) { return y2 >= 280.0f && y2 <= 315.0f; };
+    stranded.z = -49.0f;
+    brain.breathHold = true;
+    WorldTimer::now = 20400;
+    assert(!strandedFollow.Execute(event) && !strandedFollow.firstSwimMs);
+    brain.breathHold = false;
+    WorldTimer::now = 20500;
+    assert(strandedFollow.Execute(event));
     assert(strandedFollow.swimEnd.distance(WorldPosition(48, -430.5f, 288.0f, -62.0f)) == 0.0f);
 
     strandedFollow.firstSwimMs.reset();
     stranded.x = -430.5f;
     stranded.y = 288.0f;
     stranded.z = -62.0f;
-    WorldTimer::now = 1500;
-    assert(strandedFollow.FollowPlayerSwim(&swimmer) == true);
-    assert(strandedFollow.swimEnd.distance(WorldPosition(48, -415.0f, 315.0f, -68.0f)) == 0.0f);
-
-    stranded.x = -452.0f;
-    stranded.y = 272.27f;
-    stranded.z = -54.21f;
-    brain.swimTrail.ResetProgress();
-    FollowAction strandedRescue(&brain, &stranded, &swimmer);
-    map.clear = false;
-    WorldTimer::now = 2000;
-    assert(strandedRescue.FollowPlayerSwim(&swimmer) == false);
-    WorldTimer::now = 21999;
-    assert(strandedRescue.FollowPlayerSwim(&swimmer) == false && !brain.rescue);
-    WorldTimer::now = 22000;
-    assert(strandedRescue.FollowPlayerSwim(&swimmer) == true);
-    assert(brain.rescue && brain.rescue->x == swimmer.x && brain.rescue->y == swimmer.y &&
-        brain.rescue->z == swimmer.z);
+    map.sight = {};
+    swimmer.x = -330.5f;
+    swimmer.y = 288.0f;
+    swimmer.z = -62.0f;
+    WorldTimer::now = 20600;
+    assert(strandedFollow.Execute(event));
+    assert(strandedFollow.swimEnd.distance(WorldPosition(&stranded)) == 80.0f);
 }
 """
 
 
 class WaterFollowReplay(unittest.TestCase):
     def test_player_swim_fallback_is_on_the_follow_path(self):
-        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
-        self.assertIn("FollowPlayerSwim(followTarget)", follow)
-        self.assertLess(follow.index("FollowPlayerSwim(followTarget)"), follow.index("RescueStalledDungeonFollow"))
-        swim = body(FOLLOW, "std::optional<bool> FollowAction::FollowPlayerSwim(")
+        execute = body(FOLLOW, "bool FollowAction::Execute(")
+        self.assertLess(execute.index("ExecuteFollow(followTarget)"), execute.index("FollowPlayerSwim("))
+        usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        for move in ("RescueStalledDungeonFollow(", "Follow(followTarget", "SettleSwimZ("):
+            self.assertIn(move, usual)
+        self.assertNotIn("FollowPlayerSwim(", usual)
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertIn("TrySwimLeg", swim)
-        self.assertIn("CatchUpAt", swim)
+        self.assertNotIn("CatchUpAt", swim)
         self.assertNotIn("CanFreeMove", swim)
+        self.assertNotIn("getPathStepFrom", swim)
         brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
         self.assertIn("UpdatePlayerSwimTrail();", body(brain, "void PlayerbotAI::UpdateAI("))
         sample = body(brain, "void PlayerbotAI::UpdatePlayerSwimTrail(")
         self.assertIn("leader->IsBeingTeleported()", sample)
         self.assertIn("!ai::InSwimmableWater(leader)", sample)
+        self.assertIn("!map->IsDungeon() || map->IsRaid()", sample)
+        self.assertIn("!ai::InSwimmableWater(bot, true)", sample)
 
     def test_combat_window_and_rescue_fallbacks(self):
         header = (ACTIONS / "MovementActions.h").read_text()
@@ -425,7 +472,8 @@ class WaterFollowReplay(unittest.TestCase):
             (MOVE, "bool MovementAction::SwimLegClear("),
             (FOLLOW, "bool ReachLeaderFightAction::Execute("),
             (FOLLOW, "bool FollowAction::RescueStalledDungeonFollow("),
-            (FOLLOW, "std::optional<bool> FollowAction::FollowPlayerSwim("),
+            (FOLLOW, "bool FollowAction::Execute(Event&"),
+            (FOLLOW, "bool FollowAction::FollowPlayerSwim("),
         ):
             definition = source[source.index(signature):]
             implementation = body(definition, signature)

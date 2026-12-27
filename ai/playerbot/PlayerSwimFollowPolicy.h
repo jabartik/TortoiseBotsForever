@@ -11,14 +11,7 @@ namespace ai
 {
     constexpr float kPlayerSwimSampleYd = 5.0f;
     constexpr std::size_t kPlayerSwimPoints = 40;
-    constexpr std::uint32_t kPlayerSwimRescueMs = 20000;
-
-    enum class PlayerSwimMove { Usual, Direct, Trail, Wait, Rescue };
-
-    inline bool PlayerSwimAllowed(bool wet, bool combat, bool stay, bool botLed)
-    {
-        return wet && !combat && !stay && !botLed;
-    }
+    constexpr std::uint32_t kPlayerSwimFailureMs = 5000;
 
     inline float SwimTrailDistanceSq(FollowTrailPoint const& a, FollowTrailPoint const& b)
     {
@@ -30,10 +23,8 @@ namespace ai
     {
         std::array<FollowTrailPoint, kPlayerSwimPoints> points;
         std::size_t end = 0;
-        std::optional<std::size_t> next;
-        std::optional<std::uint32_t> blockedSince;
-        std::optional<std::uint32_t> retryAt;
-        bool sharedWater = false;
+        std::optional<std::uint32_t> failedSince;
+        std::optional<std::uint32_t> swimSpline;
 
         std::size_t Begin() const { return end - std::min(end, points.size()); }
         FollowTrailPoint const& At(std::size_t index) const { return points[index % points.size()]; }
@@ -41,15 +32,20 @@ namespace ai
 
         void ResetProgress()
         {
-            next.reset();
-            blockedSince.reset();
-            retryAt.reset();
+            failedSince.reset();
+            swimSpline.reset();
+        }
+
+        bool FailureReady(std::uint32_t now)
+        {
+            if (!failedSince)
+                failedSince = now;
+            return now - *failedSince >= kPlayerSwimFailureMs;
         }
 
         void Clear()
         {
             end = 0;
-            sharedWater = false;
             ResetProgress();
         }
 
@@ -67,62 +63,27 @@ namespace ai
         }
 
         template<class ClearLine>
-        FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine)
+        FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine) const
         {
-            if (!next || *next < Begin())
+            float const arrivalSq = arrival * arrival;
+            auto const begin = Begin();
+            std::array<std::pair<float, std::size_t>, kPlayerSwimPoints> candidates;
+            auto last = candidates.begin();
+            for (std::size_t i = end; i > begin; --i)
             {
-                next.reset();
-                std::array<std::pair<float, std::size_t>, kPlayerSwimPoints> candidates;
-                auto last = candidates.begin();
-                for (std::size_t i = Begin(); i < end; ++i)
-                    *last++ = {SwimTrailDistanceSq(bot, At(i)), i};
-                std::sort(candidates.begin(), last, [](auto const& a, auto const& b) {
-                    return a.first == b.first ? a.second > b.second : a.first < b.first;
-                });
-                for (auto candidate = candidates.begin(); candidate != last; ++candidate)
-                {
-                    if (clearLine(At(candidate->second)))
-                    {
-                        next = candidate->second;
-                        break;
-                    }
-                }
+                float const distanceSq = SwimTrailDistanceSq(bot, At(i - 1));
+                // Points before one we have reached would send the swimmer back along the trail.
+                if (distanceSq <= arrivalSq)
+                    break;
+                *last++ = {distanceSq, i - 1};
             }
-            if (!next)
-                return nullptr;
-            while (*next < end && clearLine(At(*next)))
-            {
-                if (SwimTrailDistanceSq(bot, At(*next)) > arrival * arrival)
-                    return &At(*next);
-                ++*next;
-            }
+            std::sort(candidates.begin(), last, [](auto const& a, auto const& b) {
+                return a.first == b.first ? a.second > b.second : a.first < b.first;
+            });
+            for (auto it = candidates.begin(); it != last; ++it)
+                if (clearLine(At(it->second)))
+                    return &At(it->second);
             return nullptr;
-        }
-
-        template<class TryDirect, class TryTrail>
-        PlayerSwimMove Choose(bool wet, bool combat, bool stay, bool botLed, bool noPath, bool canRescue,
-            std::uint32_t now, TryDirect tryDirect, TryTrail tryTrail)
-        {
-            if (!PlayerSwimAllowed(wet, combat, stay, botLed) || !noPath)
-            {
-                ResetProgress();
-                return PlayerSwimMove::Usual;
-            }
-            if (tryDirect())
-            {
-                ResetProgress();
-                return PlayerSwimMove::Direct;
-            }
-            if (tryTrail())
-            {
-                blockedSince.reset();
-                return PlayerSwimMove::Trail;
-            }
-            if (!blockedSince)
-                blockedSince = now;
-            if (canRescue && now - *blockedSince >= kPlayerSwimRescueMs)
-                return PlayerSwimMove::Rescue;
-            return PlayerSwimMove::Wait;
         }
     };
 }

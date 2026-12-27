@@ -4862,14 +4862,14 @@ bool ai::InWaterForApproach(Unit* unit)
         unit->GetPositionZ(), unit->GetCollisionHeight());
 }
 
-bool ai::InSwimmableWater(Unit* unit)
+bool ai::InSwimmableWater(Unit* unit, bool allowAboveSurface)
 {
-    if (!InWaterForApproach(unit))
+    if (!unit || !unit->IsInWorld() || unit->GetTransport() || unit->IsFlying() || unit->IsInFlight())
         return false;
     Map const* const map = unit->FindMap();
     TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
     return terrain && SwimApproachWaterAt(terrain, unit->GetPositionX(), unit->GetPositionY(),
-        unit->GetPositionZ(), unit->GetCollisionHeight(), false, true);
+        unit->GetPositionZ(), unit->GetCollisionHeight(), allowAboveSurface, true);
 }
 
 bool MovementAction::WaterMovementLive(Unit* target, bool following)
@@ -4961,13 +4961,15 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
         return false;
 
     float const bodyHeight = bot->GetCollisionHeight();
-    float const sightHeight = playerSwim ? bodyHeight : 0.5f;
-    float const startSightZ = start.getZ() + sightHeight;
-    float const endSightZ = end.getZ() + sightHeight;
-    if (lengthSq > 0.0f &&
-        (!MapLineOfSight(map, start.getX(), start.getY(), startSightZ, end.getX(), end.getY(), endSightZ) ||
-            !map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, startSightZ, end.x, end.y, endSightZ,
-                LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing)))
+    auto const sees = [&](float height)
+    {
+        float const startSightZ = start.getZ() + height;
+        float const endSightZ = end.getZ() + height;
+        return MapLineOfSight(map, start.getX(), start.getY(), startSightZ, end.getX(), end.getY(), endSightZ) &&
+            map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, startSightZ, end.x, end.y, endSightZ,
+                LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    if (lengthSq > 0.0f && (!sees(0.5f) || (playerSwim && !sees(bodyHeight))))
         return false;
     auto const liquidAt = [&](float x, float y, float z, uint32, uint32& flags)
     {
@@ -4982,7 +4984,7 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
 std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface,
     bool playerSwim)
 {
-    if (!InWaterForApproach(bot))
+    if (!(playerSwim ? InSwimmableWater(bot, allowAboveSurface) : InWaterForApproach(bot)))
         return std::nullopt;
     if (SurfacingForBreath(ai) || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot))
         return false;

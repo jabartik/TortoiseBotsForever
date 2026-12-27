@@ -106,9 +106,8 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertTrue(free)
         for name in sorted(stubbed | free):
             self.assertNotRegex(step, r"(?<![\w])" + re.escape(name) + r"\(", name + " is a slice stand-in")
-        self.assertIn("CatchUpAt(x, y, z)", step)
-        catch_up = body(PLAYERBOT_AI, "bool PlayerbotAI::CatchUpAt(")
-        self.assertIn("TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET", catch_up)
+        self.assertIn("bot->TeleportTo(bot->GetMapId(), x, y, z", step)
+        self.assertIn("TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET", step)
         # the catch-up waits for the movement permission (a run's revive hold, a root, a stun) and the walk for the pack hold
         self.assertIn("CanMove();", step)
         # the catch-up keeps to the hold-before-packs follow like the walk, and the probe has a reason

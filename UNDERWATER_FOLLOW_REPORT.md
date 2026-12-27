@@ -1,60 +1,60 @@
 # Underwater follow report
 
-## A. Why the bot stayed at the ledge
+## Why the bot stayed at the ledge
 
-The supplied Blackfathom Deeps trace places the bot at `(-452.0, 272.27, -54.21)`, above a floor at `-56.09`. The player is
-about 72 yards away at `(-411.8, 330.7, -70.4)`. The direct query returned `nopath` with two points, zero end gap and no sight.
+The supplied Blackfathom Deeps trace places the bot at `(-452.0, 272.27, -54.21)`, over a floor at `-56.09`.
+The player is about 72 yards away at `(-411.8, 330.7, -70.4)`. The direct query gave two points, zero end
+gap, no sight and a `nopath` result.
 
-1. The free-move rule compares the bot's distance from the formation reference with the follow range. Being outside that range
-   fires the `follow` action. The engine prints the trigger as `src=` and prints the move failure separately. Both the ordinary
-   follow swim and its rescue can issue a move from outside the range.
-   `FreeMoveValues.cpp:30`, `:69`, `:99`, `:131`, `RangeTriggers.h:960`, `FollowMasterStrategy.cpp:29`, `Engine.cpp:783`.
-2. The path type rejects that two-point answer even though its endpoint matches. Underwater shortcuts need an allowed type and
-   a line in water and in sight. The ordinary swim approach then tries a straight leg checked for water, floor, sight and hazards.
-   If that fails, the long-distance follow returns to a path search. Travel graph retries can move the ends of a graph leg to the
-   surface. Those retries have no record of the player's route around the ledge.
-   `SwimPathPolicy.h:86`, `WorldPosition.cpp:1833`, `:1869`, `MovementActions.cpp:4922`, `:4949`, `:4952`, `:5175`,
-   `:5199`, `TravelNode.cpp:2257`, `:2346`, `:2354`, `:2419`.
-3. The dungeon stall rescue first considers steps up or down if the water column is shallow. Deep water skips both steps,
-   based on surface-to-floor depth rather than how far off the floor the bot's feet are. Its first swim target is the formation
-   spot or the player's position if the slot is unusable or too close to the bot. Retries shorten the ray toward the player.
-   Every ray still needs a safe endpoint, clear sight and swimmable samples. A shorter ray stays on the same side of the bend
-   and cannot supply a route around it. The final fallback asks for a path to the full formation spot or player position,
-   with the door and formation checks first. Logging that spot happens before the path attempt. It records a destination
-   even when no spline starts. Failed walks are paced and eventually backed off. The supplied trace proves the direct line
-   failed. It lacks the water level, candidate sight, liquid and path results needed to assign the first refusal to each
-   shorter ray or formation spot.
-   `BotSwimPolicy.h:41`, `FollowActions.cpp:724`, `:738`, `:764`, `:773`, `:784`, `:807`, `SwimPathPolicy.h:135`,
-   `MovementActions.cpp:4952`, `:3990`, `DungeonFollowStallPolicy.h:58`.
-4. The existing lead trail mixes in the follower's positions and uses horizontal spacing. The owner's walking trail and the
-   opt-in catch-up both exclude a swimming player through the carried check. A rescue from outside the instance requires
-   a different map. None provides the recorded underwater landing needed here.
-   `PlayerbotAI.cpp:1514`, `:1535`, `:1668`, `:1752`, `:5039`, `FollowTrailPolicy.h:158`.
+1. The free-move check measures the bot's distance from its follow reference. Outside the range, it fires the
+   follow trigger. The engine logs this trigger as the source and the action result separately.
+   `FreeMoveValues.cpp:30,69,89,122`, `RangeTriggers.h:958`, `FollowMasterStrategy.cpp:29`, `Engine.cpp:782`.
+2. The path type rejects the two-point answer despite the matching endpoint. Ordinary follow tries a checked
+   straight swim. The reported blocked line prevents that route and long-distance follow can fall back to a path
+   search. Travel graph retries can change a graph leg's depth, with no record of where the player turned.
+   `SwimPathPolicy.h:86`, `WorldPosition.cpp:1833,1869`, `MovementActions.cpp:4900,4954,5177,5201`,
+   `TravelNode.cpp:2257,2346,2354,2419`.
+3. The dungeon rescue skips steps up and down in deep water. Depth is measured from the surface to the floor.
+   Its first swim aims at the formation slot or the player. On failed attempts it tries shorter legs toward the
+   player. Each leg needs clear sight, swimmable samples and a safe route. These attempts sample rays from the
+   same position and do not search around the bend. The final walk tests the full slot or player position against
+   the door, formation and movement checks. The destination is logged before the walk result. Failed attempts are
+   paced and eventually backed off. The trace gives the direct path and sight result. Identifying the first
+   refusal for each rescue destination requires its coordinates, liquid, sight and path results.
+   `FollowActions.cpp:701,720,729,738,749,772,777`, `MovementActions.cpp:4954`, `DungeonFollowStallPolicy.h:171`.
+4. The ordinary lead trail mixes in the follower's positions and uses horizontal spacing. The walking trail
+   and its catch-up exclude a swimming leader. These rules leave the old rescue without an underwater trail.
+   `PlayerbotAI.cpp:1514,1535,1668,1752`, `FollowTrailPolicy.h:158`.
 
-## Decisions and checks
+## Round three
 
-| Decision | Implementation | Check |
-| --- | --- | --- |
-| 1. Swim straight or along the player's way | `FollowActions.cpp:308` tries a direct line at body height after a failed path query, then joins the nearest clear point and advances in order. `PlayerbotAI.cpp:1550` and `PlayerSwimFollowPolicy.h:56` record up to 40 wet points, spaced at least five yards in 3D. The trail clears at a leader, map or instance change, a detected teleport, a large position jump or a return to land. | The policy table covers direct and trail choices and a broken segment. The follow replay uses both supplied positions, the wet floor and a blocked line, then checks two ordered swim legs. |
-| 2. Keep the free-move trigger | `FollowActions.cpp:348` uses checked swim legs that do not consult the free-move range. `MovementActions.cpp:4952` checks sight, the water and hazards. The established swim-line length cap still applies. | The source test checks the action wiring and absence of a free-move check. |
-| 3. Rescue after 20 seconds | `PlayerSwimFollowPolicy.h:103` keeps the wait across failed attempts. `FollowActions.cpp:386` gives the existing catch-up teleport the player's latest recorded point in the same dungeon copy. The rescue needs evidence the swimmers shared the water and a safe landing. Closed doors and the optional hold before packs take priority. `PlayerbotAI.cpp:1798` shares the existing teleport and pet handling. | The table and replay cover just before and at the deadline, plus the recorded landing. |
-| 4. Breath and follow | The source shows that follow yields to the breath action and that breath moves vertically from the bot's position. This can repeat, but the reported distance and time cannot tell whether it did. No breath policy change. | See the trace requirements below. `FollowActions.cpp:92`, `MovementActions.cpp:2891`, `:2962`, `:3046`, `BotSwimPolicy.h:161`. |
-| 5. Scope | The new action branch requires both in water, both out of combat, a player target and permission to move. Stay orders and bot-led plans use the existing behavior. The change adds no setting. `FollowActions.cpp:308`, `:559`, `PlayerbotAI.cpp:1550`. | The policy table covers land, combat, stay, bot-led runs and a normal path. |
+- `FollowActions.cpp:92,116` runs the existing stand, follow and rescue path first. The replay counts both
+  follow and rescue in a tick with no clear swim.
+- `FollowActions.cpp:314` and `PlayerSwimFollowPolicy.h:39` wait for five seconds of failed follow and reset when
+  usual movement resumes. The table tests the boundary, reset and timer wrap. The replay covers a success
+  interrupting the count.
+- `FollowActions.cpp:343` tries the direct line at the usual leg cap and then searches from the bot's current
+  position. Reaching a point leaves earlier points behind. `MovementActions.cpp:4954` checks sight low and at body
+  height. The replay covers the ledge, a blocked first point and a clear long leg.
+- `PlayerbotAI.cpp:1550` records the trail in dungeons outside raids with a real player leading.
+  `FollowActions.cpp:97,314` and `MovementActions.cpp:4865,4984` allow the next order at the breath landing.
+  The replay covers breath, land, combat, stay, the open world and a bot-led run.
+- The former 20-second wait and trail teleport were removed. The existing dungeon rescue and owner catch-up
+  are available under their existing rules.
 
-## B. Trace needed
+## Trace still needed for repeated surfacing
 
-Record the bot and player's positions and liquid status, the breath timer and surfacing flag, and the action that launched or
-replaced each spline. Include spline ID, destination, path type, endpoint gap and movement refusal. Match the `BreathWatchDue`
-and `BreathWatchSurface` events against `surface for breath`, `settle swim`, and follow or reach. A loop needs repeated evidence
-that follow sent the bot down before a full refill or that a refill handed it back to follow and the same ascent cut off progress
-again. Measure the distance to the player at each transition. `SliceBossTactics.cpp:3151`, `:3207`, `MovementActions.cpp:2918`,
-`:2985`, `:3008`, `:3021`, `:3048`.
+Match the bot and player's positions, liquid status and depth, breath timer and refill, and the action and spline ID
+for each ascent and descent. Include the movement destination, path type, endpoint gap and refusal if available.
+Look for repeated follow orders replacing an ascent before refill, or repeated ascents cutting off follow after a
+refill. Measure the distance to the player at each transition. The supplied duration and swim distance alone
+cannot distinguish these cases. `MovementActions.cpp:2964,2985,3008,3021,3048`.
 
 ## Validation and provenance
 
-- The Python follow wiring test failed on the missing fallback before the edit and passed afterward. The replay also stopped
-  before compilation on the missing hook. The native table and the replay assertions still need to run on the build server.
-  `tools/test_player_swim_follow_policy.cpp:15`, `tools/test_water_follow_replay.py:341`, `:389`.
-- Focused Python wiring checks, the OKF and command documentation checks, and `git diff --check` passed. C++ builds and live testing
-  remain open. The runtime evidence in this report comes from the supplied observation.
-- The change uses local swim checks, trail coordinates and the existing owner catch-up teleport. No donor code was imported.
+The round-three wiring check failed first because the swim ran inside the usual follow path and passed after moving
+it behind that path. The build-server replay errors for the conflicting role declaration, missing role lookup and
+unknown role type were fixture errors. The replay now supplies eligibility through its trail fake and needs no
+duplicate role types. The laptop refused the native replay compiler invocation. The native policy table, native
+replay and live behavior remain unverified here. The local merge was blocked by read-only Git metadata. This
+change uses the project's own movement checks and trail policy. The only live evidence is the supplied trace.

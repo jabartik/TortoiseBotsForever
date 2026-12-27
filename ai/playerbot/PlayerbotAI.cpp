@@ -1549,6 +1549,17 @@ ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target)
 
 void PlayerbotAI::UpdatePlayerSwimTrail()
 {
+    Map const* const map = bot->FindMap();
+    if (!map || !map->IsDungeon() || map->IsRaid())
+    {
+        if (!playerSwimTarget.IsEmpty())
+        {
+            playerSwimTrail.Clear();
+            playerSwimTarget = ObjectGuid();
+        }
+        return;
+    }
+
     Unit* const target = aiObjectContext->GetValue<Unit*>("follow target")->Get();
     Player* const leader = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
     if (!leader || !bot->IsAlive() || !leader->IsAlive() || !leader->IsInWorld() || leader->GetVehicle() ||
@@ -1568,15 +1579,10 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
         playerSwimInstance = bot->GetInstanceId();
     }
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()});
-    bool const combat = bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) || leader->IsInCombat();
-    bool const botWet = ai::InWaterForApproach(bot);
-    if (!botWet)
-        playerSwimTrail.sharedWater = false;
-    if (combat || HasStrategy("stay", GetState()) || !botWet || (playerSwimTrail.blockedSince && !CanMove()))
+    if (playerSwimTrail.failedSince &&
+        (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) || leader->IsInCombat() ||
+            HasStrategy("stay", GetState()) || !ai::InSwimmableWater(bot, true) || !CanMove()))
         playerSwimTrail.ResetProgress();
-    if (!playerSwimTrail.sharedWater && bot->GetDistance(leader) < ai::kPlayerSwimSampleYd &&
-        ai::InSwimmableWater(bot) && bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
-        playerSwimTrail.sharedWater = true;
 }
 
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
@@ -1785,7 +1791,19 @@ void PlayerbotAI::UpdateOwnerSteps()
             }
             {
                 float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
-                bool const moved = CatchUpAt(x, y, z);
+                bot->GetMotionMaster()->Clear();
+                // A rescue, not a fight change: the core's same-map teleport drops combat and the pet unless told not to.
+                bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(),
+                    TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                if (moved)
+                {
+                    TortoiseBots::BotCommands::NoteRunBotMoved(bot, "catch-up", fromX, fromY, fromZ, x, y, z,
+                        "no headway toward the player it follows");
+                    Pet* const pet = bot->GetPet();
+                    if (pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMapId() == bot->GetMapId())
+                        pet->NearTeleportTo(x, y, z, pet->GetOrientation());
+                    ownerSteps.ResetWalk();
+                }
                 sLog.outString("TortoiseBots: catch-up: %s made no headway toward %s in %u s (%.0f yd off, %.0f yd %s, at %.0f %.0f %.0f): %s",
                     bot->GetName().c_str(), owner->GetName().c_str(), uint32(kCatchUpStrikes * kCatchUpCheckMs / 1000u), gap,
                     std::fabs(fromZ - owner->GetPositionZ()), fromZ < owner->GetPositionZ() ? "below" : "above", fromX, fromY, fromZ,
@@ -1793,22 +1811,6 @@ void PlayerbotAI::UpdateOwnerSteps()
             }
         }
     }
-}
-
-bool PlayerbotAI::CatchUpAt(float x, float y, float z)
-{
-    float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
-    bot->GetMotionMaster()->Clear();
-    if (!bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(),
-            TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
-        return false;
-    TortoiseBots::BotCommands::NoteRunBotMoved(bot, "catch-up", fromX, fromY, fromZ, x, y, z,
-        "no headway toward the player it follows");
-    Pet* const pet = bot->GetPet();
-    if (pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMapId() == bot->GetMapId())
-        pet->NearTeleportTo(x, y, z, pet->GetOrientation());
-    ownerSteps.ResetWalk();
-    return true;
 }
 
 void PlayerbotAI::UpdateFaceTarget(uint32 elapsed, bool minimal)

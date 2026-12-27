@@ -73,7 +73,7 @@ class WaterReachWiring(unittest.TestCase):
 
     def test_dry_follower_keeps_ordinary_follow_even_when_the_target_is_wet(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(")
-        self.assertRegex(execute, r"if \(!InWaterForApproach\(bot\)\)\s+return ExecuteFollow\(followTarget\);")
+        self.assertRegex(execute, r"if \(!InWaterForApproach\(bot\) && !swimWater\)\s+return ExecuteFollow\(followTarget\);")
         useful = body(FOLLOW, "bool FollowAction::isUseful(")
         self.assertIn("InWaterForApproach(bot) && !WaterMovementLive(followTarget, true)", useful)
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
@@ -155,8 +155,11 @@ class WaterReachWiring(unittest.TestCase):
         leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
         self.assertLess(leg.index("!SwimLegClear("), leg.index("MoveTo2(end,"))
         clear = body(MOVE, "bool MovementAction::SwimLegClear(")
-        for check in ("!MapLineOfSight(", "!map->isInLineOfSight(", "SwimLineInWater(", "!RunLeadLineBlocked("):
-            self.assertIn(check, clear)
+        sees = body(clear, "auto const sees =")
+        self.assertRegex(sees, r"return MapLineOfSight\([^;]+\) &&\s+map->isInLineOfSight\(")
+        self.assertIn("!sees(0.5f) || (playerSwim && !sees(bodyHeight))", clear)
+        self.assertIn("SwimLineInWater(", clear)
+        self.assertIn("!RunLeadLineBlocked(", clear)
 
     def test_fixed_swim_leg_keeps_height_and_obeys_doors_and_ledge_lines(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")

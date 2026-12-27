@@ -34,7 +34,7 @@ namespace ai
     class MovementAction;
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
-    bool InSwimmableWater(Unit* unit);
+    bool InSwimmableWater(Unit* unit, bool allowAboveSurface = false);
     class IdleMobVeto;
 
     // The move body of a carrier's escape (DungeonActions.cpp): the universal bomb runout and the flee_on_aura row
