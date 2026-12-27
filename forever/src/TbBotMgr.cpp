@@ -109,7 +109,6 @@
 #include "BattlenetAccountMgr.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
-#include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Event.h"
 #include "PlayerbotAIStorage.h"
@@ -2288,17 +2287,23 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     // A walk after a player through a portal: the door is picked again from where he stands now, as the bot is placed.
     if (e.portal && leaderIn)
     {
-        if (me->HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_POSSESSED) ||
-            me->IsCharmed() || me->IsInFlight() || me->IsFalling() || engine::InFlight(bot.brain.get()))
-            return;
-        if (me->GetStandState() != UNIT_STAND_STATE_STAND)
-            me->SetStandState(UNIT_STAND_STATE_STAND);
-        if (me->IsMovementPreventedByCasting())
-            return;
-
         if (Player* const player = ObjectAccessor::FindPlayer(e.leader);
             player && player->IsInWorld() && player->GetMapId() == e.targetMap)
         {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (InFivePlayerInstance(player) && PlayerLeadsDungeonParty(me, player) &&
+                run::BotLedRunLeadOfParty(player).IsEmpty())
+            {
+                if (me->HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING |
+                        UNIT_STATE_POSSESSED) || me->IsCharmed() || me->IsInFlight() || me->IsFalling() ||
+                    engine::InFlight(bot.brain.get()))
+                    return;
+                if (me->GetStandState() != UNIT_STAND_STATE_STAND)
+                    me->SetStandState(UNIT_STAND_STATE_STAND);
+                if (me->IsMovementPreventedByCasting())
+                    return;
+            }
+#endif
             bool const returning = e.leader == bot.master &&
                 PortalReturnFor(player, _returnThroughPortal, bot.returnInstance);
             if (DoorPick const door = PortalDoorFor(me, player, returning); door.triggerId)
@@ -2555,7 +2560,23 @@ void BotMgr::NoteDungeonWipeRelease(Player* leader)
         PlayerLeadsDungeonParty(leader, leader), !run::BotLedRunLeadOfParty(leader).IsEmpty()))
         return;
     _dungeonWipeReleases[leader->GetGroup()->GetGUID()] = {
-        leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}, {}, {}};
+        leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}, uint32(GameTime::GetGameTimeMS()), {}, {}};
+}
+
+bool BotMgr::DungeonWipeMemberHolds(DungeonWipeRelease const& release, ObjectGuid guid, Player* member,
+    uint32 now) const
+{
+    uint32 const elapsed = now - release.requestedAt;
+    WorldSession* const session = member ? member->GetSession() : nullptr;
+    if (!session)
+        return tbhost::dungeonwait::WipeMemberHolds(false, LoginPending(guid), elapsed);
+
+    bool const loading = !member->IsInWorld() || member->IsBeingTeleported() || session->PlayerLoading();
+    bool const livingHere = !loading && member->IsAlive() &&
+        release.copy.Matches(member->GetMapId(), member->GetInstanceId());
+    bool const selfRaise = !loading && !member->IsAlive() && !member->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+        SelfResurrectPossibleCompat(member);
+    return tbhost::dungeonwait::WipeMemberHolds(livingHere, loading || member->IsAlive() || selfRaise, elapsed);
 }
 
 void BotMgr::UpdateDungeonWipeReleases()
@@ -2580,21 +2601,24 @@ void BotMgr::UpdateDungeonWipeReleases()
 
         if (release.bodies.empty())
         {
-            bool livingMemberHere = false;
+            uint32 const now = GameTime::GetGameTimeMS();
+            bool memberHolds = false;
             bool fighting = false;
             std::vector<Player*> bodies;
-            for (Player* member : LiveGroupMembers(group))
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
-                if (!release.copy.Matches(member->GetMapId(), member->GetInstanceId()))
+                Player* const member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+                memberHolds |= DungeonWipeMemberHolds(release, slot.guid, member, now);
+                if (!member || !member->IsInWorld() ||
+                    !release.copy.Matches(member->GetMapId(), member->GetInstanceId()))
                     continue;
-                livingMemberHere |= member->IsAlive();
                 fighting |= member->IsAlive() && member->IsInCombat();
                 if (!member->IsAlive() && !member->HasPlayerFlag(PLAYER_FLAGS_GHOST) && member->GetSession() &&
                     member->GetSession()->IsBot() && IsBot(member->GetGUID()))
                     bodies.push_back(member);
             }
             InstanceScript* const script = bodies.empty() ? nullptr : bodies.front()->GetInstanceScript();
-            if (tbhost::dungeonwait::WipeRelease(true, leader->IsAlive(), ghost, livingMemberHere,
+            if (tbhost::dungeonwait::WipeRelease(true, leader->IsAlive(), ghost, memberHolds,
                     script && script->IsEncounterInProgress()))
             {
                 for (Player* bot : bodies)
@@ -2604,7 +2628,8 @@ void BotMgr::UpdateDungeonWipeReleases()
                         ai->ClearActionClock();
                 }
             }
-            else if (!bodies.empty() || fighting)
+            else if (!bodies.empty() || fighting ||
+                (memberHolds && now - release.requestedAt < tbhost::dungeonwait::kWipeGraceMs))
             {
                 ++it;
                 continue;
@@ -2641,11 +2666,13 @@ bool BotMgr::DungeonWipeReleaseReady(Player* bot) const
         return false;
     if (InstanceScript* const script = bot->GetInstanceScript(); script && script->IsEncounterInProgress())
         return false;
-    // A self-resurrection between bot turns can still provide a raiser.
-    for (Player* member : LiveGroupMembers(group))
-        if (member->IsAlive() && member->FindMap() == bot->FindMap() &&
-            !release.released.contains(member->GetGUID()))
+    uint32 const now = GameTime::GetGameTimeMS();
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* const member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+        if (!release.released.contains(slot.guid) && DungeonWipeMemberHolds(release, slot.guid, member, now))
             return false;
+    }
     return true;
 }
 

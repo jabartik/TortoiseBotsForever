@@ -115,7 +115,7 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("release.copy.Matches(member->GetMapId(), member->GetInstanceId())", release)
         self.assertIn("release.bodies.insert", release)
         ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
-        self.assertIn("!release.released.contains(member->GetGUID())", ready)
+        self.assertIn("!release.released.contains(slot.guid)", ready)
 
     def test_wipe_release_uses_the_existing_auto_release_and_keeps_the_dead_engine(self):
         self.assertIn("DungeonWipeReleaseReady(me)", THINK)
@@ -135,6 +135,18 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertNotIn("member == leader", scan)
         ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
         self.assertNotIn("member->GetGUID() != release.leader", ready)
+
+    def test_wipe_checks_every_slot_before_recording_and_before_releasing(self):
+        scan = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::DungeonWipeReleaseReady(")
+        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
+        for check in (scan, ready):
+            self.assertIn("group->GetMemberSlots()", check)
+            self.assertIn("ObjectAccessor::FindConnectedPlayer(slot.guid)", check)
+            self.assertIn("DungeonWipeMemberHolds(", check)
+        member = body(MGR, "bool BotMgr::DungeonWipeMemberHolds(", "void BotMgr::UpdateDungeonWipeReleases()")
+        for signal in ("LoginPending(", "IsBeingTeleported()", "PlayerLoading()", "SelfResurrectPossibleCompat(",
+                       "requestedAt"):
+            self.assertIn(signal, member)
 
     def test_wipe_backstop_uses_core_release_when_the_engine_cannot_release(self):
         backstop = body(MGR, "void BotMgr::DeadBackstop(", "void BotMgr::TrackLife(")

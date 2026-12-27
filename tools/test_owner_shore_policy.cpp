@@ -110,10 +110,10 @@ static void ReplayTryThreeFromStart()
                     continue;
                 }
                 auto const track = shore.ReplayPoints();
-                auto const end = wet ? OwnerShoreWetGoal(track) : track.size() - 1;
                 auto const join = OwnerShoreJoin(track, bot, wet, [&](FollowTrailPoint p) { return Distance(p, bot) < 18; });
-                if (join <= end && end < track.size())
-                    for (auto k = join; k <= end; ++k)
+                auto const end = wet ? OwnerShoreWetGoal(track, join, false) : std::optional{track.size() - 1};
+                if (end && join <= *end)
+                    for (auto k = join; k <= *end; ++k)
                     {
                         CHECK(track[k].x <= start.x + 3);
                         bot = track[k];
@@ -132,21 +132,15 @@ static void TurnsAndBreath()
     auto track = shore.ReplayPoints();
     CHECK(!shore.Ready(false, 2400, {20, 0, -4}));
     CHECK(shore.Ready(false, 2400, {12, 0, -4}));
-    CHECK(track[OwnerShoreWetGoal(track)].x == 18);
+    CHECK(OwnerShoreWetGoal(track, 0, false) == 9);
     for (int x = 22; x >= 8; x -= 2)
         shore.Record({float(x), 0, -5}, true, unsigned(48 - x) * 100);
     track = shore.ReplayPoints();
     auto const join = OwnerShoreJoin(track, {18, 0, -5}, true, [](FollowTrailPoint) { return true; });
-    auto const end = OwnerShoreWetGoal(track);
-    CHECK(join < end && track[join].x == 18 && track[end].x == 14);
-    for (auto i = join; i <= end; ++i)
+    auto const end = OwnerShoreWetGoal(track, join, false);
+    CHECK(end && join < *end && track[join].x == 18 && track[*end].x == 14);
+    for (auto i = join; i <= *end; ++i)
         CHECK(track[i].z == -5);
-    shore.NoteBreath();
-    CHECK(shore.WaitingForSwimmer());
-    shore.Record({8, 0, -5}, true, 5000);
-    CHECK(shore.WaitingForSwimmer());
-    shore.Record({6, 0, -5}, true, 6000);
-    CHECK(!shore.WaitingForSwimmer());
     shore.lastProbe = 6000;
     CHECK(!shore.ProbeDue(6999));
     CHECK(shore.ProbeDue(7000));
@@ -165,7 +159,7 @@ static void IdleTrackReturnsToFollow()
         {
             auto const track = shore.ReplayPoints();
             auto const join = OwnerShoreJoin(track, trailing, true, [](FollowTrailPoint p) { return p.x == 14; });
-            CHECK(join < track.size() && join > OwnerShoreWetGoal(track));
+            CHECK(join < track.size() && !OwnerShoreWetGoal(track, join, false));
         }
         shore.ready = shore.Ready(true, 1200, trailing);
         CHECK(shore.ready);
@@ -210,6 +204,25 @@ static void IdleTrackReturnsToFollow()
         shore.UpdateStall(56200, trailing);
         CHECK(!shore.ready);
     }
+}
+
+static void WetTrackWithoutAGoal()
+{
+    std::vector<FollowTrailPoint> const shortTrack{{0, 0, -5}, {4, 0, -5}};
+    CHECK(!OwnerShoreWetGoal(shortTrack, 0, false));
+
+    std::vector<FollowTrailPoint> const track{{0, 0, -5}, {6, 0, -5}, {12, 0, -5}};
+    CHECK(!OwnerShoreWetGoal(track, 2, false));
+    CHECK(OwnerShoreWetGoal(track, 2, true) == 2);
+
+    // The submerged follower can rejoin from above after refilling its breath.
+    auto const clear = [](FollowTrailPoint) { return true; };
+    auto const join = OwnerShoreJoin(track, {6, 0, 0}, true, clear);
+    CHECK(OwnerShoreWetGoal(track, join, false) == 1);
+
+    // The ledge has no line to any recorded point.
+    auto const hidden = OwnerShoreJoin(track, {0, 0, 0}, true, [](FollowTrailPoint) { return false; });
+    CHECK(!OwnerShoreWetGoal(track, hidden, true));
 }
 
 static void StopsAndScope()
@@ -287,5 +300,6 @@ int main()
     ReplayTryThreeFromStart();
     TurnsAndBreath();
     IdleTrackReturnsToFollow();
+    WetTrackWithoutAGoal();
     StopsAndScope();
 }

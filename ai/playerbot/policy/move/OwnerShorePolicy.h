@@ -13,7 +13,7 @@ namespace ai
     struct OwnerShoreTrail
     {
         std::vector<FollowTrailPoint> points;
-        std::optional<FollowTrailPoint> latest, breathPoint;
+        std::optional<FollowTrailPoint> latest;
         std::optional<uint32_t> drySince, spline, lastProbe;
         std::optional<uint32_t> stallTick, fallbackSince;
         uint32_t stallElapsed = 0;
@@ -32,8 +32,6 @@ namespace ai
         bool Wet() const { return latest && !drySince; }
         bool DrySettled(uint32_t now) const { return drySince && now - *drySince >= 1000; }
         bool ProbeDue(uint32_t now) const { return !lastProbe || now - *lastProbe >= (Wet() ? 1000u : 500u); }
-        void NoteBreath() { breathPoint = latest; }
-        bool WaitingForSwimmer() const { return Wet() && breathPoint && Distance(*breathPoint, *latest) < 1.5f; }
 
         bool Record(FollowTrailPoint const& point, bool wet, uint32_t now)
         {
@@ -51,10 +49,7 @@ namespace ai
                 drySince.reset();
             }
             else if (!drySince)
-            {
                 drySince = now;
-                breathPoint.reset();
-            }
             latest = point;
             float gap = points.empty() ? 0.0f : Distance(points.back(), point);
             if (points.empty() || gap >= 1.5f || (changingWater && gap > 0.05f))
@@ -179,16 +174,24 @@ namespace ai
         }
     };
 
-    inline std::size_t OwnerShoreWetGoal(std::vector<FollowTrailPoint> const& track)
+    inline std::optional<std::size_t> OwnerShoreWetGoal(std::vector<FollowTrailPoint> const& track,
+        std::size_t join, bool rejoining)
     {
+        if (join >= track.size())
+            return std::nullopt;
         float gap = 0.0f;
         for (std::size_t i = track.size(); i > 1; --i)
         {
             gap += OwnerShoreTrail::Distance(track[i - 1], track[i - 2]);
             if (gap >= 5.0f)
-                return i - 2;
+            {
+                std::size_t const end = i - 2;
+                if (join > end && !rejoining)
+                    return std::nullopt;
+                return std::max(join, end);
+            }
         }
-        return track.size();
+        return std::nullopt;
     }
 
     template<class ClearLine>

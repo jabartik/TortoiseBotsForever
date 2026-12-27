@@ -145,6 +145,7 @@ struct PlayerbotAI
     Unit* target = nullptr;
     bool combat = false;
     bool breathHold = false;
+    bool shoreReady = false;
     bool stay = false;
     bool mealHold = false;
     PlayerSwimTrail swimTrail;
@@ -154,6 +155,7 @@ struct PlayerbotAI
     BotState GetState() const { return BotState::BOT_STATE_COMBAT; }
     bool HasStrategy(char const*, BotState) const { return stay; }
     bool CanMove() const { return true; }
+    bool OwnerShoreReady() const { return shoreReady; }
     float GetRange(char const*) const { return 3.0f; }
     PlayerSwimTrail* GetPlayerSwimTrail(Unit* unit)
     {
@@ -403,6 +405,26 @@ static void TestDryLedge()
     assert(follow.firstSwimMs == 9000 && follow.swimEnd.distance(WorldPosition(&swimmer)) < 3.01f);
 }
 
+static void TestSwimAfterBreathWhenTrackYields()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -50}, swimmer{&map, 8, 0, -56};
+    PlayerbotAI brain;
+    brain.target = &swimmer;
+    brain.shoreReady = true;
+    brain.breathHold = true;
+    FollowAction follow(&brain, &bot, &swimmer);
+    follow.observeStall = false;
+    Event event;
+    WorldTimer::now = 1000;
+    assert(!follow.Execute(event) && !follow.firstSwimMs && follow.followCalls == 0);
+
+    brain.breathHold = false;
+    WorldTimer::now = 1100;
+    assert(follow.Execute(event) && follow.firstSwimMs == 1100 && follow.followCalls == 1);
+    assert(follow.swimEnd.z < bot.z);
+}
+
 int main()
 {
     Map map;
@@ -558,6 +580,7 @@ int main()
     assert(strandedFollow.swimEnd.distance(WorldPosition(&stranded)) == 80.0f);
 
     TestDryLedge();
+    TestSwimAfterBreathWhenTrackYields();
 }
 """
 

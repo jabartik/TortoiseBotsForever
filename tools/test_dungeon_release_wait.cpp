@@ -8,6 +8,16 @@ using tbhost::dungeonwait::Copy;
 using tbhost::dungeonwait::Wait;
 using tbhost::dungeonwait::WipeRelease;
 using tbhost::dungeonwait::WipeReleaseScope;
+using tbhost::dungeonwait::WipeMemberHolds;
+
+static void TestUnclearMemberHoldExpires()
+{
+    assert(WipeMemberHolds(false, true, 0));
+    assert(WipeMemberHolds(false, true, 29999));
+    assert(!WipeMemberHolds(false, true, 30000));
+    assert(!WipeMemberHolds(false, false, 0));
+    assert(WipeMemberHolds(true, false, 30000));
+}
 
 static void TestReleasedLeaderReturns()
 {
@@ -72,6 +82,7 @@ static void TestWipeReleaseDispatch()
 
 int main()
 {
+    TestUnclearMemberHoldExpires();
     TestReleasedLeaderReturns();
     TestPlayerUsesSoulstoneOrOwnRaise();
     TestDeadPlayerLogsOut();

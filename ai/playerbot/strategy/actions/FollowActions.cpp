@@ -94,7 +94,10 @@ bool FollowAction::Execute(Event&)
     Unit* const followTarget = AI_VALUE(Unit*, "follow target");
     PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
     bool const swimWater = trail && InSwimmableWater(bot, true);
-    if (!InWaterForApproach(bot) && !swimWater)
+    bool const wet = InWaterForApproach(bot);
+    if ((wet || swimWater || ai->OwnerShoreReady()) && SurfacingForBreath(ai))
+        return false;
+    if (!wet && !swimWater)
     {
         if (!trail)
             return ExecuteFollow(followTarget);
@@ -112,12 +115,9 @@ bool FollowAction::Execute(Event&)
             return WaterMovementResult(true, splineBefore, followTarget, true);
         return false;
     }
-    if (SurfacingForBreath(ai))
-        return false;
-
     uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = ExecuteFollow(followTarget);
-    if (ai->OwnerShoreReady())
+    if (moved && ai->OwnerShoreReady())
         return moved;
     if (trail)
     {
@@ -336,11 +336,13 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
 bool FollowAction::FollowOwnerShore(Unit* followTarget)
 {
     OwnerShoreTrail& shore = ai->GetOwnerShoreTrail();
-    if (ai->LiquidEscapeRunning() || SurfacingForBreath(ai))
+    if (ai->LiquidEscapeRunning())
         return true;
+    bool const live = shore.spline == bot->movespline->GetId() && !bot->movespline->Finalized();
+    auto const inRange = [&] { return followTarget && bot->IsWithinDistInMap(followTarget, ai->GetRange("follow")); };
     uint32 const now = WorldTimer::getMSTime();
     if (!shore.ProbeDue(now))
-        return true;
+        return live || inRange();
     shore.lastProbe = now;
 
     WorldPosition const start(bot);
@@ -352,7 +354,6 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
         path.addPath(std::vector<WorldPosition>(route.begin() + 1, route.end()));
         path.ClipBeforePack(ai, bot, false, pack, true);
     };
-    bool const live = shore.spline == bot->movespline->GetId() && !bot->movespline->Finalized();
     if (live)
     {
         auto const& spline = bot->movespline->_Spline();
@@ -367,17 +368,17 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
         {
             shore.resume = true;
             ai->StopMoving();
+            return inRange();
         }
         return true;
     }
 
     bool const wet = shore.Wet();
     if (!wet && !shore.DrySettled(now))
-        return true;
+        return false;
     auto const track = shore.ReplayPoints();
     if (track.empty())
         return false;
-    auto const endPoint = wet ? OwnerShoreWetGoal(track) : track.size() - 1;
     FollowTrailPoint const here{start.x, start.y, start.z};
     auto const join = OwnerShoreJoin(track, here, wet || shore.nearest, [&](FollowTrailPoint const& p)
     {
@@ -394,7 +395,7 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     if (surface)
     {
         if (wet || !shore.TrySurface())
-            return true;
+            return false;
         float level = 0.0f, floor = 0.0f;
         bool hazard = false;
         bool const haveLevel = DeepWaterUnder(bot, level, floor) ||
@@ -406,9 +407,10 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     else
     {
         shore.surfaces = 0;
-        if (wet && (shore.WaitingForSwimmer() || endPoint == track.size() || (join > endPoint && !shore.nearest)))
-            return true;
-        for (std::size_t i = join; i <= std::max(join, endPoint); ++i)
+        auto const endPoint = wet ? OwnerShoreWetGoal(track, join, shore.nearest) : std::optional{track.size() - 1};
+        if (!endPoint)
+            return false;
+        for (std::size_t i = join; i <= *endPoint; ++i)
             route.emplace_back(start.GetMapId(), track[i].x, track[i].y, track[i].z);
     }
 
@@ -425,18 +427,18 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     for (auto const& step : path.GetPath())
         if ((step.point.getVector3() - points.back()).length() > 0.05f)
             points.push_back(step.point.getVector3());
-    ai->StopMoving();
     if (points.size() < 2)
     {
         if (!shore.resume)
             shore.nearest = false;
-        return wet || shore.resume || shore.stallTick;
+        return inRange();
     }
     if (ai::PathCrossesExit(bot, points))
     {
         shore.Exhaust();
         return false;
     }
+    ai->StopMoving();
     bot->GetMotionMaster()->Update(0); // Let idle stop the previous move before launching this spline.
     if (bot->IsSitState())
         bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -451,7 +453,7 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     {
         if (enteredSwim)
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
-        return wet || shore.resume || shore.stallTick;
+        return inRange();
     }
     shore.ResetStall();
     shore.spline = bot->movespline->GetId();
@@ -489,7 +491,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         trail.ResetProgress();
         return false;
     }
-    if (!trail.FailureReady(WorldTimer::getMSTime()))
+    if (!ai->OwnerShoreReady() && !trail.FailureReady(WorldTimer::getMSTime()))
         return false;
 
     LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
