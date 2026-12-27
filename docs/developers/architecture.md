@@ -229,6 +229,8 @@ The run policy recalls a fetching tank when the waiting party is attacked or a m
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 In runs with a player in the party, the watch keeps sampling during pauses and the run moves any blocked stay or return point to that bot's current position.
 During a pause, the live run door check uses the current walk's action, and the player's dungeon door checks cover walks to enemies.
+The run keeps successful plain gate clicks by object and leg, gathers held members on their side, and holds the lead until they cross or the wait expires.
+A shut gate can send an interrupted crossing back to a stand point. An open gate releases only the members in range when it opens.
 A refused leader stay walk can use a checked prefix inside its current key door's opening range (10 yd for a door that shut again).
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
 The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.

@@ -410,7 +410,17 @@ Each check searches at most three paths before falling back to the leader's spot
 An unfinished sight check continues with the same path budget. After more than one second of waiting, the follower
 tries the leader's spot.
 
-While a member waits out of combat, the run holds new pulls, walks and gathers. A fight already under way continues.
+For gates that close after a plain click, the party uses these rules.
+
+- After 1.5 seconds of blocked movement at a gate the run opened on this leg, living members still outside gather 2 yd from the gate on their side, 1 yd apart. Bots caught in the closing gate also gather.
+- The nearest bot that can open the gate clicks when everyone is within 3 yd or 8 seconds after the first arrives. A body within 0.3 yd of the gate's plane delays the click for up to 2 seconds.
+- When the gate opens, bots within 3 yd cross together to points 3 yd past it, 1 yd apart. Late bots wait for the next click, at least 1 second after the last.
+- The bot lead holds the route and new pulls and waits within 15 yd when a safe return path is available. It fights if attacked, and the wait clock stops during its fight or death.
+- After 20 seconds of waiting, the lead can try the ordinary reopening again. When the wait expires, the run pauses and names the gate.
+- Keyed, lever, event and encounter gates use their own rules. In a player group, bots can reopen the player's plain-click gate while the player decides when to move on.
+
+For other gates, while a member waits out of combat, the run holds new pulls, walks and gathers.
+A fight already under way continues.
 The lead bot can come back only if its recent trail crossed that door. It returns to a point on its side within 15 yd
 of the door, with no unpulled pack within 25 yd. If the leg needs the door and the lead bot is there with no pack by it,
 the run tries to open it, then tries once more after 10 seconds if it is still shut. The status reads

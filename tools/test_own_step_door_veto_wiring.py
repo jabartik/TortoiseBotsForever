@@ -23,6 +23,25 @@ POLICY = "runtime/OwnStepDoorVetoPolicy.h"
 WATCH_POLICY = "runtime/RunDoorWatchPolicy.h"
 
 
+class ClickedGateRecovery(unittest.TestCase):
+    def test_veto_is_shared_by_bot_and_player_led_parties(self):
+        reach = read(REACH)
+        for signature in (r"void NoteRunRouteDoorVeto\(", r"void PlayerDungeonFollowDoorNet\(",
+                          r"ai::PlayerDungeonFollowSpot\("):
+            self.assertIn("NoteClickGateVeto(", function_body(reach, signature))
+
+    def test_open_action_proves_the_run_clicked_and_is_reused(self):
+        tasks = read("forever/src/host/run/TbRunTasks.cpp")
+        act = function_body(tasks, r"ActResult BeginObjectAct\(")
+        self.assertLess(act.index("HandleGameObjectUseOpcode"), act.index("NoteRunGateOpened"))
+        self.assertIn("BeginObjectAct(", function_body(tasks, r"bool ClickHeldGate\("))
+
+    def test_run_holds_before_advancing(self):
+        policy = read("runtime/DungeonRunPolicy.h")
+        tick = function_body(policy, r"TB_RUN_FN std::string Tick\(Run&")
+        self.assertLess(tick.index("ClickGateHoldTick("), tick.index("TickBodyGuarded("))
+
+
 def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
@@ -128,7 +147,9 @@ class QuestionAndHost(unittest.TestCase):
         path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(")
         self.assertIn("RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover)", path)
         note = function_body(reach, r"void NoteRunRouteDoorVeto\(")
-        self.assertRegex(note, r"if \(recover\)\s+NoteRunWalkWait\(")
+        recovery = function_body(note, r"if \(recover\)")
+        self.assertIn("NoteRunWalkWait(", recovery)
+        self.assertIn("NoteClickGateVeto(", recovery)
         blink = function_body(reach, r"bool ai::BlinkLandingPickHeading\(")
         self.assertIn("OwnStepShutDoorVetoed(ai, bot, way, action, false)", blink)
         movement = read("ai/playerbot/strategy/actions/MovementActions.cpp")
@@ -167,7 +188,7 @@ class QuestionAndHost(unittest.TestCase):
         collision = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
                                          r"std::vector<DoorWatch::NearDoor> const\* gates,")
         self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", collision)
-        self.assertIn("WalkCrossesShutDoor(FollowDoorObject(bot, spot), bot->GetPhaseShift(), route, to)", collision)
+        self.assertIn("WalkCrossesShutDoor(door, bot->GetPhaseShift(), route, to)", collision)
         # A run's walk asks the run's own list of doors.
         run_gates = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
                                          r"std::vector<WorldPosition> const& route\)")

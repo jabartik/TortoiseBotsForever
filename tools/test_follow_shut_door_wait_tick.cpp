@@ -1636,8 +1636,95 @@ void TestOpenDoorEndsARefusedReturnWithoutATrail()
     CHECK(ended.size() == 1 && ended.back().why == Door::Why::Open && ended.back().waitedMs == 250);
 }
 
+void TestClickedGateExclusions()
+{
+    ++cases;
+    using TortoiseBots::DoorWatch::PlainTimedDoor;
+    CHECK(PlainTimedDoor(true, false, false, true, true));
+    CHECK(!PlainTimedDoor(true, true, false, true, true));
+    CHECK(!PlainTimedDoor(false, false, false, true, true));
+    CHECK(!PlainTimedDoor(true, false, true, true, true));
+    CHECK(!PlainTimedDoor(true, false, false, true, false));
+}
+
+void TestClickGateFallbackAndFight()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Run run = Start(&plan);
+    run.doorsWalkedThrough.insert(649552);
+    Facts f = FactsFor({0.0f, -8.0f, 0.0f}, {}, 30);
+    f.clickGateName = "Prison Gate (649552)";
+    f.clickGateWaitMs = 19000;
+    f.doorNeedRead = f.doorReachRead = true;
+    CHECK(Tick(run, f) == "stay " + f.carrier);
+    f.clickGateWaitMs = 20300;
+    f.clickGateReopen = 649552;
+    std::string const open = "open " + EntryArg(649552, 0, 0, 0) + " " + f.carrier;
+    CHECK(Tick(run, f) == open);
+    f.clickGateWaitMs = 29000;
+    CHECK(Tick(run, f).empty());
+    f.clickGateWaitMs = 30000;
+    f.clickGateExpired = true;
+    f.leadHasAttacker = true;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.leadHasAttacker = false;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateWaitMs = 30300;
+    CHECK(Tick(run, f) == open && run.state == State::Running);
+    f.clickGateWaitMs = 33299;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateWaitMs = 33300;
+    CHECK(Tick(run, f).empty() && run.state == State::Paused);
+    CHECK(run.note.find("Prison Gate (649552)") != std::string::npos);
+}
+
+void TestClickGateWaitTimeoutAndPlayerControl()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Run run = Start(&plan);
+    Facts f = FactsFor({0.0f, -18.0f, 0.0f}, {}, 30);
+    AddPack(f);
+    f.clickGateName = "Prison Gate (649552)";
+    f.clickGateBack = ai::ApproachPoint{0.0f, -12.0f, 0.0f};
+    CHECK(Tick(run, f) == WithStayRange(WalkOrder(f.carrier, 0.0f, -12.0f, 0.0f), kExactStayRangeYd));
+    for (unsigned i = 1; i < 30; ++i)
+        CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateExpired = true;
+    CHECK(Tick(run, f).empty());
+    CHECK(run.state == State::Paused && run.note.find("Prison Gate (649552)") != std::string::npos);
+
+    Run player = Start(&plan);
+    Run control = Start(&plan);
+    f.players.emplace_back().name = "Player";
+    Facts clear = f;
+    clear.clickGateName.clear();
+    clear.clickGateBack.reset();
+    clear.clickGateExpired = false;
+    CHECK(Tick(player, f) == Tick(control, clear) && player.state == control.state && !player.clickGateHeld);
+}
+
+void TestGateStaysOpenKeepsEveryOrder()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Run watched = Start(&plan);
+    Run control = Start(&plan);
+    Facts open = FactsFor({0.0f, -20.0f, 0.0f}, {}, 30);
+    AddPack(open);
+    Facts base = open;
+    open.gatesSeenOpen = {649552};
+    for (unsigned i = 0; i < 12; ++i)
+        CHECK(Tick(watched, open) == Tick(control, base) && watched.step == control.step && !watched.clickGateHeld);
+}
+
 int main()
 {
+    TestClickedGateExclusions();
+    TestClickGateFallbackAndFight();
+    TestClickGateWaitTimeoutAndPlayerControl();
+    TestGateStaysOpenKeepsEveryOrder();
     TestRefusedReturnRetriesTheTrail();
     TestOpenDoorEndsARefusedReturnWithoutATrail();
     TestControlPullsWithoutTheWait();

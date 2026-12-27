@@ -72,6 +72,7 @@
 #include "host/ModuleLog.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunGiveItems.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunTuning.h"
@@ -1343,6 +1344,7 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // #14: a real player's use of a multi-user object; the packet is only read here (host/TbHostRitualFill.h).
         tbhost::ritualfill::OnPacket(session, packet);
+        TortoiseBots::run::OnPlayerGateClick(session, packet);
         // #1314: a master looter's item handed to a hire is the hire's own to give (host/TbPoolBags.cpp).
         TortoiseBots::poolbags::OnMasterLootPacket(session, packet);
         // The summon routes a real player's use of a summoning ritual / meeting stone starts (host/TbHostSummonFlow.h).

@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+class ObjectGuid;
 class Player;
 class PlayerbotAI;
 class Unit;
@@ -25,6 +26,8 @@ namespace ai
         char const* action, bool recover = true, std::vector<G3D::Vector3>* approach = nullptr);
     bool RunTargetWalkCrossesShutDoor(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
     void RunWalkDoorNet(Player* bot);
+    bool WalkHeldGate(Player* bot, TortoiseBots::DoorWatch::Spot const& point,
+        TortoiseBots::DoorWatch::DoorBox const& box, ObjectGuid gate, bool crossing);
     bool RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32_t id, float x, float y, float z, bool generatePath,
         char const* action, MovementWalkRunSpeedSelectionMode mode = MovementWalkRunSpeedSelectionMode::Default);
 

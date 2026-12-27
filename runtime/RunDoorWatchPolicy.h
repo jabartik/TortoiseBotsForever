@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -199,6 +200,49 @@ inline bool PlaneUsable(DoorBox const& box)
     float const height = box.high[2] - box.low[2];
     return thick > 0.0f && thick <= kPlaneMaxThickYd && width >= kPlaneMinWidePerThick * thick && height >= thick &&
         box.toLocal[8] >= kPlaneMinUpright;
+}
+
+inline bool InDoorLeaf(DoorBox const& box, Spot const& at)
+{
+    float local[3];
+    ToDoorLocal(box, at.x, at.y, at.z, local);
+    for (int axis = 0; axis < 2; ++axis)
+        if (local[axis] < box.low[axis] - 0.5f || local[axis] > box.high[axis] + 0.5f)
+            return false;
+    return local[2] + kHighHeightYd >= box.low[2] && local[2] <= box.high[2];
+}
+
+inline bool PlainTimedDoor(bool door, bool locked, bool scripted, bool selectable, bool timed)
+{
+    return door && !locked && !scripted && selectable && timed;
+}
+
+inline float GatePlaneDistance(DoorBox const& box, Spot const& at)
+{
+    float local[3];
+    ToDoorLocal(box, at.x, at.y, at.z, local);
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    return std::hypot(local[thin] - DoorPlane(box, thin),
+        local[wide] - std::clamp(local[wide], box.low[wide], box.high[wide]),
+        local[2] - std::clamp(local[2], box.low[2] - kPlaneHeightYd, box.high[2]));
+}
+
+inline Spot GatePoint(DoorBox const& box, Spot const& at, float offset, float lane)
+{
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    float const along = (box.low[wide] + box.high[wide]) * 0.5f + lane;
+    float const normal = DoorPlane(box, thin) + offset;
+    Spot point = at;
+    point.x = box.x + box.toLocal[thin * 3] * normal + box.toLocal[wide * 3] * along;
+    point.y = box.y + box.toLocal[thin * 3 + 1] * normal + box.toLocal[wide * 3 + 1] * along;
+    // Keep the normal offset when the model is slightly tilted and the bot stands above its origin.
+    float local[3];
+    ToDoorLocal(box, point.x, point.y, point.z, local);
+    float const correction = (normal - local[thin]) /
+        (box.toLocal[thin * 3] * box.toLocal[thin * 3] + box.toLocal[thin * 3 + 1] * box.toLocal[thin * 3 + 1]);
+    point.x += box.toLocal[thin * 3] * correction;
+    point.y += box.toLocal[thin * 3 + 1] * correction;
+    return point;
 }
 
 // Where a bot stands to open a door: before the middle of the leaf, on the side it is on, this far off the leaf's face
