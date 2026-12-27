@@ -8,6 +8,7 @@
 #include "host/TbCharStore.h"
 #include "host/gear/TbGearMode.h"
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -34,7 +35,7 @@ inline constexpr Table kTables[] = {
     { "tb_commander_binding", "commander_guid", nullptr, nullptr },
     { "tortoise_bots_guild_order", "bot_guid", "guild_gold_held", nullptr, "created_at" },
     { "tortoise_bots_guild_order_refund", "bot_guid", "gold_owed", nullptr },
-    { "tortoise_bots_guild_disenchant", "bot_guid", nullptr, nullptr },
+    { "tortoise_bots_guild_disenchant", "bot_guid", nullptr, nullptr, "item_guid" },
     // The gear store deletes its row only when its own first probe answered: this one does not depend on that.
     { "tortoise_bots_gear_mode", "guid", nullptr, nullptr },
     { "tortoise_bots_guild_relist", "bot_guid", "held_gold", "held_count", "seq" },
@@ -79,6 +80,11 @@ inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements,
 }
 
 bool AuditCreation(std::uint64_t guid);
+bool CreatedGuildRowsCleared(std::uint64_t guid);
+
+inline std::atomic<bool> sweepPending{false};
+inline bool SweepPending() { return sweepPending.load(); }
+bool SweepGone();
 
 // Statements already asked for (before the character was deleted), in one transaction, and the in-memory gear mode with them.
 inline void Delete(std::uint64_t guid, std::vector<std::string> const& statements)

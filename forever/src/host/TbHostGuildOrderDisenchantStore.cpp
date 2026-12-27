@@ -17,6 +17,7 @@
 // fake characters database and pin the row contract.
 #include "host/TbHostGuildOrderDisenchant.h"
 
+#include "host/TbCharRows.h"
 #include "host/TbCharStore.h"
 #include "host/TbCharStoreRead.h"
 #include "runtime/GuildOrderDisenchantPolicy.h"
@@ -35,6 +36,8 @@ namespace tbhost
 {
 namespace guild_orders
 {
+namespace charrows = TortoiseBots::charrows;
+
 namespace
 {
 using Entry = TortoiseBots::GuildOrders::DisenchantQueueEntry;
@@ -176,6 +179,8 @@ namespace
 // The whole table into memory. The caller holds the store lock.
 bool LoadLocked(StoreState& s)
 {
+    if (charrows::SweepPending())
+        return false;
     if (!EnsureSchema(s))
         return s.read.Finish(false, kTable);
     QueryResult result = QueryCompat(kSelect);
@@ -205,11 +210,18 @@ void LoadDisenchantQueue()
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     s.available = false;
+    if (charrows::SweepPending())
+    {
+        s.read.Defer();
+        return;
+    }
     LoadLocked(s);
 }
 
 void RetryDisenchantQueueRead()
 {
+    if (charrows::SweepPending())
+        return;
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (s.read.Waiting())
@@ -235,11 +247,18 @@ std::vector<Entry> DisenchantQueued(uint32_t botGuidLow)
     return found->second;
 }
 
+void ForgetCreatedCharacterDisenchant(uint32_t botGuidLow)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.rows.erase(botGuidLow);
+}
+
 bool DisenchantProtectsItem(uint32_t botGuidLow, uint32_t itemId)
 {
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (s.read.Waiting())
+    if (charrows::SweepPending() || s.read.Waiting())
         return true;
     auto const found = s.rows.find(botGuidLow);
     return found != s.rows.end() && TortoiseBots::GuildOrders::DisenchantRowsHoldItem(found->second, itemId);
