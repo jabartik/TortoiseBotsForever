@@ -487,6 +487,7 @@ namespace ai
         // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
         // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
         TortoiseBots::FollowDoorWait::Memory followShutDoor;
+        uint32 clickGateSplineId = 0;
         struct PlayerDungeonDoors
         {
             struct SpotRead

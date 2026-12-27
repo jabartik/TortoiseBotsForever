@@ -2885,6 +2885,9 @@ struct Facts
     // TortoiseBots.Run.FollowShutDoorWaitSec: the key is on for this bot-led run (not a raid), and, only while a member
     // waits at a shut gate or is shut out of one, the live packs around the lead bot (the walk back to the gate).
     bool gateWaitOn = false;
+    std::string clickGateName;
+    bool clickGateExpired = false;
+    std::optional<ai::ApproachPoint> clickGateBack;
     bool heldMemberAtGate = false; // a member omitted from the body's held-party view still blocks pulls
     std::vector<StandPackReach> gateReach;
     bool gateReachRead = false;
@@ -4405,6 +4408,8 @@ struct Run
     // hold itself, its one walk back, the gate it holds for (LegDoorNeed) and that gate's open order and one retry.
     std::vector<ai::ApproachPoint> gateTrail;
     bool gateHeld = false;
+    bool clickGateHeld = false;
+    bool clickGateStayed = false;
     bool gateBackSent = false;
     std::uint32_t gateDoor = 0;
     std::uint32_t gateOpenTried = 0, gateOpenTries = 0, gateOpenMs = 0;
@@ -4436,7 +4441,8 @@ struct Run
         std::uint32_t tries = 0, stillMs = 0;
         std::uint64_t lastTick = 0;
         float nearestYd = 0.0f;
-    } doorRecheck;
+    };
+    DoorRecheck doorRecheck;
     // A shut door the bots-only party has stopped trying to open: it counts as walked
     // through only once the lead stands behind it while it still reads shut (DoorLetGoTick). object 0: none pending.
     struct DoorLetGo
@@ -8539,6 +8545,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
     r.noPathBack.phase = NoPathBack::StepPhase::Idle; // a resume sends its own orders (the step's one try stays spent)
     MoveRetryEnd(r, "the run paused"); // TortoiseBots.Run.RetryRefusedMove: a wait does not outlive a pause
     r.gateHold = 0; // #1265: any pause starts the count over; a gate's own pause sets it after
+    r.clickGateHeld = r.clickGateStayed = false;
     r.sneakState.Reset(); // #1265: a paused `sneak` row starts over at the resume; the host gives quiet and pets back (CancelRunWork)
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
     ClearStrandSwimWait(r);
@@ -62677,6 +62684,55 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32
     return true;
 }
 
+inline bool ClickGateHoldTick(Run& r, const Facts& f, std::string& order)
+{
+    if (r.state != State::Running || r.playerLed || !f.players.empty() || !f.leadAlive || f.clickGateName.empty())
+    {
+        if (r.clickGateHeld)
+            r.gateBackOrder.clear();
+        r.clickGateHeld = r.clickGateStayed = false;
+        return false;
+    }
+    if (f.clickGateExpired)
+    {
+        Pause(r, "The party could not get through " + f.clickGateName + ".");
+        return true;
+    }
+    if (!r.clickGateHeld)
+    {
+        r.clickGateHeld = true;
+        r.gateBackOrder.clear();
+        if (r.phase == Phase::Walk || r.phase == Phase::AwaitPull || r.phase == Phase::Gather)
+        {
+            EnterPhase(r, Phase::Begin);
+            r.walkBot.clear();
+        }
+    }
+    r.note = "Waiting for the party at " + f.clickGateName + ".";
+    if (f.leadInCombat || f.leadHasAttacker)
+    {
+        r.clickGateStayed = false;
+        r.gateBackOrder.clear();
+        return true;
+    }
+    if (!f.carrier.empty())
+    {
+        if (f.clickGateBack && r.gateBackOrder.empty())
+        {
+            auto const& back = *f.clickGateBack;
+            order = WithStayRange(WalkOrder(f.carrier, back.x, back.y, back.z), kExactStayRangeYd);
+            r.gateBackOrder = order;
+            r.clickGateStayed = true;
+        }
+        else if (!r.clickGateStayed)
+        {
+            order = "stay " + f.carrier;
+            r.clickGateStayed = true;
+        }
+    }
+    return true;
+}
+
 TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines)
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
@@ -62928,6 +62984,12 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     r.summonRefusedOffFloor = false;
     SyncCcIcons(r, f);
     ArmReachedTriggers(r); // a step reached by a skip, a resume or a jump since the last tick
+    std::string order;
+    if (ClickGateHoldTick(r, f, order))
+    {
+        r.runMs += dt;
+        return order;
+    }
     // A run whose plan ended (or whose until stop was reached) with the escort event still on holds in escort mode:
     // the event's own guard and follow, until it ends (EscortWaitTick). The plan has no step left to run. A paused
     // wait is a pause like any other and sends nothing (TickBody's own state gate below).
@@ -62944,7 +63006,6 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             ClearWalkCover(r);
         return std::string(); // a jump set r.step straight at the stop (AbandonDeferRetry): no order this tick
     }
-    std::string order;
     bool held = false;
     r.standHoldWalkOrder.clear(); // only this tick's body builds one
     r.standHoldWalkWhy.clear();

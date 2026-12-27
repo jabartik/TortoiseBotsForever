@@ -4298,6 +4298,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
     ReadDoorPackFacts(rec, lead, facts, nowMs); // the live packs by that door (no opener order into a sleeping pack)
     ReadGateWaitFacts(rec, lead, facts, nowMs); // FollowShutDoorWaitSec: the gate hold's key and packs
+    ReadClickGateHold(rec, lead, facts, nowMs);
+    if (!facts.clickGateName.empty() && !run.clickGateHeld)
+        CancelRunWork(rec, true);
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
     if (!facts.anyInCombat)
     {
@@ -4354,7 +4357,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // #1265: a row that owns its pack through the binding, whose whole pack reads dead or pooled out, is done before any approach:
     // nobody in combat, nothing pulled, and no door, loot or boss action on the row (a boss row has no binding).
     // A wipe's recovery (regroup, walk back, owed or due return, a strand) is still to run: those clear on NextStep, so they hold it.
-    if (!rec.repullShared.empty() &&
+    if (facts.clickGateName.empty() && !rec.repullShared.empty() &&
         facts::SharedPackEarlyDone(playerLed, facts.anyInCombat, run.pulls, facts.dead,
             run.regroup || run.walkBackDue || run.walkBack || run.wipeReturnOwed || run.wipeReturnDue || run.strandDue,
             DungeonRun::SharedRowHasOpenUnits(run, facts), facts.stepPackSpawns))
@@ -5385,6 +5388,8 @@ void Update(uint32 diffMs)
     if (doorWatchTick)
         doorWatchMs = 0;
     uint32 const doorNowMs = GameTime::GetGameTimeMS();
+    if (doorWatchTick)
+        TickPlayerClickGates(doorNowMs);
     for (auto const& entry : Table())
     {
         RunRec& rec = *entry.second;
@@ -5395,6 +5400,8 @@ void Update(uint32 diffMs)
             DoorWatchTick(rec, doorNowMs);
             NoteLeadTrail(rec);
         }
+        if (doorWatchTick || tick)
+            TickRunClickGates(rec, doorNowMs);
         if (!tuning::OwnStepsShutDoorsOn() || rec.run.state != State::Running || IsPlayerLed(rec) ||
             rec.doorWatch.nearGates.empty())
             continue;

@@ -24,6 +24,8 @@ namespace ai
         char const* action, bool recover = true, std::vector<G3D::Vector3>* approach = nullptr);
     bool RunTargetWalkCrossesShutDoor(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
     void RunWalkDoorNet(Player* bot);
+    bool WalkHeldGate(Player* bot, float x, float y, float z, TortoiseBots::DoorWatch::DoorBox const& box,
+        bool crossing);
     bool RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32_t id, float x, float y, float z, bool generatePath,
         char const* action, MovementWalkRunSpeedSelectionMode mode = MovementWalkRunSpeedSelectionMode::Default);
 

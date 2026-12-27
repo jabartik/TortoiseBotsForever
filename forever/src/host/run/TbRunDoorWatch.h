@@ -2,10 +2,13 @@
 #pragma once
 
 #include "Define.h"
+#include "ObjectGuid.h"
 #include "runtime/RunDoorWatchPolicy.h"
 
 class GameObject;
 class Player;
+class WorldPacket;
+class WorldSession;
 
 namespace TortoiseBots
 {
@@ -17,6 +20,39 @@ struct Facts;
 namespace run
 {
 struct RunRec;
+
+struct ClickGateMember
+{
+    uint32 sinceMs = 0;
+    uint32 retryMs = 0;
+    bool triedWalk = false;
+};
+
+struct ClickGate
+{
+    DoorWatch::NearDoor spot;
+    std::optional<uint32> lastClick;
+    std::map<ObjectGuid, ClickGateMember> held;
+    ObjectGuid opener;
+    ObjectGuid walker;
+    uint32 openedMs = 0;
+    uint8 leg = 0;
+};
+
+void NoteRunGateOpened(RunRec& rec, Player* opener, GameObject* door);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+bool PlainClickGate(GameObject* door);
+void NoteClickGateVeto(Player* bot, DoorWatch::NearDoor const& spot);
+void NotePlayerGateShut(ObjectGuid player, DoorWatch::NearDoor const& spot);
+#else
+inline bool PlainClickGate(GameObject*) { return false; }
+inline void NoteClickGateVeto(Player*, DoorWatch::NearDoor const&) { }
+inline void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) { }
+#endif
+void OnPlayerGateClick(WorldSession* session, WorldPacket& packet);
+void TickPlayerClickGates(uint32 nowMs);
+void TickRunClickGates(RunRec& rec, uint32 nowMs);
+void ReadClickGateHold(RunRec const& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
 
 // One watch sample for a live run (called from run::Update at most every 250 ms, on the world thread).
 // Reports a run `door-walked-through` event for every shut door a bot of the run walked through; it changes

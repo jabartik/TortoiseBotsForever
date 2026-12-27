@@ -162,6 +162,7 @@ The run caches loaded gates once per active instance on each refresh, including 
 Hazard rest checks their live state in dungeons and raids even when the follow wait and raid movement checks are off.
 It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
 Checking an escape candidate can report a shut door without queuing a recovery walk.
+The gate watch matches movement refusals to confirmed clicks and uses the ordinary object action for the selected bot.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 

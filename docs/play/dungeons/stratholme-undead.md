@@ -66,6 +66,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
    `AiPlayerbot.DungeonRunGiveItems = 1` (the default) the run gives a bot the key and opens them. With a player in
    the party, bring the key or use your own Lockpicking. See
    [keys and doors](../dungeon-run-leader.md#keys-and-doors) for the bot key switch.
+   Gauntlet Gate 175357 closes again after use. It uses the keyed reopen rules.
 
 ## How to start the run
 

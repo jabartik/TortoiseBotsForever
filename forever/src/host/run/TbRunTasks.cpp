@@ -466,7 +466,7 @@ ActResult ActDone(std::string payload)
 // A door or a lever: the typed GameObjUse packet, what a client's click sends (SpellHandler.cpp:201). The core runs GetGameObjectIfCanInteractWith (the
 // interaction range, Player.cpp:2096) and `Use`. Judged first, by the host: the lock row (RC CheckLock), and the state (a door that is not at rest is open
 // already, and the core's Use TOGGLES it).
-ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* go)
+ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* go, RunRec* run = nullptr)
 {
     LockJudgement const lock = JudgeLock(GoLockFacts(bot, go));
     if (!lock.ok)
@@ -486,9 +486,12 @@ ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* g
     WorldSession* session = bot->GetSession();
     if (!session)
         return ActFailed(RC::kCodeFailed, "The bot has no session.");
+    bool const plainRunClick = run && task.verb == Verb::Open && PlainClickGate(go);
     WorldPackets::GameObject::GameObjUse packet{ WorldPacket(CMSG_GAME_OBJ_USE) };
     packet.Guid = go->GetGUID();
     session->HandleGameObjectUseOpcode(packet);
+    if (plainRunClick && go->GetGoState() != GO_STATE_READY && go->getLootState() == GO_ACTIVATED)
+        NoteRunGateOpened(*run, bot, go);
     return Started();
 }
 
@@ -1514,7 +1517,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             else if (task.rec.lootLike)
                 result = BeginLootAct(task, bot, ai, lead ? lead : bot, target);
             else if (target.go)
-                result = BeginObjectAct(task, bot, ai, target.go);
+                result = BeginObjectAct(task, bot, ai, target.go, runRec);
             else
                 result = ActFailed(RC::kCodeInvalidTarget, "The object is gone.");
             if (result.how == ActStart::Done)
@@ -1549,6 +1552,25 @@ std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
 {
     RC::LockFacts const facts = GoLockFacts(bot, go);
     return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
+}
+
+bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead)
+{
+    PlayerbotAI* const ai = AiOf(bot);
+    std::string why;
+    if (!ai || !PlainClickGate(door) || door->GetGoState() != GO_STATE_READY ||
+        door->getLootState() != GO_READY || bot->GetGameObjectIfCanInteractWith(door->GetGUID()) != door ||
+        bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || ai->IsJumping() || !bot->getAttackers().empty() ||
+        (runLead && !LeadGroupLoot(runLead, why)) || HoldForAct(ai, bot))
+        return false;
+    Task task;
+    return BeginObjectAct(task, bot, ai, door).how == ActStart::Started;
+}
+
+bool WalkHeldGate(Player* bot, GameObject* door, Player* side, bool crossing)
+{
+    float x, y, z;
+    return StandPoint(side, door, x, y, z) && ai::WalkHeldGate(bot, x, y, z, ReadBossDoorBox(*door), crossing);
 }
 
 bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens)

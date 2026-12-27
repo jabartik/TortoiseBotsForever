@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -199,6 +200,37 @@ inline bool PlaneUsable(DoorBox const& box)
     float const height = box.high[2] - box.low[2];
     return thick > 0.0f && thick <= kPlaneMaxThickYd && width >= kPlaneMinWidePerThick * thick && height >= thick &&
         box.toLocal[8] >= kPlaneMinUpright;
+}
+
+inline bool InDoorLeaf(DoorBox const& box, Spot const& at)
+{
+    float local[3];
+    ToDoorLocal(box, at.x, at.y, at.z, local);
+    for (int axis = 0; axis < 2; ++axis)
+        if (local[axis] < box.low[axis] - 0.5f || local[axis] > box.high[axis] + 0.5f)
+            return false;
+    return local[2] + kHighHeightYd >= box.low[2] && local[2] <= box.high[2];
+}
+
+inline bool PlainTimedDoor(bool door, bool locked, bool scripted, bool selectable, bool timed)
+{
+    return door && !locked && !scripted && selectable && timed;
+}
+
+enum class GateRecovery { Wait, Approach, Click, Cross };
+
+inline GateRecovery RecoverClickedGate(bool ownPlainClick, bool shut, bool towardsLead, bool planeClear,
+    bool inReach, std::uint32_t heldMs, std::optional<std::uint32_t> lastClick, std::uint32_t nowMs)
+{
+    if (!ownPlainClick || !towardsLead)
+        return GateRecovery::Wait;
+    if (!shut)
+        return GateRecovery::Cross;
+    if (!planeClear || heldMs < 1500u)
+        return GateRecovery::Wait;
+    if (!inReach)
+        return GateRecovery::Approach;
+    return !lastClick || nowMs - *lastClick >= 1000u ? GateRecovery::Click : GateRecovery::Wait;
 }
 
 // Where a bot stands to open a door: before the middle of the leaf, on the side it is on, this far off the leaf's face
