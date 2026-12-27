@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "PartyMemberToResurrect.h"
+#include "Corpse.h"
 
 #include <algorithm>
 #include <map>
@@ -72,13 +73,17 @@ Unit* PartyMemberToResurrect::Calculate()
         std::map<uint64, Player*> byKey;
         ObjectGuid const walkingTo = inDungeon ? ai->PartyRaiseWalkGoal() : ObjectGuid{};
         Player* walkingBody = nullptr;
+        Player* releasedLeader = nullptr;
+        float releasedBodyYd = 0.0f;
         bool livingMemberFighting = false;
         struct DeadMember { std::uint32_t unreadMs; float yd; Player* member; };
         std::vector<DeadMember> dead;
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
-            if (!member || member == bot || !member->IsInWorld() ||
-                member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
+            if (!member || member == bot || !member->IsInWorld())
+                continue;
+            Corpse* const released = inDungeon ? ai->ReleasedDungeonLeaderCorpse(member) : nullptr;
+            if (!released && member->FindMap() != bot->FindMap())
                 continue;
             ai->NotePartyRaiseMemberState(member);
             if (member->IsAlive())
@@ -87,17 +92,32 @@ Unit* PartyMemberToResurrect::Calculate()
                     livingMemberFighting = true;
                 continue;
             }
-            if (member->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)) ||
-                member->IsResurrectRequested() || sServerFacade.getDeathState(member) != CORPSE ||
-                !member->IsVisible() || IsTargetOfSpellCast(member, predicate))
+            if (!released && (member->HasPlayerFlag(PLAYER_FLAGS_GHOST) || member->IsResurrectRequested() ||
+                sServerFacade.getDeathState(member) != CORPSE || !member->IsVisible()))
+                continue;
+            if ((released && ai->PartyRaiseUnreachable(member)) ||
+                IsTargetOfSpellCast(member, predicate, released ? released->GetGUID() : ObjectGuid{}))
                 continue;
             if (member->GetGUID() == walkingTo)
                 walkingBody = member;
+            if (released)
+            {
+                releasedLeader = member;
+                releasedBodyYd = bot->GetDistance(released);
+                continue;
+            }
             dead.push_back({ ai->PartyRaiseUnreadMs(member), bot->GetDistance(member), member });
+        }
+        if (releasedLeader && (!livingMemberFighting || releasedBodyYd <= sPlayerbotAIConfig.sightDistance) &&
+            !ai->PartyRaiseBlocked(releasedLeader))
+        {
+            if (!walkingTo.IsEmpty() && walkingBody != releasedLeader)
+                ai->ClearPartyRaiseWalkGoal();
+            return releasedLeader;
         }
         if (!walkingTo.IsEmpty())
         {
-            if (walkingBody && !livingMemberFighting && !ai->PartyRaiseBlocked(walkingBody))
+            if (walkingBody && walkingBody != releasedLeader && !livingMemberFighting && !ai->PartyRaiseBlocked(walkingBody))
                 return walkingBody;
             ai->ClearPartyRaiseWalkGoal();
         }

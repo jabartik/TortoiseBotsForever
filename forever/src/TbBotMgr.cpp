@@ -125,8 +125,10 @@
 #include <future>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -506,6 +508,16 @@ std::vector<uint32> BotMgr::BotAccounts() const
 
 namespace
 {
+struct DungeonLeaderDeath
+{
+    ObjectGuid leader;
+    ObjectGuid party;
+    tbhost::dungeonwait::Copy copy;
+};
+
+std::mutex dungeonLeaderDeathLock;
+std::vector<DungeonLeaderDeath> dungeonLeaderDeaths;
+
 bool InFivePlayerInstance(Player* who)
 {
     return who && who->GetMap() && who->GetMap()->IsDungeon() && !who->GetMap()->IsRaid();
@@ -990,7 +1002,7 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
     {
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        if (verb == "follow" || verb == "summon")
+        if (verb == "summon")
             itr->second.dungeonWait.Override();
     }
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1138,6 +1150,8 @@ void BotMgr::OnPlayerLogout(Player* player)
 #endif
         bool const addedAlt = player::LeavesWithAdder(bot.master.IsEmpty(), bot.addedBy == leaving, leavingBnet,
             bot.characterBnet, autonomous);
+        if (bot.dungeonWaitLeader == leaving)
+            bot.EndDungeonReleaseWait();
         if (guid == leaving || (bot.master != leaving && !addedAlt))
             continue;
         bot.EndDungeonReleaseWait();
@@ -1580,7 +1594,52 @@ void BotMgr::AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master)
     itr->second.instanceExitMaster = master;
 }
 
-void BotMgr::WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy)
+void BotMgr::NoteDungeonLeaderDeath(Player* leader)
+{
+    if (!InFivePlayerInstance(leader) || !leader->GetSession() || leader->GetSession()->IsBot())
+        return;
+    Group const* const group = leader->GetGroup();
+    if (!group || !group->IsLeader(leader->GetGUID()) || group->isRaidGroup() || group->isBGGroup() || group->isBFGroup())
+        return;
+
+    // Unit deaths can run on the map thread. The world tick owns the bot records.
+    std::lock_guard const lock(dungeonLeaderDeathLock);
+    dungeonLeaderDeaths.push_back({leader->GetGUID(), group->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}});
+}
+
+void BotMgr::UpdateDungeonLeaderDeaths()
+{
+    std::vector<DungeonLeaderDeath> deaths;
+    {
+        std::lock_guard const lock(dungeonLeaderDeathLock);
+        deaths.swap(dungeonLeaderDeaths);
+    }
+    for (DungeonLeaderDeath const& death : deaths)
+    {
+        Player* const leader = ObjectAccessor::FindConnectedPlayer(death.leader);
+        Group const* const group = leader ? leader->GetGroup() : nullptr;
+        if (!group || group->GetGUID() != death.party || !PlayerLeadsDungeonParty(leader, leader))
+            continue;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (!run::BotLedRunLeadOfParty(leader).IsEmpty())
+            continue;
+#endif
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        {
+            auto const itr = _bots.find(slot.guid);
+            Player* const member = itr != _bots.end() ? itr->second.session->GetPlayer() : nullptr;
+            if (!member || !member->IsInWorld() || member->IsBeingTeleported() ||
+                !death.copy.Matches(member->GetMapId(), member->GetInstanceId()))
+                continue;
+            Bot& bot = itr->second;
+            bot.dungeonWait = {};
+            bot.dungeonWait.Start(death.copy);
+            bot.dungeonWaitLeader = death.leader;
+        }
+    }
+}
+
+void BotMgr::WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy, ObjectGuid leader)
 {
     if (auto itr = _bots.find(characterGuid); itr != _bots.end())
     {
@@ -1589,8 +1648,8 @@ void BotMgr::WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait:
             return;
 #endif
         itr->second.dungeonWait.Start(copy);
-        itr->second.instanceExit = true;
-        itr->second.instanceExitMaster = itr->second.master;
+        itr->second.dungeonWaitLeader = leader;
+        AllowInstanceExit(characterGuid, leader);
     }
 }
 
@@ -1602,7 +1661,7 @@ void BotMgr::EndDungeonReleaseWaits(Player* master)
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
     {
         auto const itr = _bots.find(slot.guid);
-        if (itr != _bots.end() && itr->second.master == master->GetGUID())
+        if (itr != _bots.end() && itr->second.dungeonWaitLeader == master->GetGUID())
             itr->second.EndDungeonReleaseWait();
     }
 }
@@ -1631,9 +1690,11 @@ tbhost::dungeonwait::Copy BotMgr::DungeonReleaseCopy(Player* leader, Map* source
 bool BotMgr::HoldsDungeonExit(Player const* me, ObjectGuid leader) const
 {
     auto const itr = _bots.find(me->GetGUID());
-    return itr != _bots.end() && itr->second.dungeonWait.Holding() &&
-        (leader.IsEmpty() || itr->second.master == leader) &&
-        itr->second.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
+    if (itr == _bots.end() || !itr->second.dungeonWait.HoldsLivingBot(me->IsAlive(), me->GetMapId(), me->GetInstanceId()))
+        return false;
+    Group const* const group = me->GetGroup();
+    ObjectGuid const waitLeader = itr->second.dungeonWaitLeader;
+    return (leader.IsEmpty() || leader == waitLeader) && group && group->IsLeader(waitLeader) && !group->isRaidGroup();
 }
 
 Corpse* BotMgr::DungeonCorpseForReturn(Player* me, Player* master) const
@@ -2474,6 +2535,8 @@ void BotMgr::NoteTeleportStarted(ObjectGuid botGuid, char const* how, uint32 des
     auto itr = _bots.find(botGuid);
     if (itr == _bots.end())
         return;
+    if (std::string_view(how) == "order" && itr->second.dungeonWait.copy.map != destMapId)
+        itr->second.dungeonWait.Override();
     itr->second.landing.pending = true;
     itr->second.landing.how = how;
     ++itr->second.teleports;               // W1 `tele=`: every teleport the bot took, any cause
@@ -2711,7 +2774,7 @@ void BotMgr::UpdateDungeonWipeReleases()
                 if (ai)
                     ai->SetPartyReturnWait();
                 if (!map || !map->Instanceable())
-                    WaitForDungeonReturn(guid, release.copy);
+                    WaitForDungeonReturn(guid, release.copy, release.leader);
                 return true;
             }
             if (elapsed < kWipeReleaseMs)
@@ -3232,6 +3295,7 @@ void BotMgr::Update(uint32 diff)
     // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
     // engine step reads its inbox.
     TortoiseBots::chatin::DrainArrivals();
+    UpdateDungeonLeaderDeaths();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     UpdateDungeonWipeReleases();
     // #14: the ritual fill's own once-a-second pass (the objects real players use, the summons that are channeled, the held bots).
@@ -4062,6 +4126,25 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master, std::opti
 void BotMgr::Think(Bot& bot, Player* me)
 {
     uint32 const elapsed = std::exchange(bot.thinkMs, 0u);
+    bool dungeonExitHeld = false;
+    if (bot.dungeonWait.copy)
+    {
+        Player* const leader = ObjectAccessor::FindConnectedPlayer(bot.dungeonWaitLeader);
+        Map* const map = leader && leader->IsInWorld() ? leader->FindMap() : nullptr;
+        if (!PlayerLeadsDungeonParty(me, leader))
+            bot.dungeonWait.Override();
+        else if (map)
+        {
+            bool const ghost = leader->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+            if (bot.dungeonWait.LeaderEndsWait(map->Instanceable(), map->GetId(), map->GetInstanceId(),
+                leader->IsAlive(), ghost))
+                bot.EndDungeonReleaseWait();
+            else if (!map->Instanceable())
+                bot.dungeonWait.Update(leader->IsAlive(), ghost, GameTime::GetGameTimeMS());
+        }
+        dungeonExitHeld = HoldsDungeonExit(me);
+    }
+
     // A level gained since the last turn (NoteLevelUp): the new tier's rations and the bag pass.
     if (bot.levelSync)
     {
@@ -4160,14 +4243,6 @@ void BotMgr::Think(Bot& bot, Player* me)
     // A refused catch-up sets the blocked reason shown by `.tb state`.
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
-    if (bot.dungeonWait.copy && master->GetMap()->Instanceable())
-        bot.EndDungeonReleaseWait();
-    else if (bot.dungeonWait.Holding() && !PlayerLeadsDungeonParty(me, master))
-        bot.dungeonWait.Override();
-    if (bot.dungeonWait.Holding())
-        bot.dungeonWait.Update(master->IsAlive(), master->HasPlayerFlag(PLAYER_FLAGS_GHOST), GameTime::GetGameTimeMS());
-    bool const dungeonExitHeld = bot.dungeonWait.Holding() &&
-        bot.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
     bool const reclaimHeld = catchUpAI && catchUpAI->PartyReclaimHeld();
@@ -4465,7 +4540,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     if (bot.brain)
         return;
     // The bot kept its engine for its instance party but has none now (not marked, or a failed build): the spike does not act across maps either.
-    if (!sameMap)
+    if (!sameMap || dungeonExitHeld)
         return;
 
     if (!me->IsAlive())

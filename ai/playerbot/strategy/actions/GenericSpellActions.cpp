@@ -44,7 +44,9 @@
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "DB2Stores.h"
+#include "Corpse.h"
 #include "ObjectAccessor.h"
+#include "SpellPackets.h"
 #include "BotActionLog.h"
 #include "playerbot/SchoolSwitchCast.h"
 
@@ -462,6 +464,58 @@ bool CastSpellAction::Execute(Event& event)
     }
 
     return executed;
+}
+
+bool ResurrectPartyMemberAction::isUseful()
+{
+    Unit* const target = GetTarget();
+    if (!ai->ReleasedDungeonLeaderCorpse(target))
+        return ai->PartyRaiseBody(target) && CastSpellAction::isUseful();
+    return !bot->IsInCombat() && !bot->IsMounted() && !ai->PartyRaiseUnreachable(target) &&
+        AI_VALUE2(bool, "spell cast useful", GetSpellName());
+}
+
+bool ResurrectPartyMemberAction::isPossible()
+{
+    Unit* const target = GetTarget();
+    Corpse* const corpse = ai->ReleasedDungeonLeaderCorpse(target);
+    if (!corpse)
+        return ai->PartyRaiseBody(target) && CastSpellAction::isPossible();
+    return GetSpellID() && sServerFacade.IsSpellReady(bot, GetSpellID()) && !ai->SpellGlobalCooldownRemainingMs() &&
+        !ai->PartyRaiseManaShort(target) &&
+        !bot->IsFalling() && !ai->IsJumping() && !bot->IsNonMeleeSpellCast(false, true, true) &&
+        bot->GetDistance(corpse) <= range && bot->IsWithinLOSInMap(corpse, LINEOFSIGHT_ALL_CHECKS);
+}
+
+bool ResurrectPartyMemberAction::Execute(Event& event)
+{
+    Unit* const target = GetTarget();
+    Corpse* const corpse = ai->ReleasedDungeonLeaderCorpse(target);
+    if (!corpse)
+        return ai->PartyRaiseBody(target) && CastSpellAction::Execute(event);
+    if (!isUseful() || !isPossible() || !bot->GetSession())
+        return false;
+    uint32 const spellId = ai->PayableRank(GetSpellID());
+    if (!spellId)
+        return false;
+    ai->ClearPartyRaiseWalkGoal();
+    if (sServerFacade.isMoving(bot))
+        ai->StopMoving();
+    bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+    // The core resolves the corpse target and sends a resurrection offer if the spell can reach its owner.
+    WorldPackets::Spells::CastSpell packet{WorldPacket(CMSG_CAST_SPELL)};
+    packet.Cast.SpellID = int32(spellId);
+    packet.Cast.Target.Flags = TARGET_FLAG_CORPSE_ALLY;
+    packet.Cast.Target.Unit = corpse->GetGUID();
+    bot->GetSession()->HandleCastSpellOpcode(packet);
+    ai->PartyRaiseNoteUnreachable(target);
+    Spell* const cast = bot->FindCurrentSpellBySpellId(spellId);
+    if (!cast && !target->ToPlayer()->IsResurrectRequested())
+        return false;
+    ai->GetAiObjectContext()->GetValue<time_t>("last spell cast time", GetSpellName())->Set(time(0));
+    SetDuration(cast ? ai->GetSpellCastDuration(cast) : sPlayerbotAIConfig.globalCoolDown);
+    return true;
 }
 
 bool CastInterruptSpellAction::Execute(Event& event)

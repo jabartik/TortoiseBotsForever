@@ -2,6 +2,7 @@
 #include "../forever/src/host/TbBackstopPure.h"
 #include "../forever/src/host/TbEngineMapPure.h"
 #include "../runtime/RunReleaseHold.h"
+#include "../ai/playerbot/policy/death/PartyRaisePolicy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -120,6 +121,72 @@ static void TestWipeReleaseDispatch()
     assert(!WipeReleaseScope(false, false, false, true, false)); // Open world
 }
 
+static void TestLivingTankAndHealerStayAfterRelease()
+{
+    Copy const dungeon{209, 17};
+    Wait wait;
+    wait.Start(dungeon);
+    assert(!wait.LeaderEndsWait(true, dungeon.map, dungeon.instance, false, false));
+    wait.Update(false, true, 2000);
+    for (bool const alive : {true, true, false, false})
+        assert(wait.HoldsLivingBot(alive, dungeon.map, dungeon.instance) == alive);
+    assert(!wait.HoldsLivingBot(true, dungeon.map, dungeon.instance + 1));
+    assert(!wait.HoldsLivingBot(true, 1, 0));
+    assert(!WipeRelease(true, false, true, true, false));
+}
+
+static void TestLeaderReturnsOnFootOrByResurrection()
+{
+    Wait wait;
+    wait.Start({209, 17});
+    assert(!wait.LeaderEndsWait(false, 1, 0, false, true));
+    assert(wait.LeaderEndsWait(true, 209, 17, true, false));
+    assert(wait.LeaderEndsWait(true, 209, 18, false, true));
+    assert(wait.LeaderEndsWait(true, 189, 21, true, false));
+    wait.Update(false, true, 2000);
+    assert(wait.LeaderEndsWait(true, 209, 17, false, true));
+}
+
+static void TestReleasedLeaderBodyComesBeforeNearestBotWhenRaisable()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseFacts facts;
+    facts.scope = RaiseScope::Dungeon;
+    std::vector<RaiseCandidate> bodies{{1, true, 90.0f, true, false, true}, {2, false, 20.0f, true, false, true}};
+    assert(PickRaiseTarget(facts, bodies) == 1);
+    bodies.front().skipped = true;
+    assert(PickRaiseTarget(facts, bodies) == 2);
+    bodies.front().skipped = false;
+    bodies.front().sameInstanceCopy = false;
+    assert(PickRaiseTarget(facts, bodies) == 2);
+}
+
+static void TestTownWaitEndsAfterTenMinutesAlive()
+{
+    Wait wait;
+    wait.Start({209, 17});
+    wait.Update(false, true, 0);
+    wait.Update(false, true, 900000);
+    assert(wait.HoldsLivingBot(true, 209, 17));
+    assert(!wait.LeaderEndsWait(false, 1, 0, true, false));
+    wait.Update(true, false, 900000);
+    wait.Update(true, false, 1499999);
+    assert(wait.HoldsLivingBot(true, 209, 17));
+    wait.Update(true, false, 1500000);
+    assert(!wait.HoldsLivingBot(true, 209, 17));
+}
+
+static void TestSummonEndsWaitThroughLaterOutdoorMapChange()
+{
+    Copy const dungeon{209, 17};
+    Wait wait;
+    wait.Start(dungeon);
+    wait.Override();
+    wait.Start(dungeon);
+    wait.Update(false, true, 2000);
+    assert(!wait.HoldsLivingBot(true, dungeon.map, dungeon.instance));
+}
+
 int main()
 {
     TestUnclearMemberHoldExpires();
@@ -134,6 +201,11 @@ int main()
     TestLastBotWinsTheFight();
     TestTwoRealPlayers();
     TestWipeReleaseDispatch();
+    TestLivingTankAndHealerStayAfterRelease();
+    TestLeaderReturnsOnFootOrByResurrection();
+    TestReleasedLeaderBodyComesBeforeNearestBotWhenRaisable();
+    TestTownWaitEndsAfterTenMinutesAlive();
+    TestSummonEndsWaitThroughLaterOutdoorMapChange();
 
     Copy const dungeon{209, 17};
     Wait aliveExit;
@@ -151,9 +223,9 @@ int main()
 
     release.Update(true, false, 120001);
     release.Start(dungeon);
-    release.Update(true, false, 180000);
+    release.Update(true, false, 720000);
     assert(release.Holding());
-    release.Update(true, false, 180001);
+    release.Update(true, false, 720001);
     assert(!release.Holding());
 
     Wait order;
@@ -167,8 +239,8 @@ int main()
     Wait clockWrap;
     clockWrap.Start(dungeon);
     clockWrap.Update(true, false, UINT32_MAX - 999);
-    clockWrap.Update(true, false, 58999);
+    clockWrap.Update(true, false, 598999);
     assert(clockWrap.Holding());
-    clockWrap.Update(true, false, 59000);
+    clockWrap.Update(true, false, 599000);
     assert(!clockWrap.Holding());
 }

@@ -192,10 +192,11 @@ A checked portal walk into a player-led five-player dungeon waits for movement c
 Portal walks can retry after an outside fight.
 A distant errand can be reported while its own movement continues.
 
-A ghost departure from a player-led five-player dungeon records the corpse's map and party instance. The bot manager
-holds automatic exit and keeps the engine running until the player enters an instance, gives a follow or summon order,
-leaves the party, logs out, or spends 60 seconds alive outside. A leader change or raid conversion lifts the hold and
-preserves exit permission. The corpse walk uses the stored copy to find a bot's body from outside.
+The real leader's death in a five-player dungeon records the map and instance before release. The bot manager holds
+automatic exit and keeps the engine running until the player enters an instance, gives a summon or exit order, leaves
+the party, logs out, or spends ten minutes alive outside. A leader change or raid conversion lifts the hold and preserves
+exit permission. The corpse walk uses the stored copy to find a bot's body from outside. A healer can walk safely toward
+the released leader's corpse inside the same copy and use the core's normal resurrection spell and offer.
 The world tick confirms the leader's release and checks the party slots for survivors before releasing the bodies.
 It treats bots already returning from a death in that copy as part of the recovery. The core's normal entrance revive
 is used when the script has an inside safe location. The portal's own landing can also be used for a same-copy revive.

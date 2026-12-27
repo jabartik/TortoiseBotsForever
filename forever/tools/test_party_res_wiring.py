@@ -56,7 +56,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseSayEnemiesOnce(target, packs)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)", act)
         # A body near by but out of sight is walked to (and its way checked) up to the body; after "follow" no walk back.
-        self.assertIn("bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);", act)
+        self.assertIn("bool const seen = bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);", act)
         self.assertIn("seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance)", act)
         self.assertLess(act.index("PartyRaiseWalkPaused(target)"), act.index("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)"))
         self.assertIn("if (leg.unreachable)", act)
@@ -72,8 +72,8 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("to.isPathTo(route", leg)
         # behind a thin wall: the way must reach the body, else the next stand, else the "cannot reach" line
         self.assertIn("RaiseWayReaches(", leg)
-        self.assertIn("RaiseStand(ai, bot, target, to, route, dry, keepSearches)", leg)
-        self.assertIn("if (!seen || bot->GetDistance(target) > stopYd)", act)
+        self.assertIn("RaiseStand(ai, bot, target, body, to, route, dry, keepSearches)", leg)
+        self.assertIn("if (!seen || bot->GetDistance(body) > (released ? range : stopYd))", act)
         unreachable = act[act.index("if (leg.unreachable)"):act.index("if (ai->PartyRaiseManaShort(target))")]
         # no way at all is not "enemies in between": its own line
         self.assertIn("PartyRaiseSayNoWayOnce(target)", unreachable)
