@@ -224,6 +224,14 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_a_committed_raise_rechecks_as_soon_as_the_leg_ends(self):
+        trigger = text("ai/playerbot/strategy/triggers/HealthTriggers.cpp")
+        dead = body(trigger, "bool PartyMemberDeadTrigger::needCheck", "bool PartyMemberDeadTrigger::IsActive")
+        self.assertIn("PartyRaiseLegDue()", dead)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        wait = body(ai, "bool PlayerbotAI::PartyRaiseCompanyWait", "void PlayerbotAI::StopPartyRaiseMove")
+        self.assertIn("partyRaiseWalkGoal_ == target->GetGUID()", wait)
+
     def test_company_leader_can_walk_to_another_body_when_player_way_is_blocked(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
@@ -266,7 +274,8 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertLess(wait.index("raiseCompanyOrder_"), wait.index("LiveGroupMembers"))
         update = body(ai, "if (raiseCompanyOrder_.first ||", "UpdateEvadeProbe();")
         self.assertIn("solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player)", update)
-        self.assertRegex(update, r"\(!InPlayerLedOutdoors\(\) && !solo && !PartyRaiseCompanyHealer\(\)\)\)\s*"
+        self.assertRegex(update, r"\(partyRaiseWalkGoal_\.IsEmpty\(\) && !InPlayerLedOutdoors\(\) && !solo && "
+                                 r"!PartyRaiseCompanyHealer\(\)\)\)\s*"
                                  r"StopPartyRaiseMove\(\);")
 
     def test_unreleased_players_get_a_checked_raise_company(self):

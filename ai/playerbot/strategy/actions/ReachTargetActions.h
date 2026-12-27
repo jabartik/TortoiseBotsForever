@@ -2507,14 +2507,20 @@ namespace ai
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
+            if (Player* const member = target ? target->ToPlayer() : nullptr;
+                member && ai->InPlayerLedDungeon() && member->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+                return false;
             if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
             {
+                bool const committed = ai->PartyRaiseWalkGoal() == target->GetGUID();
                 raiseLeg_.hasLeg = false;
                 if (raiseLeg_.partial && raiseLegTarget_ == target->GetGUID() &&
                     raiseLegBody_.distance(WorldPosition(target)) > TortoiseBots::partyraise::kWayGoalMovedYd)
                     ai->StopPartyRaiseMove();
                 if (ai->PartyRaiseBlocked(target))
                 {
+                    if (committed)
+                        ai->ClearPartyRaiseWalkGoal();
                     raiseStall_.Reset();
                     ai->PartyRaiseClearUnreachable(target);
                     return false;
@@ -2533,10 +2539,20 @@ namespace ai
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
                     if (!ai->StartPartyRaiseCompany(target, false))
+                    {
+                        if (committed)
+                            ai->ClearPartyRaiseWalkGoal();
                         return false;
+                    }
                     // A leg for this body a moment ago: a refusal now stops a walk already begun.
                     bool const walking = raiseLegTarget_ == target->GetGUID() &&
                         static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
+                    // A replaced spline can leave the bot near the old route without being able to finish it.
+                    if (committed && raiseLegSpline_ && bot->movespline->GetId() != raiseLegSpline_)
+                    {
+                        ai->PartyWays().ForgetRaisePart(target->GetGUID().GetCounter());
+                        raiseLegSpline_ = 0;
+                    }
                     std::vector<ObjectGuid> packs;
                     leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.pending)
@@ -2573,6 +2589,8 @@ namespace ai
                     if (leg.hasLeg && !ai->StartPartyRaiseCompany(target))
                         return false;
                 }
+                else if (committed)
+                    ai->ClearPartyRaiseWalkGoal();
                 ai->PartyRaiseClearUnreachable(target);
                 if (ai->PartyRaiseManaShort(target))
                 {
@@ -2629,9 +2647,19 @@ namespace ai
                     ai->PartyRaiseWalkPaused(target) || !ai->StartPartyRaiseCompany(target) ||
                     ai->PartyRaiseCompanyWait(target))
                     return false;
+                auto const goal = target->GetGUID();
+                if (ai->PartyRaiseWalkGoal() == goal && !ai->PartyRaiseLegDue())
+                    return false;
+                uint32 const before = bot->movespline->GetId();
                 std::vector<ObjectGuid> blockers;
                 bool const moved = WalkPartyRaiseLeg(raiseLeg_.route, &blockers);
-                if (!blockers.empty())
+                if (moved && before != bot->movespline->GetId())
+                {
+                    raiseLegSpline_ = bot->movespline->GetId();
+                    ai->NotePartyRaiseWalkGoal(goal);
+                    SetDuration(sPlayerbotAIConfig.reactDelay);
+                }
+                else if (!blockers.empty())
                 {
                     float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance,
                         0.0f);
@@ -2666,6 +2694,7 @@ namespace ai
         ObjectGuid raiseLegTarget_;
         WorldPosition raiseLegBody_;
         uint32 raiseLegMs_ = 0;
+        uint32 raiseLegSpline_ = 0;
     };
 
     class ReachPartyMemberForTotemAction : public ReachTargetAction

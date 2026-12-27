@@ -945,6 +945,10 @@ public:
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
+    ObjectGuid PartyRaiseWalkGoal() const { return partyRaiseWalkGoal_; }
+    void NotePartyRaiseWalkGoal(ObjectGuid target) { partyRaiseWalkGoal_ = target; }
+    void ClearPartyRaiseWalkGoal();
+    bool PartyRaiseLegDue() const;
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement(bool withRaiser = false);
     Player* PartyRaiseCompanyPlayer();
@@ -1368,6 +1372,7 @@ public:
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
     MovePurpose CurrentReclaimWalkPurpose();
     uint32 partyRaiseSpline_ = 0;
+    ObjectGuid partyRaiseWalkGoal_;
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
     bool followWalkRefused_ = false;

@@ -47,7 +47,7 @@ namespace ai
         virtual Value<Unit*>* GetTargetValue();
         virtual std::string GetTargetName() { return "self target"; }
 
-		bool needCheck() {
+		virtual bool needCheck() {
 		    // During an out-of-combat force-rebuff pass, buff triggers
 		    // bypass the check interval and evaluate every tick (donor
 		    // Trigger::needCheck) via the IsBuffTrigger hook below.

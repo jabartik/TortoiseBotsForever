@@ -2298,7 +2298,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     auto& ways = ai->PartyWays();
     std::uint64_t const goal = target->GetGUID().GetCounter();
     std::uint32_t const now = WorldTimer::getMSTime();
-    bool const companyWay = ai->UsesPartyRaiseRoute(target);
+    bool const checkedWay = ai->UsesPartyRaiseRoute(target);
     RaiseWayRead* read = nullptr;
     std::vector<WorldPosition> route;
     if (target == ai->PartyRaiseCompanyPlayer())
@@ -2341,7 +2341,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             bool const endSees = !arrives && RaiseSees(bot, target, route.back());
             reaches = RaiseWayReaches(seen, arrives, endSees,
                 from.distance(to), from.distance(route.front()) + to.getPathLength(route));
-            if (companyWay && !arrives)
+            if (checkedWay && !arrives)
                 reaches = reaches && endSees && route.back().distance(to) <= stopYd;
         }
         // Part of a long way, walked before the next search.
@@ -2416,7 +2416,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         stopYd = 0.0f;
     if (route.front().distance(from) > 2.0f)
         route.insert(route.begin(), from);
-    if (!partial && companyWay)
+    if (!partial && checkedWay)
         stopYd = std::max(0.0f, stopYd - route.back().distance(to));
     else if (!partial && route.back().distance(to) > 0.5f)
         route.push_back(to);
@@ -2468,7 +2468,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
 
     bool anyIdle = false, crosses = false;
     std::vector<ObjectGuid> found;
-    if (companyWay)
+    if (checkedWay)
         found = RaiseRoutePacks(ai, bot, prefix, packs);
     else
     {
