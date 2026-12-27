@@ -115,6 +115,9 @@ class SavedRows(unittest.TestCase):
                                 ("Reassign", "bool ReassignOrder(")):
             source = (SRC / f"host/TbHostGuildOrder{file}.cpp").read_text()
             self.assertIn("SavedKey(", func(source, signature), signature)
+        for suffix in ("h", "cpp"):
+            reassign = (SRC / f"host/TbHostGuildOrderReassign.{suffix}").read_text()
+            self.assertIn("bool ReassignOrder(uint64_t fromGuid, uint64_t toGuid,", reassign)
 
     def test_large_character_numbers_warn_once(self):
         key_header = SRC / "host/TbSavedCharKey.h"

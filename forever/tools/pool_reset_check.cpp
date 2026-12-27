@@ -290,7 +290,7 @@ void TestOnceResetRunsOnceAndKeepsUntrackedCharacters()
     SeedTwoPoolCharacters();
     // A character on a pool account with no ready pool row: somebody's, kept and counted.
     CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ "Untracked", 103, 1, false });
-    // The module's own rows for a target, all of which the reset cleans.
+    // Saved rows for a target stay available for the next startup sweep.
     CharacterDatabase.moduleDbStoreGuids = { 101 };
     CharacterDatabase.moduleCustomStrategyOwners = { 101 };
     CharacterDatabase.moduleCommanderGuids = { 101 };
@@ -316,11 +316,11 @@ void TestOnceResetRunsOnceAndKeepsUntrackedCharacters()
     CHECK(HasCoreCharacter(103));                 // kept: not a pool row
     CHECK(HasCoreCharacter(900));                 // the real player's character
     CHECK(HasStateRow("t-ok"));
-    CHECK(CharacterDatabase.moduleDbStoreGuids.empty());
-    CHECK(CharacterDatabase.moduleCustomStrategyOwners.empty());
-    CHECK(CharacterDatabase.moduleCommanderGuids.empty());
-    CHECK(CharacterDatabase.moduleOrderBotGuids.empty());
-    CHECK(CharacterDatabase.moduleDisenchantBotGuids.empty());
+    CHECK(CharacterDatabase.moduleDbStoreGuids == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleCustomStrategyOwners == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleCommanderGuids == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleOrderBotGuids == std::vector<uint64>{101});
+    CHECK(CharacterDatabase.moduleDisenchantBotGuids == std::vector<uint64>{101});
     // The new world has no lineage history: the alt row went with the pool's characters.
     CHECK(CharacterDatabase.lineageRows.empty());
     // Every ready pool row is gone; the kept character has no row.
@@ -1042,7 +1042,7 @@ void TestPurgeConfirmDeletesThePoolAndStaysPaused()
     CHECK(HasCoreCharacter(103));                 // not a pool row: kept
     CHECK(HasCoreCharacter(900));                 // the real player's character
     CHECK(CharacterDatabase.accounts.size() == accountsBefore);   // accounts stay
-    CHECK(CharacterDatabase.moduleDbStoreGuids.empty());
+    CHECK(CharacterDatabase.moduleDbStoreGuids == std::vector<uint64>{101});
     CHECK(pool::PoolCharacters() == 1);           // no rebuild: only the kept character is left
     CHECK(pool::Reset::StatusLine().find("applied=") != std::string::npos);
     for (FakePoolDatabase::StateRow const& row : CharacterDatabase.stateRows)
