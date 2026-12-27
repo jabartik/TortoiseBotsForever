@@ -19,15 +19,17 @@ import unittest
 
 from forever.tools.test_rogue_dagger_wiring import body
 from tools.test_rogue_shank_wiring import ROGUE, read, rows, value
+from tools.test_stealthed_walk_wiring import value as stealthed_multiplier
 
 
 STRATEGY = ROGUE / "SubtletyRogueStrategy.cpp"
 CLASS = "SubtletyRogueStrategy"
+STEALTHED = ROGUE / "RogueStrategy.cpp"
 
 
 def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, lifetime=30,
          slicebuff=False, bleed=False, ghostly_ready=False, hemorrhage_ready=True, death_mark=False,
-         off_hand=True, knows_backstab=True):
+         off_hand=True, knows_backstab=True, stealthed=False, stealth_aura=False):
     knows_hemorrhage = level >= 31
     backstab_position = knows_backstab and behind and dagger
     active = {
@@ -62,10 +64,20 @@ def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, li
         "death mark": True,
     }
     old_nodes = {"hemorrhage back": ("backstab", "hemorrhage"), "hemorrhage front": ("hemorrhage", "sinister strike")}
-    ranked = sorted(rows(STRATEGY, CLASS, "InitCombatTriggers"), key=lambda row: -value(row[2]))
+    ranked = rows(STRATEGY, CLASS, "InitCombatTriggers")
+    if stealthed:
+        ranked += rows(STEALTHED, "RogueStealthedStrategy", "InitCombatTriggers")
+        active["no stealth"] = not stealth_aura
+        active["kick"] = False
+        castable["check stealth"] = not stealth_aura
+        castable["ambush"] = stealth_aura and behind and dagger and energy >= 60
+        castable["cheap shot"] = stealth_aura and energy >= 60
+    ranked = sorted(ranked, key=lambda row: -value(row[2]))
     for trigger, action, _ in ranked:
         if active[trigger]:
             for spell in old_nodes.get(action, (action,)):
+                if stealthed and not stealthed_multiplier("RogueStealthedStrategyMultiplier", spell):
+                    continue
                 if castable[spell]:
                     return spell
     return "wait"  # Auto-attacks continue while energy regenerates.
@@ -112,6 +124,23 @@ class SubtletyRotation(unittest.TestCase):
         for name, state, expected in cases:
             with self.subTest(name=name):
                 self.assertEqual(play(**state), expected)
+
+    def test_own_swing_breaks_stealth(self):
+        self.assertEqual(play(stealthed=True, stealth_aura=False), "check stealth")
+        self.assertEqual(play(), "hemorrhage")
+
+    def test_damage_breaks_stealth(self):
+        self.assertEqual(play(stealthed=True, stealth_aura=False, behind=False), "check stealth")
+        self.assertEqual(play(behind=False), "hemorrhage")
+
+    def test_wrong_side_refuses_ambush_but_can_use_cheap_shot(self):
+        self.assertEqual(play(stealthed=True, stealth_aura=True, behind=False), "cheap shot")
+
+    def test_no_energy_leaves_stealth_up(self):
+        self.assertEqual(play(stealthed=True, stealth_aura=True, energy=0), "wait")
+
+    def test_still_in_stealth_can_use_ambush(self):
+        self.assertEqual(play(stealthed=True, stealth_aura=True), "ambush")
 
     def test_builders_from_full_energy_through_regeneration(self):
         costs = {"backstab": 60, "hemorrhage": 35, "sinister strike": 45}

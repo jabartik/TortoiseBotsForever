@@ -29,6 +29,7 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 - Manoeuvres behind targets to open with *Ambush* (with main-hand daggers) or *Garrote* (bleed, no weapon requirement).
 - Uses *Cheap Shot* as a fallback opener or when lockdown stuns are required.
 - The openers are tried only while the rogue is stealthed. Each spec uses its own combo point builders in open combat.
+- When *Stealth* ends, the rogue resumes its usual actions in and out of combat, even if automatic *Stealth* is off.
 - **Pre-pull Sap:** When assigned a crowd control mark on an unpulled humanoid, a rogue with a live-client master stealths forward and casts *Sap* before combat begins. With the setting on (off by default), the approach keeps clear of the other mobs in the pack and is skipped when no safe route exists ([`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack)).
 - In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, a refused walk to a Sap waypoint or the final spot makes the rogue skip that target for 30 seconds.
 - A stealthed rogue still ends a pull's join window on time.

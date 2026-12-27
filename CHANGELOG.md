@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Rogues resume their usual abilities when Stealth ends, even with automatic Stealth turned off.
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
 - Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.

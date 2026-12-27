@@ -685,6 +685,18 @@ void RogueStealthedStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
     triggers.push_back(new TriggerNode(
         "kick",
         NextAction::array(0, new NextAction("cheap shot", ACTION_NORMAL + 1), NULL)));
+
+    // A player order can enable "stealthed" without the "stealth" strategy that normally checks the aura.
+    triggers.push_back(new TriggerNode(
+        "no stealth",
+        NextAction::array(0, new NextAction("check stealth", ACTION_EMERGENCY), NULL)));
+}
+
+void RogueStealthedStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode(
+        "no stealth",
+        NextAction::array(0, new NextAction("check stealth", ACTION_HIGH), NULL)));
 }
 
 void RogueStealthedStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
