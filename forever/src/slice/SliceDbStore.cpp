@@ -25,6 +25,7 @@
 #include "host/TbAutoCc.h"
 #include "host/TbCharStore.h"
 #include "host/cmd/TbPlace.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "DatabaseEnv.h"
 
 #include <algorithm>
@@ -114,7 +115,7 @@ void LoadValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 
 void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 {
-    if (!ai || !ai->GetAiObjectContext() || !SchemaReady())
+    if (!ai || !ai->GetAiObjectContext() || !SchemaReady() || (preset.empty() && ai->GetAiObjectContext()->loadFailed))
         return;
     std::list<std::string> data = ai->GetAiObjectContext()->Save();
     SaveStatements statements = BuildSaveStatements(guid, preset, std::vector<std::string>(data.begin(), data.end()), Escape);
@@ -139,12 +140,41 @@ bool PoolSkipsStrategies(PlayerbotAI* ai)
     return SkipPoolStrategies(TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID()), relation);
 }
 
+// The engine a stored strategy row belongs to, and that engine's strategies as text.
+BotState RowState(std::string const& key)
+{
+    if (key == "co")
+        return BotState::BOT_STATE_COMBAT;
+    if (key == "nc")
+        return BotState::BOT_STATE_NON_COMBAT;
+    return key == "dead" ? BotState::BOT_STATE_DEAD : BotState::BOT_STATE_REACTION;
+}
+
+std::vector<std::string> StrategiesOf(PlayerbotAI* ai, BotState state)
+{
+    std::vector<std::string> out;
+    for (std::string_view name : ai->GetStrategies(state))
+        out.emplace_back(name);
+    return out;
+}
+
+// An unreadable row stays while its engine's list is the one noted here.
+void NoteStrategyLists(PlayerbotAI* ai)
+{
+    for (auto& [key, row] : ai->GetAiObjectContext()->unreadStrategies)
+        row.atSkip = FormatStrategies(StrategiesOf(ai, RowState(key)));
+}
+
 void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 {
     if (!ai || !ai->GetAiObjectContext())
         return;
 
     ai->EndPullWindow("reload");
+    // Stays set when the load does not finish: Save must not write over rows that were never read (#1319).
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    if (preset.empty())
+        context->loadFailed = true;
 
     if (!SchemaReady())
     {
@@ -156,13 +186,17 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     if (PoolSkipsStrategies(ai))
     {
         LoadValues(ai, guid, preset);
+        if (preset.empty())
+            context->loadFailed = false;
         TortoiseBots::autocc::ApplyAutoCcDefault(ai->GetBot(), ai);
         ai->ReleasePullHold();
         return;
     }
     QueryResult result = TbCharStore::Query(SelectValuesSql(guid, preset, Escape));
+    std::vector<std::pair<std::string, std::string>> unread;   // strategy rows that could not be applied: key, stored text
     if (result)
     {
+        context->unreadStrategies.clear();
         std::vector<std::pair<std::string, std::string>> rows;
         bool combatPotionsSaved = false;
         do
@@ -185,20 +219,38 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
             ai::slice::LogWarn("TortoiseBots: the stored strategies of character " + std::to_string(guid) + " name '" + foreign
                 + "', another class's specialization: not loaded, the default strategies stay");
         LoadPlan plan = foreign.empty() ? BuildLoadPlan(rows) : LoadPlan();
+        std::vector<std::string> const kitCombat = StrategiesOf(ai, BotState::BOT_STATE_COMBAT);
+        std::vector<std::string> const kitNonCombat = StrategiesOf(ai, BotState::BOT_STATE_NON_COMBAT);
         if (plan.clearCombat)
             ai->ClearStrategies(BotState::BOT_STATE_COMBAT);
         if (plan.clearNonCombat)
             ai->ClearStrategies(BotState::BOT_STATE_NON_COMBAT);
         for (LoadOp const& op : plan.ops)
         {
-            if (op.key == "co")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_COMBAT);
-            else if (op.key == "nc")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_NON_COMBAT);
-            else if (op.key == "dead")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_DEAD);
-            else if (op.key == "react")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION);
+            TortoiseBots::orderguard::Run([&]
+            {
+                if (op.key == "co")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_COMBAT);
+                else if (op.key == "nc")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_NON_COMBAT);
+                else if (op.key == "dead")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_DEAD);
+                else if (op.key == "react")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION);
+            }, [&](char const*)
+            {
+                sLog.outError("TortoiseBots: a stored value of character %u cannot be read and is skipped: %s", guid, op.key.c_str());
+                // Its engine goes back to what the kit built.
+                if (op.key == "co" || op.key == "nc")
+                {
+                    ai->ClearStrategies(RowState(op.key));
+                    for (std::string const& name : op.key == "co" ? kitCombat : kitNonCombat)
+                        ai->ChangeStrategy("+" + name, RowState(op.key));
+                }
+                for (std::pair<std::string, std::string> const& row : rows)
+                    if (row.first == op.key)
+                        unread.emplace_back(row);
+            });
         }
         // Older combat lists predate the move of mana recovery to the combat engine.
         if (plan.clearCombat && !combatPotionsSaved &&
@@ -222,13 +274,18 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     // Snapshots written before auto cc existed (or saved in another default
     // context) still get the current default and the explicit-off marker.
     TortoiseBots::autocc::ApplyAutoCcDefault(ai->GetBot(), ai);
+    for (std::pair<std::string, std::string> const& row : unread)
+        context->unreadStrategies[row.first] = { row.second, std::string() };
+    NoteStrategyLists(ai);
+    if (preset.empty())
+        context->loadFailed = false;
     // An anchor ("pull hold") restored from the snapshot has no pull left to end it.
     ai->ReleasePullHold();
 }
 
 void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 {
-    if (!ai || !ai->GetAiObjectContext() || !SchemaReady())
+    if (!ai || !ai->GetAiObjectContext() || !SchemaReady() || (preset.empty() && ai->GetAiObjectContext()->loadFailed))
         return;
 
     std::list<std::string> data = ai->GetAiObjectContext()->Save();
@@ -283,6 +340,18 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         { "dead", collect(BotState::BOT_STATE_DEAD) },
         { "react", collect(BotState::BOT_STATE_REACTION) },
     };
+    // A stored strategy row that could not be applied goes back as it was, until that engine's list changes.
+    std::map<std::string, AiObjectContext::UnreadRow>& unread = ai->GetAiObjectContext()->unreadStrategies;
+    for (StrategyRow& row : stratRows)
+    {
+        auto const kept = unread.find(row.key);
+        if (kept == unread.end())
+            continue;
+        if (FormatStrategies(StrategiesOf(ai, RowState(row.key))) == kept->second.atSkip)
+            row.value = kept->second.stored;
+        else
+            unread.erase(kept);
+    }
     if (!ai->HasStrategy("potions", BotState::BOT_STATE_COMBAT))
         stratRows.push_back({ CombatPotionsKey, "off" });
 
@@ -340,6 +409,12 @@ void PlayerbotDbStore::Load(PlayerbotAI* ai, std::string preset)
     ai::slice::aistore::LoadAll(ai, ai->GetBot()->GetGUID().GetCounter(), preset);
 }
 
+void PlayerbotDbStore::NoteRebuilt(PlayerbotAI* ai)
+{
+    if (ai && ai->GetAiObjectContext())
+        ai::slice::aistore::NoteStrategyLists(ai);
+}
+
 void PlayerbotDbStore::Save(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
@@ -358,6 +433,9 @@ void PlayerbotDbStore::InvalidateStrategySnapshots(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetBot())
         return;
+    // The old strategy rows are gone on purpose: one that could not be read is not written back either.
+    if (ai->GetAiObjectContext())
+        ai->GetAiObjectContext()->unreadStrategies.clear();
     ai::slice::aistore::InvalidateStrategySnapshots(ai->GetBot()->GetGUID().GetCounter());
 }
 

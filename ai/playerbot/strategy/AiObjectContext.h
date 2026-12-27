@@ -6,6 +6,7 @@
 #include "ValueLookup.h"
 #include "NamedObjectContext.h"
 #include "Strategy.h"
+#include <map>
 #include <set>
 #include <string_view>
 
@@ -123,6 +124,12 @@ namespace ai
         uint32 TriggerContextGeneration() const { return triggerContextGeneration; }
         std::list<std::string> Save();
         void Load(std::list<std::string> data);
+        // Stored rows a load could not read (#1319): Save writes each back as stored until the bot has something new for it.
+        struct UnreadRow { std::string stored; std::string atSkip; };
+        std::map<std::string, UnreadRow> unreadValues;       // by value name
+        std::map<std::string, UnreadRow> unreadStrategies;   // by row key: co, nc, dead, react
+        bool loadFailed = false;                             // the default preset's load did not finish: Save writes nothing over it
+        void ForgetUnread() { unreadValues.clear(); unreadStrategies.clear(); loadFailed = false; }
 
         std::vector<std::string> performanceStack;
     private:

@@ -67,7 +67,7 @@ bool SetValueAction::Execute(Event& event)
         int32 parsed = 0;
         if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed) || parsed < -1 || parsed > 250)
         {
-            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number from -1 to 250.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return false;
         }
 
@@ -102,7 +102,7 @@ bool SetValueAction::Execute(Event& event)
         int32 parsed = 0;
         if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed) || parsed < -1 || parsed > 100)
         {
-            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number from -1 to 100.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return false;
         }
 

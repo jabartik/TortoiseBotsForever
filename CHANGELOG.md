@@ -14,7 +14,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bots: an order with an unusable number is ignored and logged (#1319).
 
-- A bot whose saved settings cannot be read keeps working with the default settings (#1319).
+- A saved setting that cannot be read no longer stops a bot or costs its other saved settings; it is skipped and kept (#1319).
 
 - An order is no longer lost when something else the bot looks at in the same moment fails (#1319).
 
