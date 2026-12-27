@@ -43502,19 +43502,26 @@ def test_shadowfang_keep_yard_door():
         if tuple(map(len, state(replay))) != (309, 135):
             problems.append('expected 309 steps and 135 unit rows before the migration')
 
-        for label, skip in (('shipped', 0), ('six-digit dump', 0), ('owner edit', 1)):
+        for label, skip in (('shipped', 0), ('six-digit dump', 0), ('mixed precision', 0),
+                            ('owner step edit', 1), ('owner unit edit', 1)):
             case = R.Replay(schema_ready=False)
             with closing(case.db):
                 replay.db.backup(case.db)
-                if label == 'six-digit dump':
+                if label in ('six-digit dump', 'mixed precision'):
                     case.db.create_function('dump_float', 1, lambda v: None if v is None else float(format(v, '.6g')))
                     for table in tables:
                         floats = [f'`{col}` = dump_float(`{col}`)'
                                   for col, kind, _ in route_guard.COLUMNS[table] if kind == 'f']
-                        case.db.execute(f'UPDATE `{table}` SET ' + ', '.join(floats) + ' WHERE plan = ?', (plan,))
-                elif label == 'owner edit':
-                    case.db.execute('UPDATE ai_dungeon_step SET x = x + 0.02 WHERE plan = ? AND leg = 9 AND seq = 0',
+                        where = ' WHERE plan = ?'
+                        if label == 'mixed precision':
+                            where += ' AND NOT (leg = 1 AND seq = 0)'
+                        case.db.execute(f'UPDATE `{table}` SET ' + ', '.join(floats) + where, (plan,))
+                elif label == 'owner step edit':
+                    case.db.execute('UPDATE ai_dungeon_step SET x = x + 0.008 WHERE plan = ? AND leg = 9 AND seq = 0',
                                     (plan,))
+                elif label == 'owner unit edit':
+                    case.db.execute('UPDATE ai_dungeon_step_unit SET x = x + 0.008 '
+                                    'WHERE plan = ? AND leg = 0 AND seq = 2 AND idx = 0', (plan,))
 
                 before = state(case)
                 wrong = case.apply_path(path)
@@ -43526,7 +43533,7 @@ def test_shadowfang_keep_yard_door():
                         if label == 'shipped':
                             matches = route_guard.checksum(table, scope, rows, exact_floats=True) == expected
                         else:
-                            guard = route_guard.scope_sql('g', table, scope, original)
+                            guard = route_guard.scope_sql('g', table, scope, original, exact_or_restored=True)
                             _, _, _, count, _, want = route_guard.parse(guard)
                             matches = route_guard.compare(table, scope, rows, count, want)[0]
                         if not matches:
