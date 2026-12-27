@@ -29,8 +29,11 @@ struct WorldTimer { static uint32 getMSTime() { return g_now; } };
 struct ObjectGuid
 {
     uint64 id = 0;
+    bool IsEmpty() const { return id == 0; }
+    void Clear() { id = 0; }
     uint64 GetCounter() const { return id; }
     bool operator==(ObjectGuid const& o) const { return id == o.id; }
+    bool operator!=(ObjectGuid const& o) const { return id != o.id; }
     bool operator<(ObjectGuid const& o) const { return id < o.id; }
 };
 
@@ -172,14 +175,17 @@ struct Player : Unit
     struct MoveSpline
     {
         uint32 id = 0;
+        bool finalized = true;
         uint32 GetId() const { return id; }
+        bool Finalized() const { return finalized; }
     } spline;
     MoveSpline* movespline = &spline;
     Group* group = nullptr;
     bool realPlayer = false;
+    bool released = false;
     Group* GetGroup() const { return group; }
     bool IsBeingTeleported() const { return false; }
-    bool HasPlayerFlag(PlayerFlags) const { return false; }
+    bool HasPlayerFlag(PlayerFlags) const { return released; }
     bool IsResurrectRequested() const { return false; }
     bool IsVisible() const { return true; }
     Map map;
@@ -276,7 +282,7 @@ std::vector<WorldPosition> WorldPosition::Search(WorldPosition end, bool refused
 }
 
 struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; float reactDistance = 150.0f;
-    uint32 maxWaitForMove = 3000; } sPlayerbotAIConfig;
+    uint32 maxWaitForMove = 3000; uint32 reactDelay = 100; } sPlayerbotAIConfig;
 struct Facade
 {
     bool isMoving(Player*) const { return false; }
@@ -396,6 +402,8 @@ public:
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
+    ObjectGuid partyRaiseWalkGoal_;
+    uint32 partyRaiseSpline_ = 0;
     std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
     bool raiseCompanyRefused_ = false;
     TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
@@ -438,7 +446,11 @@ public:
     bool PartyRaiseCanRaise() const { return true; }
     bool CanMove() const { return canMove; }
     bool PartyReclaimHeld() const { return false; }
-    void NotePartyRaiseMove(uint32) {}
+    void NotePartyRaiseMove(uint32 spline) { partyRaiseSpline_ = spline; }
+    ObjectGuid PartyRaiseWalkGoal() const { return partyRaiseWalkGoal_; }
+    void NotePartyRaiseWalkGoal(ObjectGuid target) { partyRaiseWalkGoal_ = target; }
+    void ClearPartyRaiseWalkGoal();
+    bool PartyRaiseLegDue() const;
     bool PartyRaiseOwnsWalk();
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
@@ -470,10 +482,10 @@ public:
     bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
     bool PartyRaiseOtherCanGo(Player* player);
     void NotePartyRaiseCompanyOrder();
-    void StopPartyRaiseMove() { StopMoving(); }
+    void StopPartyRaiseMove() { StopMoving(); partyRaiseSpline_ = 0; }
     void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     bool InPlayerLedOutdoors() const { return false; }
-    void StopMoving() { ++stopped; }
+    void StopMoving() { ++stopped; bot->spline.finalized = true; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
     TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     bool PartyRaiseBlocked(Unit* target);
@@ -571,8 +583,13 @@ namespace ai
             if (path.empty())
                 return false;
             g_walk.exact = true;
-            return MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
+            SetDuration(sPlayerbotAIConfig.maxWaitForMove);
+            bool const moved = MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
+            ai->NotePartyRaiseMove(bot->movespline->GetId());
+            return moved;
         }
+        void SetDuration(uint32 duration) { durationMs = duration; }
+        uint32 durationMs = 0;
         Unit* target = nullptr;
         Unit* GetTarget() { return target; }
     protected:
@@ -1439,6 +1456,83 @@ static void ADeadPlayerIsRaisedBeforeANearerBot()
     CHECK(s.action->isUseful()); // there: the cast is next
 }
 
+static void TheNextRaiseLegStartsWhenTheLastOneStops(bool interrupted)
+{
+    Stage s(interrupted ? 400.0f : 172.0f);
+    s.RaisePlayer();
+    if (interrupted)
+    {
+        g_world.partialEndX = 200.0f;
+        g_world.nextPartFromX = 198.0f;
+    }
+    Player companion;
+    PlayerbotAI companionAI;
+    companion.guid.id = 5;
+    companion.ai = &companionAI;
+    companionAI.bot = &companion;
+    s.group.members.push_back(&companion);
+    s.Tick();
+    CHECK(g_walk.checked);
+    CHECK(s.action->durationMs == sPlayerbotAIConfig.reactDelay);
+    float const firstEnd = g_walk.x;
+    s.bot.spline.finalized = false;
+    g_now += sPlayerbotAIConfig.reactDelay;
+    s.Act();
+    CHECK(!g_walk.checked);
+    CHECK(!s.ai.PartyRaiseLegDue());
+    if (interrupted)
+    {
+        ++s.bot.spline.id;
+        g_world.partialEndX = 0.0f;
+    }
+    else
+    {
+        s.bot.spline.finalized = true;
+        s.bot.x = firstEnd;
+    }
+    companion.x = -50.0f;
+    CHECK(s.ai.PartyRaiseLegDue());
+    float const restartX = s.bot.x;
+    g_now += sPlayerbotAIConfig.reactDelay;
+    s.Act();
+    CHECK(g_walk.checked && g_walk.x > firstEnd);
+    if (interrupted)
+        CHECK(!g_world.bodyReadStarts.empty() && g_world.bodyReadStarts.back() == restartX);
+}
+
+static void AReleasedPlayerEndsTheRaiseWalk()
+{
+    Stage s(100.0f);
+    s.RaisePlayer();
+    s.Tick();
+    CHECK(g_walk.checked);
+    s.player.released = true;
+    s.StandsStill(1);
+    CHECK(!s.action->target);
+    CHECK(s.ai.PartyRaiseWalkGoal().IsEmpty());
+}
+
+static void ASecondBodyDoesNotDivertTheHealer()
+{
+    Stage s(100.0f);
+    s.RaisePlayer();
+    s.player.alive = true;
+    Player first;
+    first.guid.id = 7;
+    first.x = 100.0f;
+    first.alive = false;
+    s.group.members.push_back(&first);
+    s.Tick();
+    CHECK(g_walk.checked && s.action->target == &first);
+    Player nearer;
+    nearer.guid.id = 8;
+    nearer.x = 50.0f;
+    nearer.alive = false;
+    s.group.members.push_back(&nearer);
+    s.Tick();
+    CHECK(g_walk.checked && s.action->target == &first);
+}
+
 // Two healers and one body behind a wall, side by side: both find the same stand and walk to it.
 struct TwoHealers
 {
@@ -2192,6 +2286,10 @@ static void AFarSearchThatFindsNothingIsMadeOnceASecond()
 
 int main()
 {
+    TheNextRaiseLegStartsWhenTheLastOneStops(false);
+    TheNextRaiseLegStartsWhenTheLastOneStops(true);
+    AReleasedPlayerEndsTheRaiseWalk();
+    ASecondBodyDoesNotDivertTheHealer();
     AFarSearchThatFindsNothingIsMadeOnceASecond();
     AFarDeadPlayerIsWalkedTo();
     AFarShortWayContinuesFromItsEnd();

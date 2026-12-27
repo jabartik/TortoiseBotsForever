@@ -3812,6 +3812,16 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             charmer.IsPlayer(), damageBreakCharm))
         return;
 
+    if (!partyRaiseWalkGoal_.IsEmpty())
+    {
+        Unit* const body = GetUnit(partyRaiseWalkGoal_);
+        Player* const member = body ? body->ToPlayer() : nullptr;
+        if (!bot->IsAlive() || bot->IsInCombat() || !InPlayerLedDungeon() || !member ||
+            !member->IsInWorld() || member->FindMap() != bot->FindMap() || member->GetGroup() != bot->GetGroup() ||
+            member->IsAlive() || member->HasPlayerFlag(PLAYER_FLAGS_GHOST) || member->IsResurrectRequested())
+            ClearPartyRaiseWalkGoal();
+    }
+
     if (raiseCompanyOrder_.first || raiseCompanyBody_.first || raiseCompanyWait_.Started() || partyRaiseSpline_)
     {
         if (Player* const player = GetLiveMaster(); player && player->IsAlive())
@@ -3829,7 +3839,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             Player* const player = PartyRaiseCompanyPlayer();
             bool const solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player);
             if (bot->movespline->GetId() != partyRaiseSpline_ || bot->movespline->Finalized() || bot->IsInCombat() ||
-                (!InPlayerLedOutdoors() && !solo && !PartyRaiseCompanyHealer()))
+                (partyRaiseWalkGoal_.IsEmpty() && !InPlayerLedOutdoors() && !solo && !PartyRaiseCompanyHealer()))
                 StopPartyRaiseMove();
         }
     }
@@ -8662,11 +8672,14 @@ void PlayerbotAI::PartyRaiseManaHoldReset()
 void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs,
     bool stoppedWalk)
 {
-    if (target)
-        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
-            PartyRaiseScene(target, packs), stoppedWalk);
+    if (!target)
+        return;
+    raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
+        PartyRaiseScene(target, packs), stoppedWalk);
+    if (partyRaiseWalkGoal_ == target->GetGUID())
+        ClearPartyRaiseWalkGoal();
     // A refused way releases the claim at once, so a second healer can go. The others follow this one until then.
-    if (target && target == PartyRaiseCompanyPlayer())
+    if (target == PartyRaiseCompanyPlayer())
     {
         raiseCompanyBody_ = PartyRaiseDeathKey(target);
         raiseClaimLocation_ = std::make_pair(bot->GetMapId(), bot->GetInstanceId());
@@ -9052,10 +9065,13 @@ Player* PlayerbotAI::PartyRaiseCompanyHealer(bool claimOnly)
     if (!player || !bot->IsAlive() || bot->IsInCombat())
         return nullptr;
     bool const ordered = raiseCompanyOrder_.first && raiseCompanyOrder_ == PartyRaiseDeathKey(player);
+    bool const raisingOther = !claimOnly && !partyRaiseWalkGoal_.IsEmpty() && partyRaiseWalkGoal_ != player->GetGUID();
     Player* refused = nullptr;
     for (Player* member : LiveGroupMembers(bot->GetGroup()))
     {
         if (!member || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported() || member->IsInCombat())
+            continue;
+        if (raisingOther && member != bot)
             continue;
         bool const sameInstance = member->FindMap() == bot->FindMap();
         PlayerbotAI* const other = sameInstance ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
@@ -9080,8 +9096,7 @@ bool PlayerbotAI::PartyRaiseCompanyFollowNeeded(Player const* healer) const
 
 bool PlayerbotAI::UsesPartyRaiseRoute(Unit* target)
 {
-    Player* const player = PartyRaiseCompanyPlayer();
-    return target && !target->IsAlive() && player && (target == player || PartyRaiseCompanyHealer() == bot);
+    return target && target->IsPlayer() && !target->IsAlive() && InPlayerLedDungeon();
 }
 
 bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
@@ -9092,7 +9107,7 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
     if (target != player)
     {
         Player* const healer = PartyRaiseCompanyHealer();
-        return !healer || (healer == bot && PartyRaiseBlocked(player));
+        return partyRaiseWalkGoal_ == target->GetGUID() || !healer || (healer == bot && PartyRaiseBlocked(player));
     }
     if (!PartyRaiseCanRaise() || HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
         return false;
@@ -9120,7 +9135,11 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
                 {
                     // A takeover ends the older claim for good: a healer who died or fought meanwhile claims anew.
                     if (other != this && !other->raiseCompanyRefused_)
+                    {
                         other->raiseCompanyBody_ = {};
+                        if (other->PartyRaiseWalkGoal() == player->GetGUID())
+                            other->ClearPartyRaiseWalkGoal();
+                    }
                     other->raiseCompanyWait_.Start(other->PartyRaiseDeathKey(target), now);
                 }
     }
@@ -9169,6 +9188,7 @@ void PlayerbotAI::PartyRaiseStallCheck()
     raiseCompanyRefused_ = true;
     raiseYieldBody_ = death;
     raiseYieldMs_ = now;
+    ClearPartyRaiseWalkGoal();
     StopPartyRaiseMove();
 }
 
@@ -9177,7 +9197,7 @@ bool PlayerbotAI::PartyRaiseCompanyWait(Unit* target)
     if (!target || target != PartyRaiseCompanyPlayer())
         return false;
     auto const death = PartyRaiseDeathKey(target);
-    if (raiseCompanyOrder_ == death)
+    if (raiseCompanyOrder_ == death || partyRaiseWalkGoal_ == target->GetGUID())
         return false;
     float farthestYd = 0.0f;
     for (Player* member : LiveGroupMembers(bot->GetGroup()))
@@ -9200,8 +9220,23 @@ void PlayerbotAI::StopPartyRaiseMove()
     partyRaiseSpline_ = 0;
 }
 
+void PlayerbotAI::ClearPartyRaiseWalkGoal()
+{
+    if (partyRaiseWalkGoal_.IsEmpty())
+        return;
+    partyRaiseWalkGoal_.Clear();
+    StopPartyRaiseMove();
+}
+
+bool PlayerbotAI::PartyRaiseLegDue() const
+{
+    return !partyRaiseWalkGoal_.IsEmpty() &&
+        (!partyRaiseSpline_ || bot->movespline->GetId() != partyRaiseSpline_ || bot->movespline->Finalized());
+}
+
 void PlayerbotAI::NotePartyRaiseCompanyOrder()
 {
+    ClearPartyRaiseWalkGoal();
     Player* const player = PartyRaiseCompanyPlayer();
     if (!player)
         return;
@@ -9225,7 +9260,8 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         partyReturnY_ = bot->GetPositionY();
         partyReturnZ_ = bot->GetPositionZ();
     }
-    bool hold = PartyRaiseCompanyHealer() || PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement() ||
+    bool hold = !partyRaiseWalkGoal_.IsEmpty() || PartyRaiseCompanyHealer() || PartyRaiseShouldSuppressFollow() ||
+        PartyReturnHoldsMovement() ||
         (bot && bot->FindMap() && bot->GetMap()->IsDungeon() && TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
         !followTarget->IsAlive())

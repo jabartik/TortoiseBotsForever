@@ -355,6 +355,11 @@ bool FastDamageHealTrigger::IsActive()
     return PickPacedHeal(state) == HealPaceChoice::Flash;
 }
 
+bool PartyMemberDeadTrigger::needCheck()
+{
+    return ai->PartyRaiseLegDue() || Trigger::needCheck();
+}
+
 bool PartyMemberDeadTrigger::IsActive()
 {
 	return GetTarget();

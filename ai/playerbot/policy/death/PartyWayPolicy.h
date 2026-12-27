@@ -286,6 +286,13 @@ namespace partyraise
 
         void ForgetPath(std::uint64_t goal) { paths_.erase(goal); }
 
+        void ForgetRaisePart(std::uint64_t goal)
+        {
+            ForgetPath(goal);
+            if (raiseRead_.death.first == goal)
+                raiseRead_.part.clear();
+        }
+
         void HoldRaisePart() { raiseRead_.partProgressMs.reset(); }
 
         RaiseWayRead& RaiseRead(RaiseTargetKey const& death, std::uint32_t mapId, WayPoint const& body)
