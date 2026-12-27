@@ -21,6 +21,7 @@ struct FakeOrderStore
     std::unordered_map<uint32_t, bool> pendingAuctionGold;
     std::unordered_map<uint32_t, uint32_t> refundDebt; // botGuidLow -> gold_owed (for same guild)
     std::unordered_map<uint32_t, uint32_t> refundGuild;
+    bool ready = true;
 };
 
 FakeOrderStore& Store()
@@ -34,6 +35,11 @@ namespace tbhost
 {
 namespace guild_orders
 {
+
+bool OrderRefundStoreAvailable()
+{
+    return Store().ready;
+}
 
 std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
 {
@@ -124,6 +130,27 @@ int main()
 
     GameObject banker;
     banker.guid = ObjectGuid(9001);
+
+    {
+        Store() = FakeOrderStore{};
+        Store().ready = false;
+        Store().refundDebt[100] = 300;
+        Store().refundGuild[100] = 7;
+        BankState() = tbhost::guild::FakeBankState{};
+        BankState().banker = &banker;
+        Player bot;
+        bot.guid = ObjectGuid(100);
+        bot.guildId = 7;
+        bot.money = 500;
+        bot.canInteractBanker = true;
+
+        uint32_t copper = 0;
+        CHECK(RunGuildBankRefundAt(&bot, &banker, copper) == RefundRun::Nothing);
+        TickGuildOrderQueues(&bot);
+        CHECK(BankState().deposits.empty());
+        CHECK(bot.money == 500);
+        CHECK(Store().refundDebt[100] == 300);
+    }
 
     // 1. Finding 1a: Freshly withdrawn auction gold on an active working order
     //    must stay reserved while the auction purchase is pending, even when

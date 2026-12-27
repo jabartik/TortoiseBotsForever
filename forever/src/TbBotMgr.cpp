@@ -1339,9 +1339,14 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
         HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
     // A new character by definition: whatever the module stored under this number (saved orders above all) was a gone character's.
-    // The deletes go in the creation's own transaction.
+    // The deletes go in the creation's own transaction. A row that still holds guild gold stays: the guild store settles it.
     std::vector<std::string> oldRows;
-    if (!charrows::Statements(newGuid, oldRows))
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    constexpr bool guildOrdersMayWait = true;
+#else
+    constexpr bool guildOrdersMayWait = false;
+#endif
+    if (!charrows::Statements(newGuid, oldRows, guildOrdersMayWait))
         return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";
@@ -1374,6 +1379,10 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     pending->playerClass = playerClass;
     pending->gender = gender;
     pending->loginTransaction = loginTransaction;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (newGuid <= std::numeric_limits<uint32_t>::max())
+        tbhost::guild_orders::TrackNewBotCharacter(static_cast<uint32_t>(newGuid));
+#endif
     TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(characterTransaction);
     pending->commit = std::move(commit.m_future);
     TC_LOG_INFO("tortoisebots", "BotMgr: creating {} ({}) on account {}: its saves are queued", name, player->GetGUID().ToString(), accountId);
@@ -2880,7 +2889,13 @@ void BotMgr::ConfirmCreations()
         }
 
         Player* const player = creation.player.get();
-        if (!creation.commit.get())
+        bool const created = creation.commit.get();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        ObjectGuid::LowType const guid = player->GetGUID().GetCounter();
+        if (guid <= std::numeric_limits<uint32_t>::max())
+            tbhost::guild_orders::ConfirmNewBotCharacter(static_cast<uint32_t>(guid), created);
+#endif
+        if (!created)
         {
             // The character side did not commit: the login side is never committed, the creation hooks never fire and the cache
             // never hears of it. Nothing of it is left behind.

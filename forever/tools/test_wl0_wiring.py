@@ -250,7 +250,10 @@ class Creation(unittest.TestCase):
         self.assertIn("TbPoolDb::RealmCharacterCount(accountId, existing)", body)
         confirm = func(MGR_CPP, "void BotMgr::ConfirmCreations(")
         # Order: the character commit's answer first; a failure returns before the login commit, the hook and the cache.
-        failed = confirm.index("if (!creation.commit.get())")
+        self.assertEqual(confirm.count("creation.commit.get()"), 1)
+        answered = confirm.index("bool const created = creation.commit.get();")
+        failed = confirm.index("if (!created)")
+        self.assertLess(answered, failed)
         self.assertLess(failed, confirm.index("LoginDatabase.CommitTransaction(creation.loginTransaction)"))
         self.assertIn("continue;", confirm[failed:confirm.index("LoginDatabase.CommitTransaction(")])
         self.assertLess(confirm.index("LoginDatabase.CommitTransaction("), confirm.index("sScriptMgr->OnPlayerCreate(player)"))

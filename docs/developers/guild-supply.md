@@ -75,12 +75,21 @@ A craft order's reagent leg records the first reagent it found no source for (`H
 - `host/TbHostGuildOrderQueues.cpp` is the refund queue: a row holding `guildGoldHeld` is walked to a guild banker and the money repaid; a repaid stub is deleted. Funds withdrawn for a pending auction purchase stay reserved while the buy is pending (`CanRefundOrderHeldGold`); once released, finished, or cancelled, the refund pass pays them back and reduces `guildGoldWithdrawn` alongside `guildGoldHeld` (`ApplyGuildGoldRefund`) so refunded copper never counts as spent against `gold=`.
 - `host/TbHostGuildOrders.cpp` owns `TickRelistLedger`, the relist ledger's idle pass. It settles the auction sale or expiry mail into the bot's hands wherever it stands, then — only while the bot has no working order — walks it to a guild banker and deposits the row's gold and a whole returned stack. The reserve is written before the bank is asked, so a crash between the two loses value rather than paying it twice; whatever the bank refuses goes back on the row, and a bot that left the row's guild drops it.
 - Replacing an active order or cancelled refund stub while `guildGoldHeld > 0` moves the unspent debt atomically into `tortoise_bots_guild_order_refund` (`forever/sql/characters/2026_11_27_01_tb_guild_order_refund.sql`), or rejects the replacement if that table is unavailable, so no guild refund claim is lost. A reassign checks that table before its first write, then calls `MoveOrderRow`: the destination row, the child links that follow it, the refund carry a replaced target row needs and the source's refund stub (or its removal) go in one transaction and are read back. Memory follows the rows only when the read-back confirms them; a row the database cannot answer for is indeterminate, so the store reconciles just the rows that move touched (other orders and their auction reservations stay as they are) and the reassign answers from that second read. Every order-row write of the store is synchronous, so no earlier queued row write can land after a move and undo it. Held gold is therefore never both on the row and in the ledger, and the order never disappears after a restart.
-- An unresolved reassign (the rows may have landed but cannot be confirmed) drops every row it touched from memory and re-reads the refund ledger; nothing pays held guild gold from a row the table may no longer hold. The pool reset refuses to delete a character that still holds guild gold or owes a refund, because the deletion takes the purse and the module rows that record the debt.
-- Startup removes the order rows of deleted bots, because a new character can get the same number. When a row still
-  records unspent guild gold, the log names the bot, the guild and the amount.
-- A replacement that carries unspent gold checks the new order and refund before either is used.
-  If the checks fail, the stores reload before either copy can pay.
-  A refund balance too large to store blocks the replacement.
+- An unresolved reassign drops the affected rows from memory and pauses guild work until both stores can be read again.
+  The pool reset refuses to delete a character that still holds guild gold or owes a refund.
+- Startup removes orders and refund debts of permanently deleted bots in one transaction, including standalone debts.
+  The log records the character number, guild, order key when available, and amount in copper.
+- Guild work, bot purchases, paid repairs, training and refunds wait until both the orders and refund ledger can be read.
+- A confirmed missing order table disables guild orders for the run. Bots can still be created, log in and spend gold.
+- A guild bank visit reports no guild order work when the order table is missing.
+- Bot creation continues during a read retry. The creation deletes old order rows of the new bot's number in its own
+  transaction, except rows that still hold guild gold. The store checks new bot numbers for old orders and debts before
+  guild work resumes.
+- Startup checks the character table and checks the character cache for conflicting entries before removing rows.
+  Restorable characters keep their orders and debts. The log records uncertain character checks and older orders
+  that still hold gold.
+- A replacement verifies the new order and refund before either is used. Replacement and reassignment both refuse a
+  refund balance that exceeds the ledger limit.
 - The cap is `goldCap - (own gold spent + guild gold spent)` (`guild_order_supply::OrderCapRemaining`): guild gold still held is not spent yet. An order without `gold=` is uncapped for its own gold and never draws guild gold, and `gold=0` lets it spend nothing.
 
 ## Permissions and the bot rank

@@ -54,7 +54,9 @@ def build(tmp, source, *include):
 class Creation(unittest.TestCase):
     def test_the_old_rows_go_in_the_creations_own_transaction(self):
         create = func(MANAGER, "std::string BotMgr::CreateCharacter(")
-        self.assertLess(create.index("charrows::Statements(newGuid, oldRows)"), create.index("player->Create(newGuid"))
+        self.assertLess(create.index("charrows::Statements(newGuid, oldRows, guildOrdersMayWait)"),
+                        create.index("player->Create(newGuid"))
+        self.assertIn("constexpr bool guildOrdersMayWait = true;", create)
         append = create.index("characterTransaction->Append(statement.c_str())")
         self.assertLess(create.index("CharacterDatabase.BeginTransaction()"), append)
         self.assertLess(append, create.index("CharacterDatabase.AsyncCommitTransaction(characterTransaction)"))

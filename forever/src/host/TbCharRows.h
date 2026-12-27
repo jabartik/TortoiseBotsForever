@@ -25,6 +25,7 @@ struct Table
     char const* column;
     char const* held;        // gold or items still owed: a row that holds any stays (nullptr: none)
     char const* alsoHeld;
+    bool guildOrder = false;
 };
 
 // Only tables whose column is proven: the names are literals, the number a number.
@@ -32,8 +33,8 @@ inline constexpr Table kTables[] = {
     { "ai_playerbot_db_store", "guid", nullptr, nullptr },
     { "ai_playerbot_custom_strategy", "owner", nullptr, nullptr },
     { "tb_commander_binding", "commander_guid", nullptr, nullptr },
-    { "tortoise_bots_guild_order", "bot_guid", "guild_gold_held", nullptr },
-    { "tortoise_bots_guild_order_refund", "bot_guid", "gold_owed", nullptr },
+    { "tortoise_bots_guild_order", "bot_guid", "guild_gold_held", nullptr, true },
+    { "tortoise_bots_guild_order_refund", "bot_guid", "gold_owed", nullptr, true },
     { "tortoise_bots_guild_disenchant", "bot_guid", nullptr, nullptr },
     // The gear store deletes its row only when its own first probe answered: this one does not depend on that.
     { "tortoise_bots_gear_mode", "guid", nullptr, nullptr },
@@ -47,7 +48,9 @@ inline constexpr Table kTables[] = {
 
 // The deletes that clear one character number. False: the database did not say which tables and columns are there, so
 // nothing may be deleted (a statement naming a missing one stops the core).
-inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
+// guildOrdersMayWait: no answer about a guild order table leaves out that table only. The guild store then clears its rows
+// when it can read again.
+inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements, bool guildOrdersMayWait = false)
 {
     statements.clear();
     // No character has number 0, and custom strategies of owner 0 are everybody's.
@@ -55,13 +58,19 @@ inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
         return false;
     for (Table const& table : kTables)
     {
+        bool const mayWait = table.guildOrder && guildOrdersMayWait;
         bool answered = false;
         bool const there = TbCharStore::HasColumns(table.table, { table.column }, &answered);
         if (!answered)
+        {
+            if (mayWait)
+                continue;
             return false;
+        }
         if (!there)
             continue;
         std::string statement = std::string("DELETE FROM `") + table.table + "` WHERE `" + table.column + "` = " + std::to_string(guid);
+        bool complete = true;
         for (char const* held : { table.held, table.alsoHeld })
         {
             if (!held)
@@ -69,11 +78,17 @@ inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
             // An older table without the column holds nothing in it.
             bool const column = TbCharStore::HasColumns(table.table, { held }, &answered);
             if (!answered)
-                return false;
+            {
+                if (!mayWait)
+                    return false;
+                complete = false;
+                break;
+            }
             if (column)
                 statement += std::string(" AND `") + held + "` = 0";
         }
-        statements.push_back(std::move(statement));
+        if (complete)
+            statements.push_back(std::move(statement));
     }
     return true;
 }

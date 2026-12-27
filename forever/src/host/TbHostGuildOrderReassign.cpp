@@ -260,7 +260,7 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
     }
     if (movedResult != MoveRowResult::Moved)
     {
-        Refuse(outCode, outDetail, "store-write-failed", "The moved order could not be stored.");
+        Refuse(outCode, outDetail, "store-write-failed", "The order could not be stored.");
         return false;
     }
 

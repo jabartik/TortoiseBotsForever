@@ -103,6 +103,32 @@ int main()
     CHECK(!charrows::Purge(326));
     CHECK(RowsOf(326) == tables && CharacterDatabase.transactions == 0);
 
+    // A creation goes on when only the guild order tables give no answer: those rows stay for the guild store, all others go.
+    for (char const* silent : { "tortoise_bots_guild_order", "guild_gold_held", "gold_owed" })
+    {
+        Fresh();
+        Seed(326);
+        CharacterDatabase.silentFor = silent;
+        CHECK(!charrows::Statements(326, statements));
+        CHECK(charrows::Statements(326, statements, true));
+        charrows::Delete(326, statements);
+        CHECK(RowsOf(326) == 1);
+    }
+
+    // With an answer the creation clears the old order in its own transaction, so a restart can not hand it to the new bot.
+    Fresh();
+    Seed(326);
+    CharacterDatabase.rows.push_back({ "tortoise_bots_guild_order", { { "bot_guid", 326 }, { "guild_gold_held", 5 } } });
+    CHECK(charrows::Statements(326, statements, true));
+    charrows::Delete(326, statements);
+    CHECK(RowsOf(326) == 1);
+
+    // Any other table without an answer still stops the creation.
+    Fresh();
+    Seed(326);
+    CharacterDatabase.silentFor = "tb_commander_binding";
+    CHECK(!charrows::Statements(326, statements, true));
+
     std::printf("char_rows_check: RESULT: %s\n", g_failed ? "FAIL" : "PASS");
     return g_failed ? 1 : 0;
 }

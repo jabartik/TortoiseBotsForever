@@ -111,7 +111,8 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         # must either preserve the debt in the separate refund ledger or reject.
         self.assertIn("IsOrderReplacement", give_body)
         self.assertIn("existing.guildGoldHeld > 0", give_body)
-        self.assertRegex(give_body, r"if \(!existing\.guildId \|\| !EnsureRefundsLoadedLocked\(s\)\)\s+return false;")
+        self.assertRegex(give_body, r"if \(!EnsureOrdersLoadedLocked\(s\)\)\s+return false;")
+        self.assertRegex(give_body, r"if \(!existing\.guildId\)\s+return false;")
         refund = "statements.push_back(RefundCreditSql(record.botGuidLow, carryGuildId, carryGold, now));"
         self.assertLess(give_body.index("carryGold = existing.guildGoldHeld;"), give_body.index(refund))
         delete = "statements.push_back(OrderDeleteKeySql(record.botGuidLow, *replacedKey));"
@@ -134,8 +135,7 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         self.assertIn("ReadOrderRow(record.botGuidLow, record.createdAt)", confirm)
         self.assertIn("OrderRowPresence(record.botGuidLow, *replacedKey) != RowPresence::Absent", confirm)
         self.assertIn("ForgetOrderMemoryLocked(s, record.botGuidLow);", confirm)
-        self.assertRegex(confirm, r"s\.orderRead\.Finish\(false, kOrderTable\);\s+"
-                                  r"s\.refundRead\.Finish\(false, kRefundTable\);\s+return false;")
+        self.assertRegex(confirm, r"s\.orderRead\.Finish\(false, kOrderAndRefundReads\);\s+return false;")
 
         # Reassign must not copy the target row's held gold onto the moved
         # order (it may only read the row to check the refund ledger first).

@@ -838,6 +838,8 @@ void TickEnchantOrder(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || !bot->IsAlive() || bot->IsBeingTeleported())
         return;
+    if (!IsOrderStoreAvailable())
+        return;
     uint32_t const botGuidLow = bot->GetGUID().GetCounter();
     if (ServeGivenReturns(bot))
         return;
