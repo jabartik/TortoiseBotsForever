@@ -11,6 +11,10 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "host/run/TbRunHooks.h"  // BotInLiveRun
 #include "host/run/TbRunPlan.h"   // the tank's stand or hold point
+#include "Creature.h"
+
+#include <iomanip>
+#include <sstream>
 
 using namespace ai;
 
@@ -288,7 +292,7 @@ std::string PullStrategy::GetSpellName() const
     return spellName;
 }
 
-DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const
+DeadZonePull PullStrategy::GetDeadZonePull(Unit* target, DeadZoneCancellation* cancellation) const
 {
     Player* const bot = ai->GetBot();
     if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() || pullActionName != "shoot" ||
@@ -302,9 +306,12 @@ DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const
         return DeadZonePull::None;
     facts.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
     facts.inMelee = bot->IsWithinMeleeRange(target);
+    if (facts.inMelee && facts.inSight)
+        return DecideDeadZonePull(facts);
     float stepX = 0.0f, stepY = 0.0f;
     DeadZoneStepPoint(bot->GetPositionX(), bot->GetPositionY(), target->GetPositionX(), target->GetPositionY(), stepX, stepY);
-    facts.stepClear = DeadZoneStepClear(ai, bot, target, stepX, stepY);
+    DeadZoneBlocker const blocker = DeadZoneStepBlocker(ai, bot, target, stepX, stepY, !IsPullPlayerOrdered());
+    facts.stepClear = !blocker.unit;
     // A stand pull's stand or fight point, or a sweeping hold's spot.
     ai::StandPullLeash leash;
     bool tankFighting = false;
@@ -314,7 +321,29 @@ DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const
     facts.holdsPoint = stand || TortoiseBots::run::HoldLeashOfTank(bot, hold);
     if (facts.holdsPoint)
         facts.stepFromPointYd = std::hypot(stepX - (stand ? leash.x : hold.x), stepY - (stand ? leash.y : hold.y));
-    return DecideDeadZonePull(facts);
+    DeadZonePull const verdict = DecideDeadZonePull(facts);
+    if (verdict == DeadZonePull::Cancel && cancellation)
+    {
+        std::ostringstream why;
+        why << std::fixed << std::setprecision(1) << "inside weapon minimum range";
+        why << (facts.inSight ? ", in sight" : ", out of sight")
+            << (facts.inMelee ? ", in melee reach" : ", out of melee reach");
+        if (facts.holdsPoint && facts.stepFromPointYd > kDeadZoneStepMaxYd)
+            why << "; step point " << facts.stepFromPointYd << " yd from the stand (limit " << kDeadZoneStepMaxYd << " yd)";
+        if (blocker.unit)
+            why << "; step point would wake entry " << blocker.unit->GetEntry()
+                << " spawn " << blocker.unit->ToCreature()->GetSpawnId() << " at " << blocker.distance
+                << " yd (guard " << blocker.limit << " yd including margin)";
+        Creature const* const creature = target->ToCreature();
+        if (creature && creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE)
+        {
+            float radius = 0.0f;
+            creature->GetRespawnPosition(&radius);
+            why << "; wander radius " << radius << " yd";
+        }
+        *cancellation = {target->GetGUID(), why.str()};
+    }
+    return verdict;
 }
 
 float PullStrategy::GetRange() const

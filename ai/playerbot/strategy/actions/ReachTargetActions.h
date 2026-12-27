@@ -2280,11 +2280,11 @@ namespace ai
                         // (Qualify), and a target in that gap would send the base action walking: a `stand` pull never takes it.
                         return true;
                     }
-                    DeadZonePull const deadZone = strategy->GetDeadZonePull(target);
+                    DeadZoneCancellation cancellation;
+                    DeadZonePull const deadZone = strategy->GetDeadZonePull(target, &cancellation);
                     if (deadZone == DeadZonePull::Cancel)
                     {
-                        // No way to hit it without leaving the point or waking another pack: dropped, not opened.
-                        strategy->CancelDeadZonePull();
+                        strategy->CancelDeadZonePull(std::move(cancellation));
                         return false;
                     }
                     strategy->NotePullApproach(target->GetDistance(bot), sServerFacade.isMoving(bot));

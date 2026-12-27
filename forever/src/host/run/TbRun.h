@@ -127,6 +127,7 @@ struct RunRec
     // records keep the read's handles, which a map thread cannot resolve. The records alone, no unit state read and no lookup
     // budget: empty between steps and out of the row's records.
     std::unordered_set<ObjectGuid> chaseRowOwn;
+    std::vector<std::uint32_t> deadZoneRowSpawns; // exact pull bindings from the world thread's last facts
     uint32 startedMs = 0;       // GameTime::GetGameTimeMS() at the start
     uint32 runId = 0;           // TBF-B1 review finding 3: a monotonic id per record (Create assigns it). The provider's run cursor
                                 // keys on it: the start clock is cached per world tick, so a stop + restart in one tick kept the

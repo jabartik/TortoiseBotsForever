@@ -15425,6 +15425,7 @@ def test_blackfathom_pool_ledge_stand():
 
 # TBF #1037: uldaman leg 7, the pull of group 4 (7290) beside Galgann's group.
 ULD_PLAN = os.path.join(ROOT, 'sql', 'world', '2026_12_04_00_tortoisebots_plan_uldaman.sql')
+ULD_SCORPID = os.path.join(ROOT, 'sql', 'world', '2026_12_28_00_tortoisebots_plan_uldaman_scorpid_approach.sql')
 ULD_GALGANN = os.path.join(ROOT, 'sql', 'world', '2026_12_09_01_tortoisebots_plan_uldaman_galgann_stand.sql')
 ULD_STAND_PULL = 8192                                         # ai::kPlanFlagStandPull
 # TBF #1163: uldaman leg 13, the Archaedas event's hold spot.
@@ -15489,6 +15490,28 @@ def uldaman_galgann_apply(rows, text):
     # a row's columns the SQLite table does not carry (the step_quest defaults the reader adds) stay as they were
     return {(r['leg'], r['seq']): {**rows.get((r['leg'], r['seq']), {}), **dict(r)}
             for r in db.execute('SELECT * FROM ai_dungeon_step')}
+
+
+def test_uldaman_scorpid_approach():
+    if not os.path.exists(ULD_SCORPID):
+        return [f'{os.path.basename(ULD_SCORPID)} is missing']
+    with open(ULD_SCORPID, encoding='utf-8') as migration:
+        sql = migration.read()
+    table = read_plan(ULD_PLAN)
+    base = {(int(row['leg']), int(row['seq'])): dict(row) for row in table['ai_dungeon_step'][1]}
+    rows = uldaman_galgann_apply(base, sql)
+    if rows.keys() != base.keys() or [key for key in rows if rows[key] != base[key]] != [(7, 4)]:
+        return ['the migration must change only the approach move']
+    if uldaman_galgann_apply(rows, sql) != rows:
+        return ['the migration is not idempotent']
+    stand = rows[(7, 4)]
+    point = tuple(stand[axis] for axis in 'xyz')
+    if point != (-27.8, 316.3, -40.5):
+        return ['the approach must use the point the tank walked through at t=1605.5']
+    scorpid = (-18.0, 327.0, -46.6)
+    if math.dist(point, scorpid) - math.dist((-20.0, 321.0, -39.9), scorpid) < 6:
+        return ['the approach must add at least 6 yd of room for the shot']
+    return []
 
 
 def test_uldaman_galgann_stand_pull():
@@ -39138,6 +39161,11 @@ def main():
     bad += bool(problems)
     problems = test_blackfathom_pool_ledge_stand()
     print('blackfathom pool ledge stand:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_uldaman_scorpid_approach()
+    print('uldaman scorpid approach:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

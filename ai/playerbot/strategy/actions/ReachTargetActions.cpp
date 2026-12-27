@@ -428,25 +428,32 @@ bool HoldTankHeld(Player* bot, Unit* target)
 }
 }
 
-bool ai::DeadZoneStepClear(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y)
+ai::DeadZoneBlocker ai::DeadZoneStepBlocker(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y, bool runOrder)
 {
+    static std::vector<std::uint32_t> const empty;
+    auto const& own = runOrder ? TortoiseBots::run::DeadZonePullRowSpawns(bot) : empty;
+    Creature const* const pulled = target->ToCreature();
+    bool const pullingOwn = pulled && std::find(own.begin(), own.end(), pulled->GetSpawnId()) != own.end();
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
         float const radius = StandPullIdlePackRadius(ai, bot, guid);
         if (radius <= 0.0f)
             continue;
         Unit* const unit = ai->GetUnit(guid);
-        // The units beside the target are its own pack.
-        if (!unit || unit == target || unit->GetDistance(target) <= kDeadZonePackMateYd)
+        if (!unit || unit == target)
+            continue;
+        bool const samePack = own.empty() ? unit->GetDistance(target) <= kDeadZonePackMateYd :
+            pullingOwn && std::find(own.begin(), own.end(), unit->ToCreature()->GetSpawnId()) != own.end();
+        if (samePack)
             continue;
         ApproachIdlePack pack;
         pack.x = unit->GetPositionX();
         pack.y = unit->GetPositionY();
         pack.radius = radius + kDeadZonePackMarginYd;
         if (!ApproachPointClearOfPack(x, y, bot->GetPositionX(), bot->GetPositionY(), pack))
-            return false;
+            return {unit, std::hypot(x - pack.x, y - pack.y), pack.radius};
     }
-    return true;
+    return {};
 }
 
 bool ai::StandLeashSummonInFight(Player* member, Creature const* creature)

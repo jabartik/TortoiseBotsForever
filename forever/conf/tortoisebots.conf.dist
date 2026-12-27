@@ -1815,8 +1815,8 @@ TortoiseBots.Run.StockPotions = 1
 #    TortoiseBots.Run.StandPullWanderWaitSec
 #        Description: The party can wait for wandering enemies to come into shooting range. For pulls where the tank
 #                     must stay put and the enemies have wandered from spawn points within range, set 0 to 60 seconds
-#                     before the run pauses. At 0 it can pause immediately. Apply with .reload config. A run uses the
-#                     new value on its next tick.
+#                     before the run pauses. A cancelled melee approach to a wanderer uses up to 30 seconds of that
+#                     setting to retry with a fresh approach check. At 0 neither wait applies. Apply with .reload config.
 #        Default:     20
 #
 
