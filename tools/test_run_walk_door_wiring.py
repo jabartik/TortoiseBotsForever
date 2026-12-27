@@ -93,7 +93,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_inventory_of_direct_engine_launches(self):
         checked = {
-            MOVES: {"Launch": 7, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
+            # The eighth launch is the way out of a hole in the walking map; it asks the door check first.
+            MOVES: {"Launch": 8, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
                     "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
             REACH: {"Launch": 2},

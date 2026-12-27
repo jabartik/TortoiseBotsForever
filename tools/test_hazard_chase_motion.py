@@ -19,6 +19,7 @@ class HazardChaseMotionTest(unittest.TestCase):
         branch = source[start:end]
         harness = r'''
 #include <cassert>
+#include <optional>
 #include <string>
 #include <vector>
 using uint32 = unsigned;
@@ -92,11 +93,13 @@ struct MovementAction {
     Unit* bot;
     PlayerbotAI* ai;
     bool waited = false;
+    float distance = 0;
     std::string getName() const { return "chase"; }
     CloudWalk CloudWalkVerdict(const std::vector<AoeHazardCircle>*, float, float, float, Unit*) {
         return CloudWalk::Allow;
     }
     void WaitForReach(float) { waited = true; }
+    std::optional<bool> MeshHoleUnitWalk(Unit*, float) { return std::nullopt; }
     bool ExecuteHazardBranch(Unit* obj) {
         MotionMaster& mm = bot->motion;
         WorldPosition botPosition;
