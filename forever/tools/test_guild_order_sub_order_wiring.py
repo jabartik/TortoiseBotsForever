@@ -135,15 +135,21 @@ class TestGuildOrderSubOrderWiring(unittest.TestCase):
 
     def test_cancel_walks_the_branch_and_keeps_a_carrying_delivery(self):
         store = store_text()
-        block = between(store, "bool CancelOrder(uint32_t botGuidLow, bool* outDeliveryKept)",
+        block = between(store, "bool CancelOrder(uint64_t guid, bool* outDeliveryKept)",
             "void ReserveGuildGoldForPurchase")
         self.assertIn("BranchRowsLocked", block)
         self.assertIn("for (OrderRecord const& row : branch)", block)
         self.assertIn("Clear(row.botGuidLow)", block)
-        self.assertIn("CancelledChildDeposits", store)
-        self.assertIn("DetachForFinalDelivery", store)
-        self.assertIn("row.parentBotGuidLow = 0;", store)
-        self.assertIn('outAction = "delivering";', store)
+        self.assertIn("CancelBranchRow(branch[i], action)", block)
+        self.assertIn("CancelBranchRow(*target, action)", block)
+        row_cancel = between(store, "bool CancelBranchRow(", "bool CancelOrder(")
+        carrying = between(row_cancel, "if (CancelledChildDeposits(", 'outAction = "removed";\n    return')
+        self.assertIn("DetachForFinalDelivery(live);", carrying)
+        self.assertIn('outAction = "delivering";', carrying)
+        self.assertIn("GiveOrder(live)", carrying)
+        detach = between(store, "void DetachForFinalDelivery(", "bool CancelBranchRow(")
+        self.assertIn("row.parentBotGuidLow = 0;", detach)
+        self.assertIn("row.state = OrderState::Delivering;", detach)
         self.assertIn("NoteSubOrderFailed(target->parentBotGuidLow", block)
         # A detached delivery runs without the work flag (also after restart).
         self.assertIn("row->state != OrderState::Delivering", store)
