@@ -511,7 +511,8 @@ void RecoverGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, 
                 continue;
         }
         int const side = GateSide(box, *member);
-        if (side == leadSide && !inLeaf)
+        // Already through: he has nothing to cross, also when he stands with his back to the shut leaf.
+        if (side == leadSide)
             continue;
         waiting.push_back(member);
         if (shut && !recover)
