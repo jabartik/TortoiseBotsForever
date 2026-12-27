@@ -1383,7 +1383,14 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
 
 char const* BotMgr::CharacterCreationRefusal() const
 {
-    return creation::Refusal(_characterCreationPaused);
+    if (char const* refusal = creation::Refusal(_characterCreationPaused))
+        return refusal;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The allocator can reuse a number before the first successful guild order cleanup has run.
+    if (_enabled && !tbhost::guild_orders::IsOrderStoreAvailable())
+        return "guild orders and refunds are still being checked";
+#endif
+    return nullptr;
 }
 
 bool BotMgr::CreationInFlight(std::string const& name) const

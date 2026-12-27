@@ -5,7 +5,10 @@ All notable changes to TortoiseBotsForever are documented here.
 ## After 1.0
 
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
-- Startup writes a log line with the guild and the amount when a deleted bot still held guild gold.
+- Orders and refund debts of permanently deleted bots are cleared together and logged before a number is reused.
+- Guild order work, purchases and refunds wait until both the order list and the refund ledger can be read.
+- Startup confirms character records before cleaning up and keeps orders and debts for restorable characters.
+- Reassigning an order is refused if the full guild gold refund balance cannot be stored.
 - Replacing an order that holds guild gold checks where the gold went before a bot can repay it.
 - The release checks cover current guild refunds, shutdown, door safety, player orders, travel and dungeon items.
 

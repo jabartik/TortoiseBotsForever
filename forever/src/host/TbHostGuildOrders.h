@@ -64,7 +64,7 @@ bool GiveOrder(TortoiseBots::GuildOrders::OrderRecord record);
 enum class MoveRowResult : uint8_t
 {
     Moved,      // the rows landed and read back as sent
-    Refused,    // nothing was written (schema, input, refund ledger missing)
+    Refused,    // no rows written (invalid input, unreadable stores, or refund balance too large)
     Unresolved, // the write may have landed but the rows cannot be confirmed
 };
 MoveRowResult MoveOrderRow(TortoiseBots::GuildOrders::OrderRecord destination,
@@ -74,8 +74,7 @@ MoveRowResult MoveOrderRow(TortoiseBots::GuildOrders::OrderRecord destination,
 // An unresolved move may have left the source stub and the destination row in
 // the table while memory still holds either bot's older row; a stale row pays
 // its held guild gold again after a restart pays the stub. Drop every row the
-// move touched and re-read the refund ledger, so nothing unconfirmed stays
-// payable.
+// move touched while work waits for both stores to be read again.
 void ForgetUnconfirmedMove(uint32_t destinationBotGuidLow, uint32_t sourceBotGuidLow,
     std::vector<TortoiseBots::GuildOrders::OrderRecord> const& children);
 // `outDeliveryKept` (optional) tells a caller that the row was already
@@ -85,8 +84,7 @@ bool CancelOrder(uint32_t botGuidLow, bool* outDeliveryKept = nullptr);
 // True when the guild withdraw-gold right marks a giver: the right is read
 // when an order is created and stored on the row.
 bool GiverMayDrawGuildGold(uint32_t guildId, uint32_t giverGuidLow);
-// True when the characters database carries the refund ledger: a move that
-// may need it asks before writing its first row.
+// Both the orders and their refund ledger must have been read before guild work can use either.
 bool OrderRefundStoreAvailable();
 // Guild gold the order drew from the bank for an auction visit, still in the
 // bot's purse: the refund pass returns whatever a purchase did not consume.

@@ -11,6 +11,7 @@ Run:
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,13 @@ def body(text, signature):
     start = text.index(signature)
     end = text.index("\n}", start)
     return text[start:end]
+
+
+def sql_text(source, verb):
+    statement = re.search(r'"' + verb + r'[^"\n]*"(?:\s*"[^"\n]*")*', source)
+    if statement is None:
+        raise AssertionError(verb)
+    return "".join(re.findall(r'"([^"\n]*)"', statement.group()))
 
 
 def compile_and_run(test_source, extra_sources=(), includes=()):
@@ -176,27 +184,107 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertNotIn("CharacterDatabase.CommitTransaction", orders)
         self.assertIn("TbCharStore::Transaction(statements)", orders)
 
-    def test_orders_of_deleted_bots_are_dropped_on_load(self):
+    def test_a_reused_character_number_gets_no_old_refund(self):
         orders = read(ORDERS)
-        self.assertIn("LoadOrdersLocked(s);", body(orders, "void LoadOrders()"))
         load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
-        # A row whose bot is gone cannot run and cannot be cancelled by name:
-        # the cache holds only live characters, so a miss drops the row from
-        # the live store and cleans up the table after the read finished.
-        self.assertIn("sCharacterCache->GetCharacterNameByGuid(", load)
-        self.assertIn("orphans.push_back(record.botGuidLow);", load)
-        self.assertIn("TbCharStore::Execute(OrderDeleteSql(botGuidLow));", load)
-        self.assertLess(load.index("} while (result->NextRow());"),
-                        load.index("TbCharStore::Execute(OrderDeleteSql(botGuidLow));"))
+        self.assertIn("characters.try_emplace(refund.botGuidLow", load)
+        self.assertLess(load.index("PurgeGoneGuildOrderRows("), load.index("s.refunds = std::move(refunds)"))
+        purge = body(orders, "bool PurgeGoneGuildOrderRows(")
+        self.assertIn("TbCharStore::Transaction(statements)", purge)
+        self.assertIn("OrderDeleteSql(botGuidLow)", purge)
+        self.assertIn("order={}", purge)
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE tortoise_bots_guild_order (bot_guid, guild_id)")
+            db.execute("CREATE TABLE tortoise_bots_guild_order_refund (bot_guid, guild_id, gold_owed)")
+            db.execute("INSERT INTO tortoise_bots_guild_order_refund VALUES (1, 2, 37), (3, 2, 17)")
+            db.execute(sql_text(body(orders, "std::string OrderDeleteSql("), "DELETE").format(1))
+            db.execute(sql_text(purge, "DELETE").format(1))
+            db.execute("INSERT INTO tortoise_bots_guild_order VALUES (1, 2)")
+            self.assertEqual(db.execute("SELECT bot_guid, gold_owed FROM tortoise_bots_guild_order_refund").fetchall(),
+                             [(3, 17)])
+        manager = read("forever/src/TbBotMgr.cpp")
+        creation = body(manager, "std::string BotMgr::CreateCharacter(")
+        self.assertLess(creation.index("CharacterCreationRefusal()"), creation.index(".Generate()"))
+        self.assertIn("IsOrderStoreAvailable()", body(manager, "char const* BotMgr::CharacterCreationRefusal()"))
 
-    def test_a_reused_character_number_gets_no_old_order(self):
+    def test_living_orders_survive_startup_with_an_empty_character_cache(self):
         orders = read(ORDERS)
-        delete = body(orders, "std::string OrderDeleteSql(uint32_t botGuidLow)")
-        self.assertIn("WHERE `bot_guid` = {}\", botGuidLow", delete)
+        lookup = body(orders, "CharacterState ReadGuildOrderCharacter(")
+        query = sql_text(lookup, "SELECT")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE characters (guid PRIMARY KEY, deleteDate)")
+            db.execute("INSERT INTO characters VALUES (1, NULL), (2, 0)")
+            for bot in (1, 2):
+                self.assertEqual(db.execute(query.format(bot)).fetchone(), (1, 0))
+            self.assertEqual(db.execute(query.format(3)).fetchone(), (0, 0))
+        self.assertLess(lookup.index("CharacterState::Living"), lookup.index("CharacterState::Gone"))
         load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
-        missing = load[load.index("GetCharacterNameByGuid("):load.index("loaded.push_back(")]
-        self.assertLess(missing.index("if (record.guildGoldHeld)"), missing.index("orphans.push_back(record.botGuidLow);"))
-        self.assertIn("record.guildGoldHeld, record.guildId", missing)
+        self.assertRegex(load[:load.index("PurgeGoneGuildOrderRows(")],
+                         r"if \(state == CharacterState::Unknown\)\s+return s\.orderRead\.Finish\(false,")
+
+    def test_a_restorable_character_keeps_orders_and_refunds(self):
+        orders = read(ORDERS)
+        lookup = body(orders, "CharacterState ReadGuildOrderCharacter(")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE characters (guid PRIMARY KEY, deleteDate)")
+            db.execute("INSERT INTO characters VALUES (1, 42)")
+            self.assertEqual(db.execute(sql_text(lookup, "SELECT").format(1)).fetchone(), (1, 1))
+            table = "tortoise_bots_guild_order"
+            db.execute(f"CREATE TABLE {table} (bot_guid, cancelled, guild_gold_held, updated_at, state)")
+            db.execute(f"INSERT INTO {table} VALUES (1, 0, 0, 1, 'done')")
+            prune = sql_text(body(orders, "std::string FinishedPruneSql("), "DELETE")
+            db.execute(prune.format(table, 2, table))
+            self.assertEqual(db.execute(f"SELECT bot_guid FROM {table}").fetchall(), [(1,)])
+        self.assertIn("entry->IsDeleted", lookup)
+        self.assertIn("CharacterState::Restorable", lookup)
+        load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
+        self.assertIn("state == CharacterState::Gone", load)
+        self.assertIn("characters.at(stale.botGuidLow) == CharacterState::Living", load)
+
+    def test_two_bots_wait_for_both_reads_before_work_or_payment(self):
+        orders = read(ORDERS)
+        load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
+        self.assertLess(load.index("ReadRefundsLocked(s, refunds)"), load.index("s.refunds = std::move(refunds)"))
+        self.assertLess(load.index("SELECT COUNT(*)"), load.index("s.refunds = std::move(refunds)"))
+        self.assertRegex(load, r"if \(!count \|\| count->Fetch\(\)\[0\]\.GetUInt64\(\)\)\s+"
+                              r"return s\.orderRead\.Finish\(false, kOrderAndRefundReads\);")
+        self.assertLess(load.index("s.refunds = std::move(refunds)"), load.index("s.orderRead.Finish(true"))
+        retry = body(orders, "void RetryOrderStoreReads()")
+        self.assertNotIn("ReloadRefundsLocked(s)", retry)
+        self.assertIn("LoadOrdersLocked(s)", retry)
+        self.assertIn("IsOrderStoreAvailable()", body(orders, "bool OrderRefundStoreAvailable()"))
+        for signature in ("bool StepBuyOnAuction(", "void TickBotOrder(", "GuildBankVisit RunGuildBankVisit("):
+            self.assertIn("OrderRefundStoreAvailable()", body(orders, signature))
+        for signature in ("bool CanRefundOrderHeldGold(", "uint32_t PendingGuildGoldRefund("):
+            self.assertIn("EnsureOrdersLoadedLocked(s)", body(orders, signature))
+        self.assertIn("!s.orderRead.Ready()", body(orders, "std::optional<OrderRecord> FindOrder("))
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE tortoise_bots_guild_order (bot_guid, guild_id)")
+            db.execute("INSERT INTO tortoise_bots_guild_order VALUES (1, 3), (2, 3)")
+            db.execute("CREATE TABLE tortoise_bots_guild_order_refund (bot_guid, guild_id, gold_owed, updated_at)")
+            db.execute("INSERT INTO tortoise_bots_guild_order_refund VALUES (1, 3, 37, 0), (2, 3, 17, 0)")
+            refunds = db.execute(sql_text(body(orders, "bool ReadRefundsLocked("), "SELECT")).fetchall()
+            count = db.execute(sql_text(load, "SELECT COUNT")).fetchone()[0]
+            self.assertEqual({row[0]: row[2] for row in refunds}, {1: 37, 2: 17})
+            self.assertEqual(count, 2)
+
+    def test_reassign_keeps_the_full_refund_balance(self):
+        orders = read(ORDERS)
+        move = body(orders, "MoveRowResult MoveOrderRow(")
+        limit = re.search(r"if \((carryGold > UINT32_MAX - currentOwed)\)\s+return MoveRowResult::Refused;", move)
+        self.assertIsNotNone(limit)
+        self.assertLess(limit.end(), move.index("TbCharStore::Transaction(statements)"))
+        self.assertIn("currentOwed + carryGold", move)
+        self.assertIn('"The order could not be stored."', body(read(REASSIGN), "bool ReassignOrder("))
+        copper_limit = 2**32 - 1
+        current_owed = copper_limit - 2
+        refusal = re.sub(r"\w+", lambda match: ":" + match.group(), limit.group(1))
+        with sqlite3.connect(":memory:") as db:
+            for held, refused in ((1, 0), (2, 0), (3, 1)):
+                with self.subTest(held=held):
+                    result = db.execute("SELECT " + refusal + " AS refused",
+                                        dict(carryGold=held, UINT32_MAX=copper_limit, currentOwed=current_owed))
+                    self.assertEqual(result.fetchone(), (refused,))
 
     def test_docs_name_the_giver_right(self):
         settings = read("docs/server/settings/guild-orders.md")
