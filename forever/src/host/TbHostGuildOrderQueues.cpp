@@ -118,6 +118,8 @@ RefundRun RunGuildBankRefundAt(Player* bot, GameObject* banker, uint32_t& outCop
     outCopper = 0;
     if (!bot || !banker || !bot->IsInWorld() || !bot->FindMap())
         return RefundRun::Nothing;
+    if (!OrderRefundStoreAvailable())
+        return RefundRun::Nothing;
     if (!bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))
         return RefundRun::Nothing;
 
@@ -141,6 +143,8 @@ RefundRun RunGuildBankRefundAt(Player* bot, GameObject* banker, uint32_t& outCop
 void TickGuildOrderQueues(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap())
+        return;
+    if (!OrderRefundStoreAvailable())
         return;
     uint32_t const botGuidLow = bot->GetGUID().GetCounter();
     uint32_t const guildId = bot->GetGuildId();

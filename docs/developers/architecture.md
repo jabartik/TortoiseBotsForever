@@ -219,8 +219,9 @@ Attack delays outside 0 to 255 seconds leave the current value intact.
 
 Guild order and pool lineage stores keep loaded state separate from schema availability. Empty reads need a zero count.
 The world update retries unknown reads before resuming guild work or pool lineage rolls. Guild orders and refund debts
-are loaded together after checking for permanently deleted characters. Pool spawn and scatter wait for lineage data
-before deciding whether a bot is an alt.
+are loaded together after checking for permanently deleted characters and newly reused bot numbers. The guild order
+store is disabled for the run if the schema confirms the order table is absent at startup. Pool spawn and scatter
+wait for lineage data before deciding whether a bot is an alt.
 
 Pure decision rules live in `*Policy.h` headers grouped by domain: `ai/playerbot/policy/<domain>/` for bot-AI rules (ah, bg, class, combat, death, dungeon, gear, group, guild, heal, item, loot, move, profession, pull, quest, raid, rpg, town, travel, world) and `runtime/policy/<domain>/` for lifecycle/service rules (ah, class, guild, hire, infra, lfg, movement, pet, provision, pvp). Includes use paths relative to the existing include roots (for example `playerbot/policy/travel/TravelRoutePolicy.h`), so no new include directory is needed.
 

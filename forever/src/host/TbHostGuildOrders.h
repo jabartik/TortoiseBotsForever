@@ -23,6 +23,10 @@ bool RelistLedgerReadPending();
 // The order's own bag count: backpack and carried bags, never worn bags.
 uint32_t BotBagItemCount(Player* bot, uint32_t itemId);
 bool IsOrderStoreAvailable();
+bool MayBotSpend();
+void TrackNewBotCharacter(uint32_t botGuidLow);
+void ConfirmNewBotCharacter(uint32_t botGuidLow, bool created);
+// An unread snapshot also returns empty. An action that depends on absence must check the store first.
 std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint32_t botGuidLow);
 // Records a farm zone the death rule moved the leg out of (memory only).
 // False when the remembered history is full.
@@ -38,7 +42,7 @@ void TouchOrderRow(uint32_t botGuidLow);
 // row (last round's cant/done) so the addon does not show it against the
 // refusal. Never drops a refund stub, a stocked keep watch or a live row.
 bool ForgetFinishedOrder(uint32_t botGuidLow);
-// A finished or cancelled order stays in the store until the giver collects it; only an open one keeps the bot busy.
+// Errands wait for either an open order or an unread store.
 bool HasOpenOrder(uint32_t botGuidLow);
 // An order leg currently drives the bot: the work (farm/buy/craft) or the
 // delivery walk. Free-will errands must stand down while one does, or they

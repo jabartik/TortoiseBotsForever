@@ -79,9 +79,13 @@ A craft order's reagent leg records the first reagent it found no source for (`H
   The pool reset refuses to delete a character that still holds guild gold or owes a refund.
 - Startup removes orders and refund debts of permanently deleted bots in one transaction, including standalone debts.
   The log records the character number, guild, order key when available, and amount in copper.
-- Guild work, purchases and payments resume once both the orders and refund ledger have been read together.
-- Startup checks the character table and checks for a deleted-character cache entry before removing rows.
-  Restorable characters keep their orders and debts. Unanswered character checks are retried before cleanup.
+- Guild work, bot purchases, paid repairs, training and refunds wait until both the orders and refund ledger can be read.
+- A confirmed missing order table disables guild orders for the run. Bots can still be created, log in and spend gold.
+- Bot creation continues during a read retry. The store checks new bot numbers for old orders and debts before
+  guild work resumes.
+- Startup checks the character table and checks the character cache for conflicting entries before removing rows.
+  Restorable characters keep their orders and debts. The log records uncertain character checks and older orders
+  that still hold gold.
 - A replacement verifies the new order and refund before either is used. Replacement and reassignment both refuse a
   refund balance that exceeds the ledger limit.
 - The cap is `goldCap - (own gold spent + guild gold spent)` (`guild_order_supply::OrderCapRemaining`): guild gold still held is not spent yet. An order without `gold=` is uncapped for its own gold and never draws guild gold, and `gold=0` lets it spend nothing.

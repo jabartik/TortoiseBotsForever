@@ -25,6 +25,7 @@ struct Table
     char const* column;
     char const* held;        // gold or items still owed: a row that holds any stays (nullptr: none)
     char const* alsoHeld;
+    bool guildOrder = false;
 };
 
 // Only tables whose column is proven: the names are literals, the number a number.
@@ -32,8 +33,8 @@ inline constexpr Table kTables[] = {
     { "ai_playerbot_db_store", "guid", nullptr, nullptr },
     { "ai_playerbot_custom_strategy", "owner", nullptr, nullptr },
     { "tb_commander_binding", "commander_guid", nullptr, nullptr },
-    { "tortoise_bots_guild_order", "bot_guid", "guild_gold_held", nullptr },
-    { "tortoise_bots_guild_order_refund", "bot_guid", "gold_owed", nullptr },
+    { "tortoise_bots_guild_order", "bot_guid", "guild_gold_held", nullptr, true },
+    { "tortoise_bots_guild_order_refund", "bot_guid", "gold_owed", nullptr, true },
     { "tortoise_bots_guild_disenchant", "bot_guid", nullptr, nullptr },
     // The gear store deletes its row only when its own first probe answered: this one does not depend on that.
     { "tortoise_bots_gear_mode", "guid", nullptr, nullptr },
@@ -47,7 +48,7 @@ inline constexpr Table kTables[] = {
 
 // The deletes that clear one character number. False: the database did not say which tables and columns are there, so
 // nothing may be deleted (a statement naming a missing one stops the core).
-inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
+inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements, bool includeGuildOrders = true)
 {
     statements.clear();
     // No character has number 0, and custom strategies of owner 0 are everybody's.
@@ -55,6 +56,8 @@ inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
         return false;
     for (Table const& table : kTables)
     {
+        if (table.guildOrder && !includeGuildOrders)
+            continue;
         bool answered = false;
         bool const there = TbCharStore::HasColumns(table.table, { table.column }, &answered);
         if (!answered)

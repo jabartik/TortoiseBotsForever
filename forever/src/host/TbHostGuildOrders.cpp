@@ -238,6 +238,8 @@ struct StoreState
     TbCharStore::ReadRetry orderRead;
     TbCharStore::ReadRetry relistRead;
     bool available = false;
+    bool orderTableMissing = false;
+    std::unordered_map<uint32_t, bool> newCharacters;
     bool warned = false;
     bool refundCreateTried = false;
     bool refundAvailable = false;
@@ -374,7 +376,8 @@ bool EnsureSchema(StoreState& s)
         if (!s.warned)
         {
             s.warned = true;
-            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing or lacks columns; guild orders are disabled. Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql.", kOrderTable);
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` lacks required columns. Guild orders wait. "
+                "Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql.", kOrderTable);
         }
         return false;
     }
@@ -3208,8 +3211,10 @@ CharacterState ReadGuildOrderCharacter(uint32_t botGuidLow)
         return fields[ColDeletedCount].GetUInt64() ? CharacterState::Restorable : CharacterState::Living;
     CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(
         ObjectGuid::Create<HighGuid::Player>(botGuidLow));
-    return entry && entry->IsDeleted ? CharacterState::Unknown : CharacterState::Gone;
+    return entry ? CharacterState::Unknown : CharacterState::Gone;
 }
+
+enum CountColumn { ColRowCount };
 
 bool PurgeGoneGuildOrderRows(std::unordered_set<uint32_t> const& gone, std::vector<OrderRecord> const& orders,
     std::unordered_map<uint64_t, RefundEntry> const& refunds)
@@ -3239,7 +3244,8 @@ bool PurgeGoneGuildOrderRows(std::unordered_set<uint32_t> const& gone, std::vect
             "SELECT COUNT(*) AS row_count FROM `tortoise_bots_guild_order`" + where);
         QueryResult const refundCount = GuildRefundQueryCompat(
             "SELECT COUNT(*) AS row_count FROM `tortoise_bots_guild_order_refund`" + where);
-        if (!orderCount || !refundCount || orderCount->Fetch()[0].GetUInt64() || refundCount->Fetch()[0].GetUInt64())
+        if (!orderCount || !refundCount || orderCount->Fetch()[ColRowCount].GetUInt64() ||
+            refundCount->Fetch()[ColRowCount].GetUInt64())
             return false;
     }
     for (OrderRecord const& order : orders)
@@ -3251,10 +3257,28 @@ bool PurgeGoneGuildOrderRows(std::unordered_set<uint32_t> const& gone, std::vect
 
 bool LoadOrdersLocked(StoreState& s)
 {
+    if (s.orderTableMissing)
+        return false;
+    if (!s.available)
+    {
+        bool answered = false;
+        bool const present = TbCharStore::HasColumns(kOrderTable, {}, &answered);
+        if (!answered)
+            return s.orderRead.Finish(false, kOrderAndRefundReads);
+        if (!present)
+        {
+            s.orderTableMissing = true;
+            s.orderRead = {};
+            s.newCharacters.clear();
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing. Guild orders are disabled. "
+                "Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql.", kOrderTable);
+            return false;
+        }
+        if (!EnsureSchema(s))
+            return s.orderRead.Finish(false, kOrderAndRefundReads);
+    }
     std::unordered_map<uint64_t, RefundEntry> refunds;
     if (!ReadRefundsLocked(s, refunds))
-        return s.orderRead.Finish(false, kOrderAndRefundReads);
-    if (!EnsureSchema(s))
         return s.orderRead.Finish(false, kOrderAndRefundReads);
 
     std::string const sql = "SELECT " + StoreColumns::SelectList() + ", `ah_gold_spent` FROM `tortoise_bots_guild_order`";
@@ -3263,7 +3287,7 @@ bool LoadOrdersLocked(StoreState& s)
     {
         QueryResult const count = GuildOrderQueryCompat(
             "SELECT COUNT(*) AS row_count FROM `tortoise_bots_guild_order`");
-        if (!count || count->Fetch()[0].GetUInt64())
+        if (!count || count->Fetch()[ColRowCount].GetUInt64())
             return s.orderRead.Finish(false, kOrderAndRefundReads);
     }
 
@@ -3286,14 +3310,28 @@ bool LoadOrdersLocked(StoreState& s)
     std::unordered_set<uint32_t> gone;
     for (auto& [botGuidLow, state] : characters)
     {
+        auto const newCharacter = s.newCharacters.find(botGuidLow);
+        if (newCharacter != s.newCharacters.end())
+        {
+            // Until the insert is confirmed, a row under this number could still belong to a restorable character.
+            // After confirmation, the rows read here predate the new character's first guild work.
+            if (!newCharacter->second)
+                return s.orderRead.Finish(false, kOrderAndRefundReads);
+            gone.insert(botGuidLow);
+            continue;
+        }
         state = ReadGuildOrderCharacter(botGuidLow);
         if (state == CharacterState::Unknown)
+        {
+            TC_LOG_WARN("tortoisebots", "[W9] guild order character check pending bot={}", botGuidLow);
             return s.orderRead.Finish(false, kOrderAndRefundReads);
+        }
         if (state == CharacterState::Gone)
             gone.insert(botGuidLow);
     }
     if (!gone.empty() && !PurgeGoneGuildOrderRows(gone, loaded, refunds))
         return s.orderRead.Finish(false, kOrderAndRefundReads);
+    s.newCharacters.clear();
 
     loaded.erase(std::remove_if(loaded.begin(), loaded.end(), [&gone](OrderRecord const& row)
     {
@@ -3325,7 +3363,10 @@ bool LoadOrdersLocked(StoreState& s)
     LoadedOrderRows split = SplitLoadedOrderRows(std::move(loaded), now);
 
     for (OrderRecord const& stale : split.stale)
-        if (characters.at(stale.botGuidLow) == CharacterState::Living && !stale.guildGoldHeld)
+        if (stale.guildGoldHeld)
+            TC_LOG_WARN("tortoisebots", "[W9] retained stale guild order bot={} guild={} order={} copper={}",
+                stale.botGuidLow, stale.guildId, stale.createdAt, stale.guildGoldHeld);
+        else if (characters.at(stale.botGuidLow) == CharacterState::Living)
         {
             TbCharStore::Execute(OrderDeleteKeySql(stale.botGuidLow, stale.createdAt));
             TC_LOG_INFO("tortoisebots", "[W9] dropped stale guild order bot={} created={}",
@@ -3397,6 +3438,34 @@ bool IsOrderStoreAvailable()
     return EnsureOrdersLoadedLocked(s);
 }
 
+bool MayBotSpend()
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    return s.orderTableMissing || s.orderRead.Ready();
+}
+
+void TrackNewBotCharacter(uint32_t botGuidLow)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.orderTableMissing && !s.orderRead.Ready())
+        s.newCharacters.try_emplace(botGuidLow, false);
+}
+
+void ConfirmNewBotCharacter(uint32_t botGuidLow, bool created)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.newCharacters.find(botGuidLow);
+    if (it == s.newCharacters.end())
+        return;
+    if (created)
+        it->second = true;
+    else
+        s.newCharacters.erase(it);
+}
+
 std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
 {
     StoreState& s = State();
@@ -3411,8 +3480,12 @@ std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
 
 bool HasOpenOrder(uint32_t botGuidLow)
 {
-    std::optional<OrderRecord> const order = FindOrder(botGuidLow);
-    return order && !order->cancelled && !IsFinished(order->state);
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.orderRead.Ready())
+        return !s.orderTableMissing;
+    auto const it = s.orders.find(botGuidLow);
+    return it != s.orders.end() && !it->second.cancelled && !IsFinished(it->second.state);
 }
 
 bool OrderLegDrivesBot(uint32_t botGuidLow)
@@ -5629,7 +5702,7 @@ bool ProtectedItemForBot(Player const* bot, uint32_t itemId)
     uint32_t const botGuidLow = bot->GetGUID().GetCounter();
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (s.orderRead.Waiting() || s.relistRead.Waiting())
+    if ((!s.orderRead.Ready() && !s.orderTableMissing) || s.relistRead.Waiting())
         return true;
     if (!bot->GetGuildId())
         return false;
@@ -7380,6 +7453,9 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     std::string const sub = Lower(words.w[0]);
     Player* sender = SenderPlayer(handler);
 
+    if (sub != "access" && sub != "rank" && !tbhost::guild_orders::IsOrderStoreAvailable())
+        return Fail(handler, words, "guildorder", "store-unavailable", "The order store is not available.");
+
     if (guild_read::IsReadVerb(sub))
         return guild_read::Handle(handler, words, sender, sub);
 
@@ -7467,8 +7543,6 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
                 zone.travelSeconds, zone.sources);
         }
 
-        if (!tbhost::guild_orders::IsOrderStoreAvailable())
-            return Fail(handler, words, "guildorder", "store-unavailable", "tortoise_bots_guild_order missing");
 
         GuildOrders::OrderRecord rec;
         rec.botGuidLow = bot->GetGUID().GetCounter();
@@ -7771,6 +7845,9 @@ bool HandleCraftOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     std::string const sub = Lower(words.w[0]);
     Player* sender = SenderPlayer(handler);
 
+    if (!tbhost::guild_orders::IsOrderStoreAvailable())
+        return Fail(handler, words, "craftorder", "store-unavailable", "The order store is not available.");
+
     if (sub == "create")
     {
         if (words.w.size() < 4)
@@ -7786,8 +7863,6 @@ bool HandleCraftOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             return Fail(handler, words, "craftorder", "bad-amount", words.w[3]);
         if (!tbhost::prof::FindCraftRecipeForItem(bot, itemId))
             return Fail(handler, words, "craftorder", "no-recipe", words.w[2]);
-        if (!tbhost::guild_orders::IsOrderStoreAvailable())
-            return Fail(handler, words, "craftorder", "store-unavailable", "tortoise_bots_guild_order missing");
 
         GuildOrders::OrderRecord rec;
         rec.botGuidLow = bot->GetGUID().GetCounter();

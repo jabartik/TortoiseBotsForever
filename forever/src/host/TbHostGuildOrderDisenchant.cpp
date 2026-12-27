@@ -719,7 +719,7 @@ void TickDisenchantService(Player* bot, uint32_t diffMs)
     // Another host errand or a running guild order owns this bot's walk; the
     // queued mail waits for the next free tick.
     if (tbhost::guild_mail::HasActiveErrand(bot) || tbhost::errands::HasActiveErrand(bot) ||
-        FindOrder(botGuidLow).has_value())
+        !MayBotSpend() || FindOrder(botGuidLow).has_value())
         return;
 
     if (st.castPending)

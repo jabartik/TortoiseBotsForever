@@ -143,7 +143,7 @@ bool BusyElsewhere(Player* bot)
     return errands::HasActiveErrand(bot) || prof::HasActiveErrand(bot) ||
         guild_mail::HasActiveErrand(bot) || guild_orders::HasActiveDisenchantErrand(bot) ||
         guild_orders::HasActiveEnchantErrand(bot) ||
-        guild_orders::FindOrder(bot->GetGUID().GetCounter()).has_value();
+        !guild_orders::MayBotSpend() || guild_orders::FindOrder(bot->GetGUID().GetCounter()).has_value();
 }
 
 bool OpenWorldMap(Player* bot)
