@@ -227,6 +227,22 @@ inline float GatePlaneDistance(DoorBox const& box, Spot const& at)
         local[2] - std::clamp(local[2], box.low[2] - kPlaneHeightYd, box.high[2]));
 }
 
+inline constexpr float kGateFightLeadYd = 10.0f;
+inline constexpr float kGateFightFoeYd = 15.0f;
+inline constexpr std::uint32_t kGateFightMs = 1500;
+
+struct GateFight
+{
+    bool shut, partyOneSide;
+    int foesBehind, foesHere;
+    float leadGateYd;
+};
+
+inline bool FightBehindGate(GateFight const& f)
+{
+    return f.shut && f.partyOneSide && f.foesBehind > 0 && f.foesHere == 0 && f.leadGateYd <= kGateFightLeadYd;
+}
+
 inline Spot GatePoint(DoorBox const& box, Spot const& at, float offset, float lane)
 {
     int const thin = ThinAxis(box), wide = 1 - thin;

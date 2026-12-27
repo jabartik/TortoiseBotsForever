@@ -130,6 +130,35 @@ void TestSteadyShutTable()
     CHECK(!DoorTypeCounts(6));
 }
 
+void TestFightBehindGateTable()
+{
+    CHECK(kGateFightMs == 1500);
+    CHECK(kGateFightLeadYd == 10.0f);
+    CHECK(kGateFightFoeYd == 15.0f);
+    struct Row { GateFight fight; bool want; };
+    Row const rows[] = {
+        {{true, true, 1, 0, 2.0f}, true},
+        {{false, true, 1, 0, 2.0f}, false},
+        {{true, false, 1, 0, 2.0f}, false},
+        {{true, true, 0, 0, 2.0f}, false},
+        {{true, true, 1, 1, 2.0f}, false},
+        {{true, true, 2, 0, 10.0f}, true},
+        {{true, true, 1, 0, 10.01f}, false},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        CHECK(FightBehindGate(row.fight) == row.want);
+    }
+
+    DoorBox box;
+    box.low[1] = -3;
+    box.high[1] = 3;
+    ++cases;
+    CHECK(GatePlaneDistance(box, At(15.0f, 0, 0)) <= kGateFightFoeYd);
+    CHECK(GatePlaneDistance(box, At(15.01f, 0, 0)) > kGateFightFoeYd);
+}
+
 void TestSpotTakenSinceShutTable()
 {
     struct Row { const char* name; std::uint32_t spotTakenMs; std::uint32_t shutSinceMs; bool want; };
@@ -596,6 +625,7 @@ int main()
     TestBothHeightsTable();
     TestDoorModelTable();
     TestSteadyShutTable();
+    TestFightBehindGateTable();
     TestSpotTakenSinceShutTable();
     TestStopAndGoTrackTable();
     TestWatchSetAndReopenTable();

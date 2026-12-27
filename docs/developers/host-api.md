@@ -310,6 +310,7 @@ rights on all stored tabs at two, six and twenty seconds.
 
 The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
 While paused, a new walk outside the run clears the action remembered by the run's live door check.
+The watch reads combat targets only at a shut gate during combat in a bot-led run with the gate wait enabled.
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.

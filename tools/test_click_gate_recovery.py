@@ -36,6 +36,7 @@ struct ObjectGuid {
 };
 
 constexpr int GO_STATE_READY = 0, GO_READY = 0, UNIT_STATE_LOST_CONTROL = 0, UNIT_STAND_STATE_STAND = 0;
+constexpr int UNIT_STATE_STUNNED = 1, UNIT_STATE_CONFUSED = 2, UNIT_STATE_FLEEING = 4, UNIT_STATE_ROOT = 8;
 constexpr float INVALID_HEIGHT = -100000.0f;
 struct Model {
     uint32 openUntil = 3000;
@@ -45,6 +46,7 @@ struct GameObject {
     Model model;
     Model* m_model = &model;
     unsigned clicks = 0;
+    ObjectGuid clicker;
     bool plain = true;
     int GetGoState() const { return model.IsCollisionEnabled() ? GO_STATE_READY : 1; }
     int getLootState() const { return GetGoState(); }
@@ -84,47 +86,79 @@ struct LastMovement {
     bool clickGateCrossing = false;
     struct { unsigned splineId = 0; std::vector<DoorWatch::NearDoor> nearby; } playerDungeonDoors;
 };
+struct Player;
 struct PlayerbotAI {
     LastMovement memory;
     bool CanMove() const { return true; }
     bool IsJumping() const { return false; }
+    static bool IsHeal(Player* p);
 };
-struct Player {
+struct WorldObject {
     ObjectGuid guid;
-    Group* group = nullptr;
     float x = 0, y = 0;
-    bool alive = true, combat = false, rooted = false;
-    std::vector<int> attackers;
+    auto GetGUID() const { return guid; }
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return 0; }
+};
+struct Creature;
+struct Unit : WorldObject {
+    bool alive = true, combat = false;
+    bool friendly = false, pet = false, totem = false, breakableControl = false;
+    int unitState = 0;
+    Creature* creature = nullptr;
+    Unit* victim = nullptr;
+    std::vector<Unit*> attackers;
+    mutable unsigned victimReads = 0;
+    bool IsAlive() const { return alive; }
+    bool IsInCombat() const { return combat; }
+    bool IsFriendlyTo(Unit const*) const { return friendly; }
+    bool IsPet() const { return pet; }
+    bool IsTotem() const { return totem; }
+    bool HasUnitState(int mask) const { return (unitState & mask) != 0; }
+    bool HasBreakableByDamageCrowdControlAura() const { return breakableControl; }
+    Creature const* ToCreature() const { return creature; }
+    Unit* GetVictim() const { ++victimReads; return victim; }
+    auto const& getAttackers() const { return attackers; }
+};
+struct Creature : Unit {
+    bool evading = false;
+    Creature() { creature = this; }
+    bool IsInEvadeMode() const { return evading; }
+};
+struct Player : Unit {
+    Group* group = nullptr;
+    bool rooted = false, healer = false, tank = false;
     Session session;
     Spline spline;
     Spline* movespline = &spline;
     PlayerbotAI ai;
-    auto GetGUID() const { return guid; }
     auto GetGroup() const { return group; }
     auto GetSession() { return &session; }
     auto GetMap() const { return &map; }
     auto FindMap() const { return &map; }
     uint32 GetMapId() const { return 1; }
-    float GetPositionX() const { return x; }
-    float GetPositionY() const { return y; }
-    float GetPositionZ() const { return 0; }
-    bool IsAlive() const { return alive; }
     bool IsInWorld() const { return true; }
     bool IsBeingTeleported() const { return false; }
     bool GetTransport() const { return false; }
-    bool IsInCombat() const { return combat; }
     bool HasUnitState(int) const { return rooted; }
     bool IsNonMeleeSpellCast(bool, bool, bool) const { return false; }
     bool IsSitState() const { return false; }
     void SetStandState(int) {}
-    auto const& getAttackers() const { return attackers; }
+    void StopMoving() { spline.done = true; }
     float GetExactDist(float px, float py, float pz) const { return DoorWatch::Distance3d(x, y, 0, px, py, pz); }
     float GetDistance(GameObject const*) const { return std::abs(x); }
     GameObject* GetGameObjectIfCanInteractWith(ObjectGuid) const { return std::abs(x) <= 4 ? &door : nullptr; }
 };
+bool PlayerbotAI::IsHeal(Player* p) { return p->healer; }
+bool IsTankMember(Player* p) { return p->tank; }
 namespace ObjectAccessor {
 std::map<ObjectGuid, Player*> players;
-Player* FindPlayer(ObjectGuid id) { return players.at(id); }
+Player* FindPlayer(ObjectGuid id)
+{
+    auto const it = players.find(id);
+    return it == players.end() ? nullptr : it->second;
+}
 }
 struct PlayerbotAIStorage {
     static PlayerbotAIStorage Instance() { return {}; }
@@ -146,8 +180,9 @@ struct ActResult { ActStart how; };
 ActResult BeginObjectAct(Task&, Player* p, PlayerbotAI*, GameObject* d)
 {
     assert(ShutWithModel(d));
-    assert(std::abs(p->x) <= 3.0f);
+    assert(std::abs(p->x) <= 4.0f);
     ++d->clicks;
+    d->clicker = p->GetGUID();
     d->model.openUntil = now + 3000;
     return {ActStart::Started};
 }
@@ -203,7 +238,8 @@ struct MoveSplineInit {
 };
 }
 namespace tuning {
-int FollowShutDoorWaitSec() { return 30; }
+int waitSec = 30;
+int FollowShutDoorWaitSec() { return waitSec; }
 }
 namespace DungeonRun {
 constexpr float kGateWaitBackYd = 15, kExactStayRangeYd = 1;
@@ -254,7 +290,8 @@ struct Scene {
         p.guid = {id};
         p.group = &group;
         group.slots.push_back({p.guid});
-        run.bound.insert(p.guid);
+        if (&p != &lead)
+            run.bound.try_emplace(p.guid);
         ObjectAccessor::players[p.guid] = &p;
     }
     void Step()
@@ -277,8 +314,9 @@ struct Scene {
 void TestRecovery(float start, bool attacked, bool interrupt = false, unsigned count = 4)
 {
     Scene s(start, count);
+    Unit attacker;
     if (attacked)
-        s.lead.attackers.push_back(1);
+        s.lead.attackers.push_back(&attacker);
     GameObject& gateDoor = door;
     bool interrupted = false;
     vetoAt = 3500;
@@ -371,8 +409,9 @@ void TestDeadLeadKeepsQueuedOrder()
 void TestMemberAlreadyThroughHoldsNobody()
 {
     Scene s(-0.4f);
-    s.lead.attackers.push_back(1);
-    s.members[0].attackers.push_back(1);
+    Unit attacker;
+    s.lead.attackers.push_back(&attacker);
+    s.members[0].attackers.push_back(&attacker);
     vetoAt = 0;
     for (now = 3500; now <= 8000; now += 250)
     {
@@ -386,8 +425,191 @@ void TestMemberAlreadyThroughHoldsNobody()
     assert(facts.clickGateName.empty() && s.run.sent);
 }
 
+struct GateFightScene : Scene {
+    Creature foe;
+
+    explicit GateFightScene(float start = -2.5f) : Scene(start)
+    {
+        lead.x = -2;
+        lead.combat = true;
+        foe.guid = {100};
+        foe.x = 2.4f;
+        foe.victim = &lead;
+        lead.attackers.push_back(&foe);
+        lead.victim = &foe;
+    }
+
+    void Tick(uint32 ms, bool runOwned = true)
+    {
+        now = ms;
+        Step();
+        RecoverGate(gate, &lead, &door, now, runOwned ? &run : nullptr);
+    }
+
+    void Ticks(uint32 start, uint32 end, bool runOwned = true)
+    {
+        for (uint32 ms = start; ms <= end; ms += 250)
+            Tick(ms, runOwned);
+    }
+};
+
+void TestFightBehindGate()
+{
+    GateFightScene s;
+    s.members[2].x = -2.2f;
+    for (uint32 ms = 3500; ms <= 5500; ms += 250)
+    {
+        s.Tick(ms);
+        if (ms < 5000)
+            assert(door.clicks == 0);
+    }
+    assert(door.clicks == 1 && "fight stays stuck behind the shut gate");
+    assert(door.clicker == s.members[2].guid);
+}
+
+void TestFightGateShutsAgain()
+{
+    GateFightScene s;
+    s.Ticks(3500, 5000);
+    assert(door.clicks == 1 && !s.gate.fightSince);
+    s.Ticks(5250, 9250);
+    assert(door.clicks == 1);
+    s.Tick(9500);
+    assert(door.clicks == 2 && !s.gate.fightSince);
+    assert(s.run.fightOpens == 2);
+}
+
+void TestFightOnOurSide()
+{
+    GateFightScene s;
+    Creature here;
+    here.guid = {101};
+    here.x = -3;
+    s.members[0].victim = &here;
+    s.Ticks(3500, 5500);
+    assert(!door.clicks && !s.gate.fightSince);
+    here.unitState = UNIT_STATE_STUNNED;
+    s.Ticks(5750, 7750);
+    assert(!door.clicks && !s.gate.fightSince);
+    here.pet = true;
+    s.Ticks(8000, 9500);
+    assert(door.clicks == 1);
+    here.pet = false;
+    here.totem = true;
+    s.Ticks(9750, 14000);
+    assert(door.clicks == 2);
+}
+
+void TestFightDistances(float leadYd, float foeYd, bool opens)
+{
+    GateFightScene s;
+    s.lead.x = -leadYd;
+    s.foe.x = foeYd;
+    s.Ticks(3500, 5500);
+    assert(door.clicks == unsigned(opens));
+}
+
+void TestFightPartyGuard(bool runOwned, bool inCombat, int waitSec)
+{
+    GateFightScene s;
+    s.lead.combat = false;
+    s.members[3].combat = inCombat;
+    tuning::waitSec = waitSec;
+    s.Ticks(0, 2750, runOwned);
+    assert(s.lead.victimReads == 0 && !s.gate.fightSince);
+    s.Ticks(3500, 5500, runOwned);
+    bool const opens = runOwned && inCombat && waitSec > 0;
+    assert(door.clicks == unsigned(opens));
+    assert((s.lead.victimReads > 0) == opens);
+    tuning::waitSec = 30;
+}
+
+void TestFightAllAttacked()
+{
+    GateFightScene s;
+    for (Player& member : s.members)
+        member.attackers.push_back(&s.foe);
+    s.Ticks(3500, 5500);
+    assert(!door.clicks);
+    for (Player const& member : s.members)
+        assert(member.spline.done);
+}
+
+void TestFightIgnoredFoes()
+{
+    GateFightScene s;
+    s.foe.alive = false;
+    s.Ticks(3500, 5500);
+    s.foe.alive = true;
+    s.foe.evading = true;
+    s.Ticks(5750, 7750);
+    s.foe.evading = false;
+    s.foe.friendly = true;
+    s.Ticks(8000, 10000);
+    s.foe.friendly = false;
+    s.foe.unitState = UNIT_STATE_ROOT;
+    s.Ticks(10250, 12250);
+    s.foe.unitState = 0;
+    s.foe.breakableControl = true;
+    s.Ticks(12500, 14500);
+    assert(!door.clicks && !s.gate.fightSince);
+    s.foe.breakableControl = false;
+    DoorWatch::GateFight const fight = ReadGateFight(s.gate, &s.lead, s.run);
+    assert(fight.partyOneSide && fight.foesBehind == 1 && fight.foesHere == 0);
+}
+
+void TestFightWalk()
+{
+    GateFightScene s(-9);
+    s.members[0].x = -5;
+    s.members[0].tank = true;
+    s.members[1].x = -6;
+    s.members[1].healer = true;
+    s.members[2].x = -7;
+    s.members[2].attackers.push_back(&s.foe);
+    s.Ticks(3500, 5000);
+    assert(!door.clicks);
+    for (unsigned i = 0; i < 3; ++i)
+        assert(s.members[i].spline.done);
+    assert(s.lead.spline.done && !s.members[3].spline.done && s.members[3].spline.end.x == -2);
+    s.Ticks(5250, 7000);
+    assert(door.clicks == 1 && door.clicker == s.members[3].guid && s.members[3].spline.done);
+}
+
+void TestFightWalkStops(bool opened, bool foeHere, bool attacked)
+{
+    GateFightScene s(-9);
+    s.Ticks(3500, 5000);
+    assert(!s.members[0].spline.done);
+    if (opened)
+        door.model.openUntil = 7000;
+    if (foeHere)
+        s.foe.x = -3;
+    if (attacked)
+        s.members[0].attackers.push_back(&s.foe);
+    s.Tick(5250);
+    assert(s.members[0].spline.done && !door.clicks);
+    assert(s.gate.fightSince.has_value() == attacked);
+}
+
 int main()
 {
+    TestFightBehindGate();
+    TestFightGateShutsAgain();
+    TestFightOnOurSide();
+    TestFightDistances(2, 20, false);
+    TestFightDistances(12, 2.4f, false);
+    TestFightDistances(10, 15, true);
+    TestFightPartyGuard(false, true, 30);
+    TestFightPartyGuard(true, false, 30);
+    TestFightPartyGuard(true, true, 0);
+    TestFightPartyGuard(true, true, 30);
+    TestFightAllAttacked();
+    TestFightIgnoredFoes();
+    TestFightWalk();
+    TestFightWalkStops(true, false, false);
+    TestFightWalkStops(false, true, false);
+    TestFightWalkStops(false, false, true);
     TestRecovery(22.0f, false);
     TestMemberAlreadyThroughHoldsNobody();
     TestRecovery(0.4f, false);
@@ -421,12 +643,20 @@ def program():
     source = WORLD + "struct ClickGateMember" + fields
     source += """
 struct RunRec {
-    std::set<ObjectGuid> bound;
+    std::map<ObjectGuid, int> bound;
     std::map<ObjectGuid, ClickGate> clickGates;
     struct { std::string gateBackOrder; bool clickGateHeld = false; } run;
     bool queued = false, sent = false;
+    unsigned fightOpens = 0;
 };
-void NoteTaskEvent(RunRec&, uint32, char const*, int32, char const*) {}
+void NoteTaskEvent(RunRec& rec, uint32, char const* kind, int32 entry, std::string const& why)
+{
+    if (why == "opened for a fight behind it")
+    {
+        assert(std::string(kind) == "open" && entry == int32(door.GetEntry()));
+        ++rec.fightOpens;
+    }
+}
 void CancelRunWork(RunRec& rec, bool) { rec.queued = false; }
 void Dispatch(RunRec& rec) { if (rec.queued) rec.sent = true; }
 constexpr uint32 kLeadGateReopenMs = 20000;
@@ -439,7 +669,8 @@ bool GateVetoMature(ObjectGuid, ClickGate const&, uint32 ms) { return ms - vetoA
     source += definition(RUN + "TbRunTasks.cpp", r"^bool ClickHeldGate\([^\n]+\)\n")
     source += definition(RUN + "TbRunTasks.cpp", r"^bool WalkHeldGate\([^\n]+\n    DoorWatch::Spot point, bool crossing\)\n")
     source += "}\n"
-    for name in ("GateMemberHere", "AtGate", "GateSide", "ClearGateHold", "RecoverGate", "ReadClickGateHold"):
+    for name in ("GateMemberHere", "AtGate", "GateSide", "ReadGateFight", "StopGateFightWalk", "ClearGateFight",
+                 "ReopenFightGate", "ClearGateHold", "RecoverGate", "ReadClickGateHold"):
         source += definition(RUN + "TbRunDoorWatch.cpp", rf"^[\w:]+ {name}\([^\n]+\)\n")
     run = read(RUN + "TbRun.cpp")
     start = run.index("    if (!facts.clickGateName.empty()")
