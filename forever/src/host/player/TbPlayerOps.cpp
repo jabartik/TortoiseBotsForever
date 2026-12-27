@@ -293,7 +293,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
             if (!ai)
                 continue;
             ai->ResetStrategies();
-            sPlayerbotDbStore.Save(ai);
+            sPlayerbotDbStore.SaveExplicit(ai);
             tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
             ++reset;
         }

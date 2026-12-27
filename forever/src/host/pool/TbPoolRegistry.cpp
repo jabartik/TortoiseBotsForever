@@ -913,7 +913,8 @@ bool DeleteAccountRow(std::string const& username)
     return true;
 }
 
-bool FindCharacterRow(std::string const& name, Character& out, bool* complete)
+template <typename Match>
+static bool FindCharacterRowMatching(Match match, Character& out, bool* complete)
 {
     State& s = Get();
     std::vector<Character> rows;
@@ -924,13 +925,23 @@ bool FindCharacterRow(std::string const& name, Character& out, bool* complete)
         return false;
     for (Character const& row : rows)
     {
-        if (row.name == name)
+        if (match(row))
         {
             out = row;
             return true;
         }
     }
     return false;
+}
+
+bool FindCharacterRow(std::string const& name, Character& out, bool* complete)
+{
+    return FindCharacterRowMatching([&](Character const& row) { return row.name == name; }, out, complete);
+}
+
+bool FindCharacterRow(std::uint64_t guid, Character& out, bool* complete)
+{
+    return FindCharacterRowMatching([&](Character const& row) { return guid && row.guid == guid; }, out, complete);
 }
 
 bool StoreCharacter(Character const& character)
@@ -1006,6 +1017,23 @@ bool DeleteCharacterRow(std::string const& name)
     if (had && before.state == world::PoolRowState::Creating && s.pendingCharacters)
         --s.pendingCharacters;
     auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& row) { return row.name == name; });
+    if (found != s.characters.end())
+        s.characters.erase(found);
+    return true;
+}
+
+bool DeleteCharacterRow(std::uint64_t guid)
+{
+    State& s = Get();
+    if (!guid || !Writable(s))
+        return false;
+    TbPoolDb::Execute(Trinity::StringFormat("DELETE FROM `tb_pool_character` WHERE `guid` = {}", guid));
+    Character left;
+    bool complete = false;
+    if (FindCharacterRow(guid, left, &complete) || !complete)
+        return false;
+    auto const found = std::find_if(s.characters.begin(), s.characters.end(),
+        [guid](Character const& row) { return row.guid == guid; });
     if (found != s.characters.end())
         s.characters.erase(found);
     return true;

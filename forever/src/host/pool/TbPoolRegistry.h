@@ -175,6 +175,10 @@ bool StoreCharacter(Character const& character);   // INSERT (a claim in `creati
 bool UpdateCharacter(Character const& character);  // UPDATE by name
 bool DeleteCharacterRow(std::string const& name);
 
+// The reset has already checked that the row is ready before removing it by GUID.
+bool FindCharacterRow(std::uint64_t guid, Character& out, bool* complete = nullptr);
+bool DeleteCharacterRow(std::uint64_t guid);
+
 // The scheduler's stamps, written when a pool bot logs in and when its session has ended (unix seconds). Each queues its one
 // column's write through the guard and updates the cached row; false = the pool table is not ready, and the scheduler carries on
 // with the time it knows.

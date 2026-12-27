@@ -33,6 +33,8 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 Temporary bot kit items cannot be mailed, traded, banked or auctioned.
 
+Names in `position <name> set` cannot contain an equals sign, a caret, or a comma.
+
 ### `.bot action` and the addon's `action` verb
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
@@ -112,6 +114,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
+Bots carry out a waiting order only while its original sender is connected.
 
 The `.bot dungeon` summary reports summons started by the order. Bots can also follow on their own.
 If another dungeon trip orders the same bot, the newer order takes priority even after that trip finishes.

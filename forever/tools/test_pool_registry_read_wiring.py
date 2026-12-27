@@ -35,7 +35,9 @@ class CompleteRegistry(unittest.TestCase):
         self.assertIn("!ReadRegistry(registry)", verify)
         self.assertIn("kVerifyTimeoutMs", verify)
         gone = RESET.split("case world::PoolResetTargetAction::Gone:", 1)[1].split("case ", 1)[0]
-        self.assertIn("if (!pool::DeleteCharacterRow(target.name))", gone)
+        self.assertIn("if (!pool::DeleteCharacterRow(target.guid))", gone)
+        cleanup = func(REG, "bool DeleteCharacterRow(std::uint64_t guid)")
+        self.assertLess(cleanup.index("TbPoolDb::Execute("), cleanup.index("FindCharacterRow("))
 
     def test_11_unanswered_owner_lookup_has_a_deadline(self):
         pending = func(CREATE, "bool ConfirmPending(")

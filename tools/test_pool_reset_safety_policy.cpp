@@ -58,6 +58,8 @@ void TestTargetDecisions()
     PoolResetTargetFacts moved = ReadyFact();
     moved.sameAccount = false;
     CHECK(DecidePoolResetTarget(moved) == PoolResetTargetAction::Refuse);
+    moved.botRegistered = true;
+    CHECK(DecidePoolResetTarget(moved) == PoolResetTargetAction::Refuse);
 
     // A human session is final even when the target would otherwise wait.
     PoolResetTargetFacts human = ReadyFact();

@@ -107,6 +107,10 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 
 The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
 verification use the same complete read. The account limit uses a fresh, complete read of the account list.
+Reset verification counts active characters by ID and checks that their registry entries are gone.
+
+When a trigger check throws, the engine clears every pending trigger order before the next tick.
+The reaction engine releases a popped action node even when its check throws.
 
 The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`, `runtime/PathJobGate.h`, `AiPlayerbot.TravelPathWorkers`). A free bot's long travel route (`TravelNodeMap::getFullPath`, asked by `MovementAction::ResolveMovePath`) is queued instead of built in its turn. `BotMgr::Update` opens a slice before the pool turns, while the map threads are idle and the world thread waits, and only inside it do the workers read the bot, its map, the terrain and the travel graph. Nothing is unloaded or freed during a slice. A route longer than a slice parks its thread between two navmesh searches (`WorldPosition::getPathStepFrom` is the checkpoint) and resumes in a later slice; before each slice the world thread checks every parked search's bot (still in the world, same map and instance, not teleporting, not grouped) and ends the ones that fail. The navmesh searches of several workers run at once, each with its own Detour query and the core's read lock; the code between searches (the graph walk, the bot's values, the shared leg cache) runs under one token, one worker at a time. The route is handed back on a later turn on the world thread. Grouped bots and bots on transports build their route inline, as before.
 
@@ -189,12 +193,20 @@ or the real party leader is returning after release. The map-thread damage hook 
 stops ongoing attacks. A living member whose charm ends through damage puts the party back on the existing damage-break rules.
 
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
-because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while
-the world is still up. A bot whose master logs out normally waits for the configured grace period, then logs out. An
+because the legacy engine holds a `Player` pointer. At shutdown the module logs out every bot while the world is still up.
+Automatic saves and logout require a successful read of the default settings, including an empty result,
+or an explicit save or reset in that session.
+A bot whose master logs out normally waits for the configured grace period, then logs out. An
 owned bot leaves with its owner, and a quest buddy returns to the pool without using master grace. The dead-to-alive
 transition in `BotMgr::TrackLife` is also where the post-revive rescue runs (`relocate::PostRevive`, rules in
 `ai/playerbot/policy/death/RelocationPolicy.h`): it moves a masterless bot that keeps dying where it cannot survive,
 and sends a stranded sub-10 bot home.
+
+An empty combat or non-combat strategy list after loading is replaced with the strategies from the bot's class kit.
+Unreadable strategy rows are logged and skipped while valid rows are kept in load order.
+A saved position list keeps its valid entries. A list with only invalid entries keeps the current positions
+and prevents automatic saves. An empty list clears the positions.
+Attack delays outside 0 to 255 seconds leave the current value intact.
 
 ## Policy headers by domain
 

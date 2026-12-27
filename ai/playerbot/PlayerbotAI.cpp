@@ -4222,7 +4222,8 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // run-leader or commander included), recorded for the trace.
     TortoiseBots::WhyTraceService::Instance().NoteOrder(this, &fromPlayer, filtered);
 
-    if (filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
+    if (!sPlayerbotAIConfig.commandSeparator.empty() &&
+        filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
     {
         std::vector<std::string> commands;
         split(commands, filtered, sPlayerbotAIConfig.commandSeparator.c_str());
@@ -5706,6 +5707,8 @@ bool PlayerbotAI::CanDoSpecificAction(const std::string& name, bool isUseful, bo
 bool PlayerbotAI::DoSpecificAction(const std::string& name, Event event, bool silent)
 {
     Player* requester = event.getOwner();
+    if (!requester && event.HasOwner())
+        return false;
     // `.bot why`: an action somebody ordered (chat, commander or run leader)
     // is an order the trace shows. Internal callers pass the bot as owner.
     if (requester && bot && requester->GetGUID() != bot->GetGUID())

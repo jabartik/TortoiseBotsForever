@@ -113,11 +113,14 @@ bool AttackAction::Execute(Event& event)
 
 bool AttackMyTargetAction::Execute(Event& event)
 {
-    Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
+    Player* const owner = event.GetOwner();
+    if (!owner && event.HasOwner())
+        return false;
+    Player* requester = owner ? owner : GetMaster();
     SC_LOG("attack-cmd entry bot=%s requester=%s eventOwner=%s",
            (bot ? bot->GetName() : "(null)").c_str(),
            (requester ? requester->GetName() : "(null)").c_str(),
-           (event.GetOwner() ? event.GetOwner()->GetName() : "(null)").c_str());
+           (owner ? owner->GetName() : "(null)").c_str());
 
     // A new explicit command supersedes any previous command-only priority.
     // Autonomous AttackAction callers do not touch this marker.

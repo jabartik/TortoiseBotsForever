@@ -731,13 +731,27 @@ std::string PairLabel(std::uint8_t race, std::uint8_t klass)
     return Trinity::StringFormat("{} {}", world::ForeverRaceName(race), world::ForeverClassName(klass));
 }
 
+constexpr char const* kActiveCharacter = "(COALESCE(`deleteDate`, 0) = 0 OR COALESCE(`name`, '') <> '')";
+
+bool ReadTargetOwner(std::uint64_t guid, bool& found, std::uint32_t& account)
+{
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+        "SELECT COUNT(*), MAX(`account`) FROM `characters` WHERE `guid` = {} AND {}", guid, kActiveCharacter));
+    if (!result)
+        return false;
+    Field* fields = result->Fetch();
+    found = fields[0].GetUInt64() != 0;
+    account = found ? fields[1].GetUInt32() : 0;
+    return true;
+}
+
 bool CountCharacters(std::vector<std::uint64_t> const& guids, std::uint64_t& count)
 {
     count = 0;
     if (guids.empty())
         return true;
     QueryResult result = TbCharStore::Query(Trinity::StringFormat(
-        "SELECT COUNT(*) FROM `characters` WHERE `guid` IN ({})", IdList(guids)));
+        "SELECT COUNT(*) FROM `characters` WHERE `guid` IN ({}) AND {}", IdList(guids), kActiveCharacter));
     if (!result)
         return false;
     count = result->Fetch()[0].GetUInt64();
@@ -797,10 +811,10 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
 
     world::PoolResetTargetFacts facts;
 
-    // The row itself is re-read: a row that stopped being ready, or now names another guid or account, is a stop.
+    // The row itself is re-read: a row that stopped being ready or moved to another account is a stop.
     Character rowNow;
     bool complete = false;
-    if (!pool::FindCharacterRow(target.name, rowNow, &complete))
+    if (!pool::FindCharacterRow(target.guid, rowNow, &complete))
     {
         if (!complete)
         {
@@ -810,7 +824,7 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
         why = Trinity::StringFormat("pool character {} ({}) has no readable registry row any more; reset aborted", target.name, target.guid);
         return Step::Stop;
     }
-    facts.rowReady = rowNow.state == world::PoolRowState::Ready && rowNow.guid == target.guid && rowNow.accountId == target.accountId;
+    facts.rowReady = rowNow.state == world::PoolRowState::Ready && rowNow.accountId == target.accountId;
 
     std::string accountWhy;
     facts.accountTrusted = VerifyAccount(target.accountId, target.username, accountWhy, &complete) ==
@@ -827,17 +841,14 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
         return Step::Stop;
     }
 
-    bool found = false;
-    std::uint64_t nowGuid = 0;
     std::uint32_t nowAccount = 0;
-    if (!CharacterOwner(target.name, found, nowGuid, nowAccount))
+    if (!ReadTargetOwner(target.guid, facts.guidExists, nowAccount))
     {
         why = Trinity::StringFormat("character {} ({}) could not be read back", target.name, target.guid);
-        return Step::Stop;
+        return Step::Waiting;
     }
-    facts.guidExists = found;
-    facts.sameAccount = found && nowGuid == target.guid && nowAccount == target.accountId;
-    if (!facts.sameAccount && found)
+    facts.sameAccount = facts.guidExists && nowAccount == target.accountId;
+    if (facts.guidExists && !facts.sameAccount)
     {
         why = Trinity::StringFormat("character {} ({}) moved to account {} during the reset", target.name, target.guid, nowAccount);
         return Step::Stop;
@@ -909,7 +920,7 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
                 BotMgr::Instance().Logout(guid, s.mode == State::Mode::Purge ? "pool purge" : "pool reset");
             return Step::Waiting;
         case world::PoolResetTargetAction::Gone:
-            if (!pool::DeleteCharacterRow(target.name))
+            if (!pool::DeleteCharacterRow(target.guid))
             {
                 why = "the pool reset could not verify removal of a registry row";
                 return Step::Stop;
@@ -940,7 +951,7 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
         return Step::Stop;
     }
     Player::DeleteFromDB(guid, target.accountId, true, true);
-    if (!pool::DeleteCharacterRow(target.name))
+    if (!pool::DeleteCharacterRow(target.guid))
     {
         why = Trinity::StringFormat("character {} ({}) was deleted, but its pool row could not be removed", target.name, target.guid);
         return Step::Stop;

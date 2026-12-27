@@ -1178,25 +1178,104 @@ void TestAnUnansweredOwnerReadKeepsTheRegistryRow()
     SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, name, 101, kStampOne);
     pool::Reset::PlanAtStartup("once:t-owner-read");
     pool::Reset::Update(1000);
-    CharacterDatabase.coreCharacters.clear();
     CharacterDatabase.failCoreReads = true;
     pool::Reset::Update(1000);
-    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(pool::Reset::StatusLine().find("phase=deleting") != std::string::npos);
     CHECK(CharacterDatabase.characters.size() == 1);
     CHECK(fakeDeletes.empty());
-    std::string const deleteEvent = "DELETE tb_pool_character " + name;
+    std::string const deleteEvent = "DELETE tb_pool_character 101";
     CHECK(std::find(fakePoolEvents.begin(), fakePoolEvents.end(), deleteEvent) == fakePoolEvents.end());
-    CHECK(std::any_of(fakeErrorLogs.begin(), fakeErrorLogs.end(), [](std::string const& line) {
-        return line.find("could not be read back") != std::string::npos;
-    }));
     CHECK(!HasStateRow("t-owner-read"));
+    CharacterDatabase.failCoreReads = false;
+    RunToCompletion();
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 101);
+    CHECK(HasStateRow("t-owner-read"));
+}
+
+void TestResetRemovesTheRowWithoutAnExtraReadAfterCoreDeletion()
+{
+    Reset();
+    SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, std::string(6, 'A'), 101, kStampOne);
+    pool::Reset::PlanAtStartup("once:t-delete-read");
+    pool::Reset::Update(1000);
+    CharacterDatabase.refuseRead = [](std::string const& sql)
+    {
+        std::string const event = "DELETE tb_pool_character 101";
+        return !fakeDeletes.empty() && sql.find("FROM `tb_pool_character`") != std::string::npos &&
+            std::find(fakePoolEvents.begin(), fakePoolEvents.end(), event) == fakePoolEvents.end();
+    };
+    pool::Reset::Update(1000);
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 101);
+    CHECK(CharacterDatabase.characters.empty());
+    CHECK(pool::Reset::StatusLine().find("phase=verifying") != std::string::npos);
+}
+
+void TestResetFindsARenamedTargetByGuid(bool oldNameTaken)
+{
+    Reset();
+    std::string const oldName(6, 'A');
+    SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, oldName, 101, kStampOne);
+    pool::Reset::PlanAtStartup("once:t-rename");
+    pool::Reset::Update(1000);
+    CharacterDatabase.coreCharacters[0].name = std::string(6, 'B');
+    if (oldNameTaken)
+    {
+        CharacterDatabase.characters[0].name = std::string(6, 'B');
+        SeedRealPlayer(900, std::string(6, 'C'), oldName, 102);
+        auto other = CharacterDatabase.characters[0];
+        other.name = oldName;
+        other.guid = 102;
+        other.accountId = 900;
+        CharacterDatabase.characters.push_back(other);
+    }
+    pool::Reset::Update(1000);
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 101);
+    CHECK(!HasCoreCharacter(101));
+    CHECK(HasCoreCharacter(102) == oldNameTaken);
+    CHECK(CharacterDatabase.characters.size() == (oldNameTaken ? 1u : 0u));
+    if (oldNameTaken && !CharacterDatabase.characters.empty())
+        CHECK(CharacterDatabase.characters[0].guid == 102);
+    RunToCompletion();
+    CHECK(HasStateRow("t-rename"));
+}
+
+void TestResetRefusesATargetMovedAfterPlanning()
+{
+    Reset();
+    SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, std::string(6, 'A'), 101, kStampOne);
+    pool::Reset::PlanAtStartup("once:t-moved");
+    pool::Reset::Update(1000);
+    CharacterDatabase.coreCharacters[0].accountId = 2;
+    CharacterDatabase.coreCharacters[0].name = std::string(6, 'B');
+    pool::Reset::Update(1000);
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(HasCoreCharacter(101));
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(fakeDeletes.empty());
+}
+
+void TestResetClearsRegistryForACoreKeptDeletion()
+{
+    Reset();
+    SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, std::string(6, 'A'), 101, kStampOne);
+    pool::Reset::PlanAtStartup("once:t-kept-deletion");
+    pool::Reset::Update(1000);
+    auto& row = CharacterDatabase.coreCharacters[0];
+    row.deleted = true;
+    row.name.clear();
+    row.accountId = 0;
+    RunToCompletion();
+    CHECK(fakeDeletes.empty());
+    CHECK(HasCoreCharacter(101));
+    CHECK(CharacterDatabase.characters.empty());
+    CHECK(HasStateRow("t-kept-deletion"));
 }
 
 void TestResetChecksTheRemovedRowAndRetriesVerification()
 {
     Reset();
     std::string const name(6, 'A');
-    std::string const deleteEvent = "DELETE tb_pool_character " + name;
+    std::string const deleteEvent = "DELETE tb_pool_character 101";
     int const failuresBefore = g_fail;
     SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, name, 101, kStampOne);
     pool::Reset::PlanAtStartup("once:t-registry-cleanup");
@@ -1238,6 +1317,11 @@ void TestResetChecksTheRemovedRowAndRetriesVerification()
 int main()
 {
     TestAnUnansweredOwnerReadKeepsTheRegistryRow();
+    TestResetRemovesTheRowWithoutAnExtraReadAfterCoreDeletion();
+    TestResetFindsARenamedTargetByGuid(false);
+    TestResetFindsARenamedTargetByGuid(true);
+    TestResetRefusesATargetMovedAfterPlanning();
+    TestResetClearsRegistryForACoreKeptDeletion();
     TestResetChecksTheRemovedRowAndRetriesVerification();
     TestStartupRefillResumesAShortPool();
     TestStartupRefillLeavesAnEnoughPoolAlone();

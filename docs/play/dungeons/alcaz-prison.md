@@ -2,7 +2,7 @@
 id: play-dungeons-alcaz-prison
 title: Alcaz Prison Guide
 category: play
-summary: The Alcaz Prison route for the run leader on map 2994, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full run of the older route and its known limits.
+summary: The Alcaz Prison route for the run leader on map 2994, not live-checked yet, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows and its known limits.
 tags: [guide, dungeon, alcaz-prison, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,24 +16,24 @@ reference_name: Alcaz Prison
 order: 15
 reference_order: 32
 level: 55
-status: "Route changed on 2026-12-26 so that nobody walks through a shut door; the full run of 2026-12-23 played the older route, level 55"
+status: "Draft (not live-checked)"
 group: dungeon
 players_blurb: "The route, its four legs, 36 pulls, five bosses with Ca'zass first, and its known limits."
-guide_blurb: "the four legs, 36 pulls and five bosses at level 55, with a route changed so that nobody walks through a shut door"
+guide_blurb: "the four legs, 36 pulls and five bosses at level 55, with a changed route not live-checked"
 ---
 
 # Alcaz Prison Guide
 
-**ROUTE CHANGED.** The older route passed once, on 23 December 2026, at level 55 on core 0.1.44: all 80 steps, all 34 pulls and all five bosses,
-with no deaths, no wipes, no pauses and no help, in 27.7 minutes. The route was changed on 26 December so that
-nobody walks through a shut door: it now opens the cell doors and gates and has 91 steps and 36 pulls. The run of 23
-December does not prove the changed route.
+**DRAFT.** The route was changed on 26 December 2026 so that nobody walks through a shut door: it now opens the cell
+doors and gates and has 91 steps and 36 pulls. It is not live-checked yet. The older route passed one full run on
+23 December 2026, at level 55 on core 0.1.44: all 80 steps, all 34 pulls and all five bosses, with no deaths, no
+wipes, no pauses and no help, in 27.7 minutes.
 
 Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 91 steps, 36
 pull groups, five boss steps and 81 unit rows. Its `ai_dungeon_plan` row is marked `plan v1, draft (not
 live-checked)`; the plan row's own `comment` changes only when the plan is exported again.
 
-- **Recommended level:** 55, the level of the proof run. The core script's Katerina the Cleaner note tunes her Grievous Garrote bleed to 120 a
+- **Recommended level:** 55, the level of the older full run. The core script's Katerina the Cleaner note tunes her Grievous Garrote bleed to 120 a
   tick for a level 50–55 group; no run has tested a lower level.
 - **Group:** dungeon, a five-man party: one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `alcaz_prison` (4 legs, 91 steps, 36 pulls, 5 boss steps, 81 unit rows).
@@ -43,7 +43,7 @@ live-checked)`; the plan row's own `comment` changes only when the plan is expor
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Let the healer drink in the corridor before Tidemistress Ca'zass. Draw her to the corridor, watch for Blizzard
   and Frost Nova, and be ready for the Enchantresses that join her.
-- Click the cell doors and prison gates on your way. Some shut again after 3 seconds. The Maximum Security Door needs
+- Click the cell doors and prison gates on your way. The first gate shuts by itself after 3 seconds. The Maximum Security Door needs
   its key (item 263992) or Lockpicking 250.
 - Pull the farther Enchantress on her own after the nearby pack. Wait for The Questioner to walk into reach.
   Watch for Drain Life. Go back through the guard and hound packs to Overseer Wrex. Nearby hounds can join him.
@@ -77,7 +77,7 @@ The plan is four legs, and the run plays them in order. Steps and pulls are the 
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `questioner` | 35 | 16 | The entrance side of the map, three pull groups, the Tidemistress Ca'zass boss step at seq 7, then eleven more pulls to The Questioner. |
+| 0 | `questioner` | 35 | 16 | The entrance side of the map, three pull groups, the Tidemistress Ca'zass boss step at seq 7, then thirteen more pulls to The Questioner. |
 | 1 | `wrex` | 14 | 8 | The walk back from The Questioner's room, the guard and Slavering Hound packs, then Overseer Wrex. |
 | 2 | `katerina` | 35 | 10 | The long walk back and down into the lower block, its corridor packs, then Katerina the Cleaner with her Chaplain. |
 | 3 | `blazeroar` | 7 | 2 | The last two packs, then Blazeroar. |
@@ -105,10 +105,10 @@ The lead bot opens these doors in a bot-led run. A door that shuts before the wh
 | 0 / seq 12 | Cell Door (650882) | a click |
 | 0 / seq 16 | Cell Door (650881) | a click |
 | 0 / seq 20 | Cell Door (650880) | a click |
-| 0 / seq 28 | Prison Gate (649551) | a click; it shuts again after 3 seconds |
-| 0 / seq 30, leg 1 / seq 1 | Prison Gate (649552) | a click; it shuts again after 3 seconds |
+| 0 / seq 28 | Prison Gate (649551) | a click; it shuts by itself after 3 seconds |
+| 0 / seq 30, leg 1 / seq 1 | Prison Gate (649552) | a click |
 | 2 / seq 13 | Maximum Security Door (649547) | its key (item 263992) or Lockpicking 250 |
-| 2 / seq 19 | Cell Door (652329) | a click; it shuts again after 3 seconds |
+| 2 / seq 19 | Cell Door (652329) | a click |
 
 The Maximum Security Door is the only way to the second half of leg 2. With `AiPlayerbot.DungeonRunGiveItems = 1` (the
 default) a bot-only run gives the bots the key at the start, if the server has the item; without it only a rogue with

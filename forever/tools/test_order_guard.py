@@ -195,6 +195,38 @@ class OrderGuardPlayed(unittest.TestCase):
         handlers = tick[tick.index("    catch (ByteBufferException const&)"):]
         update = "void Update(Brain* brain)\n{\n    try\n    {\n        brain->ai->HandleCommands();\n    }\n" + handlers + "\n}\n"
         program = STUBS + holder + BOT + commands.replace("time(0)", "fakeTime(0)") + note + update + MAIN
+        self.play(program)
+
+    @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
+    def test_empty_separator_handles_the_whole_line(self):
+        source = read("ai/playerbot/PlayerbotAI.cpp")
+        command = body(source, "void PlayerbotAI::HandleCommand(")
+        condition = command.index("filtered.find(sPlayerbotAIConfig.commandSeparator)")
+        start = command.rindex("\n    if (", 0, condition)
+        split_branch = command[start:command.index("    if (!sPlayerbotAIConfig.commandPrefix", condition)]
+        self.play(STUBS + r'''
+struct Config { std::string commandSeparator; } sPlayerbotAIConfig;
+void split(std::vector<std::string>& parts, std::string const& text, char const*)
+{
+    parts.push_back(text);
+}
+static std::vector<std::string> splitCommands, wholeLines;
+void HandleCommand(uint32, std::string const& text, Player&) { splitCommands.push_back(text); }
+void HandleLine(uint32 type, std::string const& filtered, Player& fromPlayer)
+{
+''' + split_branch + r'''
+    wholeLines.push_back(filtered);
+}
+int main()
+{
+    Player sender{};
+    HandleLine(CHAT_MSG_WHISPER, "wait here", sender);
+    assert(splitCommands.empty());
+    assert((wholeLines == std::vector<std::string>{ "wait here" }));
+}
+''')
+
+    def play(self, program):
         with tempfile.TemporaryDirectory() as tmp:
             src, exe = Path(tmp) / "guard.cpp", Path(tmp) / "guard"
             src.write_text(program)
@@ -206,6 +238,11 @@ class OrderGuardPlayed(unittest.TestCase):
 
 
 class OrderGuardWiring(unittest.TestCase):
+    def test_separator_must_be_set_before_splitting(self):
+        command = body(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::HandleCommand(")
+        self.assertRegex(command, r"if \(!sPlayerbotAIConfig.commandSeparator.empty\(\)\s*&&\s*"
+                         r"filtered.find\(sPlayerbotAIConfig.commandSeparator\)")
+
     def test_every_entrance_has_the_net(self):
         for path, signature, indent in (
                 ("forever/src/host/player/TbPlayerCmd.cpp", "bool Dispatch(Player* player, std::string_view rest)\n", ""),

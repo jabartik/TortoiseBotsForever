@@ -36,7 +36,7 @@ struct PoolResetTargetFacts
     bool rowReady = false;         // the tb_pool_character row is still `ready`
     bool accountTrusted = false;   // the account row still passes the pool's name/id/stamp proof
     bool sameAccount = false;      // the characters table still puts the character on the row's account
-    bool guidExists = false;       // the characters table answered a row for the guid
+    bool guidExists = false;       // the characters table confirmed an active character for the guid
     bool humanSession = false;     // a session that is not headless holds the target's account
     bool ownsAuctions = false;     // the character owns an `auctionhouse` listing
     bool hasGuildGoldDebt = false; // a guild-order row or refund stub still holds guild gold

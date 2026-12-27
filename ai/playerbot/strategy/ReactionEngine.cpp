@@ -92,10 +92,13 @@ bool ReactionEngine::FindReaction(bool isStunned)
             {
                 const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
                 float reactionRelevance = reactionItem->getRelevance();
-                const Event& reactionEvent = reactionItem->getEvent();
+                const Event reactionEvent = reactionItem->getEvent();
 
                 // Extract the reaction from the queue (removed)
                 ActionNode* reactionNode = queue.Pop(reactionItem);
+                TortoiseBots::orderguard::AtExit const freeNode([&reactionNode] { delete reactionNode; });
+                if (reactionEvent.IsOwnerGone())
+                    continue;
                 if (reactionNode)
                 {
                     Action* reaction = InitializeAction(reactionNode);
@@ -104,7 +107,6 @@ bool ReactionEngine::FindReaction(bool isStunned)
                         // Stood down after a failed execution: let its alternatives take this
                         // tick, as when isPossible says no.
                         MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03, false, reactionEvent, "alt");
-                        delete reactionNode;
                         continue;
                     }
                     if (reaction)
@@ -136,6 +138,7 @@ bool ReactionEngine::FindReaction(bool isStunned)
                                 {
                                     // Add this reaction to the queue again to be processed after the prerequisite
                                     PushAgain(reactionNode, reactionRelevance + 0.01, reactionEvent);
+                                    reactionNode = nullptr;
                                     continue;
                                 }
                             }
@@ -146,7 +149,6 @@ bool ReactionEngine::FindReaction(bool isStunned)
                                 // Reaction found
                                 incomingReaction.SetAction(reaction);
                                 incomingReaction.SetEvent(reactionEvent);
-                                delete reactionNode;
                                 break;
                             }
                             else
@@ -157,9 +159,6 @@ bool ReactionEngine::FindReaction(bool isStunned)
                             }
                         }
                     }
-
-                    // Delete the reaction node
-                    delete reactionNode;
                 }
             }
         }
@@ -181,6 +180,9 @@ bool ReactionEngine::StartReaction()
     {
         // Removed on every way out: a reaction that throws is not started again at the next tick.
         TortoiseBots::orderguard::AtExit const taken([this] { incomingReaction.Reset(); });
+        Event event = incomingReaction.GetEvent();
+        if (event.IsOwnerGone())
+            return false;
 
         // Capture before executing: Execute can re-entrantly Reset() (nulling
         // the reaction's action) on paths that then return false, so reading
@@ -191,7 +193,7 @@ bool ReactionEngine::StartReaction()
         bool const breaksCast = reactionAction && ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast(),
             reactionAction->ReactionExemptFromStandDown());
         // Execute the incoming reaction
-        reactionExecuted = ListenAndExecute(reactionAction, incomingReaction.GetEvent());
+        reactionExecuted = ListenAndExecute(reactionAction, event);
         if (!reactionName.empty())
         {
             botdiag::CountAction(ai->GetBot() ? ai->GetBot()->GetClass() : 0,
@@ -206,6 +208,7 @@ bool ReactionEngine::StartReaction()
         {
             // Move the incoming reaction to the ongoing reaction
             ongoingReaction = incomingReaction;
+            ongoingReaction.SetEvent(event);
         }
     }
 
