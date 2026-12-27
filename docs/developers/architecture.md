@@ -85,7 +85,9 @@ account's real session begins loading, so an owner reclaiming the character keep
 
 ## 4. One world thread
 
-The first configuration load sweeps saved rows for characters that no longer exist before any character is made or guild order store loads.
+The first configuration load tries to sweep saved rows for absent characters before creation or guild order loading.
+While the sweep is pending, player creation queues one cleanup transaction for the new number before login can start.
+Startup cleanup pauses contract kill credit and persistence. Login reads saved kills again after cleanup succeeds.
 
 The resistance-gear host checks recovery records before moving gear and replaces stale slot rows in one transaction.
 The world tick retries unanswered guild order store reads. See [the host tick](host-api.md#5-world-tick).
@@ -220,10 +222,13 @@ Attack delays outside 0 to 255 seconds leave the current value intact.
 ## Policy headers by domain
 
 Guild order and pool lineage stores keep loaded state separate from schema availability. Empty reads need a zero count.
-The world update retries unknown reads before resuming guild work or pool lineage rolls. Guild orders and refund debts
-are loaded together after checking for permanently deleted characters. A read with rows for a pending bot creation waits for
-that creation's result. The guild order store is disabled for the run if the schema confirms the order table is absent at
-startup. Pool spawn and scatter wait for lineage data before deciding whether a bot is an alt.
+The world update retries unknown reads before resuming guild work or pool lineage rolls.
+Saved rows of permanently deleted characters are locked, journaled and removed on the first configuration load.
+The next configuration load retries unfinished cleanup before the guild order stores can load.
+If removal committed, the retry only reads and reports the recorded removals.
+Cleanup requires the audit table and its columns. The startup warning distinguishes a missing table from an incomplete one.
+The guild order store is disabled for the run if the schema confirms the order table is absent at startup.
+Pool spawn and scatter wait for lineage data before deciding whether a bot is an alt.
 
 Pure decision rules live in `*Policy.h` headers grouped by domain: `ai/playerbot/policy/<domain>/` for bot-AI rules (ah, bg, class, combat, death, dungeon, gear, group, guild, heal, item, loot, move, profession, pull, quest, raid, rpg, town, travel, world) and `runtime/policy/<domain>/` for lifecycle/service rules (ah, class, guild, hire, infra, lfg, movement, pet, provision, pvp). Includes use paths relative to the existing include roots (for example `playerbot/policy/travel/TravelRoutePolicy.h`), so no new include directory is needed.
 

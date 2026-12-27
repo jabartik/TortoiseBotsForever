@@ -28,6 +28,7 @@
 //    account with a `creating` claim; stale rows leave the account cap and a failed row read is unknown; a half-failed account
 //    lookup is never a stale mark; a row is ready only after the login commit;
 //  - SQL text reaches the fake database escaped (its EscapeString really escapes, its reads parse a literal strictly).
+#include "saved_char_key_fake.h"
 #include "DatabaseEnv.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"

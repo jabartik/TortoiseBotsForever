@@ -66,6 +66,11 @@ class PlanClearance(unittest.TestCase):
         errs = run(up, units)
         self.assertFalse(any('living 101 1 ' in e for e in errs), errs)
 
+    def test_shadowfang_keep_critter_is_ignored(self):
+        steps = {(0, 0): row('move', -10.0, 0.0), (0, 1): row('move', 10.0, 0.0)}
+        rat = dict(guid=1, entry=2110, x=0.0, y=0.0, z=0.0, move=0, path=0)
+        self.assertEqual(PC.clearance_errors(steps, [], 33, spawn_data=([rat], {})), [])
+
     def test_plan_dz_override(self):
         self.assertEqual(PC.plan_dz('scholomance'), 10.0)
         self.assertEqual(PC.plan_dz('gnomeregan'), 22.0)

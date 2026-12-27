@@ -1,3 +1,4 @@
+#include "host/TbSavedCharKey.h"
 #include "host/gear/TbGearMode.h"
 
 #include "host/TbCharStore.h"
@@ -74,46 +75,71 @@ void LoadGearModes()
                 GearMode mode;
                 mode.tier = fields[1].GetUInt8();
                 mode.ilvlCap = fields[2].GetUInt32();
-                loaded[fields[0].GetUInt32()] = mode;
+                if (auto const key = charrows::SavedKey(fields[0].GetUInt64()))
+                    loaded[*key] = mode;
             } while (result->NextRow());
     }
     Modes().swap(loaded);
     TC_LOG_INFO("tortoisebots", "TortoiseBots: {} remembered gear mode(s) loaded", Modes().size());
 }
 
-bool HasGearMode(std::uint32_t guidLow)
+void LoadGearMode(std::uint64_t guid)
 {
-    return Modes().find(guidLow) != Modes().end();
+    auto const key = charrows::SavedKey(guid);
+    if (!key || Modes().count(*key) || !Ready())
+        return;
+    QueryResult const result = TbCharStore::Query(Trinity::StringFormat(
+        "SELECT `tier`, `ilvl_cap` FROM `tortoise_bots_gear_mode` WHERE `guid` = {}", *key));
+    if (result)
+    {
+        Field* const fields = result->Fetch();
+        Modes().emplace(*key, GearMode{ fields[0].GetUInt8(), fields[1].GetUInt32() });
+    }
 }
 
-GearMode GearModeOf(std::uint32_t guidLow)
+bool HasGearMode(std::uint64_t guid)
 {
-    auto const it = Modes().find(guidLow);
+    auto const key = charrows::SavedKey(guid);
+    return key && Modes().count(*key);
+}
+
+GearMode GearModeOf(std::uint64_t guid)
+{
+    auto const key = charrows::SavedKey(guid);
+    if (!key)
+        return {};
+    auto const it = Modes().find(*key);
     return it == Modes().end() ? GearMode() : it->second;
 }
 
-void RememberGearMode(std::uint32_t guidLow, GearMode mode)
+void RememberGearMode(std::uint64_t guid, GearMode mode)
 {
-    if (!guidLow)
+    auto const key = charrows::SavedKey(guid);
+    if (!key || !*key)
         return;
-    Modes()[guidLow] = mode;
+    Modes()[*key] = mode;
     if (!Ready())
         return;
     TbCharStore::ExecuteAsync(Trinity::StringFormat(
         "INSERT INTO `tortoise_bots_gear_mode` (`guid`, `tier`, `ilvl_cap`, `updated`) VALUES ({}, {}, {}, {}) "
         "ON DUPLICATE KEY UPDATE `tier` = VALUES(`tier`), `ilvl_cap` = VALUES(`ilvl_cap`), `updated` = VALUES(`updated`)",
-        guidLow, unsigned(mode.tier), mode.ilvlCap, std::time(nullptr)));
+        *key, unsigned(mode.tier), mode.ilvlCap, std::time(nullptr)));
 }
 
-void ForgetGearMode(std::uint32_t guidLow)
+void ForgetGearMode(std::uint64_t guid)
 {
-    if (!guidLow)
+    if (auto const key = charrows::SavedKey(guid))
+        Modes().erase(*key);
+}
+
+void ClearGearMode(std::uint64_t guid)
+{
+    auto const key = charrows::SavedKey(guid);
+    if (!key || !*key)
         return;
-    Modes().erase(guidLow);
-    if (!Ready())
-        return;
-    TbCharStore::Execute(Trinity::StringFormat(
-        "DELETE FROM `tortoise_bots_gear_mode` WHERE `guid` = {}", guidLow));
+    Modes().erase(*key);
+    if (Ready())
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `tortoise_bots_gear_mode` WHERE `guid` = {}", *key));
 }
 
 } // namespace gear

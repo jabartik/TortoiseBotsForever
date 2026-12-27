@@ -1114,7 +1114,7 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             totalEquipped += outcome.equipped;
             totalFailed += outcome.failed;
             if (BotMgr::Instance().IsBot(target->GetGUID()))
-                TortoiseBots::gear::RememberGearMode(uint32(target->GetGUID().GetCounter()),
+                TortoiseBots::gear::RememberGearMode(target->GetGUID().GetCounter(),
                     TortoiseBots::GearMode{ 0, 0 });
             for (auto const& sr : outcome.slots)
             {

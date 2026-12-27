@@ -5,12 +5,15 @@ All notable changes to TortoiseBotsForever are documented here.
 ## After 1.0
 
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
-- Orders and refund debts of permanently deleted bots are cleared together and logged before a new bot can take guild orders.
+- Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
+- Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.
+- Restorable characters keep their saved settings and contract kills.
+- Character numbers above 4,294,967,295 skip startup cleanup and the stores that use 32-bit keys.
+- A failed startup cleanup retries at the next configuration load. Guild order stores wait for it to finish.
 - Bot purchases, paid repairs and training wait for both guild order and refund records to be read.
 - A missing guild order table leaves bot creation, login and spending available.
 - A guild bank visit reports no work when guild orders are disabled because their table is missing.
 - The guild order log identifies uncertain character records and older orders that still hold guild gold.
-- Startup confirms character records before cleaning up and keeps orders and debts for restorable characters.
 - Reassigning an order is refused if the full guild gold refund balance cannot be stored.
 - Replacing an order that holds guild gold checks where the gold went before a bot can repay it.
 - The release checks cover current guild refunds, shutdown, door safety, player orders, travel and dungeon items.
@@ -32,7 +35,16 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
+ - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
+ - The SQL catalog lists every shipped characters database update.
+ - A configuration reload retries an unfinished cleanup report without removing saved rows again.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
+ - Saved contract kills are visible again on the next login after startup cleanup succeeds.
+ - Boss kills stop counting toward hire contracts while startup cleanup is pending.
+ - Startup cleanup preserves saved rows for character numbers above 4,294,967,295.
+ - The route guard tools run on Python 3.9.
+ - Updated release checks for saved settings, death counts, deliveries, grouped farm travel and hire creation.
  - The player-led check leaves out openers while the tank is dead or on a stay order, stops the tank clock when an enemy targets or strikes the tank, counts one player cast as one opener, and reports helper openers.
  - The player-led check ends a tank stay order on a free or guard order to the tank and on a group follow or free order.
  - The player-led check counts an enemy already on the tank at an opener only with a fresh target sample and a four-second hold or a tank hit.
@@ -46,6 +58,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
+  instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
 - Many dungeon routes are new or safer: better places to pull from, rests before hard fights and fewer extra packs.
 - The settings the successful test runs used are now the defaults. Automatic crowd control is off in five-player dungeon runs.
@@ -55,6 +69,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - The routes of the Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut door.
 - The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and five walks stop farther from doors that close on their own or take the party farther through them.
 - Eight walk points in Shadowfang Keep's courtyard now cross solid floor.
+- In Shadowfang Keep, each faction frees its prisoner and waits for the courtyard door before walking into the yard.
+- Installing the Shadowfang Keep courtyard door route clears the floor update warning.
+- Three northern courtyard pulls start from solid paving.
+- Four pulls leave the Black Rat alone.
 - Shadowfang Keep bots fight the prisoner to 1% health and let him leave. The entrance figure stops assisting nearby worgs.
 - Bot-only parties open locked doors with a key or a rogue, and open doors again that shut in front of them.
 - Bot-led parties reopen a timed gate that shuts between the whole party and the enemies they are fighting.

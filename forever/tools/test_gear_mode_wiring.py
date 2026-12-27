@@ -69,13 +69,12 @@ def main():
     check('kTable = "tortoise_bots_gear_mode"' in store, "the store owns the table name")
     check("void LoadGearModes()" in store, "the store loads at startup")
     check("void RememberGearMode(" in store, "the store writes a mode")
-    check("void ForgetGearMode(" in store, "the store forgets a mode synchronously")
+    check("void ForgetGearMode(" in store, "the store can evict a cached mode")
 
     check("gear::LoadGearModes();" in scripts, "world start loads the remembered modes")
-    rows = read("forever/src/host/TbCharRows.h")
-    check("gear::ForgetGearMode(static_cast<std::uint32_t>(guid));" in rows, "the shared row delete drops the gear mode")
-    check("charrows::Purge(guidLow)" in lifecycle, "deleting a hire drops its gear mode")
-    check("charrows::Delete(target.guid, moduleRows);" in reset, "a pool reset drops its gear mode")
+    check("gear::ForgetGearMode(guid.GetCounter());" in scripts, "character deletion evicts the cached gear mode")
+    check("gear::ForgetGearMode(guidLow);" in lifecycle, "hire deletion evicts the cached gear mode")
+    check("gear::ForgetGearMode(target.guid);" in reset, "a pool reset evicts the cached gear mode")
     check("gear::RememberGearMode(" in provision, "provisioning a hire records its tier")
     check("TierKitPoolFillMask(bot, pending.gearTier, pending.specIndex, 0)" in provision,
           "the pool pass before a hire kit fills only unclaimed slots")

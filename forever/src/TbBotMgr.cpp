@@ -73,7 +73,8 @@
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
-#include "host/TbCharRows.h"      // the rows a reused guid must not inherit
+#include "host/TbCharRows.h"
+#include "host/gear/TbGearMode.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
 #include "host/TbH3.h"            // h3::LastOrder: a bot told to stay does not follow through a portal
@@ -1330,16 +1331,14 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     });
     Player* const player = pending->player.get();
     player->GetMotionMaster()->Initialize();
-    // The core hands a guid out again after its character was deleted: a hire ledger row, a queued deletion or a cached
-    // group row of the OLD character must not name the new one (#1314), so the lifecycle drops them before it exists.
     ObjectGuid::LowType const newGuid = sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // The ledger keys are 32 bit: a larger guid must not be cut to the number of another character.
-    if (newGuid <= std::numeric_limits<uint32_t>::max())
-        HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
+    auto const savedKey = charrows::SavedKey(newGuid);
+    if (savedKey)
+        HireLifecycle::Instance().OnCharacterGuidAllocated(*savedKey);
 #endif
     std::vector<std::string> oldRows;
-    if (!charrows::Statements(newGuid, oldRows, charrows::Change::Created) || !charrows::AuditCreation(newGuid))
+    if (!charrows::CreationStatements(newGuid, oldRows) || !charrows::AuditCreation(newGuid))
         return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";
@@ -1351,7 +1350,6 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
     for (std::string const& statement : oldRows)
         characterTransaction->Append(statement.c_str());
-    gear::ForgetGearMode(static_cast<uint32>(newGuid));
     player->SaveToDB(loginTransaction, characterTransaction, true);
     std::string const effectiveSurname = CharacterCache::AreSurnamesEnabled() ? surname : std::string();
     if (!effectiveSurname.empty())
@@ -1372,10 +1370,6 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     pending->playerClass = playerClass;
     pending->gender = gender;
     pending->loginTransaction = loginTransaction;
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    if (newGuid <= std::numeric_limits<uint32_t>::max())
-        tbhost::guild_orders::TrackNewBotCharacter(static_cast<uint32_t>(newGuid));
-#endif
     TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(characterTransaction);
     pending->commit = std::move(commit.m_future);
     TC_LOG_INFO("tortoisebots", "BotMgr: creating {} ({}) on account {}: its saves are queued", name, player->GetGUID().ToString(), accountId);
@@ -2883,11 +2877,6 @@ void BotMgr::ConfirmCreations()
 
         Player* const player = creation.player.get();
         bool const created = creation.commit.get();
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        ObjectGuid::LowType const guid = player->GetGUID().GetCounter();
-        if (guid <= std::numeric_limits<uint32_t>::max())
-            tbhost::guild_orders::ConfirmNewBotCharacter(static_cast<uint32_t>(guid), created);
-#endif
         if (!created)
         {
             // The character side did not commit: the login side is never committed, the creation hooks never fire and the cache
@@ -2898,6 +2887,11 @@ void BotMgr::ConfirmCreations()
             continue;
         }
 
+        gear::ForgetGearMode(player->GetGUID().GetCounter());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (auto const key = charrows::SavedKey(player->GetGUID().GetCounter()))
+            tbhost::guild_orders::ForgetCreatedBotOrders(*key);
+#endif
         LoginDatabase.CommitTransaction(creation.loginTransaction);
         TC_LOG_INFO("tortoisebots", "BotMgr: {} ({}) is in the characters database on account {}: its creation is complete",
             creation.name, player->GetGUID().ToString(), creation.accountId);

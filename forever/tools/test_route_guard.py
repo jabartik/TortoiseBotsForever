@@ -23,6 +23,7 @@ from contextlib import ExitStack, closing
 from functools import lru_cache
 import os
 import re
+import runpy
 import shlex
 import sqlite3
 import struct
@@ -892,6 +893,10 @@ REPLACE = ("DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
 
 
 class Rule(unittest.TestCase):
+    def test_float_guard_annotations_do_not_require_type_union_support(self):
+        module = runpy.run_path(G.__file__, init_globals={'dict': lambda: {}})
+        self.assertIsNone(module['FloatGuard']('0:0', {}).alternates)
+
     def test_dump_float_rounding_is_accepted_but_a_half_yard_edit_is_kept(self):
         old = step(0, x=-1234.5678)
         dumped = dict(old, x=float(format(_f32(old['x']), '.6g')))

@@ -7,7 +7,6 @@
 // the targets gone. No query here is built from configuration text: a token is escaped as a string literal and every
 // other value is a number.
 #include "host/pool/TbPoolReset.h"
-#include "host/TbCharRows.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -760,7 +759,7 @@ bool CountCharacters(std::vector<std::uint64_t> const& guids, std::uint64_t& cou
 
 enum class Step
 {
-    Deleted,   // the target is gone, its row removed and its module rows cleaned
+    Deleted,   // the target was deleted and its pool entry was removed
     Waiting,   // still a bot or a Player in the world; the caller counts the stall
     Skipped,   // the characters table no longer has it; the row was removed
     Stop,      // the reset stops here (`why` says why); nothing more is deleted
@@ -943,20 +942,13 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
             return Step::Stop;
     }
 
-    // Asked BEFORE the character is deleted: without an answer about the tables nothing is deleted at all.
-    std::vector<std::string> moduleRows;
-    if (!charrows::Statements(target.guid, moduleRows))
-    {
-        why = Trinity::StringFormat("character {} ({}) is not deleted: the database did not say which module tables hold its rows", target.name, target.guid);
-        return Step::Stop;
-    }
     Player::DeleteFromDB(guid, target.accountId, true, true);
+    gear::ForgetGearMode(target.guid);
     if (!pool::DeleteCharacterRow(target.guid))
     {
         why = Trinity::StringFormat("character {} ({}) was deleted, but its pool row could not be removed", target.name, target.guid);
         return Step::Stop;
     }
-    charrows::Delete(target.guid, moduleRows);
     ++s.next;
     return Step::Deleted;
 }

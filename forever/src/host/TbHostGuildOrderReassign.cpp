@@ -1,3 +1,4 @@
+#include "host/TbSavedCharKey.h"
 #include "host/TbHostGuildOrderReassign.h"
 
 #include "host/TbHostGuild.h"
@@ -17,6 +18,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace tbhost
 {
@@ -115,17 +118,21 @@ void ResetWorkState(OrderRecord& record)
 
 } // namespace
 
-bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
+bool ReassignOrder(uint64_t fromGuid, uint64_t toGuid,
     std::string& outCode, std::string& outDetail)
 {
     outCode.clear();
     outDetail.clear();
-    if (!fromBotGuidLow || !toBotGuidLow)
+    auto const fromKey = SavedKey(fromGuid);
+    auto const toKey = SavedKey(toGuid);
+    if (!fromKey || !*fromKey || !toKey || !*toKey)
     {
         Refuse(outCode, outDetail, "invalid", "Usage: reassign <bot> <newBot>.");
         return false;
     }
 
+    uint32_t const fromBotGuidLow = *fromKey;
+    uint32_t const toBotGuidLow = *toKey;
     std::optional<OrderRecord> const source = FindOrder(fromBotGuidLow);
     bool const sourceHasOrder = source && !source->cancelled;
     bool const orderHasGuild = source && source->guildId != 0;

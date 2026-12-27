@@ -94,7 +94,7 @@ class TestGuildOrderSkin(unittest.TestCase):
         # made this gate and every other engine order gate dead weight (live: a
         # herb order skinned bears for its whole hour).
         ownership = read(ROOT / "forever/src/host/TbHostOwnership.cpp")
-        start = ownership.index("std::optional<OrderRecord> Find(uint32_t botGuidLow)")
+        start = ownership.index("std::optional<OrderRecord> Find(uint64_t botGuidLow)")
         find = ownership[start:ownership.index("\n}\n", start)]
         self.assertIn("tbhost::guild_orders::FindOrder(botGuidLow)", find)
         self.assertNotIn("Unported", find)

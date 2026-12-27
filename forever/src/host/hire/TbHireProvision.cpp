@@ -18,7 +18,6 @@
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
 #include "host/TbFieldKit.h"
 #include "host/TbBackpackSlots.h"
-#include "host/TbCharRows.h"
 #include "host/TbPoolBags.h"
 #include "host/gear/TbGearGen.h"
 #include "host/gear/TbGearMode.h"
@@ -211,9 +210,7 @@ void DeleteUnclaimed(ObjectGuid guid, uint32_t accountId)
     if (guid.IsEmpty() || !accountId)
         return;
     Player::DeleteFromDB(guid, accountId, true, true);
-    if (!charrows::Purge(guid.GetCounter()))
-        LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: the module rows of {} were not deleted: the database did not say which tables are there",
-            guid.ToString());
+    gear::ForgetGearMode(guid.GetCounter());
     LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: unclaimed companion {} on account {} removed", guid.ToString(), accountId);
 }
 
@@ -362,7 +359,7 @@ bool Provision(Player* bot, Pending const& pending)
     if (pending.gearTier > 0 && !EquipTierSet(bot, pending.gearTier, pending.specIndex, variety))
         LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",
             pending.gearTier, bot->GetName(), specArg.empty() ? "auto" : specArg);
-    gear::RememberGearMode(uint32(bot->GetGUID().GetCounter()), GearMode{ pending.gearTier, 0 });
+    gear::RememberGearMode(bot->GetGUID().GetCounter(), GearMode{ pending.gearTier, 0 });
     // A hunter's last bag slot takes the quiver or pouch for the weapon the gear just gave him (#1314).
     if (sPlayerbotAIConfig.hireBagsByLevel)
         poolbags::Sync(bot, "hire-ammo");

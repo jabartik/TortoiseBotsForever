@@ -270,7 +270,7 @@ static void PreferCapitalMailboxes(PartitionedTravelList& list, Team team)
         points.erase(std::remove_if(points.begin(), points.end(), outsideCapital), points.end());
 }
 
-static bool HasGuildOrderBankSupply(uint32_t botGuidLow)
+static bool HasGuildOrderBankSupply(uint64_t botGuidLow)
 {
     std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
         TortoiseBots::GuildOrders::Find(botGuidLow);
@@ -3564,18 +3564,18 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         {
             Team team = bot->GetTeam();
             uint32 botFaction = bot->GetFaction();
-            uint32 botGuidLow = bot->GetGUID().GetCounter();
+            uint64 const botGuid = bot->GetGUID().GetCounter();
             TravelSearchJob job;
             job.purposeFlag = (uint32)TravelDestinationPurpose::GenericRpg;
             job.entries = AuctioneerEntries();
             job.maxDistance = 0.0f;
-            job.filter = [team, botFaction, botGuidLow](PartitionedTravelList& list)
+            job.filter = [team, botFaction, botGuid](PartitionedTravelList& list)
             {
                 // The leg commits to one city: the first pick stores its
                 // zone, later picks reuse it, so the bot stops flapping
                 // between capitals while it walks.
                 std::optional<TortoiseBots::GuildOrders::OrderRecord> record =
-                    TortoiseBots::GuildOrders::Find(botGuidLow);
+                    TortoiseBots::GuildOrders::Find(botGuid);
                 uint32_t committed = (record && record->supplyStep ==
                     TortoiseBots::GuildOrders::SupplyStep::AuctionHouse) ?
                     record->committedAuctionZoneId : 0;

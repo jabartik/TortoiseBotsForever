@@ -1,3 +1,4 @@
+#include "host/TbSavedCharKey.h"
 // Piece P135-C (TBF #135): `.tb ai <bot> save|load|list|reset [preset]`,
 // `.tb cs <bot> [<name> ? | <name> <idx> [line]]`, and addon verb `ai` (Owner tier).
 #include "runtime/ClaimLifecycle.h"
@@ -121,12 +122,13 @@ Player* FindBotByName(std::string_view name)
     return nullptr;
 }
 
-std::vector<std::string> ListPresetsForBot(uint32_t guid)
+std::vector<std::string> ListPresetsForBot(uint64_t guid)
 {
     std::vector<std::string> presets;
-    if (!TbCharStore::HasColumns("ai_playerbot_db_store", kStoreColumns))
+    auto const key = charrows::SavedKey(guid);
+    if (!key || !TbCharStore::HasColumns("ai_playerbot_db_store", kStoreColumns))
         return presets;
-    QueryResult results = TbCharStore::Query(ai::slice::aipreset::ListPresetsSql(guid));
+    QueryResult results = TbCharStore::Query(ai::slice::aipreset::ListPresetsSql(*key));
     if (!results)
         return presets;
     do
@@ -140,10 +142,10 @@ std::vector<std::string> ListPresetsForBot(uint32_t guid)
 
 void ResetBotAi(Player* bot, PlayerbotAI* ai)
 {
-    uint32_t const guid = bot->GetGUID().GetCounter();
-    if (TbCharStore::HasColumns("ai_playerbot_db_store", kStoreColumns))
+    auto const key = charrows::SavedKey(bot->GetGUID().GetCounter());
+    if (key && TbCharStore::HasColumns("ai_playerbot_db_store", kStoreColumns))
     {
-        QueryResult results = TbCharStore::Query(ai::slice::aipreset::SelectPresetValueRowsSql(guid));
+        QueryResult results = TbCharStore::Query(ai::slice::aipreset::SelectPresetValueRowsSql(*key));
         if (results)
         {
             do
@@ -157,7 +159,7 @@ void ResetBotAi(Player* bot, PlayerbotAI* ai)
                 if (ai::UntypedValue* value = ai->GetAiObjectContext()->GetUntypedValue(name))
                     value->Reset();
             } while (results->NextRow());
-            TbCharStore::Execute(ai::slice::aipreset::DeleteDefaultValuesSql(guid));
+            TbCharStore::Execute(ai::slice::aipreset::DeleteDefaultValuesSql(*key));
         }
     }
     ai->ResetStrategies(false);
@@ -167,6 +169,11 @@ void ResetBotAi(Player* bot, PlayerbotAI* ai)
 bool ExecuteAiOp(Player* bot, PlayerbotAI* ai, ParsedAiArgs const& parsed, std::vector<std::string>& lines, std::string& detail)
 {
     lines.clear();
+    if (!charrows::SavedKey(bot->GetGUID().GetCounter()))
+    {
+        detail = "Character number is too large for saved settings.";
+        return false;
+    }
     switch (parsed.op)
     {
     case AiOp::Save:
@@ -321,10 +328,12 @@ bool HandleCsCommand(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!parsed.ok)
         return h3::Fail(handler, args, "cs", parsed.errCode, parsed.errMsg);
 
-    uint32_t const owner = bot->GetGUID().GetCounter();
+    auto const owner = charrows::SavedKey(bot->GetGUID().GetCounter());
+    if (!owner)
+        return h3::Fail(handler, args, "cs", "store-failed", "Character number is too large for saved strategies.");
     if (parsed.op == CsOp::Help)
     {
-        std::vector<std::string> names = ai::slice::aipreset::ListCustomStrategies(owner);
+        std::vector<std::string> names = ai::slice::aipreset::ListCustomStrategies(*owner);
         handler->SendSysMessage("=== Custom strategies ===");
         for (std::string const& name : names)
             handler->SendSysMessage(name.c_str());
@@ -337,7 +346,7 @@ bool HandleCsCommand(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (parsed.op == CsOp::Print)
     {
-        auto rows = ai::slice::aipreset::ReadCustomStrategyLines(owner, parsed.name);
+        auto rows = ai::slice::aipreset::ReadCustomStrategyLines(*owner, parsed.name);
         handler->PSendSysMessage("=== %s ===", parsed.name.c_str());
         for (auto const& row : rows)
             handler->PSendSysMessage("#%u %s", row.first, row.second.c_str());
@@ -348,7 +357,7 @@ bool HandleCsCommand(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return true;
     }
 
-    if (!ai::slice::aipreset::EditCustomStrategyLine(ai, owner, parsed.name, parsed.idx, parsed.line))
+    if (!ai::slice::aipreset::EditCustomStrategyLine(ai, *owner, parsed.name, parsed.idx, parsed.line))
         return h3::Fail(handler, args, "cs", "store-failed", "custom strategy table unavailable or invalid input");
 
     handler->PSendSysMessage("#%u %s", parsed.idx, parsed.line.c_str());

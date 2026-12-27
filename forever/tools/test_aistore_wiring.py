@@ -122,7 +122,8 @@ class StoreWiring(unittest.TestCase):
     def test_automatic_default_save_requires_read_and_explicit_save_sets_mark(self):
         store = code_only(STORE_CPP.read_text())
         auto = store.split("void PlayerbotDbStore::Save(", 1)[1].split("void PlayerbotDbStore::", 1)[0]
-        self.assertRegex(auto, r"if \(preset.empty\(\) && ai->GetDefaultValuesReadGuid\(\) != guid\)\s*return;")
+        self.assertRegex(auto, r"if \(!key \|\| \(preset.empty\(\) && "
+                               r"ai->GetDefaultValuesReadGuid\(\) != \*key\)\)\s*return;")
         save_all = store.split("void SaveAll(", 1)[1].split("void ResetAll(", 1)[0]
         self.assertEqual(save_all.count("ai->SetDefaultValuesReadGuid(guid);"), 2)
         for path in ("ai/playerbot/strategy/actions/ResetAiAction.cpp", "forever/src/host/TbAddonAi.cpp"):

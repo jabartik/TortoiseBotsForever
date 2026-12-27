@@ -1,3 +1,4 @@
+#include "host/TbSavedCharKey.h"
 #include "host/TbLiveKeys.h"
 #include "host/TbHostGuildOrderAccess.h"
 
@@ -34,6 +35,8 @@
 #include <unordered_set>
 #include <vector>
 #include <utility>
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace tbhost
 {
@@ -327,7 +330,7 @@ bool RankIdOfOrder(std::vector<RankRow> const& ranks, uint32_t order, uint32_t& 
 // True when a member other than `excludeGuidLow` is not an order bot. The core
 // calls OnRemoveMember before it erases the member, so the leaver has to be
 // named or a real player leaving would keep the guild mixed.
-bool GuildHasRealPlayerMember(Guild const& guild, uint32_t excludeGuidLow = 0)
+bool GuildHasRealPlayerMember(Guild const& guild, uint64_t excludeGuidLow = 0)
 {
     for (auto const& [guid, member] : guild.GetMembers())
     {
@@ -456,10 +459,12 @@ bool BotRankEnabled()
     return tbhost::livekeys::Get().guildOrderBotRank;
 }
 
-bool IsOrderBot(uint32_t guidLow)
+bool IsOrderBot(uint64_t counter)
 {
-    if (!guidLow)
+    auto const key = SavedKey(counter);
+    if (!key || !*key)
         return false;
+    uint32_t const guidLow = *key;
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
     if (TortoiseBots::BotMgr::Instance().IsPoolBot(guid))
         return IsGuildOrderBot(true, false);
@@ -471,10 +476,12 @@ bool IsOrderBot(uint32_t guidLow)
     return false;
 }
 
-bool TakesGuildOrders(uint32_t guidLow)
+bool TakesGuildOrders(uint64_t counter)
 {
-    if (!guidLow)
+    auto const key = SavedKey(counter);
+    if (!key || !*key)
         return false;
+    uint32_t const guidLow = *key;
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
     // A hired companion belongs to its master's party, not to the guild's work force.
     if (TortoiseBots::HireLifecycle::Instance().IsHired(guid))
@@ -810,7 +817,7 @@ bool BotRankBlocksManagement(uint32_t guildId)
     return it != s.managementBlocked.end() && it->second;
 }
 
-void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow)
+void RefreshBotRankManagement(uint32_t guildId, uint64_t excludeGuidLow)
 {
     Guild* guild = guildId ? sGuildMgr->GetGuildById(guildId) : nullptr;
     bool blocked = false;
@@ -961,7 +968,7 @@ public:
         if (isDisbanding)
             ForgetBotRankManagement(static_cast<uint32_t>(guild->GetId()));
         else
-            RefreshBotRankManagement(static_cast<uint32_t>(guild->GetId()), static_cast<uint32_t>(guid.GetCounter()));
+            RefreshBotRankManagement(static_cast<uint32_t>(guild->GetId()), guid.GetCounter());
     }
 
     void OnDisband(Guild* guild) override
@@ -1004,7 +1011,8 @@ namespace
 
 bool PoolHas(std::unordered_set<uint32_t> const& pool, ObjectGuid const& guid)
 {
-    return pool.count(guid.GetCounter()) != 0;
+    auto const key = SavedKey(guid.GetCounter());
+    return key && pool.count(*key);
 }
 
 bool GuildHasRealPlayerMemberIn(Guild const& guild, std::unordered_set<uint32_t> const& pool)
@@ -1012,7 +1020,7 @@ bool GuildHasRealPlayerMemberIn(Guild const& guild, std::unordered_set<uint32_t>
     for (auto const& [guid, member] : guild.GetMembers())
     {
         (void)member;
-        if (!pool.count(guid.GetCounter()))
+        if (!PoolHas(pool, guid))
             return true;
     }
     return false;

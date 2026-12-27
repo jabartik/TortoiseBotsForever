@@ -87,11 +87,11 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
 
     def test_hired_companions_take_no_guild_orders(self):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
-        body = access[access.index("bool TakesGuildOrders(uint32_t guidLow)"):]
+        body = access[access.index("bool TakesGuildOrders(uint64_t counter)"):]
         body = body[:body.index("\n}\n")]
         self.assertLess(body.index("IsHired(guid)"), body.index("IsOwnedBot(guid)"))
         # The rank rule keeps its own narrower answer: a player's alt never moves rank.
-        rank = access[access.index("bool IsOrderBot(uint32_t guidLow)"):]
+        rank = access[access.index("bool IsOrderBot(uint64_t counter)"):]
         self.assertNotIn("IsOwnedBot", rank[:rank.index("\n}\n")])
         for rel in ("forever/src/host/TbAddonOrders.cpp", "forever/src/host/TbHostGuildOrders.cpp",
                     "forever/src/host/TbHostGuildOrderEnchant.cpp"):
@@ -103,7 +103,7 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
         scripts = read("forever/src/TbScripts.cpp")
         # The cached verdict and its world-thread warm points.
         for symbol in ("bool BotRankBlocksManagement(uint32_t guildId)",
-                       "void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow)",
+                       "void RefreshBotRankManagement(uint32_t guildId, uint64_t excludeGuidLow)",
                        "void LoadBotRankManagementAtStartup()",
                        "void ForgetBotRankManagement(uint32_t guildId)",
                        "void AddScripts()"):

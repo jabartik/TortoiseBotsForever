@@ -6,7 +6,8 @@ is in the rows: for each table and scope, the row count and a checksum of the te
 computed by the database. The result is the same on MySQL 8 and MariaDB:
 
 * strings go through QUOTE(), so NULL, '' and a comma inside a text cannot be taken for one another;
-* FLOAT columns must be within 0.01 of the shipped values in the row with the same primary key.
+* FLOAT columns normally allow a difference of 0.01 from the shipped values in the row with the same primary key.
+  A migration can instead require an exact match to the shipped FLOAT or the value restored from a six-digit dump.
 
 The skip reconciliation uses exact stored coordinates so it can distinguish smaller edits.
 
@@ -31,6 +32,8 @@ take them from those files, or from a scratch database with all of them applied.
 
 forever/tools/test_route_guard.py fails a new migration that replaces plan rows without this.
 """
+from __future__ import annotations
+
 import hashlib
 import math
 import re
@@ -92,6 +95,10 @@ def row_expr(table, count=None, *, exact_floats=False, omit_floats=False):
 
 def _stored_float(value):
     return struct.unpack('<f', struct.pack('<f', float(value)))[0]
+
+
+def _restored_float(value):
+    return None if value is None else _stored_float(format(value, '.6g'))
 
 
 def row_text(table, row, count=None, *, exact_floats=False, omit_floats=False):
@@ -175,8 +182,16 @@ def _float_rows(table, count, rows):
             tuple(None if row.get(c) is None else _stored_float(row[c]) for c in floats) for row in rows}
 
 
-def _float_sql(table, count, rows):
+def _float_sql(table, count, rows, *, exact_or_restored=False, alternates=None):
     keys, floats = FLOAT_KEYS[table], _float_columns(table, count)
+    alternates = alternates or {}
+    if alternates and (not exact_or_restored or not alternates.keys() <= rows.keys()):
+        raise ValueError('alternate FLOAT rows must replace known keys in an exact-or-restored guard')
+    for key, coords in alternates.items():
+        # A join may count each key only once, even when either state was restored from a dump.
+        if all({a, _restored_float(a)} & {b, _restored_float(b)} for a, b in zip(rows[key], coords)):
+            raise ValueError(f'overlapping FLOAT states at {key}')
+
     def number(value):
         if value is None:
             return 'NULL'
@@ -191,21 +206,38 @@ def _float_sql(table, count, rows):
             line += part
         return line
 
-    values = []
-    for key, coords in sorted(rows.items()):
-        values.append([*map(_literal, key), *map(number, coords)])
-    first = values[0] if values else ['NULL'] * (len(keys) + len(floats))
-    selects = [select('SELECT ', [f'{value} AS `{col}`' for col, value in zip((*keys, *floats), first)])]
+    restored = {col: i for i, col in enumerate(floats)
+                if exact_or_restored and any(row[i] != _restored_float(row[i])
+                                             for state in (rows, alternates) for row in state.values())}
+    columns = (*keys, *floats, *(f'r_{col}' for col in restored))
+
+    def literals(key, coords):
+        rounded = [_restored_float(coords[i]) for i in restored.values()]
+        return [*map(_literal, key), *map(number, (*coords, *rounded))]
+
+    values = [literals(key, coords) for key, coords in sorted(rows.items())]
+    first = values[0] if values else ['NULL'] * len(columns)
+    selects = [select('SELECT ', [f'{value} AS `{col}`' for col, value in zip(columns, first)])]
     selects.extend(select('UNION ALL SELECT ', row) for row in values[1:])
     if not values:
         selects[0] += ' WHERE 1 = 0'
+    count_sql, from_indent = 'COUNT(*)', ' '
+    if alternates:
+        selects = ['  SELECT shipped.*, 0 AS `alternate` FROM (', *selects, '  ) AS shipped']
+        selects.extend(select('UNION ALL SELECT ', [*literals(key, coords), '1'])
+                       for key, coords in sorted(alternates.items()))
+        count_sql += f' * COALESCE(SUM(e.`alternate`) IN (0, {len(alternates)}), 0)'
+        from_indent = '\n    '
     terms = [f'a.`{col}` = e.`{col}`' for col in keys]
     for col, kind, nullable in COLUMNS[table][:count]:
         if kind == 'f':
             a, e = f'a.`{col}`', f'e.`{col}`'
-            near = f'ABS({a} - {e}) <= {FLOAT_TOLERANCE}'
-            terms.append(f'({near}\n    OR ({a} IS NULL AND {e} IS NULL))' if nullable else near)
-    return (f'\n  AND (SELECT COUNT(*) FROM `{table}` AS a JOIN (\n'
+            if exact_or_restored:
+                match = f'{a} IN ({e}, e.`r_{col}`)' if col in restored else f'{a} = {e}'
+            else:
+                match = f'ABS({a} - {e}) <= {FLOAT_TOLERANCE}'
+            terms.append(f'({match}\n    OR ({a} IS NULL AND {e} IS NULL))' if nullable else match)
+    return (f'\n  AND (SELECT {count_sql}{from_indent}FROM `{table}` AS a JOIN (\n'
             + '\n'.join(selects) + '\n) AS e ON ' + '\n  AND '.join(terms) + f') = {len(values)}')
 
 
@@ -213,6 +245,8 @@ def _float_sql(table, count, rows):
 class FloatGuard:
     digest: str
     values: dict
+    exact_or_restored: bool = False
+    alternates: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -231,9 +265,18 @@ def compare(table, where, rows, count, expected, *, exact_floats=False):
         return got == expected, got
     got = checksum(table, {}, rows, count, omit_floats=True)
     actual = _float_rows(table, count, rows)
-    close = actual.keys() == expected.values.keys() and all(
-        a == e or a is not None and e is not None and abs(a - e) <= FLOAT_TOLERANCE
-        for key, values in actual.items() for a, e in zip(values, expected.values[key]))
+
+    def matches(a, e):
+        if expected.exact_or_restored:
+            return a == e or a == _restored_float(e)
+        return a == e or a is not None and e is not None and abs(a - e) <= FLOAT_TOLERANCE
+
+    def matches_rows(values):
+        return all(matches(a, e) for key, coords in values.items() for a, e in zip(actual[key], coords))
+
+    close = actual.keys() == expected.values.keys() and (
+        matches_rows(expected.values) or (expected.alternates is not None
+                                         and matches_rows(expected.values | expected.alternates)))
     return got == expected.digest and close, got if close else f'{got} (FLOAT values differ)'
 
 
@@ -244,7 +287,7 @@ def record_sql(var, file, map_id):
             f'@{var} = 0 FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @{var} = 0);')
 
 
-def scope_sql(var, table, where, rows, count=None, narrows=False):
+def scope_sql(var, table, where, rows, count=None, narrows=False, *, exact_or_restored=False):
     keep = f'@{var} = 1 AND ' if narrows else ''
     floats = bool(_float_columns(table, count))
     if isinstance(rows, str):
@@ -259,7 +302,7 @@ def scope_sql(var, table, where, rows, count=None, narrows=False):
                          break_long_words=False, break_on_hyphens=False)
     line += f"\n  WHERE {scope}) = '{want}'"
     if floats:
-        line += _float_sql(table, count, _float_rows(table, count, rows))
+        line += _float_sql(table, count, _float_rows(table, count, rows), exact_or_restored=exact_or_restored)
     return line + ';'
 
 
@@ -289,26 +332,44 @@ _STATEMENT = re.compile(
     r"SET @(\w+) := (@\1 = 1 AND )?\(SELECT CONCAT\(COUNT\(\*\), ':', COALESCE\(SUM\(CRC32\(SHA2\((CONCAT_WS\(.*\)), "
     r"256\)\)\), 0\)\) FROM `(\w+)` WHERE (.*)\) (?:= '(\d+:\d+)'|IN \(('\d+:\d+'(?:, '\d+:\d+')*)\));?", re.S)
 _TERM = re.compile(r"`(\w+)` (?:= ('(?:[^']|'')*'|-?\d+)|IN \((-?\d+(?:,-?\d+)*)\))")
-_FLOAT_JOIN = re.compile(r' AND \(SELECT COUNT\(\*\) FROM `\w+` AS a JOIN \(')
+_FLOAT_JOIN = re.compile(r' AND \(SELECT COUNT\(\*\)(?: \* COALESCE\(SUM\(e.`alternate`\) IN \(0, \d+\), 0\))?'
+                         r' FROM `\w+` AS a JOIN \(')
 _VALUE = re.compile(r"'(?:[^']|'')*'|NULL|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?")
 
 
 def _parse_floats(table, count, clause):
-    data, sep, _ = clause[_FLOAT_JOIN.match(clause).end():].partition(') AS e ON ')
+    data, sep, terms = clause[_FLOAT_JOIN.match(clause).end():].partition(') AS e ON ')
     if not sep:
         return None
     keys, floats = FLOAT_KEYS[table], _float_columns(table, count)
-    rows = {}
-    for row in data.split(' UNION ALL SELECT '):
-        row = row.strip().removeprefix('SELECT ')
-        if row.endswith(' WHERE 1 = 0'):
-            break
-        values = _VALUE.findall(re.sub(r' AS `\w+`', '', row))
-        if len(values) != len(keys) + len(floats):
-            return None
-        key = tuple(v[1:-1].replace("''", "'") if v.startswith("'") else int(v) for v in values[:len(keys)])
-        rows[key] = tuple(None if v == 'NULL' else float(v) for v in values[len(keys):])
-    return rows if _flat_sql(_float_sql(table, count, rows)).strip() == clause.strip() else None
+    exact_or_restored = 'ABS(a.`' not in terms
+    base = len(keys) + len(floats)
+
+    def parse_rows(data):
+        rows = {}
+        for row in data.split(' UNION ALL SELECT '):
+            row = row.strip().removeprefix('SELECT ')
+            if row.endswith(' WHERE 1 = 0'):
+                break
+            values = _VALUE.findall(re.sub(r' AS `\w+`', '', row))
+            if len(values) < base:
+                raise ValueError('missing FLOAT values')
+            key = tuple(v[1:-1].replace("''", "'") if v.startswith("'") else int(v) for v in values[:len(keys)])
+            rows[key] = tuple(None if v == 'NULL' else float(v) for v in values[len(keys):base])
+        return rows
+
+    prefix = 'SELECT shipped.*, 0 AS `alternate` FROM ('
+    data = data.strip()
+    alternate = ''
+    if data.startswith(prefix):
+        data, _, alternate = data[len(prefix):].partition(') AS shipped UNION ALL SELECT ')
+    try:
+        rows = parse_rows(data)
+        alternates = parse_rows(alternate) if alternate else None
+        canonical = _flat_sql(_float_sql(table, count, rows, exact_or_restored=exact_or_restored, alternates=alternates))
+    except ValueError:
+        return None
+    return (rows, exact_or_restored, alternates) if canonical.strip() == clause.strip() else None
 
 
 def _flat_sql(statement):
@@ -350,8 +411,8 @@ def parse(statement, *, exact_floats=False):
     elif join:
         if table not in FLOAT_KEYS:
             return None
-        floats = _parse_floats(table, counts[0], flat[join.start():])
-        if floats is None or len(floats) != int(expected.split(':', 1)[0]):
+        parsed = _parse_floats(table, counts[0], flat[join.start():])
+        if parsed is None or len(parsed[0]) != int(expected.split(':', 1)[0]):
             return None
-        expected = FloatGuard(expected, floats)
+        expected = FloatGuard(expected, *parsed)
     return m.group(1), bool(m.group(2)), table, counts[0], where, expected
