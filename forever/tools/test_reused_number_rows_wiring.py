@@ -223,10 +223,11 @@ class Deletion(unittest.TestCase):
 
 class Startup(unittest.TestCase):
     def test_sweep_checks_tables_before_starting_transaction(self):
-        sweep = func(ROWS, "bool Sweep()")
+        sweep = func(ROWS, "bool Sweep(")
         transaction = sweep.index("CharacterDatabase.BeginTransaction()")
-        self.assertLess(sweep.index("ReadTables(tables)"), transaction)
-        self.assertLess(sweep.index("AuditTableReady()"), transaction)
+        before_transaction = sweep[:transaction]
+        self.assertRegex(before_transaction, r"if \(!ReadTables\(tables\)\)\s*return false;")
+        self.assertRegex(before_transaction, r"if \(!AuditTableReady\(auditTableMissing\)\)\s*return false;")
         read = func(ROWS, "bool ReadTables(")
         self.assertRegex(read, r"if \(!answered\)\s*return false;")
         self.assertRegex(read, r"if \(!present\)\s*continue;")
@@ -300,8 +301,8 @@ class Startup(unittest.TestCase):
     def test_sweep_tries_once_more_then_keeps_the_stores_closed(self):
         sweep = func(ROWS, "bool SweepGone()")
         self.assertNotIn("ReadRetry", sweep)
-        self.assertIn("Sweep() || Sweep()", sweep)
-        self.assertIn("g_sweepPending.store(!complete)", sweep)
+        self.assertRegex(sweep, r"complete = Sweep\(auditTableMissing\) \|\| Sweep\(auditTableMissing\);\s*"
+                                r"g_sweepPending.store\(!complete\);")
         self.assertEqual(sweep.count("TC_LOG_WARN"), 1)
         self.assertIn("configuration load", sweep)
 
