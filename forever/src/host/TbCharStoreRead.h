@@ -13,6 +13,12 @@ public:
     bool Waiting() const { return _retryAt != Clock::time_point{}; }
     bool Due() const { return !Waiting() || Clock::now() >= _retryAt; }
 
+    void Defer()
+    {
+        _ready = false;
+        _retryAt = Clock::now();
+    }
+
     bool Finish(bool complete, char const* table, std::chrono::seconds delay = std::chrono::seconds(30))
     {
         if (complete && Waiting())

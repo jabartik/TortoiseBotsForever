@@ -232,6 +232,7 @@ namespace ai { void RepopDoorDropGroup(uint64 groupKey); }
 namespace
 {
 namespace target = TortoiseBots::h3::target;
+namespace charrows = TortoiseBots::charrows;
 
 // The words of a free-form tail (the splitter `.tb enter`, `.tb hurt` and `.tb power` parse their optional name with).
 std::vector<std::string> WordsOf(Tail const& args)
@@ -343,6 +344,13 @@ void RemoveOverlappingHireBrokers()
         TC_LOG_WARN("tortoisebots", "TortoiseBots: dropped {} core hire broker spawn(s) from memory "
             "but could not queue the database delete", brokers.loaded);
 }
+
+void LoadGuildRanks()
+{
+    tbhost::guild_order_access::LoadBotRankAtStartup();
+    tbhost::guild_order_access::ApplyGuildBankAccessAtStartup();
+    tbhost::guild_order_access::LoadBotRankManagementAtStartup();
+}
 #endif
 
 class tortoisebots_world : public WorldScript
@@ -353,6 +361,10 @@ public:
     void OnConfigLoad(bool reload) override
     {
         tbhost::livekeys::LoadConfig();           // the settings asked for while the server runs, before every other load
+        // Once, before the world opens or any character is made: rows of characters that no longer exist go before
+        // the guild order stores load.
+        if (!reload)
+            charrows::SweepGone();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::ModuleLog::Instance().ApplyConfig();
 #endif
@@ -628,9 +640,8 @@ public:
                 TortoiseBots::cmd::LoadBindings();   // P2: TortoiseBots.Commander.KeepBindings and the stored rows
                 TortoiseBots::cmd::LoadFeeds();      // P4: the boss roster (the plans are sealed now) and the feeds' keys
                 tbhost::guild_orders::LoadOrders();  // W9: guarded characters-DB load of tortoise_bots_guild_order
-                tbhost::guild_order_access::LoadBotRankAtStartup();  // the stored guild bot ranks
-                tbhost::guild_order_access::ApplyGuildBankAccessAtStartup();  // the bot rank's tabs, through the core where a leader is online
-                tbhost::guild_order_access::LoadBotRankManagementAtStartup();  // the mixed-guild management gate
+                if (!charrows::SweepPending())
+                    LoadGuildRanks();
                 tbhost::guild_orders::LoadDisenchantQueue(); // W9: the disenchant service queue
                 TortoiseBots::h3::RebuildQuestEligibility();
             }
@@ -668,7 +679,8 @@ public:
 #ifdef TORTOISEBOTS_SLICE1
         tbhost::guild_orders::RetryOrderStoreReads();
         tbhost::guild_orders::RetryDisenchantQueueRead();
-        tbhost::guild_order_access::FlushPendingGuildBankAccess();
+        if (!charrows::SweepPending())
+            tbhost::guild_order_access::FlushPendingGuildBankAccess();
         // A lone-fight summon minute ends when its bot leaves combat (host/player/TbPlayerCmd.cpp).
         TortoiseBots::player::UpdateSummonAsks();
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
@@ -990,7 +1002,6 @@ public:
     {
         if (player && player->GetSession() && !player->GetSession()->IsBot())
         {
-            namespace charrows = TortoiseBots::charrows;
             auto const guid = player->GetGUID().GetCounter();
             std::vector<std::string> statements;
             if (!charrows::Statements(guid, statements, charrows::Change::Created) || !charrows::AuditCreation(guid))
@@ -1001,7 +1012,15 @@ public:
             charrows::Delete(guid, statements);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             if (guid <= std::numeric_limits<uint32_t>::max())
+            {
+                if (!charrows::CreatedGuildRowsCleared(guid))
+                {
+                    TC_LOG_WARN("tortoisebots", "Guild row cleanup for new character {} could not be confirmed", guid);
+                    return;
+                }
                 tbhost::guild_orders::ForgetCreatedCharacterRelists(static_cast<uint32_t>(guid));
+                tbhost::guild_orders::ForgetCreatedCharacterDisenchant(static_cast<uint32_t>(guid));
+            }
 #endif
         }
     }

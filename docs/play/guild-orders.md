@@ -207,6 +207,9 @@ You must be a real player in the bot's guild, and your guild rank must be allowe
 
 Orders go to bots in your guild: the guild's own bots and your own alts playing as bots. A hired companion takes none, even when it is in your guild; it stays with your party.
 
+At startup, the server clears guild orders, refunds, relists and disenchant requests for characters that no longer exist.
+Restorable characters keep their records. If the cleanup still fails after one more try, guild orders and the disenchant service stay closed until the next server start. Until then bots also spend no gold at vendors, for repairs, at trainers and on the auction house, and the server log says so.
+
 ## Known limitations
 
 - A farm order only plans a zone on the bot's own continent: an item found only across the sea is refused `nosource` up front instead of sending the bot on a crossing it cannot make. A bot told to `stay` or `guard` keeps its place: with no node, water, skinnable animal or dropping creature in sight its farm order ends `cant` with reason `nosource`, so release the stay (whisper `follow`) and give the order again. A bot that follows a player but is not free to leave for a trip (it still wanders, or the player told it to `stay` or `guard`) refuses the give up front with `grouped`; whisper `follow` and give the order again. While it walks an order route a grouped bot stops following you and follows again when the order hands off; until then the server does not snap it back to you, so it can be a long walk away while it works.

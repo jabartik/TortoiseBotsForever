@@ -18,6 +18,7 @@
 #include "SpellMgr.h"
 
 #include "TbBotMgr.h"
+#include "host/TbCharRows.h"
 #include "host/TbCharStore.h"
 #include "host/TbCharStoreRead.h"
 #include "ObjectMgr.h"
@@ -128,6 +129,8 @@ namespace tbhost
 {
 namespace guild_orders
 {
+
+namespace charrows = TortoiseBots::charrows;
 
 namespace
 {
@@ -472,6 +475,8 @@ bool ReadRefundsLocked(StoreState& s, std::unordered_map<uint64_t, RefundEntry>&
 
 bool ReloadRelistsLocked(StoreState& s)
 {
+    if (charrows::SweepPending())
+        return false;
     if (!EnsureRelistSchema(s))
         return s.relistRead.Finish(false, kRelistTable);
     std::string const sql =
@@ -3257,6 +3262,8 @@ bool PurgeGoneGuildOrderRows(std::unordered_set<uint32_t> const& gone, std::vect
 
 bool LoadOrdersLocked(StoreState& s)
 {
+    if (charrows::SweepPending())
+        return false;
     if (s.orderTableMissing)
         return false;
     if (!s.available)
@@ -3393,12 +3400,20 @@ void LoadOrders()
 
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
+    if (charrows::SweepPending())
+    {
+        s.relistRead.Defer();
+        s.orderRead.Defer();
+        return;
+    }
     ReloadRelistsLocked(s);
     LoadOrdersLocked(s);
 }
 
 void RetryOrderStoreReads()
 {
+    if (charrows::SweepPending())
+        return;
     std::vector<uint32_t> resumed;
     {
         StoreState& s = State();
@@ -3419,7 +3434,7 @@ bool RelistLedgerReadPending()
 {
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    return s.relistRead.Waiting();
+    return charrows::SweepPending() || s.relistRead.Waiting();
 }
 
 bool IsOrderStoreAvailable()
