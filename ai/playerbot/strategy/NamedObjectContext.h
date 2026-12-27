@@ -314,14 +314,17 @@ namespace ai
             }
         }
 
-        void Reset()
+        template<class Predicate>
+        void ResetIf(Predicate const& matches)
         {
             for (typename std::map<std::string, T*>::iterator i = created.begin(); i != created.end(); i++)
             {
-                if (i->second)
+                if (i->second && matches(*i->second))
                     i->second->Reset();
             }
         }
+
+        void Reset() { ResetIf([](T const&) { return true; }); }
 
         bool IsShared() { return shared; }
         bool IsSupportsSiblings() { return supportsSiblings; }
@@ -398,13 +401,14 @@ namespace ai
             }
         }
 
-        void Reset()
+        template<class Predicate>
+        void ResetIf(Predicate const& matches)
         {
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
-            {
-                (*i)->Reset();
-            }
+                (*i)->ResetIf(matches);
         }
+
+        void Reset() { ResetIf([](T const&) { return true; }); }
 
         std::set<std::string> GetSiblings(const std::string& name)
         {

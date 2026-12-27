@@ -188,7 +188,8 @@ stops ongoing attacks. A living member whose charm ends through damage puts the 
 
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
 because the legacy engine holds a `Player` pointer. At shutdown the module logs out every bot while the world is still up.
-The brain saves its default values on logout if it read them successfully in that session, including an empty result.
+Automatic saves and logout require a successful read of the default settings, including an empty result,
+or an explicit save or reset in that session.
 A bot whose master logs out normally waits for the configured grace period, then logs out. An
 owned bot leaves with its owner, and a quest buddy returns to the pool without using master grace. The dead-to-alive
 transition in `BotMgr::TrackLife` is also where the post-revive rescue runs (`relocate::PostRevive`, rules in
@@ -197,7 +198,9 @@ and sends a stranded sub-10 bot home.
 
 An empty combat or non-combat strategy list after loading is replaced with the strategies from the bot's class kit.
 Unreadable strategy rows are logged and skipped while valid rows are kept in load order.
-Invalid saved position lists and attack delays outside 0 to 255 seconds leave the current values intact.
+A saved position list keeps its valid entries. A list with only invalid entries keeps the current positions
+and prevents automatic saves. An empty list clears the positions.
+Attack delays outside 0 to 255 seconds leave the current value intact.
 
 ## Policy headers by domain
 

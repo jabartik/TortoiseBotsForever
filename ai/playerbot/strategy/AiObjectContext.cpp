@@ -3,6 +3,7 @@
 #include "Action.h"
 #include "AiObjectContext.h"
 #include "NamedObjectContext.h"
+#include "Trigger.h"
 #include "runtime/policy/OrderGuardPolicy.h"
 
 
@@ -117,8 +118,14 @@ std::list<std::string> AiObjectContext::Save()
     return result;
 }
 
-void AiObjectContext::Load(std::list<std::string> data)
+void AiObjectContext::ResetExternalTriggers()
 {
+    triggerContexts.ResetIf([](Trigger const& trigger) { return trigger.CanHoldExternalEvent(); });
+}
+
+bool AiObjectContext::Load(std::list<std::string> data)
+{
+    bool positionsRead = true;
     for (std::list<std::string>::iterator i = data.begin(); i != data.end(); ++i)
     {
         std::string row = *i;
@@ -132,11 +139,17 @@ void AiObjectContext::Load(std::list<std::string> data)
         TortoiseBots::orderguard::Run([&]
         {
             if (UntypedValue* value = GetUntypedValue(name))
-                value->Load(text);
+            {
+                if (!value->Load(text) && name == "position")
+                    positionsRead = false;
+            }
         }, [&](char const*)
         {
+            if (name == "position")
+                positionsRead = false;
             sLog.outError("TortoiseBots: a stored value of character %llu cannot be read and is skipped: %s",
                 static_cast<unsigned long long>(ai->GetBot()->GetGUID().GetCounter()), name.c_str());
         });
     }
+    return positionsRead;
 }

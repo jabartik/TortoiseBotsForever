@@ -33,6 +33,8 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 Temporary bot kit items cannot be mailed, traded, banked or auctioned.
 
+Names in `position <name> set` cannot contain an equals sign, a caret, or a comma.
+
 ### `.bot action` and the addon's `action` verb
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.

@@ -36,13 +36,11 @@ std::string PositionValue::Save()
 bool PositionValue::Load(std::string text)
 {
     PositionMap loaded;
-    if (!text.empty() && text.back() == '^')
-        return false;
     for (std::string const& entry : split(text, '^'))
     {
         std::size_t const separator = entry.find('=');
         if (separator == 0 || separator == std::string::npos)
-            return false;
+            continue;
 
         std::istringstream coordinates(entry.substr(separator + 1));
         float x, y, z;
@@ -52,10 +50,12 @@ bool PositionValue::Load(std::string text)
             first != ',' || second != ',' || third != ',' || coordinates.peek() != std::char_traits<char>::eof() ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             mapId < 0 || mapId > std::numeric_limits<uint32>::max())
-            return false;
+            continue;
 
         loaded[entry.substr(0, separator)].Set(x, y, z, static_cast<uint32>(mapId));
     }
+    if (loaded.empty() && !text.empty())
+        return false;
     value.swap(loaded);
     return true;
 }

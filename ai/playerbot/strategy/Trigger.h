@@ -43,6 +43,7 @@ namespace ai
         // while the event is live: the handler is an order, not a world
         // observation, so a queued basket must never be revalidated away.
         bool IsExternalEvent() const { return externalEvent; }
+        virtual bool CanHoldExternalEvent() const { return IsExternalEvent(); }
         void SetExternalEvent(bool value) { externalEvent = value; }
         virtual NextAction** getHandlers() { return NULL; }
         void Update() {}  //Nonfunctional see AiObjectContext::Update() to enable.

@@ -107,9 +107,26 @@ class StoreWiring(unittest.TestCase):
         self.assertRegex(dispose, r"if \(brain->ai->GetDefaultValuesReadGuid\(\) == brain->guidLow\)\s*"
                          r"ai::slice::aistore::SaveValues")
         load = code_only(STORE_CPP.read_text()).split("void LoadAll(", 1)[1].split("void SaveAll(", 1)[0]
-        self.assertRegex(load, r"if \(preset.empty\(\)\)\s*ai->SetDefaultValuesReadGuid\(guid\);")
+        self.assertRegex(load, r"if \(positionsRead && preset.empty\(\)\)\s*ai->SetDefaultValuesReadGuid\(guid\);")
         rebuild = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text().split("void PlayerbotAI::ResetStrategies(", 1)[1]
         self.assertRegex(rebuild, r"if \(autoLoad && HasPlayerRelation\(\).*sPlayerbotDbStore.Load\(this\)")
+
+    def test_position_load_keeps_valid_entries_and_empty_rows(self):
+        positions = code_only((ROOT / "ai/playerbot/strategy/values/PositionValue.cpp").read_text())
+        load = positions.split("bool PositionValue::Load(", 1)[1].split("PositionEntry SinglePositionValue", 1)[0]
+        self.assertEqual(load.count("continue;"), 2)
+        self.assertRegex(load, r"if \(loaded.empty\(\) && !text.empty\(\)\)\s*return false;\s*value.swap")
+        action = code_only((ROOT / "ai/playerbot/strategy/actions/PositionAction.cpp").read_text())
+        self.assertLess(action.index('name.find_first_of("=^,")'), action.index("posMap[name]"))
+
+    def test_automatic_default_save_requires_read_and_explicit_save_sets_mark(self):
+        store = code_only(STORE_CPP.read_text())
+        auto = store.split("void PlayerbotDbStore::Save(", 1)[1].split("void PlayerbotDbStore::", 1)[0]
+        self.assertRegex(auto, r"if \(preset.empty\(\) && ai->GetDefaultValuesReadGuid\(\) != guid\)\s*return;")
+        save_all = store.split("void SaveAll(", 1)[1].split("void ResetAll(", 1)[0]
+        self.assertEqual(save_all.count("ai->SetDefaultValuesReadGuid(guid);"), 2)
+        for path in ("ai/playerbot/strategy/actions/ResetAiAction.cpp", "forever/src/host/TbAddonAi.cpp"):
+            self.assertEqual(code_only((ROOT / path).read_text()).count("sPlayerbotDbStore.SaveExplicit("), 2)
 
     def test_empty_strategies_recover_after_all_rows_are_replayed(self):
         store = code_only(STORE_CPP.read_text())

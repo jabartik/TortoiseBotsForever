@@ -1312,18 +1312,15 @@ void Engine::ProcessTriggers(bool minimal)
     bool checkedAll = false;
     TortoiseBots::orderguard::AtExit const resetTriggers([this, &checkedAll]
     {
-        // An external order can reach a trigger before this engine resolves its node.
-        if (!checkedAll)
-        {
-            aiObjectContext->ResetTriggers();
-            return;
-        }
         for (TriggerNode* node : triggers)
         {
             Trigger* trigger = node ? node->getTrigger() : nullptr;
             if (trigger)
                 trigger->Reset();
         }
+        // An external order can reach a trigger before this engine resolves its node.
+        if (!checkedAll)
+            aiObjectContext->ResetExternalTriggers();
     });
     for (TriggerNode* node : triggers)
     {
@@ -1392,8 +1389,8 @@ void Engine::ProcessTriggers(bool minimal)
                 trigger->IsExternalEvent() ? "command" : "trigger", trigger);
             LogAction("T:%s src=%s", trigger->getName().c_str(), event.getSource().c_str());
         }
-    checkedAll = true;
     }
+    checkedAll = true;
 }
 
 void Engine::PushDefaultActions()

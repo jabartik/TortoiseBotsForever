@@ -49,6 +49,9 @@ below 100, which can run on a full turn if they still pass revalidation.
 
 Only one action consumes a turn, so the rest of a tick's baskets wait in the queue for the next tick. A trigger checks on its own interval (`checkInterval`, 2–30 s for most combat rows), so the queued basket, not the trigger, is often the only carrier of that work.
 
+After a trigger pass, the engine resets its own resolved triggers. If a check throws,
+it also clears pending chat and packet events in the bot's trigger context.
+
 Each basket records why it was queued: a trigger observation (with its source trigger), a strategy default, an owner command, or a link in an execution chain (prerequisite, alternative, continuer, totem stagger). After triggers and defaults are evaluated and before the action loop, a basket from an earlier tick is revalidated:
 
 - **Trigger** baskets stay only while the source trigger still reports `IsActive()`; otherwise they are dropped unexecuted. The active result is cached per trigger for that sweep.

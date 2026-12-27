@@ -7,6 +7,7 @@ namespace ai
     class WorldPacketTrigger : public Trigger {
     public:
         WorldPacketTrigger(PlayerbotAI* ai, std::string command) : Trigger(ai, command), triggered(false) {}
+        bool CanHoldExternalEvent() const override { return true; }
 
         virtual void ExternalEvent(WorldPacket &packet, Player* owner = NULL) override
         {

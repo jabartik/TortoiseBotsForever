@@ -7,7 +7,7 @@ against small stand-ins:
   working triggers; a load that fails as a whole: the rebuild goes on;
 - a trigger that fails: every held order is cleared before the next tick;
 - a reaction check that fails: the popped node is freed and the next reaction runs;
-- a malformed position row or an out-of-range attack delay preserves the current value;
+- valid positions survive a mixed row and logout; an unusable row and an out-of-range delay preserve the live values;
 - `set value`: a number is checked before it is narrowed, so -1 stays "random" and too large a number is refused;
 - a check of an action that fails: the order mark is taken back, the node is freed and the next order runs
   (Engine.cpp's NodeCheck with Engine::CanExecuteAction, and in the shape the queue walk uses it).
@@ -51,6 +51,27 @@ using int8 = std::int8_t;
 using int32 = std::int32_t;
 using uint8 = std::uint8_t;
 using uint32 = std::uint32_t;
+'''
+
+POSITION = r'''
+namespace ai
+{
+struct PositionEntry
+{
+    float x, y, z;
+    uint32 mapId;
+    bool isSet() const { return true; }
+    void Set(float a, float b, float c, uint32 map) { x = a; y = b; z = c; mapId = map; }
+};
+using PositionMap = std::map<std::string, PositionEntry>;
+struct PositionValue
+{
+    PositionMap value;
+    bool Load(std::string);
+    std::string Save();
+};
+}
+using namespace ai;
 '''
 
 REBUILD = r'''
@@ -116,17 +137,26 @@ std::vector<std::string> split(std::string const& text, char delimiter)
 struct UntypedValue
 {
     bool number;
+    bool position = false;
+    PositionValue positions;
     int32 value = -1;
     std::string text;
     bool Load(std::string const& stored)
     {
+        if (position)
+            return positions.Load(stored);
         if (number)
             value = std::stoi(stored);
         else
             text = stored;
         return true;
     }
-    std::string Save() { return number ? std::to_string(value) : text; }
+    std::string Save()
+    {
+        if (position)
+            return positions.Save();
+        return number ? std::to_string(value) : text;
+    }
 };
 struct Values
 {
@@ -151,11 +181,12 @@ struct AiObjectContext
         {
             value.reset(new UntypedValue());
             value->number = name.find("int") != std::string::npos;
+            value->position = name == "position";
         }
         return value.get();
     }
     std::list<std::string> Save();
-    void Load(std::list<std::string> data);
+    bool Load(std::list<std::string> data);
 '''
 
 REBUILD_STORE = r'''
@@ -253,6 +284,8 @@ struct PlayerbotAI
     void SetMovementStrategy(std::string const& mode) { movement = mode; }
     void ReleasePullHold() { ++released; }
     void ResetStrategies(bool autoLoad);
+    void PrintStrategies(Player*, BotState) {}
+    void TellError(Player*, char const*) {}
     std::list<std::string_view> GetStrategies(BotState state)
     {
         std::list<std::string_view> names;
@@ -280,10 +313,11 @@ void Escape(std::string&) {}
 
 REBUILD_MAIN = r'''
 } } }
-struct Store
+struct PlayerbotDbStore
 {
-    void Load(PlayerbotAI* bot) { ai::slice::aistore::LoadAll(bot, 5, ""); }
-    void Save(PlayerbotAI* bot) { ai::slice::aistore::SaveAll(bot, 5, ""); }
+    void Load(PlayerbotAI*, std::string = "");
+    void Save(PlayerbotAI*, std::string = "");
+    void SaveExplicit(PlayerbotAI*, std::string = "");
 } sPlayerbotDbStore;
 '''
 
@@ -421,11 +455,7 @@ int main()
 {
     Player bot;
     queryFailed = true;
-    auto* brain = Start(bot, true);
-    sPlayerbotDbStore.Save(brain->ai);
-    assert(writes.size() == 1); // An explicit save still writes.
-    writes.clear();
-    Dispose(brain);
+    Dispose(Start(bot, true));
     assert(writes.empty() && logged.size() == 1);
 
     queryFailed = false;
@@ -433,7 +463,7 @@ int main()
     assert(writes.size() == 1 && writes.back().front().find("DELETE FROM") == 0);
 
     writes.clear();
-    brain = Start(bot, true);
+    auto* brain = Start(bot, true);
     queryFailed = true;
     brain->ai->ResetStrategies(true);
     Dispose(brain);
@@ -464,6 +494,86 @@ int main()
 }
 '''
 
+STORE_POSITIONS = r'''
+int main()
+{
+    Player bot;
+    stored = { { "value", "position>a=b=1,2,3,0^home=4,5,6,0^stay=7,8,9,0" } };
+    auto* brain = Start(bot, true);
+    auto& positions = brain->ai->context.GetUntypedValue("position")->positions.value;
+    assert(positions.size() == 2 && positions.at("home").x == 4 && positions.at("stay").x == 7);
+    Dispose(brain);
+    assert(writes.size() == 1 && writes.back().front().find("DELETE FROM") == 0);
+    std::string const recovered = "position>home=4,5,6,0^stay=7,8,9,0";
+    assert(saved("value", recovered));
+
+    stored = { { "value", recovered } };
+    brain = Start(bot, true);
+    auto& reloaded = brain->ai->context.GetUntypedValue("position")->positions.value;
+    assert(reloaded.size() == 2 && reloaded.at("home").x == 4 && reloaded.at("stay").x == 7);
+    stored = { { "value", "position>invalid" } };
+    brain->ai->ResetStrategies(true);
+    assert(reloaded.size() == 2 && reloaded.at("home").x == 4);
+    writes.clear();
+    Dispose(brain);
+    assert(writes.empty());
+
+    stored = { { "value", "position>" } };
+    Dispose(Start(bot, true));
+    assert(writes.size() == 1 && saved("value", "position>"));
+}
+'''
+
+SAVE_ACTIONS = r'''
+struct Event
+{
+    std::string source, param;
+    Player* GetOwner() { return nullptr; }
+    std::string GetParam() { return param; }
+    std::string getSource() { return source; }
+};
+struct ChangeCombatStrategyAction
+{
+    PlayerbotAI* ai;
+    Player* GetMaster() { return nullptr; }
+    std::string getName() { return "co"; }
+    bool Execute(Event&);
+};
+struct SaveAiAction
+{
+    PlayerbotAI* ai;
+    Player* GetMaster() { return nullptr; }
+    std::string getQualifier() { return ""; }
+    bool Execute(Event&);
+};
+struct { bool bExplicitDbStoreSave = false; } sPlayerbotAIConfig;
+std::string& trim(std::string& text) { return text; }
+'''
+
+STORE_SAVE = r'''
+int main()
+{
+    Player bot;
+    queryFailed = true;
+    auto* brain = Start(bot, true);
+    ChangeCombatStrategyAction co{ brain->ai };
+    Event changed{ "co", "+aoe" };
+    assert(co.Execute(changed));
+    assert(brain->ai->own[0].HasStrategy("aoe"));
+    assert(writes.empty());
+
+    SaveAiAction save{ brain->ai };
+    Event explicitSave{ "save ai", "" };
+    assert(save.Execute(explicitSave));
+    assert(writes.size() == 1 && writes.back().front().find("DELETE FROM") == 0);
+    assert(saved("co", "+aoe,+default,+tank"));
+
+    brain->ai->context.GetUntypedValue("manual saved string::choice")->text = "later";
+    Dispose(brain);
+    assert(writes.size() == 2 && saved("value", "manual saved string::choice>later"));
+}
+'''
+
 TRIGGERS = r'''
 #include <chrono>
 #include <iterator>
@@ -487,8 +597,11 @@ struct Trigger
     std::string name;
     bool triggered = false;
     bool Check_fails = false;
+    bool due = true;
+    bool external = false;
+    int resets = 0;
     bool IsAlreadyTriggered() { return triggered; }
-    bool needCheck() { return true; }
+    bool needCheck() { return due; }
     std::string getName() { return name; }
     std::string const& TurnCostName() const { return name; }
     Event Check()
@@ -499,8 +612,9 @@ struct Trigger
     }
     bool IsBuffTrigger() const { return false; }
     bool IsDebuffTrigger() const { return false; }
-    bool IsExternalEvent() const { return true; }
-    void Reset() { triggered = false; }
+    bool IsExternalEvent() const { return external; }
+    bool CanHoldExternalEvent() const { return external; }
+    void Reset() { triggered = false; ++resets; }
 };
 struct TriggerNode
 {
@@ -537,6 +651,12 @@ struct Context
         for (auto const& [name, trigger] : created)
             trigger->Reset();
     }
+    void ResetExternalTriggers()
+    {
+        for (auto const& [name, trigger] : created)
+            if (trigger->CanHoldExternalEvent())
+                trigger->Reset();
+    }
     template <class T> Value* GetValue(char const*, char const*) { return &value; }
 };
 struct Player { bool IsInCombat() { return false; } };
@@ -569,33 +689,33 @@ int main()
     Context context;
     PlayerbotAI ai;
     Engine engine{ &context, &ai };
-    Trigger first{ "first" }, second{ "second" };
-    TriggerNode a{ &first, "first" }, b{ nullptr, "second" };
-    context.created = { { "first", &first }, { "second", &second } };
-    engine.triggers = { &a, &b };
+    Trigger first{ "first" }, second{ "second" }, third{ "third" }, other{ "other" };
+    TriggerNode a{ &first, "first" }, b{ &second, "second" }, c{ nullptr, "third" };
+    context.created = { { "first", &first }, { "second", &second }, { "third", &third }, { "other", &other } };
+    engine.triggers = { &a, &b, &c };
 
-    first.triggered = true;
-    first.Check_fails = true;
-    second.triggered = true;                        // an order that has already left the chat queue
-    assert(!tick(engine));
-    assert(!first.triggered && !second.triggered);
-    assert(!b.trigger);
-    assert(engine.pushed.empty());
-
-    first.Check_fails = false;
-    assert(tick(engine));
-    assert(engine.pushed.empty());
-
-    second.triggered = true;
-    assert(tick(engine));
-    assert(engine.pushed.size() == 1 && engine.pushed[0] == "second");
-    assert(!second.triggered);
-
-    first.triggered = true;                         // a failure at the last trigger: all of them were looked at
+    first.due = false;
     second.Check_fails = true;
-    second.triggered = true;
+    third.external = true;
+    third.triggered = true;
     assert(!tick(engine));
-    assert(!first.triggered && !second.triggered);
+    assert(!third.triggered && !c.trigger);
+    assert(first.resets == 1 && second.resets == 1 && other.resets == 0);
+    assert(engine.pushed.empty());
+
+    first.due = true;
+    second.Check_fails = false;
+    other.external = true;
+    other.triggered = true;
+    assert(tick(engine));
+    assert(other.triggered && other.resets == 0);
+    assert(c.trigger == &third && first.resets == 2 && second.resets == 2 && third.resets == 2);
+    assert(engine.pushed.empty());
+
+    third.triggered = true;
+    assert(tick(engine));
+    assert(engine.pushed.size() == 1 && engine.pushed[0] == "third");
+    assert(!third.triggered);
     return 0;
 }
 '''
@@ -709,22 +829,6 @@ std::vector<std::string> split(std::string const& text, char delimiter)
         parts.push_back(part);
     return parts;
 }
-namespace ai
-{
-struct PositionEntry
-{
-    float x, y, z;
-    uint32 mapId;
-    void Set(float a, float b, float c, uint32 map) { x = a; y = b; z = c; mapId = map; }
-};
-using PositionMap = std::map<std::string, PositionEntry>;
-struct PositionValue
-{
-    PositionMap value;
-    bool Load(std::string);
-};
-}
-using namespace ai;
 using std::stoi;
 struct UntypedValue
 {
@@ -741,12 +845,9 @@ int main()
 {
     PositionValue positions;
     assert(positions.Load("old=1.25,-2,3,4"));
-    for (std::string const row : { "new=5,6,7,8^broken", "new=5,6,7,8^bad=no,1,2,3" })
-    {
-        assert(!positions.Load(row));
-        assert(positions.value.size() == 1 && positions.value.at("old").x == 1.25f);
-    }
-    assert(positions.Load("new=5,6,7,8"));
+    assert(!positions.Load("bad=no,1,2,3^broken"));
+    assert(positions.value.size() == 1 && positions.value.at("old").x == 1.25f);
+    assert(positions.Load("new=5,6,7,8^bad=no,1,2,3^"));
     assert(positions.value.size() == 1 && positions.value.at("new").mapId == 8);
     assert(positions.Load("") && positions.value.empty());
 
@@ -942,20 +1043,38 @@ class OrderRecovery(unittest.TestCase):
     def store_program(self):
         context = read("ai/playerbot/strategy/AiObjectContext.cpp")
         values = (function(context, "std::list<std::string> AiObjectContext::Save()")
-                  + function(context, "void AiObjectContext::Load(std::list<std::string> data)"))
+                  + function(context, "bool AiObjectContext::Load(std::list<std::string> data)"))
         store = read("forever/src/slice/SliceDbStore.cpp")
         load_and_save = store[store.index("void LoadValues("):store.index("void ResetAll(")]
         rebuild = function(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::ResetStrategies(bool autoLoad)\n")
-        return HEAD + REBUILD + REBUILD_STORE + load_and_save + REBUILD_MAIN + values + rebuild
+        wrappers = store[store.index("void PlayerbotDbStore::Load("):store.index("void PlayerbotDbStore::Reset(")]
+        positions = read("ai/playerbot/strategy/values/PositionValue.cpp")
+        position_methods = (function(positions, "std::string PositionValue::Save()")
+                            + function(positions, "bool PositionValue::Load("))
+        return (HEAD + "#include <cmath>\n#include <limits>\n#include <sstream>\n" + POSITION + REBUILD + position_methods
+                + REBUILD_STORE + load_and_save + REBUILD_MAIN + wrappers + values + rebuild)
 
     def test_strategy_replay_keeps_good_rows_or_restores_the_kit(self):
         helpers = REBUILD_PLAY[:REBUILD_PLAY.index("int main()")]
         self.play(self.store_program() + helpers + STORE_REPLAY)
 
-    def test_logout_saves_only_after_reading_the_default_settings(self):
+    def logout_program(self):
         helpers = REBUILD_PLAY[:REBUILD_PLAY.index("int main()")]
         dispose = function(read("forever/src/host/TbEngineBrain.cpp"), "void Dispose(Brain* brain)")
-        self.play(self.store_program() + helpers + DISPOSE + dispose + STORE_LOGOUT)
+        start = STORE_LOGOUT[:STORE_LOGOUT.index("int main()")]
+        return self.store_program() + helpers + DISPOSE + dispose + start
+
+    def test_logout_saves_only_after_reading_the_default_settings(self):
+        self.play(self.logout_program() + STORE_LOGOUT[STORE_LOGOUT.index("int main()"):])
+
+    def test_good_positions_survive_logout_and_reload(self):
+        self.play(self.logout_program() + STORE_POSITIONS)
+
+    def test_autosave_waits_for_read_or_explicit_save(self):
+        co = function(read("ai/playerbot/strategy/actions/ChangeStrategyAction.cpp"),
+                      "bool ChangeCombatStrategyAction::Execute(")
+        save = function(read("ai/playerbot/strategy/actions/ResetAiAction.cpp"), "bool SaveAiAction::Execute(")
+        self.play(self.logout_program() + SAVE_ACTIONS + co + save + STORE_SAVE)
 
     def test_a_failed_trigger_clears_later_orders(self):
         code = function(read("ai/playerbot/strategy/Engine.cpp"), "void Engine::ProcessTriggers(bool minimal)\n")
@@ -969,13 +1088,14 @@ class OrderRecovery(unittest.TestCase):
         positions = function(read("ai/playerbot/strategy/values/PositionValue.cpp"), "bool PositionValue::Load(")
         delay = read("ai/playerbot/strategy/values/WaitForAttackTimeValue.h")
         delay_methods = delay[delay.index("virtual std::string Save("):delay.index("\n    };")]
-        self.play(HEAD + STORED_VALUES + delay_methods + "\n};\n" + positions + STORED_VALUES_MAIN)
+        self.play(HEAD + POSITION + STORED_VALUES + delay_methods + "\n};\n" + positions + STORED_VALUES_MAIN)
 
     def test_trigger_cleanup_walks_the_full_list(self):
         code = function(read("ai/playerbot/strategy/Engine.cpp"), "void Engine::ProcessTriggers(bool")
         cleanup = code[code.index("AtExit const resetTriggers("):code.index("});", code.index("resetTriggers("))]
         self.assertIn("for (TriggerNode* node : triggers)", cleanup)
-        self.assertIn("aiObjectContext->ResetTriggers()", cleanup)
+        self.assertIn("if (!checkedAll)\n            aiObjectContext->ResetExternalTriggers();", cleanup)
+        self.assertRegex(code, r"\n    }\n    checkedAll = true;\n}")
 
     def test_reaction_takes_ownership_before_initialization(self):
         code = function(read("ai/playerbot/strategy/ReactionEngine.cpp"), "bool ReactionEngine::FindReaction(bool")

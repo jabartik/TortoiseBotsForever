@@ -114,8 +114,8 @@ void LoadValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
             continue;
         values.push_back(row);
     } while (result->NextRow());
-    ai->GetAiObjectContext()->Load(values);
-    if (preset.empty())
+    bool const positionsRead = ai->GetAiObjectContext()->Load(values);
+    if (positionsRead && preset.empty())
         ai->SetDefaultValuesReadGuid(guid);
 }
 
@@ -256,8 +256,8 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
             if (ParseRow(row.second, name, saved) && !name.empty())
                 values.push_back(row.second);
         }
-        ai->GetAiObjectContext()->Load(values);
-        if (preset.empty())
+        bool const positionsRead = ai->GetAiObjectContext()->Load(values);
+        if (positionsRead && preset.empty())
             ai->SetDefaultValuesReadGuid(guid);
     }
 
@@ -293,6 +293,8 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         all.push_back(statements.deleteSql);
         all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
         TbCharStore::Transaction(all);
+        if (preset.empty())
+            ai->SetDefaultValuesReadGuid(guid);
         return;
     }
 
@@ -333,6 +335,8 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     all.push_back(statements.deleteSql);
     all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
     TbCharStore::Transaction(all);
+    if (preset.empty())
+        ai->SetDefaultValuesReadGuid(guid);
 }
 
 void ResetAll(uint32_t guid, std::string const& preset)
@@ -382,6 +386,16 @@ void PlayerbotDbStore::Load(PlayerbotAI* ai, std::string preset)
 }
 
 void PlayerbotDbStore::Save(PlayerbotAI* ai, std::string preset)
+{
+    if (!ai || !ai->GetBot())
+        return;
+    uint32 const guid = ai->GetBot()->GetGUID().GetCounter();
+    if (preset.empty() && ai->GetDefaultValuesReadGuid() != guid)
+        return;
+    ai::slice::aistore::SaveAll(ai, guid, preset);
+}
+
+void PlayerbotDbStore::SaveExplicit(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
