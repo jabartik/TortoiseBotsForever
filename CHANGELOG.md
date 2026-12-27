@@ -5,6 +5,9 @@ All notable changes to TortoiseBotsForever are documented here.
 ## After 1.0
 
 - Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They briefly resume ordinary follow after five seconds waiting more than 8 yards behind on your route, stop for packs with a clear line of sight along it, and finish escaping damaging liquid first. The water-track setting is off by default.
+- Nearby party bots stop eating or drinking to follow you through a dungeon portal.
+- A bot attacked outside a dungeon can try the portal again after combat.
+- The outside notice explains which followers are too far from the entrance, including bots away on errands.
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
 - Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.

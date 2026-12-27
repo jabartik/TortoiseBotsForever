@@ -187,6 +187,8 @@ instance, normal portal follow gets the rest of the wait.
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
+Each checked portal walk waits for movement control, stands the bot up before moving and can retry after an outside fight.
+A distant errand can be reported while its own movement continues.
 
 A ghost departure from a player-led five-player dungeon records the corpse's map and party instance. The bot manager
 holds automatic exit and keeps the engine running until the player enters an instance, gives a follow or summon order,

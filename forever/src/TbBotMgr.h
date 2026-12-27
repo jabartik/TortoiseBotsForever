@@ -413,6 +413,7 @@ private:
         MovementOrder move;             // the player's last movement order
         bool onTrip = false;            // its engine went while a pinned trip was on: it follows nobody through a door
         uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
+        uint32 portalErrandCheckedInstance = 0;
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
         BehindWatch behind;          // NoteBehind: far from its player and no nearer

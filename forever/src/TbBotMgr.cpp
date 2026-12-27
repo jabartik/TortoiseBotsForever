@@ -811,6 +811,7 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     {
         bot.move = MovementOrder();     // the old master's word
         bot.returnInstance = 0;
+        bot.portalErrandCheckedInstance = 0;
         bot.EndDungeonReleaseWait();
     }
     // A bot leading a run can take over while the same player still owns the session.
@@ -2091,9 +2092,13 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     }
     if (me->IsInCombat())
     {
-        if (e.portal && e.leader == bot.master && bot.portalTriedInstance == bot.returnInstance &&
-            PortalReturnFor(ObjectAccessor::FindPlayer(e.leader), _returnThroughPortal, bot.returnInstance))
+        if (e.portal && e.leader == bot.master)
         {
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
             bot.portalTriedInstance = 0;
             bot.entry = Entry();
             return;
@@ -2121,7 +2126,9 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             sMapMgr->FindInstanceIdForPlayer(e.targetMap, me),
             litr != _bots.end() && litr->second.entry.active,
         };
-        switch (enterpure::FollowState((group ? group->GetGUID() : ObjectGuid::Empty) == e.group, state))
+        bool const sameGroup = (group ? group->GetGUID() : ObjectGuid::Empty) == e.group &&
+            (!e.portal || (leader && group && leader->GetGroup() == group));
+        switch (enterpure::FollowState(sameGroup, state))
         {
             case enterpure::Follow::GroupChanged:
                 FailEntry(bot, "group-changed", "the bot is no longer in the party it was ordered with: the core would send it to another instance");
@@ -2276,6 +2283,15 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 
     // A walk after a player through a portal: the door is picked again from where he stands now, as the bot is placed.
     if (e.portal && leaderIn)
+    {
+        if (me->HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_POSSESSED) ||
+            me->IsCharmed() || me->IsInFlight() || me->IsFalling() || engine::InFlight(bot.brain.get()))
+            return;
+        if (me->GetStandState() != UNIT_STAND_STATE_STAND)
+            me->SetStandState(UNIT_STAND_STATE_STAND);
+        if (me->IsMovementPreventedByCasting())
+            return;
+
         if (Player* const player = ObjectAccessor::FindPlayer(e.leader);
             player && player->IsInWorld() && player->GetMapId() == e.targetMap)
         {
@@ -2294,6 +2310,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 return;
             }
         }
+    }
 
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
     if (!at)
@@ -3818,11 +3835,8 @@ void BotMgr::NoteBehind(Bot& bot, Player* me, Player* master)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool BotMgr::PortalStaysOutside(Bot const& bot, Player* me) const
 {
-    // Told to stay or guard, or walking somewhere of its own: it stays outside. After the first pass the engine is gone (Think drops it).
     h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
-    bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
-    return StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId()))
-        || onTrip || me->IsInFlight() || tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    return StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId()));
 }
 
 void BotMgr::TellPortalOutside()
@@ -3833,8 +3847,9 @@ void BotMgr::TellPortalOutside()
         if (batch.bots.empty())
             continue;
         Player* const master = ObjectAccessor::FindPlayer(playerGuid);
-        bool const inDungeon = InFivePlayerInstance(master) && !master->IsBeingTeleported()
-            && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty();
+        bool const inDungeon = master && master->IsInWorld() && !master->IsBeingTeleported() &&
+            (master->GetMap()->IsDungeon() || master->GetMap()->IsRaid()) && master->GetSession() &&
+            !master->GetSession()->IsBot() && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty();
         if (!batch.Due(inDungeon ? master->GetInstanceId() : 0, nowMs))
             continue;
 
@@ -3847,7 +3862,8 @@ void BotMgr::TellPortalOutside()
             Bot const& bot = it->second;
             Player* const me = bot.session->GetPlayer();
             if (!me || !me->IsInWorld() || me->IsBeingTeleported() || me->GetMap()->Instanceable() || !me->IsAlive()
-                || bot.entry.active || !me->GetGroup() || !me->GetGroup()->IsMember(playerGuid)
+                || bot.entry.active || !me->GetGroup() || me->GetGroup() != master->GetGroup()
+                || !me->GetGroup()->IsMember(playerGuid)
                 || PortalStaysOutside(bot, me))
                 return true;
             if (me->IsInCombat())
@@ -3867,12 +3883,19 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     bool const stays = PortalStaysOutside(bot, me);
-    bool const tried = bot.portalTriedInstance == master->GetInstanceId();
-    bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
-    bool const returning = PortalReturnFor(master, _returnThroughPortal, bot.returnInstance);
+    uint32 const instance = master->GetInstanceId();
+    bool const tried = bot.portalTriedInstance == instance;
+    Group* const group = me->GetGroup();
+    bool const inHisParty = group && group == master->GetGroup() && group->IsMember(master->GetGUID());
+    bool const realPlayer = master->GetSession() && !master->GetSession()->IsBot();
+    bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
+    bool const onErrand = onTrip || tbhost::downtime::IsActive(me->GetGUID()) || me->IsInFlight() ||
+        tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    bool const mayReturn = PortalReturnFor(master, _returnThroughPortal, bot.returnInstance);
+    bool const returning = mayReturn && !onErrand;
     auto const follows = [&](float portalYd)
     {
-        return FollowsThroughPortal(!IsBot(master->GetGUID()), inHisParty, master->GetMap()->Instanceable(),
+        return FollowsThroughPortal(realPlayer, inHisParty, master->GetMap()->Instanceable(),
             me->GetMap()->Instanceable(), me->IsAlive(), me->IsInCombat(), stays, tried, portalYd, returning);
     };
     if (!follows(0.0f))
@@ -3880,15 +3903,27 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     // A fight in the player's party: the wing transfer waits for quiet, and is asked again (not once per copy).
     if (!PortalTransferQuiet(PartyInFight(master)))
         return false;
+    if (onErrand)
+    {
+        if (bot.portalErrandCheckedInstance == instance)
+            return false;
+        bot.portalErrandCheckedInstance = instance;
+    }
     DoorPick const door = PortalDoorFor(me, master, returning);
     if (!door.triggerId || !follows(door.nearestYd))
     {
-        // A bot without its engine gets no nearer, so do not look for the door again.
-        bot.portalTriedInstance = master->GetInstanceId();
-        if (InFivePlayerInstance(master) && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty())
+        // For an errand with a return to this copy, the return can still start once the errand ends.
+        if (!onErrand || !mayReturn)
+            bot.portalTriedInstance = master->GetInstanceId();
+        if ((master->GetMap()->IsDungeon() || master->GetMap()->IsRaid()) &&
+            TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty())
             _portalOutside[master->GetGUID()].Add(master->GetInstanceId(), GameTime::GetGameTimeMS(), me->GetGUID());
         return false;
     }
+    if (onErrand)
+        return false;
+    if (me->IsFalling() || engine::InFlight(bot.brain.get()))
+        return false;
     uint32 const triggerId = door.triggerId;
     bot.portalTriedInstance = master->GetInstanceId();
     EntryStart const started = StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false);
@@ -3971,7 +4006,11 @@ void BotMgr::Think(Bot& bot, Player* me)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // The downtime window walks the bot itself; the catch-up teleport below would yank it off the errand.
     if (tbhost::downtime::IsActive(me->GetGUID()))
+    {
+        if (master->IsInWorld() && master->IsAlive() && !master->IsBeingTeleported() && master->GetMap()->Instanceable())
+            FollowThroughPortal(bot, me, master);
         return;
+    }
 #endif
 
     // N2 (package N): the catch-up teleport has brakes. A bound bot is put next to its master only in the open world: never while the bot or the
@@ -4014,6 +4053,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         bot.placed = true;
         bot.followBlocked = false;
         bot.portalTriedInstance = 0;
+        bot.portalErrandCheckedInstance = 0;
     }
     else
     {
