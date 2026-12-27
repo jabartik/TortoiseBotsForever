@@ -89,7 +89,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Guild surplus waits for the auction ledger to be readable before it is listed.
 - Guild orders wait for their saved orders before replacing an order or moving its gold.
 - Guild bank grants wait for the saved ranks, tabs and rights to be verified.
-- After a bank tab purchase, bots get missing access on all bought tabs once the purchase is saved.
+- After a bank tab purchase, bots check for missing access on all saved tabs after 2, 6 and 20 seconds.
 - A bot that becomes guild master while waiting for its join rank keeps the master rank.
 - Guild bank access checks reuse the pool roster and retry a few guilds at a time.
 - Disenchant requests and their items wait safely while the queue is being read again.

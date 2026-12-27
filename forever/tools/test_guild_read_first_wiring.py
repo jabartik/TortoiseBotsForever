@@ -115,27 +115,46 @@ class ReadFirst(unittest.TestCase):
         self.assertLess(grants.index("if (!read)"), grants.index("ApplyRankRightsToCore("))
         self.assertEqual(db.snapshot(), [(0, 7, 12)])
 
-    def test_purchased_tabs_wait_for_the_last_row(self):
+    def test_purchased_tabs_are_checked_after_the_event(self):
         access = (ROOT / "TbHostGuildOrderAccess.cpp").read_text()
+        policy = (ROOT / "TbHostGuildOrderAccessPure.h").read_text()
         event = body(access, "void OnBankEvent(Guild*")
-        for core_count in (1, 2, 6):
-            with self.subTest(purchased_tab=core_count):
-                db = Database("(tab PRIMARY KEY, rights, slots)")
-                db.db.executemany("INSERT INTO stock VALUES (?, 7, 12)", ((tab,) for tab in range(core_count - 1)))
-                self.assertIsNone(db.read())
-                before_commit = db.snapshot()
-                db.db.execute("INSERT INTO stock VALUES (?, 0, 0)", (core_count - 1,))
-                after_commit = db.snapshot()
+        self.assertNotIn("tabId", event)
+        self.assertNotIn("GetPurchasedTabsSize", access)
+        self.assertIn("QueueBankAccess(", event)
+        queue = body(access, "void QueueBankAccess(")
+        self.assertIn("BankTabPurchaseChecks(", queue)
+        delays = tuple(int(value) for value in re.findall(r"seconds\((\d+)\)",
+                       body(policy, "BankTabPurchaseChecks(")))
+        self.assertEqual(delays, (2, 6, 20))
 
-                self.assertEqual(len(before_commit), core_count - 1)
-                self.assertEqual(len(after_commit), core_count)
-                self.assertEqual([tab + 1 for tab, rights, slots in after_commit if not rights or not slots], [core_count])
-                self.assertNotIn("tabId", event)
-                verify = body(access, "ReadVerifiedBankTabs(Guild const& guild, uint32_t rankId)\n{")
-                defer = body(access, "bool DeferBankAccess(uint32_t guildId, bool tabRowPending)\n{")
-                self.assertIn("BankTabsMatchCore(*read, guild.GetPurchasedTabsSize())", verify)
-                self.assertIn("DeferBankAccess(guildId, true)", verify)
-                self.assertIn("tabRowPending && !retry.Waiting() ? 2 : 30", defer)
+        flush = body(access, "void FlushPendingGuildBankAccess(")
+        self.assertIn("*checks.begin() <= now", flush)
+        self.assertIn("EnsureGuildBankAccessIn(*guild, pool, purchaseCheck)", flush)
+        self.assertIn("checks.erase(checks.begin(), checks.upper_bound(now))", flush)
+        grants = body(access, "bool EnsureGuildBankAccessIn(")
+        self.assertIn("if (PendingBankAccess().count(guildId))", grants)
+        self.assertIn("purchaseCheck && writes.empty() && !RankApplyPending(guildId)", grants)
+
+        for purchased_tab in (1, 2, 6):
+            for commit_at in (1, 5):
+                with self.subTest(purchased_tab=purchased_tab, commit_at=commit_at):
+                    db = Database("(tab PRIMARY KEY, rights, slots)")
+                    db.db.executemany("INSERT INTO stock VALUES (?, 7, 12)", ((tab,) for tab in range(purchased_tab - 1)))
+                    db.missed = True
+                    changes = []
+                    committed = False
+                    for elapsed in delays:
+                        if not committed and elapsed >= commit_at:
+                            db.db.execute("INSERT INTO stock VALUES (?, 0, 0)", (purchased_tab - 1,))
+                            committed = True
+                        for tab, rights, slots in db.snapshot():
+                            if rights & 3 != 3 or slots <= 0:
+                                changes.append((elapsed, tab + 1))
+                                db.db.execute("UPDATE stock SET rights = ?, slots = ? WHERE tab = ?",
+                                              (rights | 3, slots or 12, tab))
+                    self.assertEqual(changes, [(2 if commit_at == 1 else 6, purchased_tab)])
+                    self.assertEqual(db.snapshot()[:-1], [(tab, 7, 12) for tab in range(purchased_tab - 1)])
 
     def test_late_join_rank_protects_the_guild_master(self):
         access = (ROOT / "TbHostGuildOrderAccess.cpp").read_text()

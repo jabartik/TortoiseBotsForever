@@ -122,8 +122,7 @@ int main()
     assert(!PlanBotGuildBankSetup(true, true, 0).buyFirstTab);
 
     // A tab the core bought is authoritative before its characters row lands:
-    // the next pass must not deposit the price again, and the grant is planned
-    // from the in-memory tab.
+    // the next pass must not deposit the price again.
     assert(GuildBankTabExists(0, true));
     assert(GuildBankTabExists(1, false));
     assert(!GuildBankTabExists(0, false));
@@ -142,16 +141,6 @@ int main()
     }
     assert(!PlanBotGuildBankSetup(true, GuildBankTabExists(0, true), 0).buyFirstTab);
     assert(PlanBotGuildBankSetup(true, GuildBankTabExists(0, true), 0).depositCopper == 0);
-    {
-        std::vector<BankTabState> const tabs = BankTabsToGrant({}, true);
-        assert(tabs.size() == 1);
-        assert(tabs[0].tabId == 0 && tabs[0].rights == 0 && tabs[0].slots == 0);
-    }
-    assert(BankTabsToGrant({}, false).empty());
-    {
-        std::vector<BankTabState> const tabs = BankTabsToGrant({ { 0, kBankRightDepositItem, 5 } }, true);
-        assert(tabs.size() == 1 && tabs[0].rights == kBankRightDepositItem && tabs[0].slots == 5);
-    }
 
     // Every bought tab is granted the same raise-only deposit/withdraw rows.
     {
@@ -164,22 +153,39 @@ int main()
     assert(PlanBotRankTabGrants({ { 0, kBankRightDepositItem, 10 } }, false).empty());
     assert(PlanBotRankTabGrants({ { 0, kBankRightDepositItem, 10 } }, true).empty());
 
+    using std::chrono::seconds;
+    auto const boughtAt = std::chrono::steady_clock::time_point{};
+    auto const checks = BankTabPurchaseChecks(boughtAt);
+    assert(checks[0] == boughtAt + seconds(2));
+    assert(checks[1] == boughtAt + seconds(6));
+    assert(checks[2] == boughtAt + seconds(20));
     for (uint8_t purchased : { 1, 2, 6 })
-    {
-        std::vector<BankTabState> rows;
-        for (uint8_t tab = 0; tab + 1 < purchased; ++tab)
-            rows.push_back({ tab, kBankRightDepositItem, kBotRankTabSlots });
-        assert(!BankTabsMatchCore(rows, purchased));
-
-        uint8_t const newTab = purchased - 1;
-        rows.push_back({ newTab, 0, 0 });
-        assert(BankTabsMatchCore(rows, purchased));
-        auto const writes = PlanBotRankTabGrants(rows, true);
-        assert(writes.size() == 1 && writes.front().tabId == newTab);
-        rows.back().rights = static_cast<uint8_t>(writes.front().rights);
-        rows.back().slots = writes.front().slots;
-        assert(PlanBotRankTabGrants(rows, true).empty());
-    }
+        for (auto const commitDelay : { seconds(1), seconds(5) })
+        {
+            std::vector<BankTabState> rows;
+            uint8_t const newTab = purchased - 1;
+            for (uint8_t tab = 0; tab < newTab; ++tab)
+                rows.push_back({ tab, kBankRightDepositItem, 12 });
+            bool committed = false;
+            int grants = 0;
+            for (auto const due : checks)
+            {
+                if (!committed && due >= boughtAt + commitDelay)
+                {
+                    rows.push_back({ newTab, 0, 0 });
+                    committed = true;
+                }
+                auto const writes = PlanBotRankTabGrants(rows, true);
+                if (writes.empty())
+                    continue;
+                assert(writes.size() == 1 && writes.front().tabId == newTab);
+                assert(due == checks[commitDelay == seconds(1) ? 0 : 1]);
+                rows.back().rights = static_cast<uint8_t>(writes.front().rights);
+                rows.back().slots = writes.front().slots;
+                ++grants;
+            }
+            assert(grants == 1);
+        }
 
     return 0;
 }

@@ -9,6 +9,8 @@
 //
 // Header-only and free of core types on purpose: forever/tools/test_guild_order_access_policy.cpp
 // exercises the matrix standalone, the host code feeds plain values it already read.
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -45,14 +47,11 @@ struct BankTabState
     int32_t slots = 0;
 };
 
-inline bool BankTabsMatchCore(std::vector<BankTabState> const& tabs, std::size_t purchasedTabs)
+inline std::array<std::chrono::steady_clock::time_point, 3> BankTabPurchaseChecks(
+    std::chrono::steady_clock::time_point boughtAt)
 {
-    if (tabs.size() != purchasedTabs)
-        return false;
-    for (std::size_t i = 0; i < tabs.size(); ++i)
-        if (tabs[i].tabId != i)
-            return false;
-    return true;
+    using std::chrono::seconds;
+    return { boughtAt + seconds(2), boughtAt + seconds(6), boughtAt + seconds(20) };
 }
 
 // A deposit move needs VIEW|PUT (Guild.cpp:933-940). A withdrawal move is not
@@ -107,16 +106,6 @@ inline BotGuildBankSetup PlanBotGuildBankSetup(bool botLedGuild, bool hasTab,
 inline bool GuildBankTabExists(std::size_t storedTabs, bool boughtInCore)
 {
     return storedTabs != 0 || boughtInCore;
-}
-
-// The tabs to plan the bot rank's grant from: the rows the read returned, or
-// tab 0 with no rights yet when the core bought it and its row has not landed.
-// The caller fills in the planned grant before handing the list to the core.
-inline std::vector<BankTabState> BankTabsToGrant(std::vector<BankTabState> const& stored, bool purchasedRowPending)
-{
-    if (!stored.empty() || !purchasedRowPending)
-        return stored;
-    return { BankTabState{ 0, 0, 0 } };
 }
 
 // What the tab-list read answered. Only the column guard refusing the query
