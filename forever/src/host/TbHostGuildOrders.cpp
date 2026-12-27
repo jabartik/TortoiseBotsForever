@@ -239,7 +239,7 @@ struct StoreState
     TbCharStore::ReadRetry relistRead;
     bool available = false;
     bool orderTableMissing = false;
-    std::unordered_map<uint32_t, bool> newCharacters;
+    std::unordered_set<uint32_t> newCharacters;
     bool warned = false;
     bool refundCreateTried = false;
     bool refundAvailable = false;
@@ -3269,7 +3269,6 @@ bool LoadOrdersLocked(StoreState& s)
         {
             s.orderTableMissing = true;
             s.orderRead = {};
-            s.newCharacters.clear();
             TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing. Guild orders are disabled. "
                 "Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql.", kOrderTable);
             return false;
@@ -3310,16 +3309,9 @@ bool LoadOrdersLocked(StoreState& s)
     std::unordered_set<uint32_t> gone;
     for (auto& [botGuidLow, state] : characters)
     {
-        auto const newCharacter = s.newCharacters.find(botGuidLow);
-        if (newCharacter != s.newCharacters.end())
-        {
-            // Until the insert is confirmed, a row under this number could still belong to a restorable character.
-            // After confirmation, the rows read here predate the new character's first guild work.
-            if (!newCharacter->second)
-                return s.orderRead.Finish(false, kOrderAndRefundReads);
-            gone.insert(botGuidLow);
-            continue;
-        }
+        // The queued commit can land between the guild row read and the character read.
+        if (s.newCharacters.count(botGuidLow))
+            return s.orderRead.Finish(false, kOrderAndRefundReads);
         state = ReadGuildOrderCharacter(botGuidLow);
         if (state == CharacterState::Unknown)
         {
@@ -3331,7 +3323,6 @@ bool LoadOrdersLocked(StoreState& s)
     }
     if (!gone.empty() && !PurgeGoneGuildOrderRows(gone, loaded, refunds))
         return s.orderRead.Finish(false, kOrderAndRefundReads);
-    s.newCharacters.clear();
 
     loaded.erase(std::remove_if(loaded.begin(), loaded.end(), [&gone](OrderRecord const& row)
     {
@@ -3449,21 +3440,23 @@ void TrackNewBotCharacter(uint32_t botGuidLow)
 {
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (!s.orderTableMissing && !s.orderRead.Ready())
-        s.newCharacters.try_emplace(botGuidLow, false);
+    s.newCharacters.insert(botGuidLow);
 }
 
 void ConfirmNewBotCharacter(uint32_t botGuidLow, bool created)
 {
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    auto const it = s.newCharacters.find(botGuidLow);
-    if (it == s.newCharacters.end())
-        return;
+    s.newCharacters.erase(botGuidLow);
     if (created)
-        it->second = true;
-    else
-        s.newCharacters.erase(it);
+        s.relists.erase(botGuidLow);
+}
+
+void ForgetCreatedCharacterRelists(uint32_t guidLow)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.relists.erase(guidLow);
 }
 
 std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)

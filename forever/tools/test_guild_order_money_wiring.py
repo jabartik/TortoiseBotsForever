@@ -202,9 +202,12 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
             db.execute("INSERT INTO tortoise_bots_guild_order VALUES (1, 2)")
             self.assertEqual(db.execute("SELECT bot_guid, gold_owed FROM tortoise_bots_guild_order_refund").fetchall(),
                              [(3, 17)])
-        manager = read("forever/src/TbBotMgr.cpp")
-        creation = body(manager, "std::string BotMgr::CreateCharacter(")
-        self.assertIn("TrackNewBotCharacter(", creation)
+    def test_creation_audits_held_guild_value_before_saving(self):
+        creation = body(read("forever/src/TbBotMgr.cpp"), "std::string BotMgr::CreateCharacter(")
+        self.assertIn("!charrows::AuditCreation(newGuid)", creation)
+        self.assertLess(creation.index("charrows::AuditCreation("), creation.index("CharacterDatabase.BeginTransaction()"))
+        self.assertRegex(creation, r'!charrows::AuditCreation\(newGuid\)\)\s*return "the characters database did not say '
+                                   r'which module tables hold rows of its number";')
 
     def test_living_orders_survive_startup_with_an_empty_character_cache(self):
         orders = read(ORDERS)
@@ -302,18 +305,18 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         manager = read("forever/src/TbBotMgr.cpp")
         self.assertNotIn("IsOrderStoreAvailable()", body(manager, "char const* BotMgr::CharacterCreationRefusal()"))
 
-    def test_new_bots_are_checked_when_the_store_recovers(self):
+    def test_guild_reads_wait_for_a_pending_creation_with_rows(self):
         manager = read("forever/src/TbBotMgr.cpp")
         create = body(manager, "std::string BotMgr::CreateCharacter(")
         self.assertLess(create.index("TrackNewBotCharacter("), create.index("AsyncCommitTransaction("))
         confirm = body(manager, "void BotMgr::ConfirmCreations()")
         self.assertLess(confirm.index("ConfirmNewBotCharacter("), confirm.index("OnPlayerCreate("))
         load = body(read(ORDERS), "bool LoadOrdersLocked(StoreState& s)")
-        self.assertLess(load.index("s.newCharacters.find(botGuidLow)"), load.index("PurgeGoneGuildOrderRows("))
-        pending = load[load.index("s.newCharacters.find(botGuidLow)"):load.index("state = ReadGuildOrderCharacter(")]
-        self.assertRegex(pending, r"if \(!newCharacter->second\)\s+return s\.orderRead\.Finish\(false,")
-        self.assertIn("gone.insert(botGuidLow)", pending)
+        self.assertRegex(load, r"if \(s\.newCharacters.count\(botGuidLow\)\)\s+return s\.orderRead\.Finish\(false,")
+        self.assertLess(load.index("s.newCharacters.count(botGuidLow)"), load.index("state = ReadGuildOrderCharacter("))
         self.assertLess(load.index("PurgeGoneGuildOrderRows("), load.index("s.orderRead.Finish(true"))
+        finish = body(read(ORDERS), "void ConfirmNewBotCharacter(")
+        self.assertRegex(finish, r"if \(created\)\s+s\.relists\.erase\(botGuidLow\);")
 
     def test_a_missing_order_table_leaves_no_guild_bank_work(self):
         visit = body(read(ORDERS), "GuildBankVisit RunGuildBankVisit(")

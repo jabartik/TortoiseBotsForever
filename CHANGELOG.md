@@ -9,7 +9,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot purchases, paid repairs and training wait for both guild order and refund records to be read.
 - A missing guild order table leaves bot creation, login and spending available.
 - A guild bank visit reports no work when guild orders are disabled because their table is missing.
-- An unread guild order store allows bot creation while it checks new character numbers before guild work.
 - The guild order log identifies uncertain character records and older orders that still hold guild gold.
 - Startup confirms character records before cleaning up and keeps orders and debts for restorable characters.
 - Reassigning an order is refused if the full guild gold refund balance cannot be stored.
@@ -33,6 +32,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - A new bot starts without guild rows of an earlier character.
  - The player-led check leaves out openers while the tank is dead or on a stay order, stops the tank clock when an enemy targets or strikes the tank, counts one player cast as one opener, and reports helper openers.
  - The player-led check ends a tank stay order on a free or guard order to the tank and on a group follow or free order.
  - The player-led check counts an enemy already on the tank at an opener only with a fresh target sample and a four-second hold or a tank hit.

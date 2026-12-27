@@ -1338,15 +1338,8 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     if (newGuid <= std::numeric_limits<uint32_t>::max())
         HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
-    // A new character by definition: whatever the module stored under this number (saved orders above all) was a gone character's.
-    // The deletes go in the creation's own transaction. A row that still holds guild gold stays: the guild store settles it.
     std::vector<std::string> oldRows;
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    constexpr bool guildOrdersMayWait = true;
-#else
-    constexpr bool guildOrdersMayWait = false;
-#endif
-    if (!charrows::Statements(newGuid, oldRows, guildOrdersMayWait))
+    if (!charrows::Statements(newGuid, oldRows, charrows::Change::Created) || !charrows::AuditCreation(newGuid))
         return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";

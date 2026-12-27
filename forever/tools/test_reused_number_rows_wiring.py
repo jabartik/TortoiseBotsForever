@@ -52,19 +52,32 @@ def build(tmp, source, *include):
 
 
 class Creation(unittest.TestCase):
+    def test_every_column_of_the_audit_read_has_its_own_name(self):
+        audit = func((SRC / "host/TbCharRows.cpp").read_text(), "bool AuditCreation(")
+        select = audit[audit.index('TbCharStore::Query('):audit.index("UNION ALL")]
+        names = re.findall(r"AS UNSIGNED\) AS (\w+)", select)
+        self.assertEqual(names, ["held_copper", "held_items", "held_guild", "held_key"])
+        self.assertEqual(select.count("CAST("), len(names))
+        union = audit[audit.index("UNION ALL"):audit.index("if (!result)")]
+        self.assertEqual(union.count("CAST(0 AS UNSIGNED)"), len(names))
+
     def test_the_old_rows_go_in_the_creations_own_transaction(self):
         create = func(MANAGER, "std::string BotMgr::CreateCharacter(")
-        self.assertLess(create.index("charrows::Statements(newGuid, oldRows, guildOrdersMayWait)"),
+        self.assertIn("charrows::Statements(newGuid, oldRows, charrows::Change::Created)", create)
+        self.assertLess(create.index("charrows::Statements(newGuid, oldRows, charrows::Change::Created)"),
                         create.index("player->Create(newGuid"))
-        self.assertIn("constexpr bool guildOrdersMayWait = true;", create)
+        loop = create.index("for (std::string const& statement : oldRows)")
         append = create.index("characterTransaction->Append(statement.c_str())")
-        self.assertLess(create.index("CharacterDatabase.BeginTransaction()"), append)
+        self.assertLess(create.index("CharacterDatabase.BeginTransaction()"), loop)
+        self.assertLess(loop, append)
         self.assertLess(append, create.index("CharacterDatabase.AsyncCommitTransaction(characterTransaction)"))
 
 
     def test_a_players_new_character_starts_without_old_rows(self):
         hook = func(SCRIPTS, "void OnCreate(Player* player) override\n    {\n        if (player && player->GetSession()")
-        self.assertLess(hook.index("!player->GetSession()->IsBot()"), hook.index("charrows::Purge(player->GetGUID().GetCounter())"))
+        self.assertIn("charrows::Change::Created", hook)
+        self.assertLess(hook.index("!player->GetSession()->IsBot()"), hook.index("charrows::Statements("))
+        self.assertLess(hook.index("charrows::AuditCreation("), hook.index("charrows::Delete("))
 
     def test_the_header_is_there_without_the_slice(self):
         self.assertLess(MANAGER.index('#include "host/TbCharRows.h"'),
@@ -92,7 +105,10 @@ class Deletion(unittest.TestCase):
 
     def test_a_character_screen_deletion_keeps_the_rows_of_a_restorable_character(self):
         hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override\n    {\n        if (guid.IsEmpty()")
-        self.assertLess(hook.index("CONFIG_CHARDELETE_METHOD) == CHAR_DELETE_REMOVE"), hook.index("charrows::Purge("))
+        self.assertLess(hook.index("CONFIG_CHARDELETE_METHOD) == CHAR_DELETE_REMOVE"),
+                        hook.index("charrows::Purge(guid.GetCounter())"))
+        rows = (SRC / "host/TbCharRows.h").read_text()
+        self.assertIn("Statements(guid, statements, Change::Deleted)", func(rows, "inline bool Purge("))
 
 
 class NeverAtALoginOrAStart(unittest.TestCase):
@@ -102,7 +118,7 @@ class NeverAtALoginOrAStart(unittest.TestCase):
                    for p in SRC.rglob("*.cpp") if CALL.search(p.read_text())}
         self.assertEqual(callers, {
             "TbBotMgr.cpp": 1,                      # CreateCharacter
-            "TbScripts.cpp": 2,                     # OnCreate (a player's), OnDelete
+            "TbScripts.cpp": 3,                     # OnCreate (a player's), OnDelete
             "host/hire/TbHireProvision.cpp": 1,     # DeleteUnclaimed
             "host/hire/TbHireLifecycle.cpp": 3,     # the three places that see the character gone
             "host/pool/TbPoolReset.cpp": 2,         # DeleteOne: asked before, deleted after

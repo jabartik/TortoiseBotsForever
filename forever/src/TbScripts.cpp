@@ -127,6 +127,7 @@
 #include <cstdlib>
 #include <string_view>
 #include <chrono>
+#include <limits>
 #include "Loot.h"
 #include <list>
 #include <set>
@@ -988,12 +989,24 @@ public:
     void OnCreate(Player* player) override
     {
         if (player && player->GetSession() && !player->GetSession()->IsBot())
-            TortoiseBots::charrows::Purge(player->GetGUID().GetCounter());
+        {
+            namespace charrows = TortoiseBots::charrows;
+            auto const guid = player->GetGUID().GetCounter();
+            std::vector<std::string> statements;
+            if (!charrows::Statements(guid, statements, charrows::Change::Created) || !charrows::AuditCreation(guid))
+            {
+                TC_LOG_WARN("tortoisebots", "Module rows for new character {} could not be read for cleanup", guid);
+                return;
+            }
+            charrows::Delete(guid, statements);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (guid <= std::numeric_limits<uint32_t>::max())
+                tbhost::guild_orders::ForgetCreatedCharacterRelists(static_cast<uint32_t>(guid));
+#endif
+        }
     }
 
-    // The core calls this for a character deleted at the character screen (the module's own deletions clear their rows
-    // themselves): the number is handed out again, so the next character must find nothing of this one. With
-    // CharDelete.Method = 1 the character can be restored and keeps its saved rows.
+    // With CharDelete.Method = 1 the character can be restored and keeps its saved rows.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
         if (guid.IsEmpty() || !guid.IsPlayer())
