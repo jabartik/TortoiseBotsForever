@@ -31,6 +31,12 @@ Three character-database tables hold the pool:
 - **The module creates the tables itself** when `TortoiseBots.Pool.Enable = 1` and the database user may create tables. If it may not, apply the files in `forever/sql/characters/` by hand (see [Install](install.md#database)). With a table missing, the pool is off and logs one error line; the server stays up.
 - **One character per account.** One session per account is the core's rule, so a second character on a pool account could never be online.
 
+The pool counts both registry lists before loading the roster, reconciling unfinished entries, pruning or verifying a reset.
+It retries incomplete reads. Pruning checks each character's current registry state before removing its account.
+An entry without an account ID is kept until the login database gives a definite answer about whether the account exists.
+Creation checks the account limit before adding an account. A character becomes ready after its matching account is verified.
+If the ownership check is still unanswered after 30 seconds, the creation ends and its entry waits for reconciliation.
+
 ## Enabling and creating
 
 The pool ships on, so a fresh install needs no keys:

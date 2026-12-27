@@ -83,9 +83,9 @@ class Wiring(unittest.TestCase):
     def test_the_row_is_rechecked_before_each_delete(self):
         body = func(RESET, "Step DeleteOne(")
         # Row still ready, account still the pool's, character still on that account, no human, no auction, guild clear.
-        self.assertIn("FindCharacterRow(target.name, rowNow)", body)
+        self.assertIn("FindCharacterRow(target.name, rowNow, &complete)", body)
         self.assertIn("rowNow.state == world::PoolRowState::Ready", body)
-        self.assertIn("VerifyAccount(target.accountId, target.username, accountWhy)", body)
+        self.assertIn("VerifyAccount(target.accountId, target.username, accountWhy, &complete)", body)
         self.assertIn("CharacterOwner(target.name, found, nowGuid, nowAccount)", body)
         self.assertIn("!session->IsBot()", body)
         self.assertIn("OwnsAuctions(target.guid, owned, auctionsAnswered)", body)

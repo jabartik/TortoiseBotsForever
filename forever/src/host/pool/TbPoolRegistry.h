@@ -95,7 +95,7 @@ std::vector<Character> const& Characters();
 bool AccountRegistered(std::uint32_t accountId);
 std::uint32_t CharactersOnAccount(std::uint32_t accountId);
 // The first account with room for another character (< 10 of the spec's cap, by the database's own count), or 0.
-std::uint32_t AccountWithRoom(Account* found = nullptr);   // `found`: its row, so the caller reads nothing again
+std::uint32_t AccountWithRoom(Account* found = nullptr, bool* complete = nullptr);
 
 // `TBPOOL<nnnn>`: one past the highest number any row holds (0001 when there is none), so a stale or half-made name is
 // never reused.
@@ -107,7 +107,7 @@ std::string NextAccountName();
 constexpr std::uint32_t kPoolCountUnknown = 0xffffffffu;
 std::uint32_t PoolCharacters();
 
-// How many account rows the registry holds, in any state (the cap bounds the number of pool accounts too).
+// How many non-stale account rows the registry holds, or kPoolCountUnknown when the read is incomplete.
 std::uint32_t PoolAccountRows();
 
 // The characters the database holds on one account, now. False = no answer.
@@ -115,12 +115,13 @@ bool CharactersOnAccountNow(std::uint32_t accountId, std::uint32_t& count);
 
 // A failed pool account that is proven the pool's and has nothing on it (no ready or claimed row, none in the database): a
 // creation uses it before it makes another account. False when there is none.
-bool FindReusableAccount(Account& out);
+bool FindReusableAccount(Account& out, bool* complete = nullptr);
 
 // The account a character is about to go on, re-read from the database (the registry row and the account manager), never from
 // the cached list: Trusted only when the row names this id, is not stale, the id still answers the row's pool username, that
 // name still resolves to the id, and the account carries the row's stamp. `why` says what failed.
-world::PoolAccountCheck VerifyAccount(std::uint32_t accountId, std::string const& username, std::string& why);
+world::PoolAccountCheck VerifyAccount(std::uint32_t accountId, std::string const& username, std::string& why,
+    bool* complete = nullptr);
 
 // Drops an account (and its characters) from the cached usable lists, after a verification that failed.
 void ForgetAccount(std::uint32_t accountId);
@@ -128,8 +129,8 @@ void ForgetAccount(std::uint32_t accountId);
 // TortoiseBots.Pool.Enable as last read, without the schema check (a running job asks it every tick).
 bool KeyOn();
 
-// The database's rows, no trust filter; and the next Accounts()/Characters()/ReadRows() re-reads everything.
-Rows ReadRows();
+// Both registry lists without the trust filter. False means the read is incomplete and leaves no rows in out.
+bool ReadRows(Rows& out);
 void Invalidate();
 
 // The trust decision of one row (ai/playerbot/policy/world/PoolRegistryPolicy.h), from the account manager's answers: the
@@ -163,13 +164,13 @@ bool RestorePairs(std::map<std::uint32_t, RecoveredPair> const& pairs);
 
 // Account rows. A write reads its own row back: true only when the database really holds it, and the logged row list is
 // changed only then.
-bool FindAccountRow(std::string const& username, Account& out);
+bool FindAccountRow(std::string const& username, Account& out, bool* complete = nullptr);
 bool StoreAccount(Account const& account);         // INSERT (a claim in `creating`)
 bool UpdateAccount(Account const& account);        // UPDATE by username
 bool DeleteAccountRow(std::string const& username);
 
 // Character rows, keyed by name while the character does not exist yet (the name is the pool's own reservation).
-bool FindCharacterRow(std::string const& name, Character& out);
+bool FindCharacterRow(std::string const& name, Character& out, bool* complete = nullptr);
 bool StoreCharacter(Character const& character);   // INSERT (a claim in `creating`, guid 0)
 bool UpdateCharacter(Character const& character);  // UPDATE by name
 bool DeleteCharacterRow(std::string const& name);

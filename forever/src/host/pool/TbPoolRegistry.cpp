@@ -75,6 +75,7 @@ struct State
     bool tableTried = false;    // the module's own two CREATEs ran once for this config
     bool claimColumnsTried = false;   // the one ALTER that adds the lineage claim columns to a table from before them
     bool loadTried = false;
+    bool rosterReadWarning = false;
     bool unknownRows = false;       // a ready row the auth database gave no answer for: not stale, not usable, asked again on the next read
     std::uint32_t createPerMinute = 30;
     std::uint32_t maxCharacters = world::DefaultMaxPoolCharacters;
@@ -141,22 +142,17 @@ bool CheckSchema(State& s)
     return s.tableReady;
 }
 
-// The guard answers a null result for an empty table and for a read that failed alike. A caller that must tell them apart passes
-// `answered`: a null result is then confirmed by a COUNT of the table, and only a count of 0 is an empty table.
-bool PoolTableEmpty(char const* table)
+bool ReadAccounts(std::vector<Account>& rows)
 {
-    std::uint64_t count = 1;
-    return TbPoolDb::RowCount(table, count) && count == 0;
-}
-
-std::vector<Account> ReadAccounts(bool* answered = nullptr)
-{
-    std::vector<Account> rows;
+    rows.clear();
+    std::uint64_t count = 0;
+    if (!TbPoolDb::RowCount(kAccountTable, count))
+        return false;
+    if (!count)
+        return true;
     QueryResult result = TbPoolDb::Query(kSelectAccounts);
-    if (answered)
-        *answered = bool(result) || PoolTableEmpty(kAccountTable);
-    if (!result)
-        return rows;
+    if (!result || result->GetRowCount() != count)
+        return false;
     // The core's Query hands the result over standing on its first row (an empty answer is a null result), so that row is read
     // before the loop advances.
     do
@@ -171,17 +167,20 @@ std::vector<Account> ReadAccounts(bool* answered = nullptr)
         if (!row.username.empty())
             rows.push_back(std::move(row));
     } while (result->NextRow());
-    return rows;
+    return true;
 }
 
-std::vector<Character> ReadCharacters(bool* answered = nullptr)
+bool ReadCharacters(std::vector<Character>& rows)
 {
-    std::vector<Character> rows;
+    rows.clear();
+    std::uint64_t count = 0;
+    if (!TbPoolDb::RowCount(kCharacterTable, count))
+        return false;
+    if (!count)
+        return true;
     QueryResult result = TbPoolDb::Query(kSelectCharacters);
-    if (answered)
-        *answered = bool(result) || PoolTableEmpty(kCharacterTable);
-    if (!result)
-        return rows;
+    if (!result || result->GetRowCount() != count)
+        return false;
     do
     {
         Field* fields = result->Fetch();
@@ -201,7 +200,7 @@ std::vector<Character> ReadCharacters(bool* answered = nullptr)
         if (!row.name.empty() && row.accountId)
             rows.push_back(std::move(row));
     } while (result->NextRow());
-    return rows;
+    return true;
 }
 
 // The account side of a row, from the core's account manager: no auth SQL of the module's own.
@@ -332,7 +331,9 @@ bool WriteAccount(Account const& account)
         "UPDATE `tb_pool_account` SET `account_id` = {}, `stamp` = {}, `state` = {} WHERE `username` = {}",
         account.id ? std::to_string(account.id) : std::string("NULL"), SqlText(account.stamp), SqlText(world::PoolRowStateText(account.state)),
         SqlText(account.username)));
-    std::vector<Account> const rows = ReadAccounts();
+    std::vector<Account> rows;
+    if (!ReadAccounts(rows))
+        return false;
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Account const& row) { return row.username == account.username; });
     if (now == rows.end() || !SameAccount(*now, account))
     {
@@ -351,7 +352,9 @@ bool WriteCharacter(Character const& character)
         "UPDATE `tb_pool_character` SET `guid` = {}, `state` = {}, `lineage_parent` = {}, `lineage_founder` = {} WHERE `name` = {}",
         character.guid ? std::to_string(character.guid) : std::string("NULL"), SqlText(world::PoolRowStateText(character.state)),
         character.lineageParent, character.lineageFounder, SqlText(character.name)));
-    std::vector<Character> const rows = ReadCharacters();
+    std::vector<Character> rows;
+    if (!ReadCharacters(rows))
+        return false;
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
     if (now == rows.end() || !SameCharacter(*now, character))
     {
@@ -366,15 +369,25 @@ bool WriteCharacter(Character const& character)
 // reconciliation (TbPoolCreate's Reconcile) and never used.
 void LoadRows(State& s)
 {
+    Rows rows;
+    if (!ReadRows(rows))
+    {
+        if (!s.rosterReadWarning)
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: the pool roster read is incomplete; the next read will try again");
+        s.rosterReadWarning = true;
+        s.loadTried = false;
+        return;
+    }
+    s.rosterReadWarning = false;
+    s.loadTried = true;
     s.accounts.clear();
     s.characters.clear();
     s.pendingCharacters = 0;
     s.unknownRows = false;
-    std::vector<Account> accounts = ReadAccounts();
     std::size_t staleAccounts = 0;
     std::size_t unknownAccounts = 0;
     std::size_t claims = 0;
-    for (Account& account : accounts)
+    for (Account& account : rows.accounts)
     {
         // `failed` and `stale` rows are never used: the reconciliation's verdicts wait for `.tb pool prune`.
         if (account.state == world::PoolRowState::Stale || account.state == world::PoolRowState::Failed)
@@ -411,9 +424,8 @@ void LoadRows(State& s)
         }
         s.accounts.push_back(std::move(account));
     }
-    std::vector<Character> characters = ReadCharacters();
     std::size_t droppedCharacters = 0;
-    for (Character& character : characters)
+    for (Character& character : rows.characters)
     {
         if (character.state == world::PoolRowState::Creating)
         {
@@ -453,6 +465,7 @@ void LoadConfig()
     s.tableTried = false;
     s.claimColumnsTried = false;
     s.loadTried = false;
+    s.rosterReadWarning = false;
     s.unknownRows = false;
     s.accounts.clear();
     s.characters.clear();
@@ -512,10 +525,7 @@ std::vector<Account> const& Accounts()
         return empty;
     }
     if (!s.loadTried || s.unknownRows)
-    {
-        s.loadTried = true;
         LoadRows(s);
-    }
     return s.accounts;
 }
 
@@ -530,10 +540,7 @@ std::vector<Character> const& Characters()
         return empty;
     }
     if (!s.loadTried || s.unknownRows)
-    {
-        s.loadTried = true;
         LoadRows(s);
-    }
     return s.characters;
 }
 
@@ -564,11 +571,15 @@ bool CharactersOnAccountNow(std::uint32_t accountId, std::uint32_t& count)
     return true;
 }
 
-std::uint32_t AccountWithRoom(Account* found)
+std::uint32_t AccountWithRoom(Account* found, bool* complete)
 {
     // The first account with room is the one creation fills. The rows are read once, here: with a row the auth database cannot
     // answer for, every Accounts() and Characters() reads them all again, so neither is called per account.
     std::vector<Account> const accounts = Accounts();           // a copy
+    if (complete)
+        *complete = false;
+    if (!Get().loadTried)
+        return 0;
     std::map<std::uint32_t, std::uint32_t> listed;              // the ready characters of that same read, per account
     for (Character const& character : Get().characters)
         ++listed[character.accountId];
@@ -579,6 +590,8 @@ std::uint32_t AccountWithRoom(Account* found)
     std::map<std::uint32_t, std::uint64_t> held;                // one set read, not one per account
     if (!TbPoolDb::CharactersByAccount(ids, held))
         return 0;                                               // no answer is no room
+    if (complete)
+        *complete = true;
     for (Account const& account : accounts)
     {
         if (!account.id)
@@ -595,24 +608,32 @@ std::uint32_t AccountWithRoom(Account* found)
     return 0;
 }
 
-bool FindReusableAccount(Account& out)
+bool FindReusableAccount(Account& out, bool* complete)
 {
-    State& s = Get();
-    if (!s.configured)
-        LoadConfig();
-    if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+    Rows rows;
+    bool const answered = ReadRows(rows);
+    if (complete)
+        *complete = answered;
+    if (!answered)
         return false;
-    std::vector<Character> const characters = ReadCharacters();
-    for (Account const& row : ReadAccounts())
+    for (Account const& row : rows.accounts)
     {
         if (row.state != world::PoolRowState::Failed || !row.id || Check(row) != world::PoolAccountCheck::Trusted)
             continue;
         bool used = false;
-        for (Character const& character : characters)
+        for (Character const& character : rows.characters)
             if (character.accountId == row.id && (character.state == world::PoolRowState::Ready || character.state == world::PoolRowState::Creating))
                 used = true;
         std::uint32_t present = 0;
-        if (used || !CharactersOnAccountNow(row.id, present) || present)
+        if (used)
+            continue;
+        if (!CharactersOnAccountNow(row.id, present))
+        {
+            if (complete)
+                *complete = false;
+            return false;
+        }
+        if (present)
             continue;
         out = row;
         return true;
@@ -625,18 +646,22 @@ std::uint32_t PoolAccountRows()
     State& s = Get();
     if (!s.configured)
         LoadConfig();
-    if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+    if (!s.enabled)
         return 0;
+    std::vector<Account> accounts;
+    if ((!s.tableReady && !CheckSchema(s)) || !ReadAccounts(accounts))
+        return kPoolCountUnknown;
     // A stale row can never hold a character (it is never used), so it does not count toward the account cap: a migration that
     // turned the first rounds' accounts stale must not leave the pool unable to make a new one.
-    std::vector<Account> const accounts = ReadAccounts();
-    return std::uint32_t(std::count_if(accounts.begin(), accounts.end(), [](Account const& row) { return row.state != world::PoolRowState::Stale; }));
+    return std::uint32_t(std::count_if(accounts.begin(), accounts.end(),
+        [](Account const& row) { return row.state != world::PoolRowState::Stale; }));
 }
 
-world::PoolAccountCheck VerifyAccount(std::uint32_t accountId, std::string const& username, std::string& why)
+world::PoolAccountCheck VerifyAccount(std::uint32_t accountId, std::string const& username, std::string& why,
+    bool* complete)
 {
     Account row;
-    if (!accountId || !FindAccountRow(username, row))
+    if (!accountId || !FindAccountRow(username, row, complete))
     {
         why = "it has no registry row";
         return world::PoolAccountCheck::NoAccount;
@@ -669,10 +694,13 @@ std::string NextAccountName()
     if (!s.configured)
         LoadConfig();
     std::uint32_t highest = 0;
-    if (s.enabled && (!s.tableReady || CheckSchema(s)))
+    if (s.enabled)
     {
+        std::vector<Account> accounts;
+        if ((!s.tableReady && !CheckSchema(s)) || !ReadAccounts(accounts))
+            return {};
         // Every row counts, stale and half-made ones too: a name the registry ever wrote is never handed out again.
-        for (Account const& account : ReadAccounts())
+        for (Account const& account : accounts)
         {
             if (!world::IsPoolAccountName(account.username))
                 continue;
@@ -696,23 +724,21 @@ std::uint32_t PoolCharacters()
     // database does not show (a claim, or a failed or stale row: counted until `.tb pool prune` removes it). An account
     // that the auth database says is not a pool account is somebody else's and is not counted; one it gave no answer for is
     // unknown and is counted. No answer from the characters database is "unknown", never "empty".
-    bool accountsAnswered = false, charactersAnswered = false;
-    std::vector<Account> const accounts = ReadAccounts(&accountsAnswered);
-    std::vector<Character> const characters = ReadCharacters(&charactersAnswered);
-    if (!accountsAnswered || !charactersAnswered)
-        return kPoolCountUnknown;                          // a failed row read is unknown, never an empty table
+    Rows rows;
+    if (!ReadRows(rows))
+        return kPoolCountUnknown;
     std::set<std::uint32_t> ids;
-    for (Account const& account : accounts)
+    for (Account const& account : rows.accounts)
         if (account.id)
             ids.insert(account.id);
-    for (Character const& character : characters)
+    for (Character const& character : rows.characters)
         if (character.accountId)
             ids.insert(character.accountId);
     DropForeignAccounts(ids);
     std::uint64_t total = 0;
     if (!TbPoolDb::CharactersOnAccounts(ids, total, true))
         return kPoolCountUnknown;
-    for (Character const& character : characters)
+    for (Character const& character : rows.characters)
     {
         if (character.state == world::PoolRowState::Ready)
             continue;
@@ -725,17 +751,19 @@ std::uint32_t PoolCharacters()
     return std::uint32_t(std::min<std::uint64_t>(total, kPoolCountUnknown - 1));
 }
 
-Rows ReadRows()
+bool ReadRows(Rows& out)
 {
     State& s = Get();
     Rows rows;
+    out = {};
     if (!s.configured)
         LoadConfig();
     if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
-        return rows;
-    rows.accounts = ReadAccounts();
-    rows.characters = ReadCharacters();
-    return rows;
+        return false;
+    if (!ReadAccounts(rows.accounts) || !ReadCharacters(rows.characters))
+        return false;
+    out = std::move(rows);
+    return true;
 }
 
 world::PoolAccountCheck CheckAccount(Account const& account)
@@ -775,12 +803,16 @@ void Invalidate()
     s.pendingCharacters = 0;
 }
 
-bool FindAccountRow(std::string const& username, Account& out)
+bool FindAccountRow(std::string const& username, Account& out, bool* complete)
 {
     State& s = Get();
-    if (!Writable(s))
+    std::vector<Account> rows;
+    bool const answered = Writable(s) && ReadAccounts(rows);
+    if (complete)
+        *complete = answered;
+    if (!answered)
         return false;
-    for (Account const& row : ReadAccounts())
+    for (Account const& row : rows)
     {
         if (row.username == username)
         {
@@ -810,17 +842,16 @@ bool RestorePairs(std::map<std::uint32_t, RecoveredPair> const& pairs)
     // before publishing anything to the scheduler, even on a lost connection.
     if (!TbPoolDb::Transaction(statements))
         return false;
-    auto const accounts = ReadAccounts();
-    auto const characters = ReadCharacters();
-    if (accounts.size() != pairs.size() || characters.size() != pairs.size())
+    Rows rows;
+    if (!ReadRows(rows) || rows.accounts.size() != pairs.size() || rows.characters.size() != pairs.size())
         return false;
-    for (Account const& row : accounts)
+    for (Account const& row : rows.accounts)
     {
         auto const it = pairs.find(row.id);
         if (it == pairs.end() || !SameAccount(row, it->second.account))
             return false;
     }
-    for (Character const& row : characters)
+    for (Character const& row : rows.characters)
     {
         auto const it = pairs.find(row.accountId);
         if (it == pairs.end() || !SameCharacter(row, it->second.character))
@@ -841,7 +872,9 @@ bool StoreAccount(Account const& account)
         return false;
     TbPoolDb::Execute(InsertAccountSql(account));
     // A one-way statement cannot answer, so the row is read back: memory changes only after the database really holds it.
-    std::vector<Account> const rows = ReadAccounts();
+    std::vector<Account> rows;
+    if (!ReadAccounts(rows))
+        return false;
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Account const& row) { return row.username == account.username; });
     if (now == rows.end() || !SameAccount(*now, account))
     {
@@ -868,9 +901,10 @@ bool DeleteAccountRow(std::string const& username)
         return false;
     TbPoolDb::Execute(Trinity::StringFormat("DELETE FROM `tb_pool_account` WHERE `username` = {}", SqlText(username)));
     Account left;
-    if (FindAccountRow(username, left))
+    bool complete = false;
+    if (FindAccountRow(username, left, &complete) || !complete)
     {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account row {} was not deleted (the row is still there after the write)", username);
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account row removal could not be verified");
         return false;
     }
     auto const found = std::find_if(s.accounts.begin(), s.accounts.end(), [&](Account const& row) { return row.username == username; });
@@ -879,12 +913,16 @@ bool DeleteAccountRow(std::string const& username)
     return true;
 }
 
-bool FindCharacterRow(std::string const& name, Character& out)
+bool FindCharacterRow(std::string const& name, Character& out, bool* complete)
 {
     State& s = Get();
-    if (!Writable(s))
+    std::vector<Character> rows;
+    bool const answered = Writable(s) && ReadCharacters(rows);
+    if (complete)
+        *complete = answered;
+    if (!answered)
         return false;
-    for (Character const& row : ReadCharacters())
+    for (Character const& row : rows)
     {
         if (row.name == name)
         {
@@ -901,7 +939,9 @@ bool StoreCharacter(Character const& character)
     if (character.name.empty() || !character.accountId || !Writable(s))
         return false;
     TbPoolDb::Execute(InsertCharacterSql(character));
-    std::vector<Character> const rows = ReadCharacters();
+    std::vector<Character> rows;
+    if (!ReadCharacters(rows))
+        return false;
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
     if (now == rows.end() || !SameCharacter(*now, character))
     {
@@ -916,10 +956,9 @@ bool UpdateCharacter(Character const& character)
 {
     State& s = Get();
     Character before;
-    bool const had = FindCharacterRow(character.name, before);
-    if (!WriteCharacter(character))
+    if (!FindCharacterRow(character.name, before) || before.accountId != character.accountId || !WriteCharacter(character))
         return false;
-    RememberCharacter(s, character, had && before.state == world::PoolRowState::Creating);
+    RememberCharacter(s, character, before.state == world::PoolRowState::Creating);
     return true;
 }
 
@@ -956,14 +995,14 @@ bool DeleteCharacterRow(std::string const& name)
     if (name.empty() || !Writable(s))
         return false;
     Character before;
-    bool const had = FindCharacterRow(name, before);
+    bool complete = false;
+    bool const had = FindCharacterRow(name, before, &complete);
+    if (!complete)
+        return false;
     TbPoolDb::Execute(Trinity::StringFormat("DELETE FROM `tb_pool_character` WHERE `name` = {}", SqlText(name)));
     Character left;
-    if (FindCharacterRow(name, left))
-    {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} was not deleted (the row is still there after the write)", name);
+    if (FindCharacterRow(name, left, &complete) || !complete)
         return false;
-    }
     if (had && before.state == world::PoolRowState::Creating && s.pendingCharacters)
         --s.pendingCharacters;
     auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& row) { return row.name == name; });

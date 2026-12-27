@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -250,6 +251,8 @@ public:
     bool failPoolReads = false;      // the pool tables' reads (rows and counts) do not answer
     bool failPoolCharacterReads = false;   // only `tb_pool_character` does not answer
     bool failCoreReads = false;      // the characters database does not answer the pool's authoritative reads
+    std::function<bool(std::string const&)> refuseRead;
+    bool shortPoolCharacterRead = false;
     int updates = 0;
     int creates = 0;
 
@@ -257,6 +260,17 @@ public:
     {
         std::string const sql(text ? text : "");
         ++fakeQueries;
+        if (refuseRead && refuseRead(sql))
+            return nullptr;
+        if (sql.rfind("SELECT COUNT(*) FROM `account` WHERE `username` = ", 0) == 0)
+        {
+            if (fakeAuthDown)
+                return nullptr;
+            std::string const username = WhereValue(sql, "username");
+            auto const count = std::count_if(fakeAccounts.begin(), fakeAccounts.end(),
+                [&](FakeAccount const& account) { return account.name == username; });
+            return MakeResult({ { Num(count) } });
+        }
         std::string const byId = "SELECT `id`, `username` FROM `account` WHERE `id` IN (";
         if (sql.rfind(byId, 0) == 0)
         {
@@ -455,6 +469,8 @@ public:
             for (CharacterRow const& row : characters)
                 out.push_back({ Text(row.name), Num(row.hasGuid ? row.guid : 0), Num(row.accountId), Num(row.race), Num(row.klass), Num(row.gender),
                     Text(row.state), Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)), Num(row.lineageParent), Num(row.lineageFounder) });
+            if (shortPoolCharacterRead && !out.empty())
+                out.pop_back();
             return MakeResult(std::move(out));
         }
 

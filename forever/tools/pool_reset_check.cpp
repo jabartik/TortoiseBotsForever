@@ -1170,8 +1170,36 @@ void TestPairsFixRepairsOnlyEligiblePoolBots()
     CHECK(HasCoreCharacter(103) && HasCoreCharacter(104) && HasCoreCharacter(105));
 }
 
+void TestResetChecksTheRemovedRowAndRetriesVerification()
+{
+    Reset();
+    SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, std::string(6, 'A'), 101, kStampOne);
+    pool::Reset::PlanAtStartup("once:t-registry-cleanup");
+    pool::Reset::Update(1000);
+    CharacterDatabase.coreCharacters.clear();
+    CharacterDatabase.failDeletes = true;
+    pool::Reset::Update(1000);
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(!HasStateRow("t-registry-cleanup"));
+    CharacterDatabase.failDeletes = false;
+    pool::Reset::PlanAtStartup("once:t-registry-cleanup");
+    pool::Reset::Update(1000);
+    pool::Reset::Update(1000);
+    CHECK(pool::Reset::StatusLine().find("phase=verifying") != std::string::npos);
+    CHECK(CharacterDatabase.characters.empty());
+    CharacterDatabase.failPoolReads = true;
+    pool::Reset::Update(1000);
+    CHECK(pool::Reset::StatusLine().find("phase=verifying") != std::string::npos);
+    CHECK(!HasStateRow("t-registry-cleanup"));
+    CharacterDatabase.failPoolReads = false;
+    RunToCompletion();
+    CHECK(HasStateRow("t-registry-cleanup"));
+}
+
 int main()
 {
+    TestResetChecksTheRemovedRowAndRetriesVerification();
     TestStartupRefillResumesAShortPool();
     TestStartupRefillLeavesAnEnoughPoolAlone();
     TestStartupRefillRespectsTheCap();

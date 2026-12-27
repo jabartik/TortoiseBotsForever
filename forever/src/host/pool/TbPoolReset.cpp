@@ -560,13 +560,12 @@ bool RecheckGuildsOfLeader(std::uint64_t guid, PoolScope const& scope, std::stri
     return true;
 }
 
-// The registry's rows as the database answers them now. `ReadRows` also answers an empty list for a failed read and for
-// a pool a config reload has just turned off, so an empty list counts only when the database counted no row.
 bool ReadRegistry(std::vector<Character>& out)
 {
-    out = ReadRows().characters;
-    std::uint64_t count = 0;
-    return !out.empty() || (TbPoolDb::RowCount("tb_pool_character", count) && count == 0);
+    Rows rows;
+    bool const complete = ReadRows(rows);
+    out = std::move(rows.characters);
+    return complete;
 }
 
 // The kept characters of the pool's accounts, one query: the reset reports them and never touches them.
@@ -800,15 +799,27 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
 
     // The row itself is re-read: a row that stopped being ready, or now names another guid or account, is a stop.
     Character rowNow;
-    if (!pool::FindCharacterRow(target.name, rowNow))
+    bool complete = false;
+    if (!pool::FindCharacterRow(target.name, rowNow, &complete))
     {
+        if (!complete)
+        {
+            why = "the pool character registry read is incomplete";
+            return Step::Waiting;
+        }
         why = Trinity::StringFormat("pool character {} ({}) has no readable registry row any more; reset aborted", target.name, target.guid);
         return Step::Stop;
     }
     facts.rowReady = rowNow.state == world::PoolRowState::Ready && rowNow.guid == target.guid && rowNow.accountId == target.accountId;
 
     std::string accountWhy;
-    facts.accountTrusted = target.accountId && VerifyAccount(target.accountId, target.username, accountWhy) == world::PoolAccountCheck::Trusted;
+    facts.accountTrusted = VerifyAccount(target.accountId, target.username, accountWhy, &complete) ==
+        world::PoolAccountCheck::Trusted;
+    if (!complete)
+    {
+        why = "the pool account registry read is incomplete";
+        return Step::Waiting;
+    }
     if (!facts.rowReady || !facts.accountTrusted)
     {
         why = Trinity::StringFormat("character {} ({}) is not deleted: its row is no longer a ready pool row on its account ({})",
@@ -898,7 +909,11 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
                 BotMgr::Instance().Logout(guid, s.mode == State::Mode::Purge ? "pool purge" : "pool reset");
             return Step::Waiting;
         case world::PoolResetTargetAction::Gone:
-            pool::DeleteCharacterRow(target.name);
+            if (!pool::DeleteCharacterRow(target.name))
+            {
+                why = "the pool reset could not verify removal of a registry row";
+                return Step::Stop;
+            }
             ++s.next;
             return Step::Skipped;
         case world::PoolResetTargetAction::LeaveOut:
@@ -1743,10 +1758,12 @@ void Update(std::uint32_t diff)
                     Fail(why);
                     return;
                 case Step::Waiting:
+                    if (!why.empty() && !s.stallMs)
+                        TC_LOG_WARN("tortoisebots", "TortoiseBots: {}; reset will try again", why);
                     s.stallMs += diff;
                     if (s.stallMs >= kDeleteStallTimeoutMs)
-                        Fail(Trinity::StringFormat("character {} ({}) stayed busy for 120 seconds",
-                            s.targets[s.next].name, s.targets[s.next].guid));
+                        Fail(why.empty() ? Trinity::StringFormat("character {} ({}) stayed busy for 120 seconds",
+                            s.targets[s.next].name, s.targets[s.next].guid) : why);
                     return;
                 case Step::Skipped:
                 case Step::Deleted:
@@ -1771,17 +1788,20 @@ void Update(std::uint32_t diff)
                 if (!s.leftOut.count(target.guid))
                     guids.push_back(target.guid);
             std::uint64_t remaining = 0;
-            if (!CountCharacters(guids, remaining))
+            std::vector<Character> registry;
+            if (!CountCharacters(guids, remaining) || !ReadRegistry(registry))
             {
+                if (!s.stallMs)
+                    TC_LOG_WARN("tortoisebots", "TortoiseBots: the pool reset will retry its incomplete verification");
                 s.stallMs += diff;
                 if (s.stallMs < kVerifyTimeoutMs)
                     return;
-                Fail("the characters database did not answer the verification");
+                Fail("the pool reset verification could not read both the characters and the registry");
                 return;
             }
             // Rows left in the registry would mean a deletion that did not finish; the character count is the authority.
             std::size_t rowsLeft = 0;
-            for (Character const& row : ReadRows().characters)
+            for (Character const& row : registry)
                 if (row.guid && std::find(guids.begin(), guids.end(), row.guid) != guids.end())
                     ++rowsLeft;
             if (remaining || rowsLeft)
