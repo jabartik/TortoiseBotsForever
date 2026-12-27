@@ -83,7 +83,7 @@ put("leadShotYd", F, "PullStrategy::GetRangedOpeningRange of the lead bot, on an
 put("waitWalkerShotYd", F, "PullStrategy::GetRangedOpeningRange of the lead bot, on a wait_clear step only (its returning-walker pull; fx::LeadShotYd); 0 elsewhere and under 20 yd")
 put("waitWalkerShotMinYd", F, "PullStrategy::GetRangedOpeningMinRange of the lead bot (a shoot pull's dead zone, 8 yd; 0 for a spell pull), on a wait_clear step only (the walker pull stays outside it); 0 elsewhere")
 put("shotStandGuid", F, "no firing-stand reader: a stand request reads as none found (fx::AnswerShotStandUnread, #942)")
-put("heldMemberAtGate", S, "not filled by the reader: the run's own held-party view (runtime/DungeonRunPolicy.h HoldView) sets it from the members it read; the Facts() default stands")
+put("heldMemberAtGate", N, "false: not filled by the reader: the run's own held-party view (runtime/DungeonRunPolicy.h HoldView) sets it from the members it read; the Facts() default stands")
 put("bossDoorSideKnown", F, "on a boss row with a closing door, out of combat: the door's plane could be read and the point is on one side of it (TbRunFacts.cpp ReadBossDoor)")
 put("leadInsideBossDoor", F, "the lead bot is on the point's side of that door's plane (TbRunFacts.cpp ReadBossDoor)")
 put("nextBossDoorDone", F, "before the boss row: the instance holds the next door boss's encounter as done (TbRunFacts.cpp ReadStep, BossRecordOf)")
