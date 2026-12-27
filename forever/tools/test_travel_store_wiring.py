@@ -10,6 +10,27 @@ STORE = (ROOT / "ai/playerbot/policy/travel/TravelNodeStorePolicy.h").read_text(
 
 
 class TravelStoreWiring(unittest.TestCase):
+    def test_only_start_area_repair_can_use_the_extra_time(self):
+        repair = SOURCE.split("void TravelNodeMap::repairOutdoorWalkGroups(", 1)[1].split(
+            "void TravelNodeMap::generatePaths(", 1
+        )[0]
+        passes = re.findall(r"^\s*runPass\(Pass::(\w+), (.*)\);$", repair, re.M)
+        self.assertEqual(passes, [("Priority", "deadline"), ("All", "deadline"),
+                                  ("StartExits", "Clock::now() + std::chrono::seconds(120)")])
+        self.assertIn("if (timedOut && startsStuck)", repair)
+        self.assertEqual(repair.count("outdoor walk repair will spend up to 120 more seconds"), 1)
+
+    def test_a_saved_outdoor_repair_resumes_without_the_ship_upgrade(self):
+        generate = SOURCE.split("void TravelNodeMap::generateAll()", 1)[1].split(
+            "bool TravelNodeMap::acceptTravelMap", 1
+        )[0]
+        self.assertRegex(generate, r"upgradeStoredShipRoutes\s*\|\|\s*!pendingOutdoorWalkRepair\.empty\(\)")
+        save = SOURCE.split("void TravelNodeMap::saveNodeStore()", 1)[1].split("void TravelNodeMap::loadNodeStore()", 1)[0]
+        self.assertLess(save.index("INSERT INTO ai_playerbot_travelnode_repair"), save.index("tbhost::travel::DbCommit()"))
+        load = SOURCE.split("void TravelNodeMap::loadNodeStore()", 1)[1]
+        self.assertIn("pendingOutdoorWalkRepair[mapId].prune", load)
+        self.assertIn("map->second.failed.emplace_back", load)
+
     def test_a_null_read_must_be_confirmed_empty_before_saving(self):
         load = SOURCE.split("void TravelNodeMap::loadNodeStore()", 1)[1].split("void TravelNodeMap::calcMapOffset()", 1)[0]
         for table in ("ai_playerbot_travelnode", "ai_playerbot_travelnode_link", "ai_playerbot_travelnode_path"):
@@ -31,7 +52,10 @@ class TravelStoreWiring(unittest.TestCase):
             self.assertIn(f"VisitChangedTravelRows(storedRows.{table},", save)
         self.assertNotRegex(save, r'DELETE FROM ai_playerbot_travelnode(?:_link|_path)?"')
         self.assertLess(save.index("if (!writing)"), save.index("tbhost::travel::DbBegin()"))
-        self.assertLess(save.index("tbhost::travel::DbBegin()"), save.index("tbhost::travel::NodeExecute("))
+        write = save.split("auto const execute =", 1)[1]
+        self.assertLess(write.index("tbhost::travel::DbBegin()"), write.index("tbhost::travel::NodeExecute("))
+        self.assertLess(save.index("CREATE TABLE IF NOT EXISTS ai_playerbot_travelnode_repair"),
+                        save.index("tbhost::travel::DbBegin()"))
 
     def test_store_delta_uses_row_comparison_for_rebuilt_flights(self):
         delta = STORE.split("std::size_t VisitChangedTravelRows(", 1)[1]

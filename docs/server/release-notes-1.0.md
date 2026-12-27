@@ -22,7 +22,7 @@ Raid routes remain experimental and are off by default.
 ## Before you update
 
 - The last release was 0.4.1. Follow the [update steps](install.md#updating) to update the module, core and core database files together.
-- Stop the server. Back up all four databases, configuration, programs and SQL.
+- Stop the server. Back up all four databases, configuration, programs and SQL, and save the ship link counts.
 - To go back, [restore your backup](install.md#going-back). You will lose all play since the backup.
 - Compare both installed configuration files with the new templates using the read-only [`tools/conf_compare.py`](../../tools/conf_compare.py).
 - If you use the database updater, it applies pending SQL on the first start, including eligible dungeon route updates. The module can also carry saved boss plans over to known replacement boss entries.
@@ -35,7 +35,8 @@ Raid routes remain experimental and are off by default.
 - Your configuration files keep their values. Missing settings use built-in defaults. See [Defaults that changed since the last release](install.md#defaults-that-changed-since-the-last-release) for the template comparison.
 - Remove an old `AiPlayerbot.AvoidAoeKeepLanding = 0` line to let bots finish a selected escape move in five-man dungeon runs.
 - If you use the offline auction buyer, set `CharacterDatabase.WorkerThreads = 1` in `worldserver.conf`. If the old buyer table exists and the archive name is free, the migration renames it to `tortoise_bots_ahbot_buyout_old`. Review any archived purchases marked `tb_settled = 3`.
-- If you edited dungeon routes, check [how to keep your changes](install.md#dungeon-routes-you-changed) before updating.
+- Newer route checks allow small rounding changes from a database dump and keep
+  [dungeon routes you edited](install.md#dungeon-routes-you-changed).
 - The dungeon run limit rises from three hours to twelve. Remove an old `AiPlayerbot.DungeonRunMaxMinutes = 180` line to
   use the new limit. An explicit `AiPlayerbot.DungeonRunAutoCc` value applies everywhere.
 - Startup checks unfinished purchases from the old auction buyer, even when the buyer is off.
@@ -216,8 +217,8 @@ Raid routes remain experimental and are off by default.
   flight costs.
 - Boats and zeppelins on older saved travel maps now let bots off at the right stop.
 - The saved ship route upgrade checks that the route search can use each ride and its dock walks before replacing old links.
-- New travel maps try to join separate outdoor areas by walking, such as the orc and troll start area. A saved map gets
-  these links if you switch on `AiPlayerbot.UpgradeStoredShipRoutes`.
+- Outdoor repair works on start areas and capitals first. A saved map starts the repair with
+  `AiPlayerbot.UpgradeStoredShipRoutes`. Unfinished work continues automatically on the next start.
 - Hired rogues and warriors can fill an empty ranged slot from their bags or a starter thrown weapon. Bots avoid
   swapping to a bow or gun without matching ammunition.
 - Group Finder can release a bot above the dungeon's experience cap once it is safe, even after earlier runs end.

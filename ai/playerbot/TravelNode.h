@@ -589,7 +589,7 @@ namespace ai
         void generateHelperNodes(uint32 mapId, BarGoLink* bar);   //For all nodes, objects and creatures, that can't be directly reached from one of the 5 nearby nodes, place a node on one of the paths of the nearby nodes so they can be reached or else place a node at the object. Also generate walkPaths for each node and the entire map again afterwards.
         void generateHelperNodes();               //Call above method for all maps async.
 
-        void removeLowNodes();                    //Prune small overworld clusters while keeping race starts and ship docks.
+        void removeLowNodes(std::optional<uint32> onlyMap = std::nullopt);
         void removeUselessPathMap(uint32 mapId, uint32& lastLogMs);
         void removeUselessPaths();
         void calculatePathCosts();                //Calculate distance, swim distance and expected max alliance, horde and mob level along the path.
@@ -624,7 +624,7 @@ namespace ai
         std::shared_timed_mutex m_nMapMtx;
     private:
         bool upgradeStoredTransportLinks();
-        void repairOutdoorWalkGroups(uint32 budgetMs);
+        void repairOutdoorWalkGroups(uint32 budgetMs, bool building = false);
         void reportShipRoutes() const;
         bool acceptTravelMap(uint32 mapId, bool countSkipped = true);
         void reportSkippedMaps();
@@ -652,6 +652,14 @@ namespace ai
         TravelStoreRows storedRows;
         std::unordered_map<TravelNode*, uint32> storedNodeIds;
         uint32 nextStoredNodeId = 0;
+        struct OutdoorWalkRepairCheckpoint
+        {
+            std::vector<std::pair<TravelNode*, TravelNode*>> failed;
+            bool prune = false;
+        };
+        std::map<uint32, OutdoorWalkRepairCheckpoint> pendingOutdoorWalkRepair;
+        bool outdoorWalkRepairTable = false;
+        bool outdoorWalkRepairStored = false;
         bool transportUpgradeFailed = false;
         bool transportWriteUnconfirmed = false;
         struct ShipRouteDocks

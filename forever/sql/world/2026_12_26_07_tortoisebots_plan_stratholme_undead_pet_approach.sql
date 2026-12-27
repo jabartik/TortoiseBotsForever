@@ -1,13 +1,27 @@
 START TRANSACTION;
 SET @g_strat_pet_approach := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
-  `seq`, QUOTE(`kind`), `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
-  CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`radius` * 1000 + 0.5) AS SIGNED), `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, QUOTE(`ledge`), IFNULL(CAST(FLOOR(`stand_leash_yd` * 1000 +
-  0.5) AS SIGNED), 'N'), IFNULL(CAST(FLOOR(`step_off_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`patrol_wait_s`, 'N'),
-  IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`pull_no_healer`, 'N'),
-  IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`),
-  QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_undead' AND `leg` = 5 AND `seq` = 5)
-  = '1:4157768722';
+  `seq`, QUOTE(`kind`), `entry`, `item`, `param`, `door`, `vendor`, `vendor_item`, `vendor_count`, `object_state`,
+  QUOTE(`ledge`), IFNULL(`patrol_wait_s`, 'N'), IFNULL(`pull_no_healer`, 'N'), IFNULL(`rest_hp_pct`, 'N'),
+  IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step`
+  WHERE `plan` = 'stratholme_undead' AND `leg` = 5 AND `seq` = 5) = '1:1401461276'
+  AND (SELECT COUNT(*) FROM `ai_dungeon_step` AS a JOIN (
+  SELECT 'stratholme_undead' AS `plan`, 5 AS `leg`, 5 AS `seq`, 4031.666015625e0 AS `x`, -3367.199951171875e0 AS `y`,
+    115.0739974975586e0 AS `z`, 0e0 AS `radius`, NULL AS `stand_leash_yd`, NULL AS `step_off_yd`,
+    NULL AS `patrol_clear_yd`
+) AS e ON a.`plan` = e.`plan`
+  AND a.`leg` = e.`leg`
+  AND a.`seq` = e.`seq`
+  AND ABS(a.`x` - e.`x`) <= 0.01
+  AND ABS(a.`y` - e.`y`) <= 0.01
+  AND ABS(a.`z` - e.`z`) <= 0.01
+  AND ABS(a.`radius` - e.`radius`) <= 0.01
+  AND (ABS(a.`stand_leash_yd` - e.`stand_leash_yd`) <= 0.01
+    OR (a.`stand_leash_yd` IS NULL AND e.`stand_leash_yd` IS NULL))
+  AND (ABS(a.`step_off_yd` - e.`step_off_yd`) <= 0.01
+    OR (a.`step_off_yd` IS NULL AND e.`step_off_yd` IS NULL))
+  AND (ABS(a.`patrol_clear_yd` - e.`patrol_clear_yd`) <= 0.01
+    OR (a.`patrol_clear_yd` IS NULL AND e.`patrol_clear_yd` IS NULL))) = 1;
 INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT
   '2026_12_26_07_tortoisebots_plan_stratholme_undead_pet_approach.sql', 329, @g_strat_pet_approach = 0 FROM DUAL ON
   DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @g_strat_pet_approach = 0);

@@ -53,6 +53,15 @@ class InstallPageCommands(unittest.TestCase):
         self.assertIn('The server names those four updates when they skip.', routes)
         self.assertNotIn('before the list of skipped files exists', routes)
 
+    def test_update_exports_link_counts_before_changing_the_install(self):
+        update = self.text.split('\n## Updating\n', 1)[1]
+        backup = update.split('2. **Back up the databases**', 1)[1].split('3. **', 1)[0]
+        self.assertIn('mysql --batch "${WORLD_DB:?}"', backup)
+        self.assertIn('> "${BACKUP:?}/before.tsv"', backup)
+        for ship_type in (3, 7):
+            self.assertIn(f'WHERE type = {ship_type}', backup)
+        self.assertRegex(update, r'--mode update\s+(?:\\\n\s*)?--before .*before\.tsv')
+
 
 if __name__ == "__main__":
     unittest.main()

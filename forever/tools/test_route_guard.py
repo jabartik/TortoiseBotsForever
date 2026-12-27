@@ -41,6 +41,7 @@ SQL_DIR = os.path.join(ROOT, 'forever', 'sql', 'world')
 EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt')
 # The newest migration merged before the rule. No later file may be listed as an exception.
 LAST_EXCEPTION = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
+FIRST_FLOAT_GUARD = '2026_12_25_12_tortoisebots_plan_shadowfang_keep_route_1225.sql'
 # The migration that creates ai_route_skip: a file that writes there comes after it.
 SKIP_TABLE = '2026_12_25_09_tortoisebots_route_skips.sql'
 EARLY_RECONCILE = '2026_12_26_00_tortoisebots_reconcile_route_skips.sql'
@@ -149,6 +150,7 @@ def problems(text, name=None, statements=None):
         return []   # a file of boss tactics or stands alone is not a plan file
 
     found, content, rows = [], {}, {}
+    check_float_guards = name and name >= FIRST_FLOAT_GUARD and any(_RECORD_SKIP.match(s) for s in statements)
     guarded, inserts, assigned_at, records = {}, [], {}, []
     for at, s in enumerate(statements):
         masked, literals = _mask(s)
@@ -161,6 +163,10 @@ def problems(text, name=None, statements=None):
             if not narrows:
                 content[var], rows[var] = [], set()
             guard = G.parse(s)
+            if check_float_guards:
+                previous = guard or G.parse(s, exact_floats=True)
+                if previous and not isinstance(previous[5], G.FloatGuard) and G._float_columns(previous[2], previous[3]):
+                    found.append(f'`{previous[2]}` guard must compare FLOAT columns with a tolerance of 0.01')
             if guard and guard[1] == narrows:
                 content.setdefault(var, []).append((guard[2], guard[4]))
             rows.setdefault(var, set()).update(_full_rows(s))
@@ -514,10 +520,11 @@ class Replay:
         exact_floats = statement.startswith('SET @') and 'HEX(ST_AsWKB(POINT(' in statement
         if 'CRC32' in statement and (content := G.parse(statement, exact_floats=exact_floats)) is not None:
             var, narrows, table, count, where, want = content
-            got = G.checksum(table, where, self.rows(table), count, exact_floats=exact_floats)
-            if got != want:
-                wrong.append(f'{name}:{line}: the guard expects {want} in `{table}`, the earlier files leave {got}')
-            variables[var] = int(got == want and (not narrows or variables.get(var) == 1))
+            held, got = G.compare(table, where, self.rows(table), count, want, exact_floats=exact_floats)
+            if not held:
+                expected = want.digest if isinstance(want, G.FloatGuard) else want
+                wrong.append(f'{name}:{line}: the guard expects {expected} in `{table}`, the earlier files leave {got}')
+            variables[var] = int(held and (not narrows or variables.get(var) == 1))
             return
         if match := re.fullmatch(r'PREPARE\s+(\w+)\s+FROM\s+@(\w+)', statement, re.I):
             prepared[match[1]] = variables[match[2]]
@@ -640,6 +647,36 @@ class Repository(unittest.TestCase):
         self.addCleanup(replay.db.close)
         source.db.backup(replay.db)
         return replay
+
+    def test_restored_release_routes_accept_dumped_coordinates(self):
+        manifest = os.path.join(os.path.dirname(__file__), 'testdata', 'world-v0.4.1.blobs')
+        with open(manifest, encoding='utf-8') as f:
+            release = {line.split()[1] for line in f if line.strip() and not line.startswith('#')}
+        replay = Replay(schema_ready=False)
+        with closing(replay.db):
+            for path in self.files:
+                if os.path.basename(path) in release:
+                    replay.apply_path(path)
+            replay.db.create_function('dump_float', 1, lambda v: None if v is None else float(format(v, '.6g')))
+            for table, columns in G.COLUMNS.items():
+                present = {r[1] for r in replay.db.execute(f'PRAGMA table_info(`{table}`)')}
+                floats = [f'`{name}` = dump_float(`{name}`)' for name, kind, _ in columns if kind == 'f' and name in present]
+                if floats:
+                    replay.db.execute(f'UPDATE `{table}` SET ' + ', '.join(floats))
+            checked = set()
+            for path in self.files:
+                name = os.path.basename(path)
+                if name in release:
+                    continue
+                wrong = replay.apply_path(path)
+                if name.startswith(('2026_12_25_12_', '2026_12_26_06_', '2026_12_26_07_')):
+                    with self.subTest(file=name):
+                        self.assertEqual(wrong, [])
+                        skip = replay.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?', (name,)).fetchone()
+                        self.assertIsNotNone(skip)
+                        self.assertEqual(skip[0], 0)
+                    checked.add(name)
+            self.assertEqual(len(checked), 3)
 
     def test_early_route_updates_preserve_owner_edits(self):
         from test_plan_rows_forever import final_plan
@@ -852,6 +889,37 @@ REPLACE = ("DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
 
 
 class Rule(unittest.TestCase):
+    def test_dump_float_rounding_is_accepted_but_a_half_yard_edit_is_kept(self):
+        old = step(0, x=-1234.5678)
+        dumped = dict(old, x=float(format(_f32(old['x']), '.6g')))
+        self.assertGreater(abs(_f32(dumped['x']) - _f32(old['x'])), 0.001)
+        sql = whole(guard_of([('ai_dungeon_step', {'plan': 'probe'}, [old])]) + REPLACE)
+        float_check = '(SELECT COUNT(*)' + sql.split('AND (SELECT COUNT(*)', 1)[1].split(';', 1)[0]
+        for actual, floats_match, should_apply in (
+                (dumped, True, True),
+                (dict(old, x=old['x'] + 0.009), True, True),
+                (dict(old, x=old['x'] + 0.011), False, False),
+                (dict(dumped, x=dumped['x'] + 0.5), False, False),
+                (dict(dumped, entry=1), True, False),
+                (dict(dumped, stand_leash_yd=0), False, False)):
+            replay = Replay()
+            with self.subTest(actual=actual), closing(replay.db):
+                replay.db.execute(
+                    "INSERT INTO ai_dungeon_step (plan, leg, seq, kind, entry, x, y, z, radius, comment, stand_leash_yd) "
+                    "VALUES ('probe', 0, 0, 'move', :entry, :x, :y, :z, :radius, :comment, :stand_leash_yd)",
+                    {'stand_leash_yd': None, **actual})
+                self.assertEqual(replay.db.execute(f'SELECT {float_check}').fetchone()[0], int(floats_match))
+                replay.apply(NAME, sql)
+                self.assertEqual(replay.db.execute('SELECT skipped FROM ai_route_skip').fetchone()[0],
+                                 int(not should_apply))
+
+    def test_a_later_file_with_an_exact_float_guard_is_found(self):
+        exact = ('SET @g := (SELECT CONCAT(COUNT(*), \':\', COALESCE(SUM(CRC32(SHA2('
+                 + G.row_expr('ai_dungeon_step', exact_floats=True)
+                 + ", 256))), 0)) FROM `ai_dungeon_step` WHERE `plan` = 'probe') = '1:1';\n")
+        sql = whole(exact + G.record_sql('g', NAME, 33) + '\n' + REPLACE)
+        self.assertTrue(any('0.01' in problem for problem in problems(sql, NAME)), NAME)
+
     def assertRefused(self, body, because=''):
         found = problems(whole(body), NAME)
         self.assertTrue(any(because in p for p in found), f'{found}\n{body}')
@@ -1004,7 +1072,7 @@ INSERT INTO `{table}` (`id`, `x`) VALUES (1, 1.123456789)
         self.assertEqual(unmet([('2027_01_01_00_a.sql', earlier), (NAME, right)]), [])
         stale = whole(guard_of([('ai_dungeon_step', {'plan': 'probe'}, STEPS[:2])]) + delete)
         for text in (stale, whole(guard_of([('ai_dungeon_step', {'plan': 'probe'}, STEPS),
-                                             ('ai_boss_tactic', {'map': 33}, '1:5')]) + delete)):
+                                             ('ai_boss_tactic', {'map': 33}, [])]).replace("'0:0'", "'0:5'") + delete)):
             found = unmet([('2027_01_01_00_a.sql', earlier), (NAME, text)])
             self.assertTrue(found and NAME in found[0], found)
         counted = whole(COUNT_GUARD.replace('@g = 3', '@g = 4') + delete)
@@ -1068,7 +1136,7 @@ class Database(unittest.TestCase):
         self.assertEqual(self.held(rows, guard), '1')
         value = self.sql(G.value_sql('ai_dungeon_step', {'plan': 'probe'}))[0]
         self.assertEqual(value, G.checksum('ai_dungeon_step', {'plan': 'probe'}, rows))
-        for change in ('`x` = `x` + 0.01 WHERE `seq` = 0', "`comment` = 'mine' WHERE `seq` = 0",
+        for change in ('`x` = `x` + 0.5 WHERE `seq` = 0', "`comment` = 'mine' WHERE `seq` = 0",
                        '`rest_hp_pct` = 0 WHERE `seq` = 0', "`hook` = NULL WHERE `seq` = 3",
                        '`radius` = 12 WHERE `seq` IN (0, 2)', '`seq` = 9 WHERE `seq` = 2'):
             self.assertEqual(self.held(rows, guard, f'UPDATE `ai_dungeon_step` SET {change};\n'), '0', change)
