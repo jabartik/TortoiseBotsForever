@@ -170,7 +170,16 @@ namespace TortoiseBots
 {
 namespace run
 {
-ai::OwnerRunRole RunRoleOf(Player const*) { return ai::OwnerRunRole::None; }
+ai::OwnerRunRole RunRoleOf(Player*) { return ai::OwnerRunRole::None; }
+bool BotInRunningRun(Player*) { return false; }
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool) { return nullptr; }
+bool PlainClickGate(GameObject*) { return false; }
+void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) {}
+void NoteClickGateVeto(Player*, DoorWatch::NearDoor const&) {}
+namespace tuning
+{
+bool OwnStepsShutDoorsOn() { return true; }
+}
 }
 }
 

@@ -167,7 +167,8 @@ Autonomous alt sessions use their own logout setting.
 ## Lifecycle and shutdown
 
 At shutdown, ready character saves are confirmed and each remaining creation is logged and released before maps unload.
-If creation is refused during shutdown, the pool drops the name claim and keeps the job ready to resume after cancellation.
+During shutdown, the pool pauses account selection, account creation and new name claims. If creation is refused,
+the pool drops the name claim and keeps the job ready to resume after cancellation.
 The seller skips the shutdown refusal in its log, and hiring returns it directly to the player.
 
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.

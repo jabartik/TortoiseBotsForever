@@ -162,8 +162,20 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
 
     def test_a_players_order_reaches_the_veto(self):
         # `do blizzard`: PlayerbotAI chat -> DoSpecificAction -> Engine::ExecuteAction -> isUseful
-        self.assertIn('Event event("do", "", &fromPlayer);', CHAT)
-        self.assertIn("engine->ExecuteAction(name, event)", CHAT)
+        self.assertIn('DoSpecificAction(filtered.substr(filtered.find(\' \') + 1), Event("do", "", &fromPlayer));',
+                      body(CHAT, "void PlayerbotAI::HandleCommand("))
+        queued = body(CHAT, "void PlayerbotAI::HandleCommands()")
+        self.assertIn("ObjectGuid const ownerGuid = holder.GetOwnerGuid();", queued)
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(ownerGuid)", queued)
+        self.assertRegex(queued, r"if \(!ownerGuid.IsEmpty\(\) && !owner\)\s+continue;")
+        self.assertIn('DoSpecificAction(command.substr(3), Event("do", "", owner));', queued)
+        action = body(CHAT, "bool PlayerbotAI::DoSpecificAction(")
+        self.assertIn("engine->ExecuteAction(name, event)", action)
+        self.assertLess(action.index("Player* requester = event.getOwner();"), action.index("engine->ExecuteAction("))
+        event = (AI / "strategy/Event.cpp").read_text()
+        construct = body(event, "Event::Event(std::string source, std::string param, Player* owner)")
+        self.assertIn("ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty)", construct)
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(ownerGuid)", body(event, "Player* Event::getOwner() const"))
         run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
         self.assertIn("bool const ordered = PlayerOrderedEvent(ai, event);", run)
         self.assertIn("ai::IsPlayerOrder(", ENGINE)

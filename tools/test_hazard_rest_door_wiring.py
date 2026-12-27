@@ -65,13 +65,17 @@ class HazardRestDoors(unittest.TestCase):
         self.assertLess(edge.index("pick = edgePick;"), edge.index("if (!read(at))"))
 
     def test_walk_uses_the_shared_collision_test_and_current_door_state(self):
-        walk = function_body(read(REACH), r"bool ai::RouteCrossesShutDoor\(")
+        reach = read(REACH)
+        walk = function_body(reach, r"bool ai::RouteCrossesShutDoor\(")
         self.assertIn("RunNearGates(bot)", walk)
         self.assertIn("return FirstShutDoorOnRoute(bot, gates, route, &to) != nullptr;", walk)
-        first = function_body(read(REACH), r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, std::vector<DoorWatch::NearDoor> const\* gates,")
+        signature = (r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
+                     r"std::vector<DoorWatch::NearDoor> const\* gates,\s+[^\n]+ObjectGuid except = ObjectGuid\(\)\)")
+        first = function_body(reach, signature)
         self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", first)
-        self.assertRegex(first, r"if \(WalkCrossesShutDoor\(FollowDoorObject\(bot, spot\), bot->GetPhaseShift\(\), route, to\)\)\s+"
-                         r"return &spot;")
+        self.assertIn("GameObject* const door = FollowDoorObject(bot, spot);", first)
+        self.assertRegex(first, r"if \(door && \(except.IsEmpty\(\) \|\| door->GetGUID\(\) != except\) &&\s+"
+                         r"WalkCrossesShutDoor\(door, bot->GetPhaseShift\(\), route, to\)\)\s+return &spot;")
         crossing = function_body(read(REACH), r"bool WalkCrossesShutDoor\(")
         self.assertIn("FollowDoorShut(door)", crossing)
         self.assertIn("crosses(route[i - 1], route[i])", crossing)

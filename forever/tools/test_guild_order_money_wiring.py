@@ -178,16 +178,20 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
 
     def test_orders_of_deleted_bots_are_dropped_on_load(self):
         orders = read(ORDERS)
-        load = orders[orders.index("void LoadOrders()"):]
-        load = load[:load.index("\n}\n")]
+        self.assertIn("LoadOrdersLocked(s);", body(orders, "void LoadOrders()"))
+        load = body(orders, "bool LoadOrdersLocked(StoreState& s)")
         # A row whose bot is gone cannot run and cannot be cancelled by name:
         # the cache holds only live characters, so a miss drops the row from
-        # both the store and the table after the read finished.
+        # the live store and cleans up the table after the read finished.
         self.assertIn("sCharacterCache->GetCharacterNameByGuid(", load)
         self.assertIn("orphans.push_back(record.botGuidLow);", load)
         self.assertIn("TbCharStore::Execute(OrderDeleteSql(botGuidLow));", load)
         self.assertLess(load.index("} while (result->NextRow());"),
                         load.index("TbCharStore::Execute(OrderDeleteSql(botGuidLow));"))
+
+    def test_deleted_bot_cleanup_keeps_rows_that_hold_guild_gold(self):
+        delete = body(read(ORDERS), "std::string OrderDeleteSql(uint32_t botGuidLow)")
+        self.assertIn("WHERE `bot_guid` = {} AND `guild_gold_held` = 0", delete)
 
     def test_docs_name_the_giver_right(self):
         settings = read("docs/server/settings/guild-orders.md")

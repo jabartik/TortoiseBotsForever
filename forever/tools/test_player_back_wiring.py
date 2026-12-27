@@ -34,7 +34,8 @@ class PlayerBack(unittest.TestCase):
             self.assertIn(piece, body)
 
     def test_the_pause_line_of_a_self_ending_hold_asks_for_nothing(self):
-        self.assertIn("run.playerHoldPaused)", func(RUN, "playerwait::PauseLine(", ");\n"))
+        self.assertRegex(func(RUN, "playerwait::PauseLine(", ");\n"),
+                         r"\|\|\s+run\.playerHoldPaused\s*\|\|\s*run\.doorPaused\)$")
 
     def test_only_a_hold_with_no_dead_player_ends_by_itself(self):
         wait = func(POLICY, "inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)", "const PlayerFact* farthest")

@@ -166,10 +166,15 @@ class PartyGhostWiring(unittest.TestCase):
     def test_a_player_order_ends_the_hold_before_its_action(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         commands = between(ai, "void PlayerbotAI::HandleCommands()", "void PlayerbotAI::UpdateAIInternal(")
-        self.assertIn("ClearPartyReclaimHold()", commands)
-        immediate = between(ai, 'if ((filtered.size() > 2 && filtered.substr(0, 2) == "d ")',
-                            "else if (type != CHAT_MSG_WHISPER")
-        self.assertEqual(immediate.count("ClearPartyReclaimHold()"), 2)
+        queued = between(commands, 'if (holder.IsLinked() && command.compare(0, 3, "do ") == 0)',
+                         "else if (helper.ParseChatCommand")
+        self.assertRegex(queued, r"if \(realSender\)\s+ClearPartyReclaimHold\(\);\s+DoSpecificAction\(")
+        other = between(commands, "else if (helper.ParseChatCommand", "else if (holder.GetType() == CHAT_MSG_WHISPER)")
+        self.assertIn("ClearPartyReclaimHold();", other)
+        immediate = between(ai, 'if (filtered.compare(0, 3, "do ") == 0 ||',
+                            'else if (filtered == "reset")')
+        self.assertIn('(!order->linked && filtered.compare(0, 2, "d ") == 0)', immediate)
+        self.assertRegex(immediate, r"if \(fromRealPlayer\)\s+ClearPartyReclaimHold\(\);\s+DoSpecificAction\(")
         order = between(ai, "void PlayerbotAI::NotePlayerOrder(", "void PlayerbotAI::ClearPartyReturnWait()")
         self.assertIn("ClearPartyReclaimHold()", order)
         host = read("forever/src/host/TbOrders.cpp")

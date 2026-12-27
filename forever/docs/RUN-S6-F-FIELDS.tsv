@@ -5,6 +5,7 @@ lootTurnPlayer	1567	no	skipped	2	not read by an RFC run (players in the group (p
 legNeedRead	1571	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 legNeedHolders	1576	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedRead	1581	no	skipped	4	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+doorNeedName	2865	no	skipped	2	the door's template name shown to a player asked to open it (TbRunGiveItems.cpp ReadNeedFacts)
 doorNeedState	1582	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedX	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedY	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
@@ -443,6 +444,11 @@ sneakRead	3136	no	skipped	3	not read by an RFC run (no sneak rows; the host glue
 sneakNear	3137	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
 sneakAuraMaxMs	3139	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
 gateWaitOn	2820	no	skipped	1	TortoiseBots.Run.FollowShutDoorWaitSec is on for a bot-led run outside a raid (default 30): false with the key at 0
+clickGateName	2889	no	skipped	3	the name and entry of the held door (TbRunDoorWatch.cpp ReadClickGateHold)
+clickGateExpired	2890	no	skipped	1	whether the door wait has reached its limit (TbRunDoorWatch.cpp ReadClickGateHold)
+clickGateWaitMs	2891	no	skipped	2	time spent waiting at the door in milliseconds (TbRunDoorWatch.cpp ReadClickGateHold)
+clickGateReopen	2892	no	skipped	2	the door entry when the lead bot can reopen it (TbRunDoorWatch.cpp ReadClickGateHold)
+clickGateBack	2893	no	skipped	2	the lead bot's return point during the door wait (TbRunDoorWatch.cpp ReadClickGateHold)
 gateReach	2821	no	skipped	1	the live packs around the lead bot (its walk back to the gate), read only while a member waits before a shut gate or is shut out of one: empty with the default
 gatesSeenOpen	2879	no	skipped	1	the gates of the run's shut-out holds (Run::shutOutHolds) that read open this tick: empty with no such hold
 gateReachRead	2822	no	skipped	1	whether gateReach was read this tick: false with the default, and while no member waits or is shut out

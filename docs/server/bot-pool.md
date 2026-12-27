@@ -58,7 +58,9 @@ TortoiseBots.Pool.GearOnCreate = 1
 
 `CreatePerMinute = 0` means nothing may be created; `MaxCharacters = 0` means the pool cannot grow. The cap counts every character on the pool's accounts, also ones the pool did not make or keeps after a reset, plus unfinished or failed creations until `.tb pool prune` removes them: a refusal can name more characters than the pool logs in. `.tb pool create` creates only what still fits under the cap and refuses a full pool. If the core refuses one character (a race the realm's client data cannot create), that composition is skipped, the race is not rolled again for the rest of the job, the refusal is logged once, and creation continues; the job stops only when nothing it rolls can be created.
 
-A shutdown refusal releases the reserved name and preserves the job's races and retries. Cancelling shutdown lets it resume.
+Shutdown pauses pool account selection, account creation and new character reservations.
+A refused creation releases its reserved name and preserves the job's races and retries.
+Cancelling shutdown lets the job resume.
 
 ### What a new character looks like
 

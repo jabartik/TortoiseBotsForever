@@ -21,6 +21,12 @@ def put(names, status, src):
 # ---- A (read in the simulated run) ----
 put("checkpointRoster", F, "ReadParty captures original group slot GUIDs before filtering for party bring and manual landing checkpoints")
 put("players", F, "slots of the lead's group that are not host bots (Group.h:341, ObjectAccessor::FindPlayer)")
+put("doorNeedName", S, "the door's template name shown to a player asked to open it (TbRunGiveItems.cpp ReadNeedFacts)")
+put("clickGateName", S, "the name and entry of the held door (TbRunDoorWatch.cpp ReadClickGateHold)")
+put("clickGateExpired", S, "whether the door wait has reached its limit (TbRunDoorWatch.cpp ReadClickGateHold)")
+put("clickGateWaitMs", S, "time spent waiting at the door in milliseconds (TbRunDoorWatch.cpp ReadClickGateHold)")
+put("clickGateReopen", S, "the door entry when the lead bot can reopen it (TbRunDoorWatch.cpp ReadClickGateHold)")
+put("clickGateBack", S, "the lead bot's return point during the door wait (TbRunDoorWatch.cpp ReadClickGateHold)")
 put("raid", F, "a raid run only (Rec::raid and the group still a raid): RollUpRaid sets raid.on, the tank/healer totals, the raid rest floor and the near-wipe stop; every other raid sub-rule is forced off")
 put("raidIcons raidIconsRead", F, "Group::GetTargetIcon Group.h:365, each mark a guid handle")
 put("playerSkull", F, "bossplan::PlayerSkull: the skull a real player set himself (CMSG_UPDATE_RAID_TARGET), while it is still there")

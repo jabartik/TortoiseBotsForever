@@ -1806,6 +1806,9 @@ void CreateUpdate(std::uint32_t diff)
     }
     if (!s.work.active && ConfirmPending(s, diff))
         return;
+    if ((!s.work.active || s.work.stage == Stage::SelectAccount || s.work.stage == Stage::CreateAccount ||
+        s.work.stage == Stage::CharacterClaim) && BotMgr::Instance().CharacterCreationRefusal())
+        return;
     if (s.work.stage == Stage::SelectAccount && s.work.allocationDeferred && s.nextMs > diff)
     {
         s.nextMs -= diff;
@@ -1813,8 +1816,6 @@ void CreateUpdate(std::uint32_t diff)
     }
     if (!s.work.active)
     {
-        if (BotMgr::Instance().CharacterCreationRefusal())
-            return;
         if (s.nextMs > diff)
         {
             s.nextMs -= diff;

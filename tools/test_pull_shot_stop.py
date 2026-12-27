@@ -22,7 +22,11 @@ using uint8 = std::uint8_t; using uint32 = std::uint32_t;
 enum SpellCastResult { SPELL_CAST_OK, SPELL_FAILED_MOVING, SPELL_FAILED_NO_AMMO, SPELL_FAILED_SILENCED, SPELL_FAILED_LINE_OF_SIGHT };
 enum { LINEOFSIGHT_ALL_CHECKS = 1, SPELL_AURA_MOD_SILENCE = 27, UNIT_FLAG_PACIFIED = 1 };
 
-struct ObjectGuid { int v = 0; };
+struct ObjectGuid
+{
+    int v = 0;
+    bool operator==(ObjectGuid const& other) const { return v == other.v; }
+};
 struct Unit
 {
     float distance = 25.0f;
@@ -62,10 +66,13 @@ static ServerFacade sServerFacade;
 
 struct Event
 {
+    ObjectGuid ownerGuid;
     Event() = default;
-    Event(std::string, std::string, Player*) {}
+    Event(std::string, std::string, Player* player) : ownerGuid(player ? player->GetGUID() : ObjectGuid{}) {}
+    Event(std::string, std::string, ObjectGuid guid) : ownerGuid(guid) {}
     std::string getSource() const { return "pull"; }
     Player* GetOwner() const { return nullptr; }
+    ObjectGuid GetOwnerGuid() const { return ownerGuid; }
 };
 template <class T> struct Value { void Set(T const&) {} void Reset() {} };
 struct AiObjectContext
@@ -118,6 +125,7 @@ struct PlayerbotAI
     AiObjectContext context;
     SpellCastResult refusal = SPELL_CAST_OK;    // what the core says once the bot stands
     int stopped = 0, shots = 0, reaches = 0;
+    ObjectGuid lastReachOwner;
     bool CanCastSpell(std::string, Unit*, uint8, void*, bool, bool = false, bool = false, SpellCastResult* result = nullptr)
     {
         // A cast-time shot is refused first of all while the bot walks.
@@ -127,7 +135,17 @@ struct PlayerbotAI
         return now == SPELL_CAST_OK;
     }
     void StopMoving() { ++stopped; bot->moving = false; }
-    bool DoSpecificAction(std::string const& name, Event&, bool) { if (name == "reach pull") ++reaches; else ++shots; return true; }
+    bool DoSpecificAction(std::string const& name, Event& event, bool)
+    {
+        if (name == "reach pull")
+        {
+            ++reaches;
+            lastReachOwner = event.GetOwnerGuid();
+        }
+        else
+            ++shots;
+        return true;
+    }
     AiObjectContext* GetAiObjectContext() { return &context; }
     void Unmount() {}
 };
@@ -239,6 +257,14 @@ int main()
         Asked(false, false);
         Scene s;
         CHECK("unflagged: refused while walking, as before", !s.action.isPossible() && !s.Tick() && s.ai.stopped == 0);
+    }
+    {
+        Scene s;
+        s.mob.distance = 31.0f;
+        ObjectGuid const sender{42};
+        Event order("pull", "", sender);
+        s.action.Execute(order);
+        CHECK("the approach carries the sender GUID", s.ai.reaches == 1 && s.ai.lastReachOwner == sender);
     }
 
     // With the flag, every other refusal is what it is without it.

@@ -37,6 +37,8 @@ class PlayerDoorWalkPlay(unittest.TestCase):
             running_gate, definition(cpp[cpp.index(running_gate) + len(running_gate):], "RunWalkDoorGate"),
             definition(cpp, "RunRouteDoorVetoed"),
             definition(cpp, "RunWalkDoorVetoed"),
+            definition(cpp, "ClickGateWalkRunning"),
+            definition(cpp, "StopClosedClickGateWalk"),
             definition(cpp, "RunWalkDoorNet"),
         ]
         doors = re.search(r"struct PlayerDungeonDoors\s*\{.*?\} playerDungeonDoors;", text(MEMORY), re.S)

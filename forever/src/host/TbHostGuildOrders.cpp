@@ -3111,7 +3111,7 @@ OrderRecord ParseOrderRow(Field* fields)
 std::string OrderDeleteSql(uint32_t botGuidLow)
 {
     return Trinity::StringFormat(
-        "DELETE FROM `tortoise_bots_guild_order` WHERE `bot_guid` = {}", botGuidLow);
+        "DELETE FROM `tortoise_bots_guild_order` WHERE `bot_guid` = {} AND `guild_gold_held` = 0", botGuidLow);
 }
 
 // One order row: the table now holds history rows for the same bot.
@@ -3224,7 +3224,7 @@ bool LoadOrdersLocked(StoreState& s)
                 continue;
             // A row whose bot is gone from the characters table can never run
             // and cannot be cancelled by name; the cache holds only live
-            // characters, so a miss is a deleted bot. Drop every row of it.
+            // characters, so a miss is a deleted bot. Keep any debt for recovery.
             std::string name;
             if (!sCharacterCache->GetCharacterNameByGuid(
                     ObjectGuid::Create<HighGuid::Player>(record.botGuidLow), name))
@@ -3245,7 +3245,7 @@ bool LoadOrdersLocked(StoreState& s)
     for (uint32_t botGuidLow : orphans)
     {
         TbCharStore::Execute(OrderDeleteSql(botGuidLow));
-        TC_LOG_INFO("tortoisebots", "[W9] dropped guild order of missing bot={}", botGuidLow);
+        TC_LOG_INFO("tortoisebots", "[W9] removed guild orders without debt for missing bot={}", botGuidLow);
     }
     for (OrderRecord const& stale : split.stale)
     {
@@ -3771,10 +3771,6 @@ bool GiveOrderImpl(OrderRecord record)
     if (replacing || !hadExisting)
         record.createdAt = FreshOrderKeyLocked(s, record.botGuidLow, record.createdAt, now);
     record.updatedAt = now;
-    // A replaced order no longer needs the components the old one asked for:
-    // dropping its outgoing requests also keeps a stale child off the roster.
-    if (replacing)
-        s.subOrders.Clear(record.botGuidLow);
     // Unspent guild gold outlives the order: the row parks as a refund stub
     // instead of disappearing, and the refund pass pays it from any banker
     // visit, then deletes the stub. A stocked row is not over: it keeps
@@ -3796,13 +3792,30 @@ bool GiveOrderImpl(OrderRecord record)
     {
         uint64_t const key = RefundKey(record.botGuidLow, carryGuildId);
         uint32_t const currentOwed = s.refunds.count(key) ? s.refunds[key].goldOwed : 0u;
-        uint32_t const nextOwed = (carryGold > UINT32_MAX - currentOwed) ? UINT32_MAX : (currentOwed + carryGold);
+        if (carryGold > UINT32_MAX - currentOwed)
+            return false;
         statements.push_back(RefundCreditSql(record.botGuidLow, carryGuildId, carryGold, now));
-        carryRefund = RefundEntry{ record.botGuidLow, carryGuildId, nextOwed, now };
+        carryRefund = RefundEntry{ record.botGuidLow, carryGuildId, currentOwed + carryGold, now };
     }
     statements.push_back(OrderUpsertSql(record));
     TbCharStore::Transaction(statements);
 
+    if (carryRefund)
+    {
+        std::optional<OrderRecord> const stored = ReadOrderRow(record.botGuidLow, record.createdAt);
+        std::optional<uint32_t> const owed = ReadRefundOwed(carryRefund->botGuidLow, carryRefund->guildId);
+        if (!stored || !SameStoredOrder(record, *stored) || !owed || *owed != carryRefund->goldOwed ||
+            OrderRowPresence(record.botGuidLow, *replacedKey) != RowPresence::Absent)
+        {
+            // A lost read can follow a committed write. Use neither copy of the debt until both stores reload.
+            ForgetOrderMemoryLocked(s, record.botGuidLow);
+            s.orderRead.Finish(false, kOrderTable);
+            s.refundRead.Finish(false, kRefundTable);
+            return false;
+        }
+    }
+    if (replacing)
+        s.subOrders.Clear(record.botGuidLow);
     if (finishedReplaced)
     {
         RememberFinishedLocked(s, *finishedReplaced);
@@ -3850,8 +3863,7 @@ bool DeleteOrderRowLocked(StoreState& s, uint32_t botGuidLow)
     }
     else
     {
-        // No live row in memory: this is a stale-cache cleanup, so remove the
-        // bot's remaining rows (its history included) as before.
+        // A cache miss can leave a debt on disk.
         TbCharStore::Execute(OrderDeleteSql(botGuidLow));
         s.finishedOrders.erase(std::remove_if(s.finishedOrders.begin(), s.finishedOrders.end(),
             [botGuidLow](OrderRecord const& row) { return row.botGuidLow == botGuidLow; }),

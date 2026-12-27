@@ -305,8 +305,20 @@ def check_no_raw_db():
                "forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h",
                "forever/src/host/travel/TbTravelNodeCore.h",
                "forever/src/TbBotMgr.cpp"}
-    if len(found.pop("forever/src/host/TbPoolAuth.h", [])) != 5:
-        raise AssertionError("pool auth guard must contain only the schema probe, count, registration read and two account-name lookups")
+    pool_auth = "forever/src/host/TbPoolAuth.h"
+    auth = strip_comments(read(ROOT / pool_auth))
+    auth_reads = (
+        ("inline bool ReadAccountId(", 1),
+        ("inline QueryCallback ReadAccountNameAsync(", 1),
+        ("inline void DropForeignAccounts(", 1),
+        ("inline bool ReadPoolRegistrations(", 3),
+    )
+    for marker, count in auth_reads:
+        function = body_after(auth, marker).split("\n}", 1)[0]
+        if len(DIRECT.findall(function)) != count:
+            raise AssertionError(f"unexpected number of guarded account reads in {marker}")
+    if len(found.pop(pool_auth, [])) != sum(count for _, count in auth_reads):
+        raise AssertionError("direct database calls outside the four pool auth readers")
     extra = {k: v for k, v in found.items() if k not in allowed}
     if extra:
         raise AssertionError(f"direct database calls outside the guards: {extra}")
