@@ -43184,12 +43184,7 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     return false;
 }
 
-// An engaged enemy in water (the surface band under a dry party) that the current pull row does not list and that is
-// not a boss or hold unit: its 20 s calm clock runs without serious harm or a hit while the party can hit it.
-// It uses the water release guard (WaterReleaseAllowed and EngagedPlanBossOrHold): a living player in a fight starts
-// the clock again and wins his own fight. Blackfathom Deeps step 346: Threshfin 4827 at z -31.4 under the party's
-// ledge (lead -24.7, surface -31.8) held two 180 s pauses while its health reset every few seconds; the group walks on
-// and it evades when the party is far enough.
+// The 20 s calm clock is for an enemy out of reach. Full health resets can identify a water enemy even at a low bank.
 constexpr std::uint32_t kCalmWaterMs = 20000;
 constexpr std::uint32_t kResetWaterDropMs = 60000;
 constexpr float kResetWaterDropYd = 40.0f;
@@ -43211,6 +43206,23 @@ inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
     return surface == surface && u.z >= surface - kSurfaceBandYd && u.z <= surface + kSurfaceBandYd;
 }
 
+// Back at full health, or up by 5 %: the party often hits it again before the next read (86 % then 97 % in the traces).
+inline bool HealthReset(std::uint64_t low, std::uint64_t health, std::uint64_t maxHealth)
+{
+    return maxHealth && health > low && (health >= maxHealth || (health - low) * 20 >= maxHealth);
+}
+
+inline bool ResetWaterPlace(const Facts& f, const UnitFact& u)
+{
+    if (!f.pointLiquidSurfaceZ)
+        return false;
+    float const surface = f.pointLiquidSurfaceZ(u.x, u.y, u.z);
+    if (!std::isnan(surface))
+        return u.z <= surface + kSurfaceBandYd;
+    float const below = f.pointLiquidSurfaceZ(u.x, u.y, u.z - kSurfaceBandYd);
+    return u.z <= below + kSurfaceBandYd && !(f.pointFloorZ && f.pointFloorZ(u.x, u.y, u.z) > below);
+}
+
 TB_RUN_FN bool AvoidResetWaterTarget(const Run& r, std::uint64_t guid)
 {
     auto const it = r.calmWater.find(guid);
@@ -43222,8 +43234,8 @@ inline bool CalmWaterFish(const Run& r, const Facts& f, const UnitFact& u)
     if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
         return false;
     auto const it = r.calmWater.find(u.guid);
-    return it != r.calmWater.end() && !it->second.hurt &&
-        (it->second.ms >= kCalmWaterMs || it->second.resetCalm) && CalmWaterPlace(r, f, u);
+    return it != r.calmWater.end() && !it->second.hurt && (it->second.resetCalm ||
+        (it->second.ms >= kCalmWaterMs && CalmWaterPlace(r, f, u)));
 }
 
 inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
@@ -43270,11 +43282,10 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
         noteHits(f.engagedUnits);
         for (const MemberFact& m : f.members)
             noteHits(m.engaged);
-        bool const keepReset = resetOpen && !PartyInTheWater(f);
         for (auto& item : r.calmWater)
         {
             Run::CalmWater& st = item.second;
-            st.resetCalm = st.resetCalm && !st.hurt && keepReset;
+            st.resetCalm = st.resetCalm && !st.hurt && resetOpen;
             if (!open || st.hurt)
             {
                 st.ms = st.jumps = 0;
@@ -43296,13 +43307,14 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
         Run::CalmWater st = had == r.calmWater.end() ? Run::CalmWater{} : had->second;
         st.hurt = st.hurt || u.seriousWaterHarm;
         bool const place = open && CalmWaterPlace(r, f, u);
-        if (!place && !st.hurt && !st.dropAtMs)
+        bool const resetEnemy = resetOpen && !st.hurt && u.guid && u.hostile && f.leadAlive &&
+            !PlanBossOrHoldEntry(r, u.entry) && !IsStepTarget(*Current(r), u.entry) && !StepOwnEngagedUnit(r, f, u);
+        bool const canReset = resetEnemy && (st.dropAtMs || place || ResetWaterPlace(f, u));
+        if (!place && !canReset && !st.hurt && !st.dropAtMs && !st.jumps)
             continue;
-        bool const canReset = place && resetOpen && !st.hurt && !StepOwnEngagedUnit(r, f, u);
-        if (!canReset)
+        if (!resetEnemy)
             st.jumps = 0;
-        else if (st.jumps < 2 && !st.dropAtMs && st.hpRead && u.maxHealth && u.health > st.low &&
-            std::uint64_t(u.health - st.low) * 20 >= u.maxHealth)
+        else if (canReset && st.jumps < 2 && !st.dropAtMs && st.hpRead && HealthReset(st.low, u.health, u.maxHealth))
         {
             if (++st.jumps == 2 && !u.resetWaterPlanSpawn &&
                 !ai::OwnedByOtherStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team))
@@ -43326,9 +43338,19 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
         else
             st.calmDropAtMs = 0;
         st.low = u.health;
-        st.hpRead = place && u.maxHealth;
+        st.hpRead = (place || canReset) && u.maxHealth;
         next[u.guid] = st;
     }
+    for (auto& [guid, st] : r.calmWater)
+        if ((st.hpRead || st.jumps || st.dropAtMs || st.hurt) && !next.count(guid))
+        {
+            st.resetCalm = st.resetCalm && resetOpen;
+            st.hpRead = st.hpRead && resetOpen;
+            st.jumps = resetOpen ? st.jumps : 0;
+            st.ms = 0;
+            st.calmDropAtMs = 0;
+            next.emplace(guid, st);
+        }
     r.resetWaterDropBlocked = r.resetWaterDropBlocked || (hasReset && calmDropBlocked);
     r.calmWater = std::move(next);
 }
@@ -63344,6 +63366,8 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // reach in the water alone is released: a release revoked on this read counts the fight again on this tick.
     WaterReleaseTick(r, in);
     CalmWaterTick(r, in, dt);
+    if (r.focusGuid && AvoidResetWaterTarget(r, r.focusGuid))
+        DropFocus(r);
     WaterReleaseBegin(r, in);
     WaterReleaseStepTick(r, in);
     bool const walkPastHeld = WalkPastHeldFight(r, in);

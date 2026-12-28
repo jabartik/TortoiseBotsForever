@@ -130137,6 +130137,74 @@ static void TestCalmWaterAfterTwoHealthJumps()
     }
 }
 
+static void TestResetWaterEnemyBesideTheRowPack()
+{
+    DungeonPlan plan = CalmFishPlan({4811, 4809});
+    Facts f = CalmFishFacts();
+    UnitFact own = Unit(8, 4811, 3.0f);
+    own.z = -29.3f;
+    own.health = 93;
+    own.maxHealth = 100;
+    own.hostile = own.attackable = own.engaged = true;
+    f.engagedUnits.push_back(own);
+    f.units = {own};
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    fish.spawnId = 8601;
+    fish.reachesTarget = fish.hitting = fish.hurtPartyRecently = true;
+    std::pair<unsigned, unsigned> const readings[] = {{175003, 94}, {175500, 100}, {193003, 92}, {193501, 100}};
+    for (auto const& [ms, health] : readings)
+    {
+        r.runMs = ms;
+        f.leadZ = ms < 193003u ? -29.5f : -29.7f;
+        fish.health = health;
+        CalmWaterTick(r, f, kTickMs);
+        CHECK(AvoidResetWaterTarget(r, fish.guid) == (ms == 193501u));
+    }
+    Facts view;
+    CHECK(CannotDieView(r, f, view));
+    CHECK(!view.engagedUnits[0].attackable && view.engagedUnits[1].attackable);
+    CHECK(!WalkPastHeldFight(r, f) && !AvoidResetWaterTarget(r, own.guid));
+
+    UnitFact const saved = fish;
+    f.engagedUnits = {own};
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(AvoidResetWaterTarget(r, saved.guid));
+    f.engagedUnits = {saved};
+    UnitFact& returned = f.engagedUnits[0];
+    f.units.clear();
+    returned.z = -29.9f;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(WalkPastHeldFight(r, f));
+    returned.seriousWaterHarm = true;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(!AvoidResetWaterTarget(r, returned.guid) && !WalkPastHeldFight(r, f));
+}
+
+// Tries 1 and 2 of 28 December: the reads after a reset were 94, 95, 97 and 98 %, never 100.
+static void TestAHealthResetIsReadBelowFull()
+{
+    CHECK(HealthReset(88, 94, 100) && HealthReset(90, 95, 100) && HealthReset(86, 97, 100) && HealthReset(83, 98, 100));
+    CHECK(HealthReset(98, 100, 100));
+    CHECK(!HealthReset(90, 94, 100) && !HealthReset(94, 91, 100) && !HealthReset(100, 100, 100) && !HealthReset(0, 0, 0));
+}
+
+static void TestResetWaterPlaceAboveTheSurface()
+{
+    Facts f = CalmFishFacts();
+    f.pointLiquidSurfaceZ = [](float, float, float z)
+    { return z <= -31.8f ? -31.8f : std::numeric_limits<float>::quiet_NaN(); };
+    UnitFact& fish = f.engagedUnits[0];
+    CHECK(ResetWaterPlace(f, fish));
+    fish.z = -31.8f + kSurfaceBandYd;
+    CHECK(ResetWaterPlace(f, fish));
+    fish.z += 0.01f;
+    CHECK(!ResetWaterPlace(f, fish));
+    fish.z = -31.4f;
+    f.pointFloorZ = [](float, float, float) { return -31.5f; };
+    CHECK(!ResetWaterPlace(f, fish));
+}
+
 static void TestCalmWaterBitesAndHarm()
 {
     namespace fx = TortoiseBots::run::facts;
@@ -130290,6 +130358,12 @@ static void TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe()
             Tick(r, f);
             CHECK(CalmWaterFish(r, f, fish) == (kind == 3 && i == 6));
             CHECK(!r.heldCombatDue && r.combatDrops.empty());
+        }
+        if (kind == 3)
+        {
+            fish.health = f.stepFightUnits[0].health = 100;
+            Tick(r, f);
+            CHECK(AvoidResetWaterTarget(r, fish.guid));
         }
         if (kind == 0)
         {
@@ -132393,6 +132467,9 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestCalmWaterStopsForALivingPlayerInCombat)
     RUN_CASE(TestCalmWaterMixedGroupWaitsTheGrace)
     RUN_CASE(TestCalmWaterAfterTwoHealthJumps)
+    RUN_CASE(TestResetWaterEnemyBesideTheRowPack)
+    RUN_CASE(TestResetWaterPlaceAboveTheSurface)
+    RUN_CASE(TestAHealthResetIsReadBelowFull)
     RUN_CASE(TestCalmWaterBitesAndHarm)
     RUN_CASE(TestCalmWaterStartsFreshAfterPause)
     RUN_CASE(TestCalmWaterRemembersDamageFromACutRead)

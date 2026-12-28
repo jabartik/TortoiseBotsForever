@@ -621,7 +621,9 @@ Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.Dun
 - A member who fights an enemy it can attack itself keeps that fight: the party does not walk out and no drop ends it.
 - Beside such an enemy, an enemy that cannot die now is treated as without it: the 30-second rule above applies.
 - While such an enemy is in sight of a bot in a bot-led dungeon run, that bot's pet is kept passive and attacks on its owner's order, so it does not hit the enemy. A newly called pet or demon takes that order too; a pet set to passive on purpose takes none.
-- A bot-led party on dry ground treats an out-of-reach enemy in water as calm after two health jumps of at least 5% of maximum health, if it is outside the plan and has caused no serious harm. A living player in combat or an engaged boss or hold unit prevents this.
+- In a bot-led run, an enemy outside the plan is left alone after twice returning to full health in water, even while the party fights the row's pack.
+- Water counts up to 1.5 yards above the surface when the enemy's feet are over it.
+- Serious harm, a living player in combat, or an engaged boss or event unit keeps the enemy eligible to fight.
 - Damage from that enemy counts as serious when it takes at least 10% of one member's maximum health within 60 seconds, leaves a member below half health, or hurts a real player.
 - The bots stop targeting and attacking that enemy, including spells, wands and pet attacks. They fight it again as soon as serious harm is seen, even if the enemy list is incomplete.
 - While the run is paused, bots can defend themselves and accept attack orders against enemies they were leaving alone in water. A resumed run checks for calm enemies afresh.

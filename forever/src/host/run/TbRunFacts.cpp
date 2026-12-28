@@ -2302,7 +2302,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
             GameTime::GetGameTimeMS(), c.waterHarmParty);
     }
     if (policy.plan && c.map && e.spawnId && water != policy.calmWater.end() && water->second.jumps == 1 &&
-        e.health > water->second.low && std::uint64_t(e.health - water->second.low) * 20 >= e.maxHealth)
+        water->second.hpRead && DungeonRun::HealthReset(water->second.low, e.health, e.maxHealth))
         if (auto const plan = CheckPlanOnMap(policy.plan->name, c.map, false))
             e.resetWaterPlanSpawn = std::any_of(plan->units.begin(), plan->units.end(), [&](const UnitCheck& u)
                 { return u.result == UnitResult::Matched && u.spawnId == e.spawnId; });
