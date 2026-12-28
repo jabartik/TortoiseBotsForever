@@ -419,6 +419,14 @@ class TestAhBotBuyerWiring(unittest.TestCase):
     def test_wiring(self):
         run_check()
 
+    def test_failed_owner_lookups_have_a_cache_limit(self):
+        service = read("forever/src/host/TbHostAhBot.cpp")
+        owner = function_body(service, "std::optional<OwnerKind> OwnerKindFor(")
+        remember = owner.index("state.ownerRetryMs[accountId] = NowMs()")
+        self.assertRegex(owner[:remember],
+                         r"if \(state\.ownerRetryMs\.size\(\) >= kBuyerScanCap\)\s+"
+                         r"state\.ownerRetryMs\.erase\(state\.ownerRetryMs\.begin\(\)\);")
+
 
 class TestCoreAtThePin(unittest.TestCase):
     """What the one-transaction buyer rests on. A core update that changes one of these must fail here."""

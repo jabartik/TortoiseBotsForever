@@ -82,6 +82,18 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         reassign = read("forever/src/host/TbHostGuildOrderReassign.cpp")
         self.assertIn("stub.cancelled = true;", reassign)
 
+    def test_repeat_cancel_keeps_unpaid_guild_gold(self):
+        orders = read("forever/src/host/TbHostGuildOrders.cpp")
+        cancel = orders.split("bool CancelBranchRow(", 1)[1].split("if (CancelledChildDeposits(", 1)[0]
+        remove = cancel.index("return DeleteOrderRow(row.botGuidLow);")
+        self.assertRegex(cancel[:remove],
+                         r'if \(row\.guildGoldHeld > 0\)\s*\{\s*outAction = "refund-stub";\s*return true;')
+
+    def test_paid_guild_gold_is_recorded_before_cancel(self):
+        refund = service_text().split("void ApplyHeldGoldRefund(", 1)[1].split("RefundRun PayHeldGold(", 1)[0]
+        self.assertRegex(refund, r"if \(!GiveOrder\(\*row\)\)\s*return;")
+        self.assertLess(refund.index("GiveOrder(*row)"), refund.index("CancelOrder(botGuidLow)"))
+
     def test_compiled_refund_queue_behaviour(self):
         gxx = shutil.which("g++")
         if not gxx:
