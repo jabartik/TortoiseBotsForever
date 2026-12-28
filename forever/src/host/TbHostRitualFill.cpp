@@ -6,10 +6,10 @@
 //     so their users are counted from the clicks plus the bots this fill sent (TbObjectUsePure.h Users);
 //   * the groups of the world (once a second): a channeling member whose spell-created object is type 18 is a summoned ritual
 //     (Ritual of Summoning); its owner must keep the channel or every use is refused (GameObject.cpp:3243-3244);
-//   * the holds: each held bot walks, uses the object once and stands still. Every second it is re-judged (TbObjectUsePure.h
-//     JudgeHold) against the object, the channel, its own state, its owner and HoldSeconds. Only the starter's own bots are
-//     ever held, and no hold outlives its owner's presence. The fill's switch ends the fill's holds and targets; a hold a chat
-//     word started is the commands setting's and is stepped here under either switch.
+//   * the holds: a held bot walks to an altar or joins a portal in reach, uses it once and stands still. It is re-judged
+//     every second against the object, channel, its own state, its owner and HoldSeconds (TbObjectUsePure.h JudgeHold).
+//     Only the starter's own bots are held, and no hold outlives its owner. The fill's switch ends automatic holds.
+//     Holds from chat commands are stepped here under either switch.
 #include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbHostRitualFill.h"
@@ -70,6 +70,7 @@ namespace
 {
 // The fill's own clock (the engine reads the same holds every AI tick).
 constexpr std::uint32_t kTickMs = 1000;
+constexpr std::uint32_t kRitualOfSummoning = 698;
 
 std::uint64_t NowMs()
 {
@@ -113,7 +114,9 @@ struct Target
     bool owned = false;
     std::uint32_t casters = 0;
     std::vector<ObjectGuid> clickers;   // the real players who clicked it
-    std::set<ObjectGuid> used;       // bots that already used this object: once per object per bot
+    std::set<ObjectGuid> used;       // bots that already tried this object or were ordered away
+    std::uint32_t refusedUses = 0;
+    bool announced = false;
     std::uint64_t lastSeenMs = 0;    // last click, hold step or channel scan: the target's memory window
     std::uint64_t startedMs = 0;
     std::uint32_t completionSpell = 0;
@@ -159,12 +162,19 @@ struct RitualCast
     std::uint64_t ms;
 };
 
+struct SummonCast
+{
+    ObjectGuid castId;
+    ObjectGuid recipient;
+};
+
 struct CastWatch
 {
     std::atomic<bool> active{false};
     bool clickPending = false;
     std::set<std::uint32_t> spells;
     TortoiseBots::objuse::ClickQueue<RitualCast> casts;
+    std::map<ObjectGuid, SummonCast> summonTargets;
 };
 
 CastWatch& CompletionCasts()
@@ -266,6 +276,23 @@ bool OwnerChannels(Player* owner, GameObject* go)
         return false;
     GameObject* summon = owner->GetGameObject(channel->GetSpellInfo()->Id);
     return summon && summon->GetGUID() == go->GetGUID();
+}
+
+ObjectGuid RitualRecipient(GameObject* go)
+{
+    if (go->GetSpellId() != kRitualOfSummoning)
+        return ObjectGuid::Empty;
+    Player* caster = FindPlayer(go->GetOwnerGUID());
+    Spell* channel = caster ? caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL) : nullptr;
+    if (!channel || !channel->GetSpellInfo() || channel->GetSpellInfo()->Id != go->GetSpellId())
+        return ObjectGuid::Empty;
+    std::lock_guard<std::mutex> guard(ClickLock());
+    auto const& targets = CompletionCasts().summonTargets;
+    auto const found = targets.find(caster->GetGUID());
+    if (found != targets.end() && found->second.castId == channel->m_castId && !found->second.recipient.IsEmpty())
+        return found->second.recipient;
+    ObjectGuid const recipient = channel->m_targets.GetUnitTargetGUID();
+    return recipient.IsPlayer() && recipient != caster->GetGUID() ? recipient : ObjectGuid::Empty;
 }
 
 std::uint32_t RitualCasters(GameObject* go)
@@ -426,9 +453,10 @@ void ReleaseAutomatic(char const* code)
         else
             ++it;
     }
+    // A toggle does not give a portal a new click budget.
     for (auto it = Targets().begin(); it != Targets().end();)
     {
-        if (!it->second.owned || !it->second.endReason)
+        if (!it->second.owned)
             it = Targets().erase(it);
         else
             ++it;
@@ -506,6 +534,26 @@ void DrainClicks()
     }
 }
 
+Target& TrackOwnedRitual(GameObject* go, Player* caster, Player* initiator, std::uint64_t now)
+{
+    Target& target = Targets()[go->GetGUID()];
+    if (target.endReason)
+        return target;
+    if (target.go.IsEmpty())
+    {
+        target.startedMs = now;
+        target.completionSpell = go->GetGOInfo()->ritual.spell;
+    }
+    target.go = go->GetGUID();
+    target.mapId = caster->GetMapId();
+    target.lastSeenMs = now;
+    target.owned = true;
+    target.owner = caster->GetGUID();
+    target.initiator = initiator->GetGUID();
+    target.casters = std::max(target.casters, go->GetGOInfo()->ritual.casters);
+    return target;
+}
+
 // World thread: every group that holds a bot, once a second, for a channeling member whose spell-created object is a type-18
 // ritual. That is the summoned ritual (Ritual of Summoning), whether its caster is a player or a bot.
 void ScanOwnedRituals()
@@ -552,21 +600,7 @@ void ScanOwnedRituals()
 
         if (!RitualReady(ritual) && !Targets().count(ritual->GetGUID()))
             continue;
-        Target& target = Targets()[ritual->GetGUID()];
-        if (target.endReason)
-            continue;
-        if (target.go.IsEmpty())
-        {
-            target.startedMs = NowMs();
-            target.completionSpell = ritual->GetGOInfo()->ritual.spell;
-        }
-        target.go = ritual->GetGUID();
-        target.mapId = caster->GetMapId();
-        target.lastSeenMs = NowMs();
-        target.owned = true;
-        target.owner = caster->GetGUID();
-        target.initiator = initiator->GetGUID();
-        target.casters = std::max(target.casters, ritual->GetGOInfo()->ritual.casters);
+        TrackOwnedRitual(ritual, caster, initiator, NowMs());
     }
 }
 
@@ -583,13 +617,17 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target, 
     Group* group = initiator ? initiator->GetGroup() : nullptr;
     if (!group)
         return list;
+    ObjectGuid const recipient = target.owned ? RitualRecipient(go) : ObjectGuid::Empty;
+    if (target.owned && go->GetSpellId() == kRitualOfSummoning && recipient.IsEmpty())
+        return list;
     for (GroupReference const& reference : group->GetMembers())
     {
         Player* member = reference.GetSource();
         if (!member || !member->IsInWorld() || member->FindMap() != go->FindMap() || !go->InSamePhase(member) ||
             !TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))
             continue;
-        if (member->GetGUID() == initiator->GetGUID() || (!target.owner.IsEmpty() && member->GetGUID() == target.owner))
+        if (member->GetGUID() == initiator->GetGUID() || member->GetGUID() == target.owner ||
+            member->GetGUID() == recipient || (target.owned && !CanUseRitual(member, go)))
             continue;
         if (Holds().count(member->GetGUID()) || (automatic && (member->IsBeingTeleported() || BusyWithOrderOrRun(member))))
             continue;
@@ -636,7 +674,7 @@ void AssignHold(Player* bot, GameObject* go, Player* initiator, bool named, bool
         bot->Dismount();
 
     std::string const name = go->GetGOInfo()->name.empty() ? std::to_string(go->GetEntry()) : go->GetGOInfo()->name;
-    if (initiator->GetSession())
+    if (initiator->GetSession() && (!owned || !std::exchange(Targets().at(go->GetGUID()).announced, true)))
         TortoiseBots::tbtext::Whisper(bot, initiator, "tb_ritual_using", { name });
     sLog.outDetail("ritual-fill: bot=%s held for object=%s (%s) by %s%s", bot->GetName().c_str(), name.c_str(),
         go->GetGUID().ToString().c_str(), initiator->GetName().c_str(), named ? " on order" : "");
@@ -652,8 +690,9 @@ TortoiseBots::objuse::FillFacts CountUsers(GameObject* go, std::uint32_t casters
     facts.ownedRitual = !owner.IsEmpty();
     facts.ownerChanneling = !facts.ownedRitual || OwnerChannels(FindPlayer(owner), go);
     facts.uniqueUses = go->GetUniqueUseCount();
+    facts.refusedUses = target ? target->refusedUses : 0;
 
-    if (target)
+    if (target && !facts.ownedRitual)
         for (ObjectGuid const& clickerGuid : target->clickers)
         {
             Player* clicker = FindPlayer(clickerGuid);
@@ -667,10 +706,10 @@ TortoiseBots::objuse::FillFacts CountUsers(GameObject* go, std::uint32_t casters
         Hold const& hold = entry.second;
         if (hold.go != go->GetGUID())
             continue;
-        if (hold.used)
-            ++facts.heldBotsUsed;
-        else
+        if (!hold.used)
             ++facts.walking;
+        else if (!facts.ownedRitual)
+            ++facts.heldBotsUsed;
     }
     return facts;
 }
@@ -702,7 +741,8 @@ void FillTarget(Target& target, std::uint64_t now)
     if (target.endReason)
         return;
     Player* initiator = FindPlayer(target.initiator);
-    GameObject* go = FindObject(initiator, target.mapId, target.go);
+    Player* anchor = target.owned ? FindPlayer(target.owner) : initiator;
+    GameObject* go = FindObject(anchor, target.mapId, target.go);
     auto const facts = CountUsers(go, target.casters, &target);
     CheckTargetEnd(target, initiator, go, facts);
     if (target.endReason || (!target.owned && !facts.recordedUsers))
@@ -721,7 +761,7 @@ void FillTarget(Target& target, std::uint64_t now)
     {
         Player* bot = list.players.at(key);
         Hold hold;
-        if (!CanUseRitual(bot, go) && !WalkToRitual(bot, go, hold))
+        if (!target.owned && !CanUseRitual(bot, go) && !WalkToRitual(bot, go, hold))
             continue;
         AssignHold(bot, go, initiator, false, target.owned, target.owner, target.casters, range, now, std::move(hold));
         if (!--missing)
@@ -789,12 +829,12 @@ void PruneTargets(std::uint64_t now)
             ++it;
             continue;
         }
-        Player* initiator = FindPlayer(target.initiator);
-        GameObject* go = FindObject(initiator, target.mapId, target.go);
+        Player* anchor = FindPlayer(target.owned ? target.owner : target.initiator);
+        GameObject* go = FindObject(anchor, target.mapId, target.go);
         // A click can be newer than this tick's clock, so the age never goes below zero.
         std::uint64_t const seenAgoMs = now > target.lastSeenMs ? now - target.lastSeenMs : 0;
-        if (TortoiseBots::objuse::RemembersTarget(go && go->isSpawned(), go && go->GetGoState() == GO_STATE_READY,
-            seenAgoMs, TortoiseBots::objuse::kTargetMemoryMs))
+        if ((target.owned && go) || TortoiseBots::objuse::RemembersTarget(go && go->isSpawned(),
+            go && go->GetGoState() == GO_STATE_READY, seenAgoMs, TortoiseBots::objuse::kTargetMemoryMs))
         {
             ++it;
             continue;
@@ -850,22 +890,11 @@ void HoldWantedRituals()
             continue;
         }
 
-        std::uint32_t const casters = go->GetGOInfo()->ritual.casters;
-        Target probe;
-        probe.go = go->GetGUID();
-        probe.mapId = caster->GetMapId();
-        probe.initiator = initiator->GetGUID();
-        probe.owner = caster->GetGUID();           // the caster channels, it never walks to its own portal
-        probe.owned = true;
-        probe.casters = casters;
-        PickList list = casters >= 2 ? BuildPickList(initiator, go, probe, false) : PickList();
-
-        TortoiseBots::objuse::FillFacts facts;
-        facts.ownedRitual = true;
-        facts.ownerChanneling = true;
-        facts.casters = casters;
-        facts.uniqueUses = go->GetUniqueUseCount();
-        std::uint32_t const missing = TortoiseBots::objuse::MissingUsers(facts);
+        Target const& target = TrackOwnedRitual(go, caster, initiator, now);
+        std::uint32_t const casters = target.casters;
+        std::uint32_t const missing = TortoiseBots::objuse::MissingUsers(CountUsers(go, casters, &target));
+        PickList list = !target.endReason && casters >= 2 && missing ? BuildPickList(initiator, go, target, false)
+            : PickList();
         for (std::uint64_t key : TortoiseBots::objuse::PickFillers(list.candidates, missing, TortoiseBots::objuse::kObjectUseYd))
         {
             auto found = list.players.find(key);
@@ -939,6 +968,11 @@ void StepHolds()
             ReleaseHold(it++, verdict.code);
             continue;
         }
+        if (hold.owned && !CanUseRitual(bot, go))
+        {
+            ReleaseHold(it++, "out-of-range");
+            continue;
+        }
 
         if (!hold.named && !hold.used && !RitualWalkStillClear(bot, hold))
         {
@@ -950,26 +984,47 @@ void StepHolds()
             if (bot->isMoving())
                 bot->StopMoving();
         }
-        else if (facts.objectPresent && (hold.named ? bot->GetGameObjectIfCanInteractWith(hold.go) != nullptr
-            : CanUseRitual(bot, go)))
+        else if (facts.objectPresent && (hold.owned || (hold.named
+            ? bot->GetGameObjectIfCanInteractWith(hold.go) != nullptr : CanUseRitual(bot, go))))
         {
+            if (hold.owned)
+            {
+                if (target == Targets().end() || users + target->second.refusedUses >= hold.casters)
+                {
+                    ReleaseHold(it++, "no-room");
+                    continue;
+                }
+                if (!target->second.used.insert(hold.bot).second)
+                {
+                    ReleaseHold(it++, "already-tried");
+                    continue;
+                }
+            }
             if (!hold.named)
                 StopRitualWalk(bot, hold);
             bot->StopMoving();
-            if (TortoiseBots::run::tasks::SendGameObjectUse(bot, go))
-            {
+            bool const sent = TortoiseBots::run::tasks::SendGameObjectUse(bot, go);
+            if (sent)
                 hold.used = true;
-                if (target != Targets().end())
-                {
+            if (target != Targets().end() && (sent || hold.owned))
+            {
+                if (!hold.owned)
                     target->second.used.insert(hold.bot);
-                    Player* starter = FindPlayer(target->second.initiator);
-                    GameObject* current = FindObject(starter, target->second.mapId, hold.go);
-                    auto const count = CountUsers(current, target->second.casters, &target->second);
-                    CheckTargetEnd(target->second, starter, current, count);
+                Player* starter = FindPlayer(target->second.initiator);
+                Player* anchor = hold.owned ? FindPlayer(hold.owner) : starter;
+                GameObject* current = FindObject(anchor, target->second.mapId, hold.go);
+                auto const count = CountUsers(current, target->second.casters, &target->second);
+                CheckTargetEnd(target->second, starter, current, count);
+                // The use handler reports delivery. The final click can also clear the core count as it closes the portal.
+                if (hold.owned && !target->second.endReason && (!sent || count.uniqueUses <= users))
+                {
+                    ++target->second.refusedUses;
+                    ReleaseHold(it++, "refused");
+                    continue;
                 }
             }
         }
-        else if (facts.objectPresent && !bot->IsBeingTeleported() && !bot->isMoving())
+        else if (!hold.owned && facts.objectPresent && !bot->IsBeingTeleported() && !bot->isMoving())
         {
             if (hold.named)
                 bot->GetMotionMaster()->MovePoint(0, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
@@ -1020,6 +1075,19 @@ bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t cas
         return false;
 
     bool const owned = go->GetGoType() == GAMEOBJECT_TYPE_RITUAL && !go->GetOwnerGUID().IsEmpty();
+    if (owned)
+    {
+        Player* caster = FindPlayer(go->GetOwnerGUID());
+        ObjectGuid const recipient = RitualRecipient(go);
+        if (!caster || bot == caster || bot->GetGUID() == recipient || !CanUseRitual(bot, go) ||
+            (go->GetSpellId() == kRitualOfSummoning && recipient.IsEmpty()))
+            return false;
+        auto const found = Targets().find(go->GetGUID());
+        Target const& target = found != Targets().end() ? found->second
+            : TrackOwnedRitual(go, caster, initiator, NowMs());
+        if (target.used.count(bot->GetGUID()) || !TortoiseBots::objuse::MissingUsers(CountUsers(go, casters, &target)))
+            return false;
+    }
     AssignHold(bot, go, initiator, true, owned, owned ? go->GetOwnerGUID() : ObjectGuid::Empty, casters,
         TortoiseBots::objuse::HoldRangeYd(true, TortoiseBots::objuse::kObjectUseYd), NowMs());
     return true;
@@ -1030,12 +1098,23 @@ bool FillEnabled()
     return Enabled();
 }
 
-void NoteSpellCast(Player* player, std::uint32_t spellId)
+void NoteSpellCast(Player* player, Spell const* spell)
 {
     CastWatch& watch = CompletionCasts();
-    if (!watch.active.load(std::memory_order_relaxed) || !player->GetGroup())
+    std::uint32_t const spellId = spell->GetSpellInfo()->Id;
+    bool const summoning = spellId == kRitualOfSummoning;
+    if ((!summoning && !watch.active.load(std::memory_order_relaxed)) || !player->GetGroup())
         return;
     std::lock_guard<std::mutex> guard(ClickLock());
+    if (summoning)
+    {
+        ObjectGuid const caster = player->GetGUID();
+        ObjectGuid recipient = spell->m_targets.GetUnitTargetGUID();
+        if (!recipient.IsPlayer() || recipient == caster)
+            recipient = player->GetTarget();
+        watch.summonTargets[caster] = { spell->m_castId, recipient.IsPlayer() && recipient != caster
+            ? recipient : ObjectGuid::Empty };
+    }
     if (watch.clickPending || watch.spells.count(spellId))
         watch.casts.Record({ player->GetGUID(), spellId, NowMs() });
 }
@@ -1155,8 +1234,12 @@ void NoteLogout(Player* player)
         return;
     if (auto hold = Holds().find(player->GetGUID()); hold != Holds().end())
         ReleaseHold(hold, "logout");
+    {
+        std::lock_guard<std::mutex> guard(ClickLock());
+        CompletionCasts().summonTargets.erase(player->GetGUID());
+    }
     for (auto it = Targets().begin(); it != Targets().end();)
-        if (it->second.initiator == player->GetGUID() && (!it->second.owned || !it->second.endReason))
+        if (it->second.initiator == player->GetGUID() && !it->second.owned)
             it = Targets().erase(it);
         else
             ++it;

@@ -4,6 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- The bot being summoned never helps click its own portal.
+- Bots help at a summoning portal only if they are already within its interaction reach.
+- The portal asks only for the missing number of clicks, using the game's participant count.
+- Each bot tries the portal once, and the ritual sends at most one whisper even if a click is refused.
 - In dungeons and raids, bots following a player stop before unsupported climbs or drops of more than six yards.
 - Followers try your steps across gaps up to 15 yards wide, then look for a safe ledge step before saying they will wait. Catch-up can still run if enabled.
 - Followers can copy your latest drop after you continue uphill or downhill from the landing.

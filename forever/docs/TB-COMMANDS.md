@@ -902,11 +902,11 @@ bots the word names or picks, and the fill's switch releases only the holds the 
 - `use <name or entry>`: one bot walks to the nearest matching object within 30 yards (a type-18 object with all its users answers
   `the <object> has all its users`; no match answers `no '<word>' within 30 yards of me` unless the bot carries an item of that name).
   In party or raid chat the line is `<BotName> use ...` or `all use ...`; a bare party `use` is the engine's item use. A bot in a
-  running dungeon run is refused `in-run`.
+  running dungeon run is refused `in-run`. A portal helper must already be within interaction reach.
 - `ritual <name>`: a warlock bot casts Ritual of Summoning on a group member (master or commander only); answers `summoning <Name>:
   <n> more needed`, or one of `not-yours`, `in-run`, `not-warlock`, `not-known`, `in-combat`, `battleground`, `no-target`,
   `already-here`, `cannot-enter`, `failed <n>`. With the fill off the word itself holds the group bots at the portal once the cast
-  has created it.
+  has created it, using only helpers in reach and excluding the member being summoned.
 - `soulstone [name]`: a warlock bot uses its best soulstone (bare: the sender's target, else the sender); answers `soulstone on
   <Name>`, or one of `not-yours`, `in-run`, `not-warlock`, `no-stone`, `in-combat`, `no-target`, `dead`, `not-grouped`,
   `out-of-range`, `on-cooldown`.
