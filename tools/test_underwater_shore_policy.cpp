@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // A follower below water in a dungeon climbs out to the dry side when the path round by the floor is far longer:
-// ai/playerbot/policy/move/UnderwaterShorePolicy.h. The positions are the recorded Blackfathom Deeps detour.
+// ai/playerbot/policy/move/UnderwaterShorePolicy.h. The positions are the recorded Blackfathom Deeps detour and the
+// live climb-out.
 //
 // Build and run:
 //   g++ -std=c++17 tools/test_underwater_shore_policy.cpp -o /tmp/test_underwater_shore_policy
@@ -56,14 +57,25 @@ static void TestRecordedDetour()
         {-697, {-80, -36}}, {-694, {-70, -37}}, {-688, {-48, -37}}, {-688, {-22, -35}},
         {-703, {-1, -34}}, {-724, {-55, -37}}, {-747, {-64, -30}},
     });
-    CHECK(tankLoop > 3.0f * tankStraight);
+    CHECK(tankLoop > 2.0f * tankStraight);
     CHECK(UnderwaterShortcutWanted(true, true, false, false, tankStraight, tankLoop));
     float const rogueStraight = Distance(-700, -74, -39, -716, -83, -29);
     CHECK(rogueStraight > 20.0f && rogueStraight < 21.0f);
     CHECK(UnderwaterShortcutWanted(true, true, false, false, rogueStraight, tankLoop));
-    // Just under the straight limit, and the ratio boundary at exactly three times.
-    CHECK(UnderwaterShortcutWanted(true, true, false, false, 39.9f, 119.8f));
-    CHECK(!UnderwaterShortcutWanted(true, true, false, false, 20.0f, 60.0f));
+    // Already on the loop (live 28 December): (-724,-55,-37) to the dry side is 30.2 yd straight, 62.0 yd on foot.
+    float const loopStraight = Distance(-724, -55, -37, -716, -83, -29);
+    CHECK(loopStraight > 30.0f && loopStraight < 30.4f);
+    CHECK(UnderwaterShortcutWanted(true, true, false, false, loopStraight, 62.0f));
+    // Live t=665: the priest at (-709,-40,-30) on the loop, dry members at (-716,-83,-29), 43.6 yd straight.
+    float const liveStraight = Distance(-709, -40, -30, -716, -83, -29);
+    CHECK(liveStraight > 43.0f && liveStraight < 44.0f);
+    CHECK(UnderwaterShortcutWanted(true, true, false, false, liveStraight, 170.9f));
+    // Limits: up to 60 yd straight, and the way on foot more than twice as long.
+    CHECK(UnderwaterShortcutWanted(true, true, false, false, 59.9f, 200.0f));
+    CHECK(UnderwaterShortcutWanted(true, true, false, false, 60.0f, 200.0f));
+    CHECK(!UnderwaterShortcutWanted(true, true, false, false, 60.1f, 500.0f));
+    CHECK(!UnderwaterShortcutWanted(true, true, false, false, 40.0f, 80.0f));
+    CHECK(UnderwaterShortcutWanted(true, true, false, false, 40.0f, 80.1f));
 }
 
 static void TestGuards()
@@ -71,9 +83,9 @@ static void TestGuards()
     float const straight = 20.47f, path = 168.9f;
     CHECK(!UnderwaterShortcutWanted(false, true, false, false, straight, path));   // not a real player's follower
     CHECK(!UnderwaterShortcutWanted(true, false, false, false, straight, path));   // not under water
-    CHECK(!UnderwaterShortcutWanted(true, true, true, false, straight, path));    // in combat
-    CHECK(!UnderwaterShortcutWanted(true, true, false, true, straight, path));    // a bot-led run
-    CHECK(!UnderwaterShortcutWanted(true, true, false, false, 40.0f, 500.0f));    // straight way not under 40 yd
+    CHECK(!UnderwaterShortcutWanted(true, true, true, false, straight, path));     // in combat
+    CHECK(!UnderwaterShortcutWanted(true, true, false, true, straight, path));     // a bot-led run
+    CHECK(!UnderwaterShortcutWanted(true, true, false, false, 60.1f, 500.0f));     // straight way over 60 yd
     CHECK(!UnderwaterShortcutWanted(true, true, false, false, 0.0f, 100.0f));
 }
 
@@ -156,7 +168,7 @@ static void TestAttemptBudgetAndRetry()
         });
     CHECK(skipped == 10);
     CHECK(tried == 4);
-    // The floor path is read once and no edge is tried when the path is not over three times as long.
+    // The floor path is read once and no edge is tried when the path is not over twice as long.
     int shortSearches = 0, shortTries = 0;
     CHECK(!UnderwaterShortcutAttempt(true, true, false, false, botX, botY, goalX, goalY, straight,
         [&]() { ++shortSearches; return 10.0f; },
@@ -179,6 +191,7 @@ static void TestAttemptBudgetAndRetry()
     CHECK(UnderwaterShortcutRetryDue(watch, 1000, botX, botY, botZ, goalX, goalY, goalZ));
     UnderwaterShortcutRecordAttempt(watch, 1000, botX, botY, botZ, goalX, goalY, goalZ);
     auto const next = 1000u + kUnderwaterShortcutProbeMs;
+    CHECK(kUnderwaterShortcutProbeMs == 3000);
     CHECK(!UnderwaterShortcutWaitOver(watch, next - 1));
     CHECK(!UnderwaterShortcutRetryDue(watch, next - 1, botX + 20.0f, botY, botZ, goalX, goalY, goalZ));
     CHECK(UnderwaterShortcutWaitOver(watch, next));
@@ -189,6 +202,21 @@ static void TestAttemptBudgetAndRetry()
     CHECK(!UnderwaterShortcutRetryDue(watch, next - 1, botX, botY, botZ, goalX + 10.0f, goalY, goalZ));
 }
 
+static void TestClimbHold()
+{
+    CHECK(kUnderwaterShortcutClimbMs == 10000);
+    CHECK(UnderwaterShortcutClimbRunning(7, 7, false, 1000, 1000));
+    CHECK(UnderwaterShortcutClimbRunning(7, 7, false, 1000, 10999));
+    CHECK(!UnderwaterShortcutClimbRunning(7, 7, false, 1000, 11000));
+    CHECK(!UnderwaterShortcutClimbRunning(7, 8, false, 1000, 2000));
+    CHECK(!UnderwaterShortcutClimbRunning(7, 7, true, 1000, 2000));
+    CHECK(!UnderwaterShortcutClimbRunning(0, 0, false, 1000, 2000));
+    // Recorded live climb-out at t=679.5 s: held for the ten-second cap.
+    CHECK(UnderwaterShortcutClimbRunning(7, 7, false, 679549, 679549 + 2000));
+    CHECK(UnderwaterShortcutClimbRunning(7, 7, false, 679549, 689548));
+    CHECK(!UnderwaterShortcutClimbRunning(7, 7, false, 679549, 689549));
+}
+
 int main()
 {
     TestRecordedDetour();
@@ -196,4 +224,5 @@ int main()
     TestEdgeBand();
     TestSearchPlaces();
     TestAttemptBudgetAndRetry();
+    TestClimbHold();
 }

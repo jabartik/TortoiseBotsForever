@@ -226,6 +226,8 @@ namespace ai
     bool ExitLatchBlocks(PlayerbotAI* ai, Player* bot);
     // The same liquid at a point (contact only, no slack above the surface): the stay walk is not due toward a stay point in it.
     bool DamagingLiquidAtPoint(Player* bot, float x, float y, float z);
+    // A running underwater climb-out owns the bot for at most 10 s: a station walk, loot or a new follow order waits.
+    bool UnderwaterClimbHolds(PlayerbotAI* ai, Player* bot);
 
     class MovementAction : public Action
     {
@@ -482,6 +484,8 @@ namespace ai
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
+        // The one climb-out entry every rejoin move asks first (UnderwaterShorePolicy.h).
+        bool FollowClimbOut(Unit* followTarget);
         bool FollowOutsideCloud(Unit* target, float x, float y, float z);
         std::vector<WorldPosition> FindCloudFollowRoute(std::vector<AoeHazardCircle> const& clouds,
             Unit* target, WorldPosition const& destination);

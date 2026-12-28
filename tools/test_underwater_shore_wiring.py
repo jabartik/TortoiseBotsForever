@@ -1,9 +1,9 @@
 """A follower under water in a dungeon climbs out to the dry side when the path round by the floor is far longer.
 
-The pure thresholds, the bounded search and the recorded Blackfathom Deeps positions are in
-tools/test_underwater_shore_policy.cpp; this test pins the follow-action wiring, the existing line and door checks,
-the guards against combat and bot-led runs, the bounded search and retry timing, and runs the pure test when a
-working C++ compiler is available.
+The pure thresholds, the bounded search, the climb hold and the recorded Blackfathom Deeps positions are in
+tools/test_underwater_shore_policy.cpp; this test pins the one shared entry, the follow/formation-station/flee-to-master
+wiring, the existing line and door checks, the guards against combat and bot-led runs, the bounded search and retry
+timing, the climb hold against other orders and loot, and runs the pure test when a working C++ compiler is available.
 """
 import math
 import os
@@ -16,8 +16,15 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 FOLLOW = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
 FOLLOW_H = (ROOT / "ai/playerbot/strategy/actions/FollowActions.h").read_text()
+MOVES_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+MOVES_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
+CHAT = (ROOT / "ai/playerbot/strategy/actions/ChatShortcutActions.cpp").read_text()
+LOOT = (ROOT / "ai/playerbot/strategy/actions/LootAction.cpp").read_text()
+REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+LAST = (ROOT / "ai/playerbot/strategy/values/LastMovementValue.h").read_text()
 POLICY = ROOT / "ai/playerbot/policy/move/UnderwaterShorePolicy.h"
 MANUAL = (ROOT / "docs/play/dungeons-and-raids.md").read_text()
+COMMANDS = (ROOT / "docs/play/commands/README.md").read_text()
 
 
 def body(source, signature):
@@ -34,15 +41,17 @@ class UnderwaterShoreWiring(unittest.TestCase):
     def test_policy_has_the_recorded_limits(self):
         self.assertTrue(POLICY.exists(), "the underwater shore policy header is missing")
         text = POLICY.read_text()
-        for line in ("kUnderwaterShortcutMaxStraightYd = 40.0f", "kUnderwaterShortcutPathRatio = 3.0f",
-                     "kUnderwaterShortcutEdgeAboveYd = 2.0f", "kUnderwaterShortcutProbeMs = 6000",
-                     "kUnderwaterShortcutRetryMoveYd = 5.0f", "kUnderwaterShortcutRingYd = 2.0f",
-                     "kUnderwaterShortcutRingSlackYd = 6.0f", "kUnderwaterShortcutPathSearches = 4"):
+        for line in ("kUnderwaterShortcutMaxStraightYd = 60.0f", "kUnderwaterShortcutPathRatio = 2.0f",
+                     "kUnderwaterShortcutEdgeAboveYd = 2.0f", "kUnderwaterShortcutProbeMs = 3000",
+                     "kUnderwaterShortcutClimbMs = 10000", "kUnderwaterShortcutRetryMoveYd = 5.0f",
+                     "kUnderwaterShortcutRingYd = 2.0f", "kUnderwaterShortcutRingSlackYd = 6.0f",
+                     "kUnderwaterShortcutPathSearches = 4"):
             self.assertIn(line, text)
         for name in ("UnderwaterShortcutWanted(", "UnderwaterEdgeInBand(", "UnderwaterShortcutPlaces(",
-                     "UnderwaterShortcutAttempt(", "UnderwaterShortcutRetryDue(", "UnderwaterShortcutWaitOver("):
+                     "UnderwaterShortcutAttempt(", "UnderwaterShortcutRetryDue(", "UnderwaterShortcutWaitOver(",
+                     "UnderwaterShortcutClimbRunning("):
             self.assertIn(name, text)
-        # The recorded tank detour: straight 20.47 yd, the recorded loop well over three times that.
+        # The recorded tank detour: straight 20.47 yd, the recorded loop over twice that.
         straight = math.dist((-697, -80, -36), (-716, -83, -29))
         loop = math.dist((-697, -80, -36), (-694, -70, -37))
         loop += math.dist((-694, -70, -37), (-688, -48, -37))
@@ -52,7 +61,17 @@ class UnderwaterShoreWiring(unittest.TestCase):
         loop += math.dist((-724, -55, -37), (-747, -64, -30))
         self.assertGreater(straight, 20.0)
         self.assertLess(straight, 40.0)
-        self.assertGreater(loop, 3.0 * straight)
+        self.assertGreater(loop, 2.0 * straight)
+        # On the loop: (-724,-55,-37) to dry (-716,-83,-29) is 30.2 yd straight and 62.0 yd on foot.
+        on_loop = math.dist((-724, -55, -37), (-716, -83, -29))
+        self.assertGreater(on_loop, 30.0)
+        self.assertLess(on_loop, 30.4)
+        self.assertGreater(62.0, 2.0 * on_loop)
+        # Live t=665: the priest at (-709,-40,-30), dry members at (-716,-83,-29), 43.6 yd straight.
+        live = math.dist((-709, -40, -30), (-716, -83, -29))
+        self.assertGreater(live, 43.0)
+        self.assertLess(live, 44.0)
+        self.assertGreater(170.9, 2.0 * live)
 
     def test_search_is_bounded_and_retry_waits(self):
         policy = POLICY.read_text()
@@ -62,16 +81,16 @@ class UnderwaterShoreWiring(unittest.TestCase):
         self.assertIn("float const reach = straight + kUnderwaterShortcutRingSlackYd + 0.001f;", policy)
         self.assertIn("verdict == UnderwaterPlaceVerdict::Searched && ++searches", policy)
         self.assertIn(">= kUnderwaterShortcutPathSearches", policy)
-        method = body(FOLLOW, "bool FollowAction::FollowUnderwaterShortcut(")
+        method = body(FOLLOW, "bool MovementAction::FollowClimbOut(")
         # No local ring roof over places: the search order and the four-search budget are in the policy.
         self.assertNotIn("std::cos(", method)
         self.assertNotIn("M_PI_F", method)
         self.assertNotIn("UnderwaterShortcutPlaces(", method)
         # The floor path is read once, and one edge path search runs in the candidate check.
         self.assertEqual(method.count("getPathStepFrom("), 2)
-        self.assertIn("UnderwaterShortcutWaitOver(underwaterShortcutWatch, now)", method)
-        self.assertIn("UnderwaterShortcutRetryDue(underwaterShortcutWatch, now,", method)
-        self.assertIn("UnderwaterShortcutRecordAttempt(underwaterShortcutWatch, now,", method)
+        self.assertIn("UnderwaterShortcutWaitOver(climb.watch, now)", method)
+        self.assertIn("UnderwaterShortcutRetryDue(climb.watch, now,", method)
+        self.assertIn("UnderwaterShortcutRecordAttempt(climb.watch, now,", method)
         self.assertLess(method.index("UnderwaterShortcutWaitOver("), method.index("getPathStepFrom("))
         self.assertLess(method.index("UnderwaterShortcutRetryDue("), method.index("UnderwaterShortcutAttempt("))
         # The cheap tests run before the on-foot path search of a candidate edge.
@@ -92,19 +111,60 @@ class UnderwaterShoreWiring(unittest.TestCase):
                             "-o", str(executable)], check=True)
             subprocess.run([str(executable)], check=True)
 
-    def test_rule_runs_in_follow_before_ordinary_follow(self):
+    def test_one_shared_entry_runs_in_every_rejoin_move(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
-        self.assertIn("FollowUnderwaterShortcut(followTarget)", execute)
+        self.assertIn("if (FollowClimbOut(followTarget)) return true;", execute)
         self.assertLess(execute.index("ai->OwnerShoreReady() && FollowOwnerShore("),
-                        execute.index("FollowUnderwaterShortcut("))
-        self.assertLess(execute.index("FollowUnderwaterShortcut("), execute.index("moved = Follow("))
-        self.assertLess(execute.index("FollowUnderwaterShortcut("), execute.index("FollowOwnerSteps("))
+                        execute.index("FollowClimbOut("))
+        self.assertLess(execute.index("FollowClimbOut("), execute.index("moved = Follow("))
+        self.assertLess(execute.index("FollowClimbOut("), execute.index("FollowOwnerSteps("))
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        self.assertIn("if (FollowClimbOut(leader))", station)
+        self.assertLess(station.index("FollowClimbOut(leader)"), station.index("TrySwimLeg("))
+        self.assertLess(station.index("FollowClimbOut(leader)"), station.index("MoveTo(memory.slotMap"))
+        flee = body(FOLLOW, "bool FleeToMasterAction::Execute(")
+        self.assertIn("if (FollowClimbOut(fTarget))", flee)
+        self.assertLess(flee.index("FollowClimbOut(fTarget)"), flee.index("Follow(fTarget)"))
+        self.assertIn("bool FollowClimbOut(Unit* followTarget);", MOVES_H)
+        self.assertIn("bool UnderwaterClimbHolds(PlayerbotAI* ai, Player* bot);", MOVES_H)
+        self.assertEqual(FOLLOW.count("MovementAction::FollowClimbOut("), 1)
+        self.assertNotIn("FollowUnderwaterShortcut", FOLLOW)
+        self.assertNotIn("FollowUnderwaterShortcut", FOLLOW_H)
+        self.assertIn("ai::UnderwaterClimbMemory underwaterClimb;", LAST)
+        self.assertNotIn("underwaterShortcutWatch", FOLLOW_H)
+
+    def test_running_climb_is_held_against_orders_and_loot(self):
+        policy = POLICY.read_text()
+        self.assertIn("kUnderwaterShortcutClimbMs = 10000", policy)
+        self.assertIn("UnderwaterShortcutClimbRunning(", policy)
+        method = body(FOLLOW, "bool MovementAction::FollowClimbOut(")
+        self.assertIn("UnderwaterShortcutClimbRunning(climb.spline,", method)
+        self.assertIn("climb.spline = bot->movespline->GetId();", method)
+        self.assertIn("climb.startMs = WorldTimer::getMSTime();", method)
+        # A running climb-out holds through a changed follow target and through the formation station.
+        self.assertLess(method.index("if (live) return true;"), method.index("if (!guide"))
+        self.assertLess(method.index("if (live) return true;"), method.index("if (!bot->IsUnderWater())"))
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        self.assertIn("if (FollowClimbOut(leader))", station)
+        self.assertLess(station.index("FollowClimbOut(leader)"), station.index("ai->StopMoving()"))
+        shortcut = body(CHAT, "bool FollowChatShortcutAction::Execute(")
+        self.assertIn("if (ai::UnderwaterClimbHolds(ai, bot))", shortcut)
+        self.assertLess(shortcut.index("UnderwaterClimbHolds"), shortcut.index("ai->Reset()"))
+        open_loot = body(LOOT, "bool OpenLootAction::Execute(")
+        self.assertIn("if (ai::UnderwaterClimbHolds(ai, bot))", open_loot)
+        self.assertLess(open_loot.index("UnderwaterClimbHolds"), open_loot.index("StopForObjectCast"))
+        store_loot = body(LOOT, "bool StoreLootAction::Execute(")
+        self.assertIn("if (ai::UnderwaterClimbHolds(ai, bot))", store_loot)
+        self.assertLess(store_loot.index("UnderwaterClimbHolds"), store_loot.index("if (!window)"))
+        move_loot = body(MOVES_CPP, "bool MoveToLootAction::Execute(")
+        self.assertIn("if (ai::UnderwaterClimbHolds(ai, bot))", move_loot)
+        self.assertLess(move_loot.index("UnderwaterClimbHolds"), move_loot.index("MoveTo("))
+        formation_end = body(REACH, "void ai::FormationEndSlotMove(")
+        self.assertIn("ai::UnderwaterClimbHolds(botAi, bot)", formation_end)
+        self.assertLess(formation_end.index("UnderwaterClimbHolds"), formation_end.index("bot->StopMoving()"))
 
     def test_rule_guards_and_actions(self):
-        self.assertIn("bool FollowUnderwaterShortcut(Unit* followTarget);", FOLLOW_H)
-        self.assertIn("uint32 underwaterShortcutSpline", FOLLOW_H)
-        self.assertIn("ai::UnderwaterShortcutWatch underwaterShortcutWatch", FOLLOW_H)
-        method = body(FOLLOW, "bool FollowAction::FollowUnderwaterShortcut(")
+        method = body(FOLLOW, "bool MovementAction::FollowClimbOut(")
         for token in ("ai->IsRealPlayer(followTarget)", "bot->IsUnderWater()", "BotLiquidRead(bot, level, floor, hazard)",
                       "IsInCombat()", "BOT_STATE_COMBAT", "OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot))",
                       "InWaterForApproach(guide)", "LiveGroupMembers(group)", "getPathStepFrom(",
@@ -112,18 +172,22 @@ class UnderwaterShoreWiring(unittest.TestCase):
                       "UnderwaterShortcutRecordAttempt(", "UnderwaterShortcutAttempt(",
                       "BotSwimPolicy::SurfaceTargetZ(", "FollowGroundHeight(map", "UnderwaterEdgeInBand(",
                       "FollowLineOfSight(map", "PlayerDungeonShutDoorOnWay(ai, bot,", "MoveTo2(edge,", "true, true)",
-                      "NoteFollowPlace(bot, guide,", "underwaterShortcutSpline == bot->movespline->GetId()",
-                      "UnderwaterPlaceVerdict::Skip", "UnderwaterPlaceVerdict::Searched",
-                      "UnderwaterPlaceVerdict::Found"):
+                      "NoteFollowPlace(bot, guide,", "UnderwaterPlaceVerdict::Skip",
+                      "UnderwaterPlaceVerdict::Searched", "UnderwaterPlaceVerdict::Found"):
             self.assertIn(token, method, token)
         self.assertNotIn("TeleportTo", method)
         self.assertNotIn("MoveJump", method)
         self.assertIn("ai->StopMoving();", method)
 
     def test_manual_describes_the_climb_out(self):
-        self.assertIn("swims up to the surface", MANUAL)
-        self.assertIn("at most two yards above the water", MANUAL)
-        self.assertIn("looks toward the party first", MANUAL)
+        for text in (MANUAL, COMMANDS):
+            self.assertIn("swims up to the surface", text)
+            self.assertIn("at most two yards above the water", text)
+            self.assertIn("looks toward the party first", text)
+            self.assertIn("60 yards", text)
+            self.assertIn("twice as long", text)
+            self.assertIn("3 seconds", text)
+            self.assertIn("10 seconds", text)
 
 
 if __name__ == "__main__":

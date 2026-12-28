@@ -9,9 +9,10 @@ namespace ai
 {
     // A follower under water whose dry way to the player (or the nearest dry member) is short, while the floor path
     // is much longer, swims up and out to a walkable edge instead.
-    inline constexpr float kUnderwaterShortcutMaxStraightYd = 40.0f, kUnderwaterShortcutPathRatio = 3.0f,
+    inline constexpr float kUnderwaterShortcutMaxStraightYd = 60.0f, kUnderwaterShortcutPathRatio = 2.0f,
         kUnderwaterShortcutEdgeAboveYd = 2.0f;
-    inline constexpr std::uint32_t kUnderwaterShortcutProbeMs = 6000;
+    inline constexpr std::uint32_t kUnderwaterShortcutProbeMs = 3000;
+    inline constexpr std::uint32_t kUnderwaterShortcutClimbMs = 10000;
     inline constexpr float kUnderwaterShortcutRetryMoveYd = 5.0f;
     inline constexpr float kUnderwaterShortcutRingYd = 2.0f, kUnderwaterShortcutRingSlackYd = 6.0f;
     inline constexpr std::size_t kUnderwaterShortcutPathSearches = 4;
@@ -19,7 +20,7 @@ namespace ai
     inline bool UnderwaterShortcutWanted(bool real, bool wet, bool fight, bool botLed, float straight, float path)
     {
         return real && wet && !fight && !botLed && straight > 0.0f &&
-            straight < kUnderwaterShortcutMaxStraightYd && path > kUnderwaterShortcutPathRatio * straight;
+            straight <= kUnderwaterShortcutMaxStraightYd && path > kUnderwaterShortcutPathRatio * straight;
     }
 
     inline bool UnderwaterEdgeInBand(float ground, float surface)
@@ -27,13 +28,27 @@ namespace ai
         return ground >= surface && ground <= surface + kUnderwaterShortcutEdgeAboveYd;
     }
 
-    // One attempt is kept between these, and tried again after the bot or the goal moved over 5 yd.
+    // One attempt is kept for three seconds, and tried again after the bot or the goal moved over 5 yd.
     struct UnderwaterShortcutWatch
     {
         std::uint32_t lastMs = 0;
         float botX = 0.0f, botY = 0.0f, botZ = 0.0f;
         float goalX = 0.0f, goalY = 0.0f, goalZ = 0.0f;
     };
+
+    struct UnderwaterClimbMemory
+    {
+        UnderwaterShortcutWatch watch;
+        std::uint32_t spline = 0;
+        std::uint32_t startMs = 0;
+    };
+
+    // The running climb-out holds its bot for at most ten seconds: a station walk, loot or a new follow order waits.
+    inline bool UnderwaterShortcutClimbRunning(std::uint32_t spline, std::uint32_t botSpline, bool finalized,
+        std::uint32_t startMs, std::uint32_t nowMs)
+    {
+        return spline != 0 && spline == botSpline && !finalized && nowMs - startMs < kUnderwaterShortcutClimbMs;
+    }
 
     inline bool UnderwaterShortcutWaitOver(UnderwaterShortcutWatch const& watch, std::uint32_t nowMs)
     {
