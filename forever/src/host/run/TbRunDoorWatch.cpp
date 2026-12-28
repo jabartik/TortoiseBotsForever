@@ -35,12 +35,14 @@
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "ItemTemplate.h"
 #include "Map.h"
 #include "MapManager.h"
 #include "ModelIgnoreFlags.h"
 #include "MoveSpline.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Phasing/PhaseShift.h"
 #include "Player.h"
@@ -362,7 +364,7 @@ DoorWatch::DoorBox ReadBossDoorBox(GameObject const& door)
 bool GuardPausedRunDoors(RunRec const& rec)
 {
     return rec.run.state == DungeonRun::State::Paused && !rec.pl.guide && rec.run.plan &&
-        (IsPlayerLed(rec) || rec.hasRealPlayer || rec.bindingPlayerInParty);
+        (IsPlayerLed(rec) || rec.hasRealPlayer || rec.bindingPlayerInParty || rec.routeKeyGate);
 }
 
 void ResetBlockedRunPositions(RunRec& rec, uint32 nowMs)
@@ -1003,6 +1005,168 @@ void TickRunClickGates(RunRec& rec, uint32 nowMs)
             ClearGateFight(gate);
 }
 
+namespace
+{
+constexpr uint32 kRouteKeyGateWaitMs = 60000;
+
+std::optional<RouteKeyGate> FindRouteKeyGate(RunRec const& rec, Player* lead, ai::PlanStep const& row, uint32 nowMs)
+{
+    DoorWatch::Spot const from = AtGate(*lead);
+    DoorWatch::Spot const to{lead->GetMapId(), lead->GetInstanceId(), row.x, row.y, row.z, true};
+    std::optional<RouteKeyGate> best;
+    float nearest = DungeonRun::kDoorNearYd;
+    auto const planned = DungeonRun::LegWatchedDoors(rec.run);
+    for (auto const& spot : rec.doorWatch.nearDoors)
+    {
+        if (spot.map != to.map || spot.instance != to.instance || !DoorWatch::PlaneUsable(spot.box) ||
+            row.door == spot.entry || std::find(planned.begin(), planned.end(), spot.entry) != planned.end())
+            continue;
+        float const distance = DoorWatch::GatePlaneDistance(spot.box, from);
+        if (distance > nearest || !DoorWatch::PlaneCrossed(spot.box, from, to))
+            continue;
+        GameObject* const door = lead->GetMap()->GetGameObject(DoorGuid(spot));
+        uint32 key = 0;
+        bool opens = false;
+        if (!ShutWithModel(door) || door->GetGoType() != GAMEOBJECT_TYPE_DOOR || !door->InSamePhase(lead) ||
+            door->HasFlag(GO_FLAG_NOT_SELECTABLE) || !tasks::Locked(lead, door, key, opens) ||
+            (!key && !tasks::LockpickingNeeded(lead, door)) ||
+            !DoorCrossedBySegment(door, lead->GetPhaseShift(), from, to))
+            continue;
+        nearest = distance;
+        best = RouteKeyGate{spot, rec.run.step, -GateSide(spot.box, *lead), nowMs};
+    }
+    return best;
+}
+
+void HoldRouteGatePosition(Player* bot)
+{
+    PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!botAi || !botAi->GetAiObjectContext() || !botAi->RunHoldActive())
+        return;
+    auto* const context = botAi->GetAiObjectContext();
+    auto& movement = context->GetValue<ai::LastMovement&>("last movement")->Get();
+    auto& stay = context->GetValue<ai::PositionMap&>("position")->Get()["stay"];
+    if (bot->movespline && !bot->movespline->Finalized() &&
+        bot->movespline->GetId() == movement.clickGateSplineId)
+    {
+        auto const end = bot->movespline->FinalDestination();
+        stay.Set(end.x, end.y, end.z, bot->GetMapId());
+    }
+    else
+        stay.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
+    StayWalkOrdered(movement.stayWalk);
+}
+
+bool ReadRouteKeyGate(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
+{
+    auto const* row = DungeonRun::Current(rec.run);
+    auto& gate = rec.routeKeyGate;
+    if (!row || !lead->GetGroup() || !lead->GetMap()->IsNonRaidDungeon() || IsPlayerLed(rec) || rec.hasRealPlayer ||
+        !f.players.empty() || !tuning::OwnStepsShutDoorsOn() || rec.run.state != DungeonRun::State::Running ||
+        (gate && (gate->row != rec.run.step || gate->spot.instance != lead->GetInstanceId() ||
+            gate->spot.map != lead->GetMapId())))
+    {
+        gate.reset();
+        return false;
+    }
+    if (f.dead || f.anyInCombat || f.leadInCombat || f.leadHasAttacker || f.leadInWater || f.leadFalling ||
+        f.leadOffFloor || f.leadOnTransport)
+    {
+        if (gate)
+            gate->startedMs = nowMs;
+        return false;
+    }
+    if (!gate && !rec.run.regroup && !rec.run.walkBack && !rec.run.walkBackDue && DungeonRun::DoorWalkRow(*row) &&
+        ai::StepForTeam(*row, f.team))
+        gate = FindRouteKeyGate(rec, lead, *row, nowMs);
+    if (!gate)
+        return false;
+    if (!rec.run.clickGateHeld)
+        gate->startedMs = nowMs;
+    GameObject* const door = lead->GetMap()->GetGameObject(DoorGuid(gate->spot));
+    if (!door || !door->isSpawned() || !door->m_model)
+    {
+        gate.reset();
+        return false;
+    }
+    auto const& box = gate->spot.box;
+    std::vector<Player*> waiting;
+    Player* opener = nullptr;
+    uint32 key = 0;
+    bool allRead = true;
+    bool const open = door->GetGoState() != GO_STATE_READY && !door->m_model->IsCollisionEnabled();
+    for (auto const& slot : lead->GetGroup()->GetMemberSlots())
+    {
+        if (slot.guid != rec.leader && !rec.bound.count(slot.guid))
+            continue;
+        Player* const member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!GateMemberHere(member, lead) || !member->GetSession() || !member->GetSession()->IsBot() ||
+            !door->InSamePhase(member))
+        {
+            allRead = false;
+            continue;
+        }
+        if (GateSide(box, *member) != gate->exitSide || DoorWatch::InDoorLeaf(box, AtGate(*member)))
+            waiting.push_back(member);
+        else if (rec.run.clickGateStayed)
+            HoldRouteGatePosition(member);
+        bool qualifies = false;
+        if (!open && tasks::Locked(member, door, key, qualifies) && qualifies && (!opener || member == lead))
+            opener = member;
+    }
+    if (waiting.empty() && allRead)
+    {
+        gate.reset();
+        return false;
+    }
+    f.clickGateName = std::string(door->GetName()) + " (" + std::to_string(door->GetEntry()) + ")";
+    f.clickGateRoute = true;
+    f.clickGateExpired = nowMs - gate->startedMs >= kRouteKeyGateWaitMs;
+    if (!open && !opener && allRead)
+    {
+        ItemTemplate const* const item = key ? sObjectMgr->GetItemTemplate(key) : nullptr;
+        uint32 const pick = tasks::LockpickingNeeded(lead, door);
+        std::string required = key ? (item ? std::string(item->GetName(LOCALE_enUS)) + " (item " +
+            std::to_string(key) + ")" : "item " + std::to_string(key)) : "";
+        if (pick)
+            required += (key ? " or Lockpicking " : "Lockpicking ") + std::to_string(pick);
+        f.clickGateMissingKey = f.clickGateName + " is shut. No living member can open it. Need " + required + ".";
+    }
+    if (!rec.run.clickGateStayed || f.clickGateExpired || !allRead)
+        return true;
+    if (opener && ShutWithModel(door))
+    {
+        auto const at = AtGate(*opener);
+        bool const atDoor = DoorWatch::GatePlaneDistance(box, at) <= 3.0f &&
+            opener->GetGameObjectIfCanInteractWith(door->GetGUID()) == door;
+        if (atDoor && tasks::ClickHeldGate(opener, door, lead, true))
+        {
+            if (door->GetGoState() != GO_STATE_READY && !door->m_model->IsCollisionEnabled())
+                NoteTaskEvent(rec, nowMs, "open", int32(door->GetEntry()),
+                    "door " + std::to_string(door->GetEntry()) + " opened by " + opener->GetName());
+        }
+        else if (!atDoor)
+        {
+            DoorWatch::Spot stand;
+            if (DoorWatch::DoorOpenStand(box, at, 1.5f, stand) &&
+                tasks::WalkHeldGate(opener, door, box, stand, false))
+                HoldRouteGatePosition(opener);
+        }
+    }
+    if (open)
+        for (Player* member : waiting)
+        {
+            auto const at = AtGate(*member);
+            bool const entering = GateSide(box, *member) != gate->exitSide;
+            bool const approach = entering && DoorWatch::GatePlaneDistance(box, at) > 3.0f;
+            auto const stand = DoorWatch::GatePoint(box, at, gate->exitSide * (approach ? -2.0f : 3.0f), 0.0f);
+            if (tasks::WalkHeldGate(member, door, box, stand, entering && !approach))
+                HoldRouteGatePosition(member);
+        }
+    return true;
+}
+}
+
 void ReadClickGateHold(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
 {
     if (!lead || !lead->IsAlive() || !f.leadAlive)
@@ -1014,6 +1178,8 @@ void ReadClickGateHold(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 n
         }
         return;
     }
+    if (ReadRouteKeyGate(rec, lead, f, nowMs))
+        return;
     int const sec = tuning::FollowShutDoorWaitSec();
     if (!sec || !f.players.empty())
         return;

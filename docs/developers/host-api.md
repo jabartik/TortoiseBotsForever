@@ -453,6 +453,7 @@ surroundings before the tank can leave. A shut door, another nearby pack or a mi
 
 For a boss row with a closing door, the host reads that door during the gathering move and the boss step. The run uses
 the door state, existing aggro range read, and current party positions to decide when it can send the pull.
+On a bot-led walk the host checks the door model, reads the lock and uses the gate walk and click for a key door without a rule on that leg.
 
 The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
 

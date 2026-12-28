@@ -815,6 +815,8 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 
 ### Keys and doors
 
+On a bot-led walk, a shut key door without a rule for the current leg holds the party until everyone crosses. A missing key or lock skill is named in the pause.
+
 Inside a marked boss door, the party has up to 90 seconds to gather.
 The lead bot must be within 1.5 yd of the point and the other bots within 3.5 yd, on the inside if the door's sides can be read.
 Players count within 20 yd on the same floor and inside, or within 1.5 yd if the door's sides cannot be read.
