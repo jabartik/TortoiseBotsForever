@@ -7,11 +7,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NEAR = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
 MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+POLICY = (ROOT / "ai/playerbot/AvoidAoePolicy.h").read_text()
 
 
-def body(source, signature):
+def body(source, signature, indent=""):
     start = source.index(signature)
-    return source[start:source.index("\n}\n", start)]
+    return source[start:source.index(f"\n{indent}}}\n", start)]
 
 
 class DeadCloudWiringTest(unittest.TestCase):
@@ -42,8 +43,24 @@ class DeadCloudWiringTest(unittest.TestCase):
         self.assertIn("wakesPack(way)", safety)
         self.assertIn("TankLandingDragsTargetOut(", safety)
         verdict = body(MOVE, "CloudWalk MovementAction::CloudWalkVerdict(")
-        self.assertIn("cloud.corpseCloud && InsideAoeHazard(", verdict)
+        self.assertIn("CorpseCloudWalkEnters(", verdict)
         self.assertIn("? CloudWalk::FindMeleePoint : CloudWalk::Refuse;", verdict)
+
+    def test_another_cloud_does_not_waive_the_corpse_cloud_landing_check(self):
+        verdict = body(MOVE, "CloudWalk MovementAction::CloudWalkVerdict(")
+        self.assertIn("if (!entersCorpseCloud && !CloudWalkEnters(true,", verdict)
+        self.assertLess(verdict.index("CorpseCloudWalkEnters(*clouds, from, to)"), verdict.index("CloudWalkEnters(true,"))
+        entry = body(POLICY, "inline bool CorpseCloudWalkEnters(", "    ")
+        self.assertIn("AoeHazardDistance(cloud, from.x, from.y, from.z) < CloudContactRadius(cloud)", entry)
+
+    def test_corpse_cloud_exit_checks_flat_crossings_at_their_own_height(self):
+        step = body(MOVE, "bool AvoidAoeAction::StrafeToSafety(")
+        self.assertIn("RouteEntersAoeHazard(hazard, way)", step)
+        segment = body(POLICY, "inline bool WalkEntersAoeHazard(", "    ")
+        self.assertIn("if (hazard.flat)", segment)
+        flat = segment[segment.index("if (hazard.flat)"):segment.index("float const len2 = dx * dx + dy * dy + dz * dz;")]
+        self.assertIn("kAoeFlatDzYd", flat)
+        self.assertIn("dx * dx + dy * dy", flat)
 
 
 if __name__ == "__main__":

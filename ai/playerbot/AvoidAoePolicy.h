@@ -383,6 +383,18 @@ namespace ai
             });
     }
 
+    inline bool CorpseCloudWalkEnters(std::vector<AoeHazardCircle> const& clouds, AoePoint from, AoePoint to)
+    {
+        return std::any_of(clouds.begin(), clouds.end(), [&](AoeHazardCircle cloud)
+        {
+            if (!cloud.corpseCloud || cloud.friendlyCaster ||
+                AoeHazardDistance(cloud, from.x, from.y, from.z) < CloudContactRadius(cloud))
+                return false;
+            cloud.radius += cloud.landOutYd;
+            return InsideAoeHazard(cloud, to.x, to.y, to.z);
+        });
+    }
+
     inline CloudWalk CloudWalkFor(bool enters, bool tankFighting,
         const std::vector<AoeHazardCircle>& clouds, AoePoint target, float reach)
     {
@@ -1230,10 +1242,8 @@ namespace ai
         return ProximityMineRingYd(mine, mineReach, botReach) + kProximityMineHazardMarginYd;
     }
 
-    // Whether a straight walk from A to B goes into the hazard's ring: it ends inside it, or it starts outside and passes
-    // within the radius on the way (the closest point of the segment, centre to centre in 3D). A walk that starts inside
-    // and ends outside is a way out and is not refused. A mine armed on the route blows on the first player in range, so
-    // an endpoint check alone (Codex review of #1083) would let a leash walk cross it.
+    // A walk enters the hazard if it ends inside or crosses the ring from outside. An exit from inside is allowed.
+    // A mine armed on the route can blow even when both endpoints are clear.
     inline bool WalkEntersAoeHazard(const AoeHazardCircle& hazard, float ax, float ay, float az, float bx, float by, float bz)
     {
         if (hazard.radius <= 0.0f)
@@ -1243,6 +1253,23 @@ namespace ai
         if (InsideAoeHazard(hazard, ax, ay, az))
             return false;
         float const dx = bx - ax, dy = by - ay, dz = bz - az;
+        if (hazard.flat)
+        {
+            float const zLow = hazard.z - kAoeFlatDzYd, zHigh = hazard.z + kAoeFlatDzYd;
+            if (std::max(az, bz) < zLow || std::min(az, bz) > zHigh)
+                return false;
+            float first = 0.0f, last = 1.0f;
+            if (dz != 0.0f)
+            {
+                float const atLow = (zLow - az) / dz, atHigh = (zHigh - az) / dz;
+                first = std::max(first, std::min(atLow, atHigh));
+                last = std::min(last, std::max(atLow, atHigh));
+            }
+            float const horizontalSq = dx * dx + dy * dy;
+            float const closest = horizontalSq > 0.0f ? ((hazard.x - ax) * dx + (hazard.y - ay) * dy) / horizontalSq : 0.0f;
+            float const t = std::clamp(closest, first, last);
+            return std::hypot(ax + dx * t - hazard.x, ay + dy * t - hazard.y) < hazard.radius;
+        }
         float const len2 = dx * dx + dy * dy + dz * dz;
         float t = 0.0f;
         if (len2 > 0.0f)

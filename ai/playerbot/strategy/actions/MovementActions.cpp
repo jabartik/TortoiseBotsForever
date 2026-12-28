@@ -4287,16 +4287,14 @@ CloudWalk MovementAction::CloudWalkVerdict(std::vector<AoeHazardCircle> const* c
     if (!clouds)
         return CloudWalk::Allow;
     AoePoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (!CloudWalkEnters(true, *clouds, from, {x, y, z}))
+    AoePoint const to{x, y, z};
+    bool const entersCorpseCloud = CorpseCloudWalkEnters(*clouds, from, to) && !LeaveBossMoves(ai, bot);
+    if (!entersCorpseCloud && !CloudWalkEnters(true, *clouds, from, to))
         return CloudWalk::Allow;
     bool const tankFighting = bot->IsInCombat() && PlayerbotAI::IsTank(bot);
     bool const reaching = target || leashSource == StandLeashSource::HostileReach ||
         getName() == "set behind" || getName() == "rear flank";
-    if (std::any_of(clouds->begin(), clouds->end(), [&](AoeHazardCircle cloud)
-        {
-            cloud.radius += cloud.landOutYd;
-            return cloud.corpseCloud && InsideAoeHazard(cloud, x, y, z);
-        }) && !LeaveBossMoves(ai, bot))
+    if (entersCorpseCloud)
     {
         Unit* const melee = reaching && !PlayerbotAI::IsHeal(bot, true) ? CloudWalkMeleeTarget() : nullptr;
         return melee && (!target || target == melee) ? CloudWalk::FindMeleePoint : CloudWalk::Refuse;
