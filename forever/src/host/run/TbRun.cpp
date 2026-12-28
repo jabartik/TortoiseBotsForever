@@ -3096,6 +3096,7 @@ constexpr uint32 kReviveTeleportPendingMs = 15000;
 // never the lead, never a bot under a boss tactic's movement or a breath surfacing, never a member on another map.
 void TeleportRevivedRefused(RunRec& rec, Player* lead, std::string const& order, std::string const& answer, uint32 nowMs)
 {
+    if (order == rec.run.reviveWalkOrder) return;
     if (!ai::revwater::MayReviveTeleport(ai::DungeonRunSwimOn(lead ? lead->GetMapId() : 0u), IsPlayerLed(rec)))
         return;
     if (!lead || !lead->IsAlive() || !lead->IsInWorld() || answer.compare(0, 11, "unreachable") != 0)

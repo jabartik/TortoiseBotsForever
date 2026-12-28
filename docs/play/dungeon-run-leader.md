@@ -494,8 +494,8 @@ The run protects itself with these rules:
   pauses the run, naming the enemy and whether the member is losing (`AiPlayerbot.DungeonRunRouteReturnFightCeilingSec`). A pause drops the walk: after a
   resume the member starts the walk again with a fresh clock, even if a revive or a summon holds it for a moment after the resume. A member still dead is
   revived meanwhile.
-- A member that comes back alive away from the lead bot (more than 40 yd from it, or more than 15 yd above or below it) is not walked back at
-  all, whether the run's own `revive party` raised it or it came back by itself (its own release and spirit healer, a priest's resurrection): it waits where it
+- After a won fight with one or two losses in a bot-led dungeon, the living party rests in place if its tank is alive. Members raised inside the instance have four minutes to walk the cleared route and rejoin within 15 yd, healer first. If a raised member is attacked or its walk fails, the party tries the same route toward it. A bring after both walks fail records both reasons.
+- In other cases, a member that comes back alive away from the lead bot (more than 40 yd from it, or more than 15 yd above or below it) waits where it
   stands for the drink it took up (the run holds it still; a drink is never cut) and the run then brings it beside the lead bot with the same `bring` teleport the
   route return uses — at most 60 s after it was first seen alive again if it stays seated — so a release at the entrance cannot send it through the packs
   its way back crosses. A member alive outside the instance (it released and ran out) is brought the same way: the teleport enters the lead bot's instance; still

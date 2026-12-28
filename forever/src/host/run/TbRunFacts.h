@@ -19,6 +19,7 @@
 
 class Player;
 class Unit;
+namespace G3D { class Vector3; }
 
 class Map;
 
@@ -147,6 +148,7 @@ struct RunnerPackFact
 bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 
 bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, std::vector<RunnerPackFact>& out);
+std::string ReviveWalkWhy(Player* walker, const std::vector<G3D::Vector3>& path);
 
 // TortoiseBots.Run.BodyPullFloorFilter: whether a live unit at (x,y,z) is reached from a body pull's scanned step-off
 // point (scanX/Y/Z): a direct sight line from the point, or a navmesh route from the lead bot to it. The facts read and
