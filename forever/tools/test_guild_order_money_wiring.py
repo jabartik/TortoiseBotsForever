@@ -144,6 +144,15 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertEqual(collect.count("MailOffersOrderItem"), 2)
         self.assertNotIn("if (mv.state == 2)\n                continue;", has_mail)
 
+    def test_mail_supply_counts_the_items_in_each_stack(self):
+        count = body(read(ORDERS), "uint32_t MailItemCount(")
+        self.assertRegex(
+            count,
+            r"if \(tbhost::guild_order_supply::MailOffersOrderItem\(mail.state, mail.cod, entry.second, itemId\)\)\s+"
+            r"if \(Item\* item = tbhost::town::GetMailItem\(bot, entry\.first\)\)\s+"
+            r"total = SaturatingAdd\(total, item->GetCount\(\)\);",
+        )
+
     def test_reassign_is_one_write(self):
         reassign = read(REASSIGN)
         orders = read(ORDERS)

@@ -109,6 +109,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - A pool reset leaves out bots claimed into a guild after the reset was planned.
+ - A pool prune preview leaves registry rows and tables untouched.
+ - Mail and trade refuse gold amounts with repeated or out-of-order units or digits without a final unit.
+ - Guild orders count every item in a usable mail stack.
  - Bot-led dungeon runs can walk to a standing pack after a failed pull even if a leftover combat flag stays on.
  - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
  - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.

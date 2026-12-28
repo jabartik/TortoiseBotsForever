@@ -16,10 +16,21 @@ class CompleteRegistry(unittest.TestCase):
 
     def test_07_prune_reads_current_character_state(self):
         prune = func(CREATE, "PruneReport Prune(")
-        self.assertLess(prune.index("if (!ReconcileRegistry(rows))"), prune.index("report.applied = confirm;"))
+        self.assertLess(prune.index("confirm ? ReconcileRegistry(rows) : ReadRows(rows, false)"),
+                        prune.index("report.applied = confirm;"))
         recheck = prune[prune.index("FindCharacterRow(character.name"):prune.index("AccountMgr::DeleteAccount(accountId)")]
         for state in ("Ready", "Creating"):
             self.assertIn("registryRow.state == world::PoolRowState::" + state, recheck)
+
+    def test_prune_preview_uses_read_only_schema_checks(self):
+        prune = func(CREATE, "PruneReport Prune(")
+        self.assertIn("!KeyOn() || (confirm && !Enabled())", prune)
+        self.assertIn("FindCharacterRow(character.name, registryRow, &complete, confirm)", prune)
+        self.assertIn("CheckSchema(s, repairSchema)", func(REG, "bool ReadRows("))
+        self.assertIn("CheckSchema(s, repairSchema)", func(REG, "bool FindCharacterRowMatching("))
+        schema = func(REG, "bool CheckSchema(")
+        self.assertIn("if (repairSchema && !s.tableTried)", schema)
+        self.assertIn("if (repairSchema && !s.claimColumnsTried", schema)
 
     def test_08_no_id_lookup_must_answer(self):
         for signature in ("bool ReconcileRegistry(", "PruneReport Prune("):

@@ -130,7 +130,7 @@ void ForgetAccount(std::uint32_t accountId);
 bool KeyOn();
 
 // Both registry lists without the trust filter. False means the read is incomplete and leaves no rows in out.
-bool ReadRows(Rows& out);
+bool ReadRows(Rows& out, bool repairSchema = true);
 void Invalidate();
 
 // The trust decision of one row (ai/playerbot/policy/world/PoolRegistryPolicy.h), from the account manager's answers: the
@@ -170,7 +170,7 @@ bool UpdateAccount(Account const& account);        // UPDATE by username
 bool DeleteAccountRow(std::string const& username);
 
 // Character rows, keyed by name while the character does not exist yet (the name is the pool's own reservation).
-bool FindCharacterRow(std::string const& name, Character& out, bool* complete = nullptr);
+bool FindCharacterRow(std::string const& name, Character& out, bool* complete = nullptr, bool repairSchema = true);
 bool StoreCharacter(Character const& character);   // INSERT (a claim in `creating`, guid 0)
 bool UpdateCharacter(Character const& character);  // UPDATE by name
 bool DeleteCharacterRow(std::string const& name);

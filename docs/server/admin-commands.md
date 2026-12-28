@@ -39,7 +39,7 @@ The pool owns its own accounts (`TBPOOL0001` ...) and characters. See [Managing 
 | Command | What it does |
 | :--- | :--- |
 | `.tb pool create <n>` | Create up to `n` new pool characters, one at a time at `TortoiseBots.Pool.CreatePerMinute` and never past `TortoiseBots.Pool.MaxCharacters`. Needs `TortoiseBots.Pool.Enable = 1`. The requested count must be 1 to 999999. |
-| `.tb pool prune` | Dry run: show failed pool rows and the accounts/characters they would remove. |
+| `.tb pool prune` | Preview which failed rows, accounts and characters would be removed. Leaves registry rows and tables untouched. |
 | `.tb pool prune confirm` | Remove them after re-checking the database. Requires the account-delete permission. |
 | `.tb pool purge` | Read-only preview of retiring the pool: how many pool characters a purge would delete, how many characters on the pool's accounts it would keep, and every fact that blocks it (a guild-claimed bot, an auction listing, guild gold, a player session, a `.tb pool create` job still running, a database read that did not answer). |
 | `.tb pool purge confirm` | Delete every ready pool character, one per world tick, after checking the same facts again. Accounts, hired companions, auction-house sellers, player characters and every character that is not a pool character stay. Records no new pool generation and refills nothing; the pool stays paused across restarts until `.tb pool start`. Requires the account-delete permission. |

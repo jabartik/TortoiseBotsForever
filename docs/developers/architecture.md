@@ -121,6 +121,7 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 
 The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
 verification use the same complete read. The account limit uses a fresh, complete read of the account list.
+Prune previews use read-only schema checks. Startup reset rechecks guild claims before draining or deleting a bot.
 Reset verification counts active characters by ID and checks that their registry entries are gone.
 
 When a trigger check throws, the engine clears every pending trigger order before the next tick.
