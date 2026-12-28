@@ -9,6 +9,7 @@ ACTIONS = ROOT / "ai/playerbot/strategy/actions"
 MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 HOST = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 FLOOR = (ROOT / "ai/playerbot/policy/move/FloorLevelPolicy.h").read_text()
 STALL = (ROOT / "ai/playerbot/DungeonFollowStallPolicy.h").read_text()
 
@@ -72,14 +73,26 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertLess(rescue.index("if (!stalled)"), rescue.index("WalkStalledRunFollow("))
         self.assertLess(rescue.index("WalkStalledRunFollow("), rescue.index("StepDownOffLedge("))
         walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
-        for guard in ("RunLeadTrail(bot, true)", "PATHFIND_INCOMPLETE", "6.0f", "IsWithinLOSInMap(",
-                      "kDirectMaxDropYd", "SegmentIsShaft("):
+        for guard in ("BotRunStalledFollowTrail(bot)", "PATHFIND_INCOMPLETE", "6.0f", "IsWithinLOSInMap(",
+                      "kDirectMaxDropYd", "RunFollowSegmentAllowed(", "SpotInExitTrigger(", "LeaveLiquidNearAt("):
             self.assertIn(guard, walk)
-        self.assertLess(walk.index("if (reaches(lead))"), walk.index("std::sort("))
+        self.assertNotIn("if (reaches(lead))", walk)
+        self.assertIn("sample.linked", walk)
+        self.assertIn("RunFollowSampleFresh(", walk)
+        self.assertIn("RunFollowFloorSupported(", walk)
         self.assertIn("std::sort(", walk)
         self.assertIn("MoveTo2(", walk)
         self.assertNotIn("Teleport", walk)
         self.assertRegex(walk, r"return std::nullopt;[^\n]*$")
+
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("bool const recordedRunFollow = exactRoute && leadTrackPath;", dispatch)
+        self.assertIn("shaftCheck = !swimLeg && !recordedRunFollow", dispatch)
+        self.assertIn("recordedRunFollow && (pointPath.front() - botPos.getVector3()).squaredLength()", dispatch)
+        self.assertIn("RunWalkDoorVetoed(ai, bot, pointPath,", dispatch)
+        self.assertIn("RunFollowTrailCrossesShutDoor(bot, route)", walk)
+        door = body(REACH, "bool ai::RunFollowTrailCrossesShutDoor(")
+        self.assertIn("BotRunNearShutDoors(bot)", door)
 
     def test_magma_refusal_retries_the_leads_actual_position(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
@@ -100,10 +113,21 @@ class RunSlopeFollowTest(unittest.TestCase):
         record = body(HOST, "static void NoteLeadTrail(")
         self.assertIn("FollowShutDoorWaitSec()", record)
         self.assertIn("GateTrailNote(rec.run,", record)
-        self.assertIn("GateTrailNote(rec.stalledFollowTrail,", record)
+        self.assertNotIn("stalledFollowTrail", record)
         read = body(HOST, "std::vector<ai::ApproachPoint> const* BotRunLeadTrail(")
-        self.assertIn("forStalledFollow &&", read)
-        self.assertRegex(read, r"rec->stalledFollowTrail : rec->run\.gateTrail;")
+        self.assertIn("rec->run.gateTrail", read)
+        self.assertNotIn("stalledFollowTrail", read)
+
+    def test_host_samples_the_foot_trail_on_every_update(self):
+        record = body(HOST, "static void NoteStalledFollowTrail(")
+        for check in ("State::Running", "IsPlayerLed(rec)", "IsNonRaidDungeon()", "InRunInstance(",
+                      "GroundFollowOnFoot(", "IsMounted()", "IsFalling()", "isRaidGroup()"):
+            self.assertIn(check, record)
+        update = body(HOST, "void Update(uint32 diffMs)")
+        self.assertRegex(update, r"NoteStalledFollowTrail\(rec, doorNowMs\);\n        if \(doorWatchTick\)")
+        read = body(HOST, "ai::RunFollowTrail const* BotRunStalledFollowTrail(")
+        for check in ("State::Running", "IsPlayerLed(*rec)", "isRaidGroup()", "InRunInstance("):
+            self.assertIn(check, read)
 
 
 if __name__ == "__main__":
