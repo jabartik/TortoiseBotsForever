@@ -20,6 +20,7 @@
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
+#include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
@@ -1302,6 +1303,7 @@ public:
     void NoteDamager(Unit* damager);
     void NotePlayerChaseHit(ObjectGuid target, ObjectGuid member);
     Player* RecentPlayerChaseVictim(Unit const* target);
+    std::vector<ai::StandPullIdlePack> const& PlayerChaseIdlePacks();
     bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);
@@ -1546,6 +1548,7 @@ public:
     ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
     bool KeepTrackedShore();
     bool TrackedShoreRunning() const;
+    void DeferFollow(Event const& event) { deferredFollow.emplace(event); }
     bool OwnerShoreReady() const { return ownerShore.ready; }
     ai::OwnerShoreTrail& GetOwnerShoreTrail() { return ownerShore; }
 private:
@@ -1556,6 +1559,7 @@ private:
     ai::PlayerSwimTrail playerSwimTrail;
     ai::OwnerShoreTrail ownerShore;
     ai::TrackedShoreExit trackedShore;
+    std::optional<Event> deferredFollow;
     Map const* trackedShoreMap = nullptr;
     ObjectGuid trackedShoreGuide;
     char const* trackedShoreWhy = nullptr;
@@ -1724,6 +1728,8 @@ protected:
     RecentDamager recentDamagers_[kRecentDamagerSlots];
     std::map<ObjectGuid, std::pair<ObjectGuid, uint32>> playerChaseHits;
     std::set<ObjectGuid> playerChaseRunners;
+    std::optional<uint32> playerChasePackTick;
+    std::vector<ai::StandPullIdlePack> playerChasePacks;
     uint8 recentDamagerNext_ = 0;
     void ClearRecentDamagers();
     // `NoAnswer` row throttle and the sustained-hit watchdog that writes it.

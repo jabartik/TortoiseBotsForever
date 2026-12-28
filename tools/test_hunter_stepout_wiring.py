@@ -84,7 +84,7 @@ class PlayerDeadZoneKey(unittest.TestCase):
         self.assertIn(f"bool playerHunterDeadZone = false;", LIVE_H)
         self.assertIn(f'k.playerHunterDeadZone = flag("{KEY_PLAYER}", false);', LIVE_CPP)
         self.assertRegex(CONF, rf"(?m)^{re.escape(KEY_PLAYER)} = 0$")
-        self.assertLess(CONF.index("\nTortoiseBots.Player.KeepClearOfIdle = 0"), CONF.index(f"\n{KEY_PLAYER} = 0"))
+        self.assertLess(CONF.index("\nTortoiseBots.Player.KeepClearOfIdle = "), CONF.index(f"\n{KEY_PLAYER} = 0"))
         self.assertIn(f"| `{KEY_PLAYER}` | `0` |", CONFIG_DOC)
         for doc in (CLASS_DOC, PLAY_DOC):
             self.assertIn(KEY_PLAYER, doc)

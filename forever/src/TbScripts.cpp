@@ -903,7 +903,10 @@ public:
         TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (victim && victim->IsPlayer())
+        {
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);
+            tbhost::botai::NotePlayerChaseContact(attacker, victim);
+        }
 #endif
     }
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).

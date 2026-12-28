@@ -58,7 +58,7 @@ void LoadConfig()
     k.blinkMindsLanding = flag("TortoiseBots.Run.BlinkMindsLanding", true);
     k.ownStepsShutDoors = flag("TortoiseBots.Run.OwnStepsShutDoors", true);
     k.ownStepsShutDoorsRaid = flag("TortoiseBots.Run.OwnStepsShutDoorsRaid", false);
-    k.playerKeepClearOfIdle = flag("TortoiseBots.Player.KeepClearOfIdle", false);
+    k.playerKeepClearOfIdle = flag("TortoiseBots.Player.KeepClearOfIdle", true);
     k.playerHunterDeadZone = flag("TortoiseBots.Player.HunterDeadZone", false);
     k.engineByDefault = flag("TortoiseBots.Slice.EngineByDefault", false);
     k.restHealthPct = std::clamp(number("TortoiseBots.Slice.RestHealthPct", 90), 0, 100);

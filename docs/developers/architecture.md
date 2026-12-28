@@ -104,6 +104,7 @@ Turning both door settings off clears active waits and refusal clocks.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
+The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
 Player-group dungeon and raid walks check new splines and recheck them every 300 ms at most, with floor reads only on steep legs.
 The ground check can use the player's latest recorded drop even after the player walks on from the landing.
 

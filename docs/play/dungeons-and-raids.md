@@ -34,7 +34,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - A bot in shallow water can still take a step up or down to rejoin the group.
 - When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
 - A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
-- Out of combat, a swimming party bot within 60 yards of you uses the clear route where you just left the water, even if it already started walking around the pool. Other movement waits while it climbs out. Ordinary movement resumes if the way is blocked or you move away.
+- Out of combat, a swimming party bot on follow, stay or guard can use your clear exit within 60 yards, even if it started walking around the pool. Other movement waits during the climb and resumes if the route is blocked or you move away before the climb starts. A follow order given during the climb takes effect when it ends.
 - A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
 - A bot coming up for air waits for a full breath before following again, even when a healer is on the way to a dead party member.
@@ -87,7 +87,7 @@ In a five-player dungeon you lead outside a dungeon run, ranged bots and healers
 
 In a five-player dungeon you lead, hunter bots step out to spots within 27 yards of the living tank, counting height, or move closer if already farther away. This limit applies while a living tank is in the same dungeon instance.
 
-With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), in a five-player dungeon you lead outside a dungeon run:
+With `TortoiseBots.Player.KeepClearOfIdle = 1` (the default), in a five-player dungeon you lead outside a dungeon run:
 
 - Ranged bots and healers look for a way to flee without waking a sleeping group.
 - Mage bots skip a Blink whose path or landing would wake a sleeping group.
@@ -101,7 +101,8 @@ The same setting limits chases in any five-player dungeon you lead.
 - Tanks and melee bots stop a chase, charge or leap toward a non-boss if it takes them farther from you, past 20 yards, and the way or landing would wake an idle enemy.
 - They stop chasing runners past 20 yards even when the way is clear. Bots can slow, stun or shoot a runner in reach from where they stand.
 - Tanks and melee bots fight another enemy on the party or return to you. They can take the runner again when it comes within 15 yards of you.
-- Bosses, your attack orders and target marks, and enemies hitting a party member within 30 yards of you take priority.
+- Bosses, your attack orders and target marks bypass the chase limit. A tank still uses its usual rules for picking up adds and protecting party members.
+- An enemy can be chased if it attacked a party member within 30 yards of you in the last five seconds. Missed, dodged, parried, blocked and absorbed attacks count.
 
 With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), in a five-player dungeon you lead outside a dungeon run:
 

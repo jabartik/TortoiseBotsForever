@@ -65,9 +65,9 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
                 tankAI->NotePlayerPull(player, victim);
 }
 
-static void NotePlayerChaseContact(Unit* attacker, Unit* victim)
+void NotePlayerChaseContact(Unit* attacker, Unit* victim)
 {
-    if (!::ai::PlayerChaseCandidate(attacker))
+    if (!livekeys::Get().playerKeepClearOfIdle || !victim || !::ai::PlayerChaseCandidate(attacker))
         return;
 
     Player* const member = victim->ToPlayer();
@@ -83,7 +83,7 @@ static void NotePlayerChaseContact(Unit* attacker, Unit* victim)
 
 void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage)
 {
-    if (damage && attacker && victim && livekeys::Get().playerKeepClearOfIdle)
+    if (damage)
         NotePlayerChaseContact(attacker, victim);
     // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
     // dummy's script takes it to zero). No lock unless the rule is looking at some creature.

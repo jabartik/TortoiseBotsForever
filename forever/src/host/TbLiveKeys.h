@@ -46,7 +46,7 @@ struct Keys
     bool ownStepsShutDoors = true;          // TortoiseBots.Run.OwnStepsShutDoors
     bool ownStepsShutDoorsRaid = false;     // TortoiseBots.Run.OwnStepsShutDoorsRaid
     // The bots' world and orders.
-    bool playerKeepClearOfIdle = false;    // TortoiseBots.Player.KeepClearOfIdle
+    bool playerKeepClearOfIdle = true;     // TortoiseBots.Player.KeepClearOfIdle
     bool playerHunterDeadZone = false;     // TortoiseBots.Player.HunterDeadZone
     bool engineByDefault = false;           // TortoiseBots.Slice.EngineByDefault, as written (the dashboard shows it)
     std::int32_t restHealthPct = 90;        // TortoiseBots.Slice.RestHealthPct, 0..100

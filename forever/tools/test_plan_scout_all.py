@@ -2,6 +2,7 @@
 """Tests for the offline report and its known findings."""
 import contextlib
 import csv
+from collections import Counter
 import io
 import os
 from pathlib import Path
@@ -13,6 +14,20 @@ from unittest.mock import patch
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan_scout_all as A  # noqa: E402
+
+
+class ShippedScoutLedgerTests(unittest.TestCase):
+    def test_shapers_terrace_entrance_findings_use_current_steps(self):
+        data = Path(A.S.DATA)
+        checks, known, _ = A.read_known(data / 'scout-known.tsv')
+        plan, map_id, steps, units = A.S.load_plan_migrations('the_shapers_terrace')
+        spawns = A.S.read_spawns_tsv(data, map_id)
+        paths = A.S.read_paths_tsv(data, map_id)
+        formations = A.S.read_formations_tsv(data, map_id)
+        thresholds = dict(A.S.DEFAULTS, assist_radius=A.S.read_conf_assist_radius(''))
+        findings, _ = A.S.scout(plan, map_id, steps, units, spawns, paths, formations, thresholds)
+        actual = Counter(A.finding_key(f) for f in findings if f.leg == 0 and f.check in checks and f.severity == 'hit')
+        self.assertEqual(Counter({key: count for key, count in known.items() if key[:2] == (plan, 0)}), actual)
 
 
 class ScoutAllTests(unittest.TestCase):
