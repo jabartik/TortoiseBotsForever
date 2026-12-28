@@ -68,9 +68,12 @@ class Review(unittest.TestCase):
         end_pull = function_body(self.orders, r"void EndRunPull\(Player\* bot\)\s*\{")
         self.assertIn('"end pull"', end_pull)
         self.assertIn("EndPullWindow", end_pull)
-        helper = function_body(self.run, r"void CancelRunWork\(RunRec const& rec, bool endPulls\)\s*\{")
-        self.assertIn("h3::CancelRunOrders(guid)", helper)
-        self.assertIn("h3::EndRunPull(bot)", helper)
+        pattern = r"void CancelRunWork\(RunRec& rec, bool endPulls\)\s*\{"
+        helper = function_body(self.run, pattern)
+        party = function_body(helper, r"for \(ObjectGuid guid : PartyGuids\(rec\)\)\s*\{")
+        self.assertRegex(party, r"^\{\s*h3::CancelRunOrders\(guid\);\s*if \(endPulls\)")
+        self.assertRegex(party, r"if \(endPulls\)\s*if \(Player\* bot = InWorld\(guid\)\)\s*"
+                                r"if \(stoppolicy::EndsRunPull\(UnderAttack\(bot\)\)\)\s*h3::EndRunPull\(bot\);")
 
     # 2, 3, 7
     def test_one_liquid_rule(self):

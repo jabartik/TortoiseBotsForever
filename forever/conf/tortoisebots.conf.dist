@@ -2387,7 +2387,7 @@ TortoiseBots.Player.RunnerGuard = 0
 #                     sleeping groups when fleeing, blinking or stepping out to shoot. A bot that has to hold its place
 #                     after a refused walk tells its player once at that spot. Apply with .reload config.
 #                     In any five-player dungeon you lead, tanks and melee bots stop a non-boss chase or charge
-#                     that would take them farther from you and past 20 yards if the way or landing would wake an idle enemy.
+#                     that goes farther from you, past 20 yards, if the route or landing would wake an idle enemy.
 #                     They stop chasing runners past 20 yards even when the way is clear.
 #                     Bots can slow, stun or shoot a runner in reach from where they stand.
 #                     Tanks and melee bots fight another enemy on the party or return to the player.

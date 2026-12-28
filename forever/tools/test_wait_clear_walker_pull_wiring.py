@@ -63,11 +63,14 @@ class WalkerPullStaysOutsideTheDeadZone(unittest.TestCase):
 
     def test_a_walker_pull_that_drew_no_fight_is_no_ban(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
-        at = policy.index("inline void AwaitPull(Run& r, const Facts& f)")
-        body = policy[at:policy.index("// The row's units a pull or boss step still has open", at)]
-        self.assertIn("r.pullGuid == r.waitWalkerOutGuid", body)
-        self.assertIn("if (r.pullHop && !walkerPull)", body)
-        self.assertIn("!walkerPull && it != r.pullTries.end()", body)
+        at = policy.index("inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)")
+        body = policy[at:policy.index("\n}\n", at)]
+        self.assertIn("bool const walkerPull = r.pullGuid != 0 && r.pullGuid == r.waitWalkerOutGuid;", body)
+        self.assertRegex(body, r"if \(r.pullHop && !walkerPull\)\s*r\.neverCame\.insert\(r\.pullGuid\);")
+        tries = body.index("if (!stillBody && !walkerPull && it != r.pullTries.end() && it->second >= kPullTriesPerUnit)")
+        give_up = body[tries:body.index("\n    }", tries)]
+        self.assertIn("r.passed.insert(r.pullGuid);", give_up)
+        self.assertIn("r.patrolGaveUp.insert(r.pullGuid);", give_up)
         self.assertIn("r.waitWalkerOutGuid = walker->guid;", policy)
 
 

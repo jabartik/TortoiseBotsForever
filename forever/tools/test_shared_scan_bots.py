@@ -51,6 +51,7 @@ WORLD = r"""
 #include <ctime>
 #include <iostream>
 #include <list>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -133,6 +134,8 @@ struct PlayerbotAI
     uint32 aiUpdateTick = 1;
     uint32 m_enemyScanFullRateUpdate = UINT32_MAX;
     std::uint64_t transitionGeneration = 0;
+    std::optional<int> deferredFollow;
+    std::optional<int> playerChasePackTick;
     ai::PlayerSwimTrail playerSwimTrail;
     ai::OwnerShoreTrail ownerShore;
     EnemyScanStore m_enemyScan;

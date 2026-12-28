@@ -272,12 +272,14 @@ class Creation(unittest.TestCase):
         body = func(CREATE, "PruneReport Prune(")
         # A dry run unless `confirm`: it lists and removes nothing else.
         self.assertIn("report.applied = confirm;", body)
-        self.assertIn("if (confirm)", body)
-        self.assertIn("AccountMgr::DeleteAccount(accountId)", body)
+        self.assertRegex(body, r"if \(confirm\)\s*\{\s*AccountOpResult const result = "
+                               r"AccountMgr::DeleteAccount\(accountId\);")
         self.assertIn("world::DecideAccountPrune(facts)", body)
         self.assertIn("world::PoolAccountCheck::Trusted", body)
         self.assertIn("AccountCharacters(accountId, characters)", body)
-        self.assertIn("FindCharacterRow(character.name, registryRow, &complete)", body)
+        self.assertIn("confirm ? ReconcileRegistry(rows) : ReadRows(rows, false)", body)
+        self.assertRegex(body, r"FindCharacterRow\(character\.name, registryRow, &complete, confirm\);\s*"
+                               r"if \(!complete\)\s*\{\s*facts\.answered = false;\s*break;")
         # Only failed rows are ever touched, and a running job defers the command.
         self.assertIn("world::PoolRowState::Failed", body)
         self.assertIn("if (Creating())", body)

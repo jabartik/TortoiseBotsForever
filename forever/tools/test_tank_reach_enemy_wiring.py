@@ -4,11 +4,13 @@ That test compiles the real functions; these pins cover what it cannot: the call
 refused walk and as a stronger pick, the key and its default, and that the melee dealers follow the tank's victim.
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI = ROOT / "ai/playerbot"
 TANK = (AI / "strategy/values/TankTargetValue.cpp").read_text()
+REACH = (AI / "strategy/actions/ReachTargetActions.cpp").read_text()
 DPS = (AI / "strategy/values/DpsTargetValue.cpp").read_text()
 TRIGGERS = (AI / "strategy/triggers/GenericTriggers.cpp").read_text()
 TUNING = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
@@ -33,9 +35,22 @@ class TankReachEnemyWiringTest(unittest.TestCase):
 
     def test_every_tank_pick_goes_through_the_rule_once(self):
         calc = body(TANK, "Unit* TankTargetValue::Calculate()")
-        self.assertIn("if (Unit* const standIn = ReachStandIn(unit))", calc)
-        self.assertLess(calc.index("ReachStandIn(unit)"), calc.index("NoteTargetPick("))
+        pick = body(calc, "auto const pick =", "\n    };")
+        self.assertRegex(pick, r"Unit\* standIn = PlayerChaseStandIn\(ai, bot, unit\);\s*"
+                               r"if \(!standIn\)\s*standIn = ReachStandIn\(unit\);\s*if \(standIn\)\s*\{")
+        self.assertLess(pick.index("ReachStandIn(unit)"), pick.index("NoteTargetPick("))
         self.assertEqual(calc.count("ReachStandIn("), 1)
+        after_pick = calc[calc.index("auto const pickMark ="):]
+        self.assertRegex(after_pick, r"return pick\(unit, skull \?.*\);")
+        self.assertRegex(after_pick, r"if \(ai::CharmedAllyTankTakesMember\(true, hurtableCreature\)\)\s*return charmed;")
+        self.assertEqual([r for r in re.findall(r"\breturn ([^;]+);", after_pick)
+                          if not r.startswith(("pick(", "pickMark("))], ["charmed"])
+
+        chase = body(REACH, "Unit* ai::PlayerChaseStandIn(")
+        self.assertRegex(chase, r"Player\* const leader = PlayerChaseLeader\(ai, bot\);\s*if \(!leader\)\s*return nullptr;")
+        leader = body(REACH, "Player* ai::PlayerChaseLeader(")
+        self.assertRegex(leader, r"\|\|\s*!TortoiseBots::BotCommands::BotLedRunLeadOfParty\(bot\)\.IsEmpty\(\)\)"
+                                 r"\s*return nullptr;")
 
     def test_the_walk_questions_are_the_reach_actions(self):
         refused = body(TANK, "bool TankTargetValue::ReachWalkRefused(")

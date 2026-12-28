@@ -135,7 +135,7 @@ inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from
 {
     if (trail.falling || from.z - to.z <= kOwnerGapHeightYd)
         return false;
-    auto const near = [](TrailStep const& a, TrailStep const& b) {
+    auto const closeToStep = [](TrailStep const& a, TrailStep const& b) {
         return std::fabs(a.z - b.z) <= kTrailArriveDz && TrailDist(a.x, a.y, b.z, b.x, b.y, b.z) <= kTrailJoinYd;
     };
     for (std::size_t i = trail.steps.size(); i > 1; --i)
@@ -143,7 +143,7 @@ inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from
         auto const& landing = trail.steps[i - 1];
         auto const& takeoff = trail.steps[i - 2];
         if (landing.jump && takeoff.z - landing.z > kOwnerGapHeightYd)
-            return near(from, takeoff) && near(to, landing);
+            return closeToStep(from, takeoff) && closeToStep(to, landing);
     }
     return false;
 }

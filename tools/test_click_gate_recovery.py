@@ -273,6 +273,7 @@ struct Facts {
     uint32 clickGateWaitMs = 0, clickGateReopen = 0, doorNeedState = 0;
     float leadX = 0, leadY = 0, leadZ = 0, doorNeedX = 0, doorNeedY = 0, doorNeedZ = 0;
 };
+bool ClickGateRecoveryDue(Run const&, Facts const& facts) { return !facts.leadAlive; }
 }
 bool DoorApproachPacksClear(Player*, std::vector<ai::ApproachPoint> const&) { return true; }
 """
@@ -728,12 +729,16 @@ def program():
 struct RunRec {
     std::map<ObjectGuid, int> bound;
     std::map<ObjectGuid, ClickGate> clickGates;
+    std::optional<RouteKeyGate> routeKeyGate;
     DungeonRun::Run run;
     ObjectGuid leader;
     bool queued = false, sent = false;
     unsigned fightOpens = 0;
 };
 bool IsPlayerLed(RunRec const&) { return false; }
+// These scenes have no route-key veto. The plain click gate is the one already recorded in the run.
+ObjectGuid TakeRouteKeyGateVeto(RunRec const&, Player const*, uint32) { return {}; }
+bool ReadRouteKeyGate(RunRec&, Player*, DungeonRun::Facts&, uint32, ObjectGuid) { return false; }
 void NoteTaskEvent(RunRec& rec, uint32, char const* kind, int32 entry, std::string const& why)
 {
     if (why == "opened for a fight behind it")
@@ -751,6 +756,9 @@ bool GateVetoMature(ObjectGuid, ClickGate const&, uint32 ms) { return ms - vetoA
     source += definition(REACH, r"^bool ClickGateWalkRunning\([^\n]+\)\n")
     source += definition(REACH, r"^bool ai::WalkHeldGate\([^\n]+\n    bool crossing\)\n")
     source += "namespace tasks {\n"
+    click_declaration = re.search(r"^bool ClickHeldGate\([^\n]+;", read(RUN + "TbRunTasks.h"), re.MULTILINE)
+    assert click_declaration, "ClickHeldGate declaration"
+    source += click_declaration.group() + "\n"
     source += definition(RUN + "TbRunTasks.cpp", r"^bool ClickHeldGate\([^\n]+\)\n")
     source += definition(RUN + "TbRunTasks.cpp", r"^bool WalkHeldGate\([^\n]+\n    DoorWatch::Spot point, bool crossing\)\n")
     source += "}\n"

@@ -90,8 +90,11 @@ class FormationStationWiringTest(unittest.TestCase):
     def test_door_dispatch_does_not_disable_the_place_unstick_check(self):
         walk = body(MOVEMENT, "bool MovementAction::MoveTo2(", "\n}\n")
         self.assertNotIn("fixedSpline = true;", walk)
-        self.assertIn("fixedSpline || playerDungeonDoor, swimLeg)", walk)
-        self.assertIn("if (!fixedSpline)\n            TryPlaceUnstick(lastMove);", walk)
+        dispatch = walk[walk.index("if (!DispatchMovement("):]
+        self.assertRegex(dispatch, r"fixedSpline \|\| playerDungeonDoor, swimLeg,\s*"
+                                   r"readDetour \? followLeader : nullptr, followTarget, allowShortDetour\)\)\s*\{")
+        self.assertIn("if (!fixedSpline && !(followWalk && ai::GroundFollowLeader(ai, bot, followTarget)))\n"
+                      "            TryPlaceUnstick(lastMove);", dispatch)
 
     def test_a_sight_wait_does_not_become_a_checked_place(self):
         current = body(POLICY, "inline bool FormationStationCheckCurrent(", "\n    }\n")
