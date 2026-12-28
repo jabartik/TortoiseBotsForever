@@ -91399,6 +91399,58 @@ static void TestUnreachablePackIsDeferredThenPulledOnTheWay()
     CHECK(r.state == State::Done && r.note == "plan done");
 }
 
+// Sunken Temple leg 2 group 7: the pack stands at z -69.4, 21.4 yd above the z -90.83 floor the
+// party walks before the climb and 15.4 yd below the z -54.03 upper floor. NearDeferredPack
+// retries only within 6 yd of height, so the old pull row is deferred once and then given up not
+// cleared; leaving the row out of the route (the move at the first upper-floor point) never
+// defers or skips it.
+static void TestSunkenTempleGroup7FloorDeferral()
+{
+    DungeonPlan old;
+    old.name = "sunken_temple";
+    old.legs.push_back(ai::PlanLeg{2, "protectors_west"});
+    PlanStep pull = PullStep(-575.59f, {5259, 8318, 5267});
+    pull.leg = 2;
+    pull.y = 187.54f;
+    pull.z = -69.4f;
+    pull.radius = 18.2f;
+    old.steps = {pull, InLeg(Step(PlanStepKind::Move, -529.333f, 178.667f, -54.03f), 2),
+                 InLeg(Step(PlanStepKind::Move, -528.533f, 178.667f, -54.03f), 2)};
+    Facts g = Party(-512.0f);
+    g.leadY = 170.667f;
+    g.leadZ = -90.83f;
+    g.seen = false;
+    g.approachKnown = true;
+    Run r = Start(&old);
+    DeferByNoStand(r, g, -512.0f);
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.notCleared.count(0) == 1 && r.deferredPulls == std::vector<std::size_t>{0});
+    CHECK(r.deferGivenUp.empty());
+    CHECK(r.note.rfind("pack at -575.6 187.5 -69.4 deferred: not reachable from this floor; the run goes on", 0) == 0);
+    CHECK(!NearDeferredPack(old.steps[0], -575.6f, 187.5f, -90.83f));
+    CHECK(!NearDeferredPack(old.steps[0], -529.333f, 178.667f, -54.03f));
+    Run retry = InRetry(old, 0, 1);
+    Facts rg = g;
+    CapApproach(retry, rg, -512.0f);
+    CHECK(!ApproachStandFound(retry, rg, false, 0, 0, 0));
+    CHECK(retry.step == 1 && retry.deferredPulls.empty() && retry.notCleared.count(0) == 1);
+    CHECK(retry.deferGivenUp == std::vector<std::size_t>{0});
+    CHECK(retry.note.rfind("pack at -575.6 187.5 -69.4 skipped, not cleared: still not reachable from this "
+        "floor on its retry", 0) == 0);
+    DungeonPlan fixed = old;
+    fixed.steps[0] = InLeg(Step(PlanStepKind::Move, -529.333f, 178.667f, -54.03f), 2);
+    Run f = Start(&fixed);
+    f.restDue = false;
+    Facts h = Party(-512.0f);
+    h.leadY = 170.667f;
+    h.leadZ = -90.83f;
+    h.seen = true;
+    CHECK(FirstOrder(f, h) == "move -529.3 178.7 -54.0");
+    CHECK(f.state == State::Running && f.step == 0 && f.deferredPulls.empty() && f.notCleared.empty());
+    CHECK(f.deferGivenUp.empty() && f.note.find("deferred") == std::string::npos);
+    CHECK(f.note.find("skipped, not cleared") == std::string::npos);
+}
+
 // A deferred pack the party never comes near in its leg is skipped at the leg's end: not
 // cleared, listed at the run's end and on the status line. Near but 10 yd below is not near.
 static void TestDeferredPackNeverReachedIsSkippedAtTheLegEnd()
@@ -132282,6 +132334,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestBossRowApproachStandRingNotEmpty)
     RUN_CASE(TestApproachStandWalkIsAHopAndRewindsForgetIt)
     RUN_CASE(TestUnreachablePackIsDeferredThenPulledOnTheWay)
+    RUN_CASE(TestSunkenTempleGroup7FloorDeferral)
     RUN_CASE(TestDeferredPackNeverReachedIsSkippedAtTheLegEnd)
     RUN_CASE(TestEveryRetryExitThatLeavesThePackAliveGivesItUp)
     RUN_CASE(TestStandThatDidNotBringThePackInSightDefers)

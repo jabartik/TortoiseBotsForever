@@ -43,6 +43,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_28_12_tortoisebots_plan_sunken_temple_group7_floor.sql` | Sunken Temple leaves the leg 2 group 7 pack out of the route as an optional pack: its pull row becomes a move at the first upper-floor route point, 49.5 yd from the pack. Safe to rerun. | 4357 steps unchanged, 101 to 100 pull groups, 343 unit rows unchanged |
 | `world/2026_12_28_00_tortoisebots_plan_uldaman_keepers_north_stand.sql` | Uldaman uses the closer stand for both pulls by the Keepers' door. Guarded and safe to rerun. | 1 walk row updated |
 | `world/2026_12_28_00_tortoisebots_plan_wailing_caverns_back_way.sql` | Wailing Caverns: leg 20 walks to 34.8 473.7 -66.3 before the long point at -151.1 414.4 -72.6, so the party walks round on foot instead of the approach cap skipping it. Guarded and safe to rerun. | 302 to 303 steps, 87 pull groups, 193 unit rows |
 | `world/2026_12_27_03_tortoisebots_plan_shadowfang_keep_yard_door.sql` | Shadowfang Keep uses each faction's cell lever and prisoner to open the yard door, pulls from solid paving and leaves rats out of four pulls. Safe to rerun. | 309 to 324 steps, 61 to 62 pulls, 135 to 131 unit rows |
