@@ -173,7 +173,11 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 ## Dead bots
 
 - After you die in a five-player dungeon you lead, living bots stay inside and raise fallen party members where they
-  safely can. After you release, walk back into the dungeon while the healer raises bots inside.
+  safely can. After you release, walk back into the dungeon while the healer raises bots inside. A dead bot inside accepts
+  a party member's resurrection at once while you are a ghost or on your way back, and releasing does not interrupt a cast
+  that raises another party member.
+- In your own cleared dungeon copy, bots far behind you walk back in short checked legs; a pack that would wake or a
+  shut door on the way stops them before they start.
 - A bot can still follow its own living player inside the same copy. The wait before leaving ends when you return,
   spend ten minutes alive outside, leave the party, log out, enter another copy, or give a follow, summon or leave order.
 - If a bot releases outside, it walks to the door and revives inside while you are a ghost or in the same copy. It waits at the entrance until you are alive inside and the way to you is clear.

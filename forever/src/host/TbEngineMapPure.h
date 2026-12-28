@@ -23,6 +23,14 @@ inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bo
     return alive && ((inInstance && partyHere) || rideHoldsMove || (!inInstance && inCombat));
 }
 
+// A DEAD bot outside its master's map keeps (or gets) its dead engine inside an instance its own party stands in: the dead
+// kit answers a resurrection offered by a living member of the group (a healer who stays inside while the player is a ghost
+// or on the way back), which must run even though the master is on another map.
+inline bool DeadEngineKeptOnOtherMap(bool dead, bool inInstance, bool partyHere)
+{
+    return dead && inInstance && partyHere;
+}
+
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in
 // the world, not between maps, on the bot's exact map (the same Map object, so the same instance of it). The bot's own member row (a bot can lead its own
 // group: ObjectAccessor::FindPlayer answers the bot itself) never counts, so a lone leader has no party; who leads the group says nothing about it, and a

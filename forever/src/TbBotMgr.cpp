@@ -4192,6 +4192,22 @@ void BotMgr::Think(Bot& bot, Player* me)
 
     Player* const master = bot.free || bot.master.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(bot.master);
     bool const sameMap = master && me->GetMap() == master->GetMap();
+    // A party stands beside the bot when one OTHER member is in the world, not between maps, on the bot's exact map (same
+    // instance): the group's leader is no proxy for that. A bot that leads its own group (a run's leader) still has its
+    // party in the instance; a lone leader has nobody to follow and none (PartyMemberOnMap).
+    bool partyHere = false;
+    if ((!master || !sameMap) && me->GetMap())
+        if (Group* group = me->GetGroup())
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            {
+                Player* member = ObjectAccessor::FindPlayer(slot.guid);
+                if (member && PartyMemberOnMap(slot.guid == me->GetGUID(), member->IsInWorld(),
+                        member->IsBeingTeleported(), me->GetMap() == member->GetMap()))
+                {
+                    partyHere = true;
+                    break;
+                }
+            }
     auto const movement = (master || bot.entry.portal) ? AutomaticCatchUp(me, bot.entry.portal)
         : tbhost::catchup::CatchUpMovement{false, true};
     if (movement.cancelPortal)
@@ -4228,10 +4244,15 @@ void BotMgr::Think(Bot& bot, Player* me)
 
     if (!master)
     {
-        // Master gone (logged out or on a loading screen for a long time is handled by the caller's next ticks). The engine goes with it
-        // (R9): a brain is never kept, and never ticked, while its master is not in the world.
+        // Master gone (logged out or on a loading screen for a long time is handled by the caller's next ticks). The
+        // engine goes with it (R9): a brain is never kept, and never ticked, while its master is not in the world, except
+        // a dead party bot's engine in its instance: it keeps accepting a party member's resurrection while its master
+        // is between maps.
         // R10 (S2): a master that is gone from the server starts the grace (the bot stays); one that is only between maps is waited for.
-        DropBrain(bot);
+        bool const deadKept = me->GetMap() &&
+            DeadEngineKeptOnOtherMap(!me->IsAlive(), me->GetMap()->Instanceable(), partyHere);
+        if (!deadKept)
+            DropBrain(bot);
         if (!ObjectAccessor::FindConnectedPlayer(bot.master))
             DetachFromMaster(bot);
         return;
@@ -4498,27 +4519,14 @@ void BotMgr::Think(Bot& bot, Player* me)
             {
                 if (me->IsAlive() && !kept)
                 {
-                    // A party stands beside the bot when one OTHER member is in the world, not between maps, on the bot's exact map (same instance): the
-                    // group's leader is no proxy for that. A bot that leads its own group (a run's leader) still has its party in the instance and keeps
-                    // its engine; a lone leader has nobody to follow and none (PartyMemberOnMap).
-                    bool partyHere = false;
-                    if (Group* group = me->GetGroup())
-                        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                        {
-                            Player* member = ObjectAccessor::FindPlayer(slot.guid);
-                            if (member && PartyMemberOnMap(slot.guid == me->GetGUID(), member->IsInWorld(), member->IsBeingTeleported(), me->GetMap() == member->GetMap()))
-                            {
-                                partyHere = true;
-                                break;
-                            }
-                        }
                     bool rideHoldsMove = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                     rideHoldsMove = tbhost::ride::HoldsMovement(me);
 #endif
                     kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());
                 }
-                if (!me->IsAlive() && (IsCommandedHere(bot, me) || DungeonCorpseForReturn(me, master)))
+                if (!me->IsAlive() && (IsCommandedHere(bot, me) || DungeonCorpseForReturn(me, master) ||
+                    DeadEngineKeptOnOtherMap(true, inInstance, partyHere)))
                 {
                     if (bot.useEngine && !bot.engineFailed && !bot.brain && !bot.deadEngineFailed)
                     {

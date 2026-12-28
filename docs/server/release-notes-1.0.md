@@ -114,6 +114,10 @@ Raid routes remain experimental and are off by default.
 - A healer who updates on another map or dungeon copy gives up her claim, so the second healer can keep raising.
 - After a wipe in a dungeon you lead, a healer can walk part of a long way to a dead player and check again from there.
   She says once that she is still looking if the search takes long, and tells you when she cannot get there.
+- A dead bot inside a dungeon you lead accepts a party member's resurrection at once while you are a ghost or on your way back;
+  releasing does not interrupt a cast that raises another party member.
+- In your own cleared dungeon copy, bots far behind you walk back in short checked legs; they do not start if an enemy pack
+  would wake or a shut door lies on the way.
 - In five-player dungeons with you, outside bot-led runs, bots do not hurt a group member that an enemy has mind-controlled.
   A mind control that damage is meant to break is the exception.
 - Bots that release in a dungeon with several entrances return to their own wing and tell you if enemies block the way back.

@@ -21,6 +21,7 @@
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "host/run/TbRunPlan.h"      // RunRoleOf
 #include "host/run/TbRunTuning.h"
@@ -232,6 +233,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
 
     // The player's own way, his jumps included, where the navmesh has no route to him: a walk the bot's own update started.
     if (FollowOwnerSteps(followTarget, moved))
+        return moved;
+
+    if (FollowOwnerLegs(followTarget, moved))
         return moved;
 
     if (FollowHoldingBeforePacks(followTarget, moved))
@@ -708,6 +712,32 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
     st.nextStepMs = st.walk.active && st.walk.next < st.trail.steps.size() ? st.trail.steps[st.walk.next].ms : 0u;
     SetDuration(kOwnerStepsTickMs);
     return true;
+}
+
+// In a player's own cleared dungeon copy, a bot far behind the living player (past the one-piece path search limit)
+// walks to him in checked legs: the raise walk's long query, partial way and pack/shut-door guards. A pack that would
+// wake or a shut door on the way stops it before it starts; the normal follow's wait stays.
+bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
+{
+    moved = false;
+    Player* const owner = followTarget ? followTarget->ToPlayer() : nullptr;
+    if (!owner || owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon() ||
+        !bot->IsAlive() || !owner->IsAlive() || bot->IsInCombat() || owner->IsInCombat() ||
+        bot->GetMapId() != owner->GetMapId() || bot->GetInstanceId() != owner->GetInstanceId() ||
+        bot->GetTransport() || owner->GetTransport() || bot->IsBeingTeleported() || owner->IsBeingTeleported() ||
+        ai::ExitLatchBlocks(ai, bot) || bot->GetExactDist(owner) <= ai::kMaxTravelPathSearchYd)
+        return false;
+    std::vector<ObjectGuid> packs;
+    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), &packs);
+    if (!leg.hasLeg)
+        return leg.blocked || leg.pending || leg.unreachable;
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        ai->StopMoving();
+    moved = WalkPartyRaiseLeg(leg.route, &packs, false);
+    if (!moved)
+        return true;
+    ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
+    return moved;
 }
 
 // Records the leader's positions and, when the follower is far behind with

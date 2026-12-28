@@ -2002,11 +2002,14 @@ static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std
         {
             WayRoute found;
             WorldPosition::LastPathStepType() = 0;
-            // The dead player of a dungeon he leads may lie past the travel limit: the longer query is for him alone. It is
-            // told by the goal here, so every caller that shares the kept answer gets the same path.
+            // The dead player of a dungeon he leads, or the living player the group walks back to in it, may be past
+            // the travel limit: the longer query is for that goal alone. It is told by the goal here, so every caller
+            // that shares the kept answer gets the same path.
             Player* const dead = bot->IsAlive() ? ai->PartyRaiseCompanyPlayer() : nullptr;
             bool const toDead = dead && dead->GetGUID().GetCounter() == goal;
-            for (WorldPosition const& point : toDead ? from.GetRaisePathTo(to, bot) : from.GetPathTo(to, bot))
+            Player* const owner = bot->IsAlive() && ai->InPlayerLedDungeon() ? ai->GetLiveMaster() : nullptr;
+            bool const toOwner = owner && owner->IsAlive() && owner->GetGUID().GetCounter() == goal;
+            for (WorldPosition const& point : (toDead || toOwner) ? from.GetRaisePathTo(to, bot) : from.GetPathTo(to, bot))
                 found.path.push_back(RaiseWayPoint(point));
             found.type = WorldPosition::LastPathStepType();
             return found;
@@ -2225,7 +2228,8 @@ std::vector<WorldPosition> ai::RaiseCompanyLegFor(PlayerbotAI* ai, Player* bot, 
     return route;
 }
 
-bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers)
+bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers,
+    bool raiseMove)
 {
     if (route.size() < 2)
         return false;
@@ -2245,9 +2249,9 @@ bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, 
     bool const moved = MoveTo2(route.back(), false, false, false, false, nullptr, "move_raise", &route,
         false, false, nullptr, true);
     launchGuard = {};
-    if (moved && bot->movespline->GetId() != before)
+    if (raiseMove && moved && bot->movespline->GetId() != before)
         ai->NotePartyRaiseMove(bot->movespline->GetId());
-    if (!moved && blockedByPack)
+    if (raiseMove && !moved && blockedByPack)
         ai->StopPartyRaiseMove();
     return moved;
 }
@@ -2311,6 +2315,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     std::uint64_t const goal = target->GetGUID().GetCounter();
     std::uint32_t const now = WorldTimer::getMSTime();
     bool const checkedWay = ai->UsesPartyRaiseRoute(target);
+    bool const liveOwner = target->IsPlayer() && target->IsAlive() && ai->InPlayerLedDungeon();
     RaiseWayRead* read = nullptr;
     std::vector<WorldPosition> route;
     if (body != target || target == ai->PartyRaiseCompanyPlayer())
@@ -2342,9 +2347,9 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             return out;
         }
         bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
+        bool const doorOnWay = ai::PlayerDungeonShutDoorOnWay(ai, bot, route);
         // A shut door on the way to a body she does not see: a stand is tried, as where the way does not reach.
-        bool const doorAhead = ai::PlayerDungeonShutDoorOnWay(ai, bot, route) &&
-            !bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
+        bool const doorAhead = doorOnWay && !bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
         reaches = reaches && !doorAhead;
         if (reaches)
         {
@@ -2367,8 +2372,23 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             read->partProgressMs = now;
             read->partAskedMs = now;
         };
+        // A partial way that ends nearer to the living owner is walked in legs (a single navmesh query can stop short
+        // of a long dungeon walk); packs and shut doors still hold it before it starts.
+        bool const nearerPartial = liveOwner && route.size() >= 2 &&
+            route.back().distance(to) + 1.5f < from.distance(to) && !doorOnWay;
         // Farther by way than a search for a place to cast from goes: she walks toward the body first.
-        if (!reaches && read && route.size() >= 2 &&
+        if (!reaches && nearerPartial)
+        {
+            partial = true;
+            stopYd = 0.0f;
+        }
+        else if (!reaches && liveOwner)
+        {
+            out.blocked = out.shutDoor = doorOnWay || doorAhead;
+            out.unreachable = !out.blocked;
+            return out;
+        }
+        else if (!reaches && read && route.size() >= 2 &&
             from.getPathLength(route) + route.back().distance(to) > ai::kMaxTravelPathSearchYd &&
             read->progress.CanStart(from.distance(to), route.back().distance(to)) &&
             !ai::PlayerDungeonShutDoorOnWay(ai, bot, route))
@@ -2494,7 +2514,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         *packs = found;
     if (!found.empty())
     {
-        if (partial)
+        if (partial && read)
             read->partProgressMs = now;
         out.blocked = true;
         return out;
