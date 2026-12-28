@@ -460,3 +460,6 @@ bossDoorSideKnown	2906	A	filled	0	on a boss row with a closing door, out of comb
 leadInsideBossDoor	2907	A	filled	0	the lead bot is on the point's side of that door's plane (TbRunFacts.cpp ReadBossDoor)
 nextBossDoorDone	2908	A	filled	0	before the boss row: the instance holds the next door boss's encounter as done (TbRunFacts.cpp ReadStep, BossRecordOf)
 nextBossDoorBody	2909	A	filled	0	before the boss row, no encounter record and the record not required: the plan's own spawn of that boss is dead or waits to respawn (TbRunFacts.cpp ReadStep, CoreStepWorld::OwnBoss)
+clickGateMissingKey	2912	no	skipped	2	refusal when nobody can open the door (TbRunDoorWatch.cpp ReadClickGateHold)
+clickGateRoute	2913	no	skipped	1	whether the blocked walk follows the run route (TbRunDoorWatch.cpp ReadClickGateHold)
+reviveWalkHost	3236	no	skipped	2	whether a revived member can walk back in a bot-led dungeon (TbRunFacts.cpp ReadFacts)

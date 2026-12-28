@@ -877,10 +877,11 @@ Unit* TankTargetValue::Calculate()
     if (rti && (AttackersValue::IsKeepoutSetAside(rti, bot) || AttackersValue::IgnoresTrainingDummy(rti, bot) ||
             PossibleAttackTargetsValue::LeftAsImmune(rti, bot)))   // nor a marked dummy, or an immune unit, without an order
         rti = nullptr;
-    if (Unit* const runner = PlayerChaseReturnedRunner(ai, bot))
-        return pick(runner, targetchange::TargetPick::Runner);
-    // A kill-first boss on this tank keeps him: a mark on another enemy does not walk him off it.
+    // The held boss can keep the tank from leaving for a returning runner or a marked enemy.
     Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
+    if (Unit* const runner = PlayerChaseReturnedRunner(ai, bot);
+        runner && HeldBossLetsTankTake(ai, bot, heldBoss, runner))
+        return pick(runner, targetchange::TargetPick::Runner);
     if (rti && !HeldBossLetsTankTake(ai, bot, heldBoss, rti))
         rti = nullptr;
     // A ranged_only subject is out of the melee tanks' reach: they take the adds and the boss's threat stays with the

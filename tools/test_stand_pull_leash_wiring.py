@@ -646,7 +646,8 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn("bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, "
                       "bool exactRoute = false,\n            bool supportWalkRouteGuard = false,", header)
         self.assertIn("std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, "
-                      "bool fixedSpline = false,\n            bool swimLeg = false);", header)
+                      "bool fixedSpline = false,\n            bool swimLeg = false, Player* followLeader = nullptr, "
+                      "Unit* followTarget = nullptr,\n            bool allowShortDetour = true);", header)
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         self.assertEqual(move.count("DispatchMovement("), 2)  # the definition and MoveTo2's one call
         self.assertIn("DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,", move)
@@ -1679,9 +1680,13 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("bool const walkStartRestored = keepWalkStart && supportWalkRouteGuard && pathSizeBeforeClip == 2 && movePath.getPath().size() == 1;", mto2)
         self.assertIn("if (walkStartRestored)\n        movePath.getPath().insert(movePath.getPath().begin(), PathNodePoint{startPos, PathNodeType::NODE_PATH, 0});", mto2)
         self.assertIn('bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;', mto2)
-        self.assertIn('clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg)', mto2)
+        self.assertIn("travelDispatch, walkStartRestored, clouds, leadTrackPath, "
+                      "fixedSpline || playerDungeonDoor, swimLeg,\n"
+                      "            readDetour ? followLeader : nullptr, followTarget, allowShortDetour)", mto2)
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
+        self.assertLess(dispatch.index("pointPath = std::move(*replacement);"), check)
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix);"), check)
         block = dispatch[check:dispatch.index("int32 const launchMs = init.Launch();")]
         self.assertIn("ai::StandLeashJudgeDestination(ai, bot, leashSource,", block)
         self.assertIn("pointPath.back().x, pointPath.back().y, pointPath.back().z, leashOrderedTarget", block)
@@ -1775,13 +1780,14 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("dispatchMove.plannedRouteSplineId = bot->movespline->GetId();", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEndSet = true;", dispatch)
-        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;"
+        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor && !followDetourReplaced;"
         self.assertIn(full, dispatch)
         self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index(full))
-        # a walk that stops in front of a shut door never counts as a full route end: the dispatch only clears the mark or
-        # sets it with the door walk left out, and a swim hand-off (recorded elsewhere) is never a door walk
+        # A door approach or replacement follow leg cannot settle the original walk.
         self.assertEqual(re.findall(r"dispatchMove\.plannedRouteEndFull = ([^;]+);", dispatch),
-                         ["false", "routeEndFull && !approachingDoor"])
+                         ["false", "routeEndFull && !approachingDoor && !followDetourReplaced"])
+        self.assertLess(dispatch.index("pointPath = std::move(*replacement);"),
+                        dispatch.index("followDetourReplaced = true;"))
         self.assertIn("auto* const approach = !swimLeg && ", dispatch)
         self.assertIn("bool const approachingDoor = !doorPrefix.empty();", dispatch)
         self.assertLess(dispatch.index("pointPath.swap(doorPrefix);"), dispatch.index("int32 const launchMs = init.Launch();"))

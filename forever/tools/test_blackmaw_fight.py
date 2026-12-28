@@ -82,7 +82,7 @@ void scan(Rec& rec, unsigned entry, unsigned spell, unsigned map)
 {
     Lead lead;
     struct { Rec* rec; std::set<int> partyGuids; Lead* lead; } c{&rec, {}, &lead};
-    struct { unsigned entry; } e{entry};
+    struct { unsigned entry; bool hurtPartyRecently = false; } e{entry};
     Unit mob{{spell}, map};
     Unit* other = &mob;
     HOST_SCAN

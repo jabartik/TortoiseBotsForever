@@ -36,6 +36,7 @@ STUBS = r"""
 #include <list>
 #include <string>
 #include <vector>
+#include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"

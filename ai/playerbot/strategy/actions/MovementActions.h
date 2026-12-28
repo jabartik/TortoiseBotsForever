@@ -13,6 +13,7 @@
 #include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/policy/combat/SetBehindPolicy.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
+#include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
@@ -336,7 +337,7 @@ namespace ai
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
             char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
             bool meshHoleChecked = false, Player* followLeader = nullptr, Unit* fightTarget = nullptr,
-            bool allowShortDetour = true);
+            bool allowShortDetour = true, LedgeHoldGate ledgeGate = LedgeHoldGate::Route, bool checkCloud = true);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -502,7 +503,8 @@ namespace ai
             bool playerOrdered, BossAnchorCircle const* activeAnchor);
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
-            bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true);
+            bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true,
+            bool supportWalkRouteGuard = false);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);

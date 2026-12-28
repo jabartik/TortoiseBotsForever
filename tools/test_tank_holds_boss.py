@@ -5,6 +5,7 @@ at 35 s. The cold review of 12-24: trash carries such rows too, so the rule is f
 in its own kill_first rows, and for nothing else.
 """
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -62,7 +63,7 @@ struct Unit
     ObjectGuid guid;
     uint32 map = 329, entry = 0;
     bool alive = true, player = false, immune = false, melee = false, walking = false;
-    bool visible = true, pathReaches = true, walkRefused = false, wakesPack = false;
+    bool visible = true, pathReaches = true, walkRefused = false, wakesPack = false, chaseHeld = false;
     float healthPct = 100.0f, x = 0;
     Unit* victim = nullptr;
     Spline spline;
@@ -317,6 +318,7 @@ static TankTargetValue* gRescue = nullptr;
 namespace ai
 {
 static bool RunnerNotPicked(PlayerbotAI*, Player*, Unit*) { return false; }
+static bool PlayerChaseHeld(PlayerbotAI*, Player*, Unit* unit) { return unit->chaseHeld; }
 static bool IsSeekSourceForTankPickup(PlayerbotAI*, Player*, Unit*) { return false; }
 static std::uint64_t TankPostLatchedUnit(Player*) { return 0; }
 static std::shared_ptr<DungeonPlanTable> gPlans;
@@ -500,6 +502,13 @@ int main()
         CHECK(Taunts() == (test.wakesPack ? nullptr : normalTaunt));
         gRescue = nullptr;
     }
+    Scene(43, 3840, 3636, gMage);
+    gMage.healthPct = 50.0f;
+    gAdd.x = 20.0f;
+    TankTargetValue rescue{ &gAi, &gTank };
+    CHECK(rescue.PickPlayerRescue(&gMage, nullptr) == &gAdd);
+    gAdd.chaseHeld = true;
+    CHECK(rescue.PickPlayerRescue(&gMage, nullptr) == nullptr);
 
     enum class TauntCondition { Ready, Cooldown, GlobalCooldown, Unknown, OutOfSight, Refused, NoSeal, NoBoss };
     using Condition = TauntCondition;
@@ -580,6 +589,17 @@ int main()
 
 
 class TankHoldsBossTest(unittest.TestCase):
+    def test_returning_runner_uses_the_held_boss_rule(self):
+        pick = block(TANK, "Unit* TankTargetValue::Calculate()")
+        held = pick.index("Unit* const heldBoss = HeldKillFirstBoss(ai, bot);")
+        runner = re.search(r"if \(Unit\* const runner = PlayerChaseReturnedRunner\(ai, bot\);\s*"
+                           r"runner && HeldBossLetsTankTake\(ai, bot, heldBoss, runner\)\)\s*"
+                           r"return pick\(runner, targetchange::TargetPick::Runner\);", pick)
+        self.assertIsNotNone(runner)
+        self.assertLess(held, runner.start())
+        self.assertLess(runner.end(), pick.index("if (rti && !HeldBossLetsTankTake"))
+        self.assertEqual(pick.count("targetchange::TargetPick::Runner"), 1)
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_only_an_encounter_boss_that_is_first_keeps_the_tank(self):
         functions = "\n".join([

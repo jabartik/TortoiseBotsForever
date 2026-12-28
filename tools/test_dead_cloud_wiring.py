@@ -33,8 +33,10 @@ class DeadCloudWiringTest(unittest.TestCase):
 
     def test_corpse_clouds_reuse_checked_exit_and_landing_for_every_role(self):
         walk = body(MOVE, "MovementAction::CloudsForWalk(")
-        self.assertIn("CreatureGroundCloudsThisTurn(ai, bot, !firmClouds)", walk)
-        self.assertIn("LeaveBossMoves(ai, bot)", walk)
+        self.assertIn("return GroundWalkClouds(ai, bot);", walk)
+        clouds = body(MOVE, "static std::vector<AoeHazardCircle> const* GroundWalkClouds(")
+        self.assertIn("CreatureGroundCloudsThisTurn(ai, bot, !firmClouds)", clouds)
+        self.assertIn("LeaveBossMoves(ai, bot)", clouds)
         self.assertIn("corpseCloud", body(MOVE, "bool AvoidAoeAction::PackGuardOn()"))
         self.assertIn("keepLanding || corpseCloud", body(MOVE, "bool AvoidAoeAction::Execute("))
         safety = body(MOVE, "bool AvoidAoeAction::StrafeToSafety(")
@@ -42,7 +44,9 @@ class DeadCloudWiringTest(unittest.TestCase):
         self.assertIn("wakesPack(way)", safety)
         self.assertIn("TankLandingDragsTargetOut(", safety)
         verdict = body(MOVE, "CloudWalk MovementAction::CloudWalkVerdict(")
-        self.assertIn("cloud.corpseCloud && InsideAoeHazard(", verdict)
+        self.assertIn("WalkLandsInCorpseCloud(*clouds, x, y, z)", verdict)
+        landing = body(MOVE, "static bool WalkLandsInCorpseCloud(")
+        self.assertIn("cloud.corpseCloud && InsideAoeHazard(", landing)
         self.assertIn("? CloudWalk::FindMeleePoint : CloudWalk::Refuse;", verdict)
 
 

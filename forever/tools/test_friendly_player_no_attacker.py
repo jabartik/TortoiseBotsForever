@@ -245,8 +245,16 @@ class FriendlyPlayerNoAttacker(unittest.TestCase):
 
     def test_the_chase_still_takes_the_patient_as_its_target(self):
         movement = read(MOVEMENT)
-        self.assertIn("bot->Attack(chased, false)", movement)
-        self.assertIn("bot->Attack((Unit*)obj, false)", movement)
+        magma = function(movement, "bool MovementAction::HoldMeleeChaseOutOfMagma(")
+        self.assertRegex(magma, r"bot->SetSelection\(chased->GetGUID\(\)\);\s*"
+                         r"bot->Attack\(chased, false\);\s*return GuardedChase\(chased,")
+        chase = function(movement, "bool MovementAction::ChaseNearTarget(Unit* chased,")
+        self.assertIn("WorldObject* const obj = chased;", chase)
+        self.assertRegex(chase, r"if \(!ai->IsOrderedRogueTarget\(chased\) \|\| bot->GetVictim\(\) != chased \|\|\s*"
+                         r"!bot->HasUnitState\(UNIT_STATE_MELEE_ATTACKING\)\)\s*bot->Attack\(chased, false\);")
+        self.assertRegex(chase, r"sServerFacade.GetChaseTarget\(bot\) != obj\)\s*return false;\s*keepChaseVictim\(\);")
+        self.assertEqual(chase.count("keepChaseVictim();"), 2)
+        self.assertLess(chase.rindex("keepChaseVictim();"), chase.index("if (!GuardedChase(chased,"))
 
 
 if __name__ == "__main__":

@@ -36,10 +36,19 @@ class ExitWayIsJudgedByTheExitRule(unittest.TestCase):
     def test_the_move_and_the_walk_name_the_exit_order_by_the_run_state(self):
         text = ORDERS.read_text()
         self.assertEqual(text.count("DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order)"), 2)
-        self.assertIn("CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, raiseWalk, exitOrder)", text)
-        self.assertIn("CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk || sneakGatherWalk, exitOrder)", text)
-        # a player's order is never the exit order
-        self.assertEqual(text.count("bool const exitOrder = ctx.fromRun &&"), 2)
+        move = body(text, "OrderAnswer DoMove(", "\n}\n")
+        walk = body(text, "OrderAnswer DoWalk(", "\n}\n")
+        gate = ("bool const exitOrder = ctx.fromRun && ctx.runRec && "
+                "DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order);")
+        for order_body, mover, gather, keep in (
+            (move, "lead", "gather", "raiseWalk"),
+            (walk, "bot", "false", "corpseWalk || bodyWalk || sneakGatherWalk"),
+        ):
+            judge = (f"CheckLeadMove({mover}, wanted, ctx.fromRun, {gather}, wade && !rejoin, swim && !rejoin, "
+                     f"{keep} || rejoin, exitOrder)")
+            normalized = " ".join(order_body.split())
+            self.assertLess(normalized.index(gate), normalized.index(judge))
+        self.assertIn("!raiseWalk && !exitOrder && !rejoin", move)
 
     def test_the_step_rules_keep_their_10_yd_prefix(self):
         self.assertIn("constexpr float kStartPrefixMaxYd = 10.0f;", LIQUID_H.read_text())
