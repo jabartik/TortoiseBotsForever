@@ -23,6 +23,7 @@ NEW_SQL = SQL_DIR / "2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql"
 EVENT_STANDS = SQL_DIR / "2026_12_05_91_tortoisebots_stratholme_event_stands.sql"
 GANDLING_SQL = SQL_DIR / "2026_12_25_00_tortoisebots_boss_tactics_gandling.sql"
 ZF_WARD_SQL = SQL_DIR / "2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql"
+ZF_GUIDE = ROOT / "docs/play/dungeons/zulfarrak.md"
 ARCHAEDAS_SQL = SQL_DIR / "2026_12_10_00_tortoisebots_uldaman_archaedas.sql"
 SPELLS = ROOT / "forever/data/waterys/tactic-spells.csv"
 
@@ -133,6 +134,20 @@ def values_bodies(text, table):
             continue
         out.append(values_body(text, at + len("VALUES")))
     return out
+
+
+def ward_row_documented(sql_text, page_text):
+    """The Known limits bullet naming the Greater Healing Ward 8179 kill_first row, or '' when either side is missing."""
+    rows = named_rows(sql_text, "ai_boss_tactic")
+    if not any((r.get("map"), r.get("boss_entry"), r.get("kind"), r.get("target_entry")) ==
+               ("209", "8179", "kill_first", "0") for r in rows):
+        return ""
+    limits = page_text.split("## Known limits", 1)[-1].split("\n## ", 1)[0]
+    for bullet in limits.split("\n- ")[1:]:
+        if ("The tactic rows name four bosses" in bullet and "Greater Healing Ward" in bullet
+                and "8179" in bullet and "kill_first" in bullet and "visible" in bullet):
+            return bullet
+    return ""
 
 
 def strip_line_comments(text):
@@ -443,6 +458,17 @@ class FiveManRows(unittest.TestCase):
         for _ in range(2):
             db.executescript(sql.replace("INSERT IGNORE", "INSERT OR IGNORE"))
             self.assertEqual(sorted(db.execute("SELECT %s FROM ai_boss_tactic" % ", ".join(columns))), expected)
+
+    def test_zulfarrak_ward_row_is_named_in_the_known_limits(self):
+        sql = ZF_WARD_SQL.read_text()
+        page = ZF_GUIDE.read_text()
+        self.assertTrue(ward_row_documented(sql, page),
+                        "Known limits must name the Greater Healing Ward (8179) kill_first row")
+        self.assertEqual(ward_row_documented(sql.replace("8179", "8178"), page), "",
+                         "removing the SQL row must fail the check")
+        self.assertEqual(
+            ward_row_documented(sql, page.replace("Greater Healing Ward (8179)", "")), "",
+            "removing the guide sentence must fail the check")
 
     def test_zulfarrak_ward_can_be_scanned_attacked_and_kept_as_target(self):
         tactics = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
