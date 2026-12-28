@@ -156,6 +156,8 @@ The run sent a second pull after the first rescue. That pull also climbed and st
 The ordinary trash pull moved on when its two tries were spent. The lower stand uses the existing
 rule that keeps that enemy owed if the pull fails.
 
+The 28 December full run finished all 160 steps without a death and killed 259987 from the lower stand at step 104.
+
 Replay steps 100–107. Step 103 should reach the stand near z -29.4 and step 104 should draw and kill
 259987 on the party's floor. The tank should pass neither recorded ascent point and need no rescue.
 Check the liquid level, underwater status and breath timer on the approach and at the stand. If a bot
