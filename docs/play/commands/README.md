@@ -33,7 +33,7 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 Temporary bot kit items cannot be mailed, traded, banked or auctioned.
 
-Names in `position <name> set` cannot contain an equals sign, a caret, or a comma.
+Names in `position <name> set` cannot contain an equals sign, a caret, a comma, or a greater-than sign.
 
 ### `.bot action` and the addon's `action` verb
 
