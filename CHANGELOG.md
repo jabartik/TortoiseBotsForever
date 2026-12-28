@@ -127,6 +127,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - Altars and ritual portals give no meeting-stone reply, even with ritual help turned off.
  - Ritual help ends at completion or group combat. Bots need a new player click to return to an altar.
  - Bot-led dungeon runs can walk to a standing pack after a failed pull even if a leftover combat flag stays on.
+ - Bot-led runs can check the route to a standing pack while an unreachable enemy left in the water keeps the combat flag on.
  - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
  - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.
  - During a pause, bots routinely check these buffs at most once a second in player groups and bot-led runs, and every four seconds elsewhere.

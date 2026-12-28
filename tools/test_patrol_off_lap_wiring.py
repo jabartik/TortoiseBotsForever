@@ -118,6 +118,11 @@ class PolicyUse(unittest.TestCase):
         self.assertIn("bool StandPullStillCombatQuiet(const Run& r, const Facts& f);",
                       text("runtime/DungeonRunApi.gen.h"))
 
+    def test_water_targets_left_behind_do_not_block_the_standing_pack_route_read(self):
+        quiet = function_body(self.policy, "StandPullStillCombatQuiet")
+        self.assertIn("WaterTargetsToAvoid(r, f)", quiet)
+        self.assertLess(quiet.index("u.hitting || u.seriousWaterHarm"), quiet.index("waterTargets.count(u.guid)"))
+
     def test_review_fixes_are_wired(self):
         offlap = function_body(self.policy, "StandPullAwayBodyEligible")
         for part in ("r.residueOutOfReach.count(b.guid)", "r.spawnPatrolGaveUp.count(b.guid)", "Pullable(r, f, u)"):

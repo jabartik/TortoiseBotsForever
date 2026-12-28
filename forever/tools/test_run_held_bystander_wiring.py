@@ -38,6 +38,7 @@ AVOID_HELD_HARNESS = r"""
 #include "runtime/DungeonRunPolicy.h"
 #include <cassert>
 using namespace TortoiseBots;
+using uint64 = std::uint64_t;
 constexpr unsigned CREATURE_STATIC_FLAG_UNKILLABLE = 1;
 struct Map { int GetDifficultyID() const { return 0; } };
 struct Guid { unsigned GetEntry() const { return 4444; } };

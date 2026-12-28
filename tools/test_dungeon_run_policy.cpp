@@ -130312,6 +130312,90 @@ static void TestWaterTargetsBetweenBlackfathomPulls()
     CHECK(WaterTargetsToAvoid(r, f).empty());
 }
 
+static void TestBlackfathom346StandingPackAfterFailedPull()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[0] = Step(PlanStepKind::Move, -816.0f, -86.0f, -26.3f);
+    plan.steps[1] = PullStep(-815.87f, {4813, 4814}, ai::kPlanFlagStandPull);
+    plan.steps[1].y = -103.77f;
+    plan.steps[1].z = -25.73f;
+    plan.steps[1].radius = 8.0f;
+    Facts f = CalmFishFacts();
+    f.leadZ = -26.7f;
+    f.stepFightUnits.clear();
+    f.pointLiquidSurfaceZ = [](float, float, float) { return -31.8f; };
+    UnitFact& fish = f.engagedUnits.front();
+    fish.guid = 25;
+    fish.x = -816.96f;
+    fish.y = -91.32f;
+    fish.z = -30.93f;
+    fish.health = 100;
+    fish.hitsParty = false;
+    f.standPullOwnRead = f.standPullOwnAlive = {22};
+    StandPullOwnBody body;
+    body.formation = body.guid = 22;
+    body.entry = 4814;
+    body.x = -818.65f;
+    body.y = -108.22f;
+    body.z = -25.79f;
+    body.attackable = true;
+    body.health = body.maxHealth = 2925;
+    f.standPullOwnBodies = {body};
+    UnitFact survivor = PatrolUnit(body.guid, body.entry, 22.4f, body.formation, false);
+    survivor.x = body.x;
+    survivor.y = body.y;
+    survivor.z = body.z;
+    survivor.patrols = false;
+    f.units = {survivor};
+
+    // Row 346: 4813 dies at t=142 and the stand pull for 4814 goes out at t=148.
+    Run r = Start(&plan, 1);
+    r.runMs = 148000;
+    r.phase = Phase::AwaitPull;
+    r.standHoldStep = r.step;
+    r.pullGuid = body.guid;
+    r.pullEntry = body.entry;
+    r.pullTries[body.guid] = r.pulls = 1;
+    auto& calm = r.calmWater[fish.guid];
+    calm.resetCalm = true;
+    calm.dropAtMs = r.runMs + kResetWaterDropMs;
+    for (unsigned second = 149; second <= 173; ++second)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK((r.standPullAwayLocateWanted == body.formation) == (second == 173));
+    }
+
+    f.standPullAwayLocateRead = f.standPullAwayLocatePathOk = f.standPullAwayLocateBlocked = true;
+    f.standPullAwayLocateFor = body.formation;
+    f.standPullAwayLocateBlockEntry = 4813;
+    f.standPullAwayLocateBlockYd = 21.086f;
+    f.standPullAwayLocateBlockReachYd = 13.5f;
+    CHECK(Tick(r, f).empty()); // t=174: the route was complete but another 4813 held it.
+    CHECK(r.state == State::Running && r.step == 1 && !r.standPullAwayPullGuid);
+
+    f.standPullAwayLocateRead = false;
+    while (!r.standPullAwayLocateWanted && r.runMs < 180000)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.standPullAwayLocateWanted == body.formation);
+
+    f.standPullAwayLocateRead = true;
+    f.standPullAwayLocateBlocked = false;
+    Run clearRoute = r;
+    CHECK(Tick(clearRoute, f) == "pull 22 body");
+
+    // On a clear route, also accept a fish that is deep and unreachable without a health reset.
+    r.calmWater.clear();
+    fish.z = -38.0f;
+    CHECK(StandPullStillCombatQuiet(r, f));
+    fish.reachesTarget = true;
+    CHECK(!StandPullStillCombatQuiet(r, f));
+    fish.reachesTarget = false;
+    CHECK(Tick(r, f) == "pull 22 body");
+    CHECK(f.leadInCombat && f.anyInCombat && r.standPullAwayPullGuid == body.guid);
+}
+
 static void TestResetWaterPlaceAboveTheSurface()
 {
     Facts f = CalmFishFacts();
@@ -132594,6 +132678,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestResetWaterPlaceAboveTheSurface)
     RUN_CASE(TestAHealthResetIsReadBelowFull)
     RUN_CASE(TestWaterTargetsBetweenBlackfathomPulls)
+    RUN_CASE(TestBlackfathom346StandingPackAfterFailedPull)
     RUN_CASE(TestCalmWaterBitesAndHarm)
     RUN_CASE(TestCalmWaterStartsFreshAfterPause)
     RUN_CASE(TestCalmWaterRemembersDamageFromACutRead)

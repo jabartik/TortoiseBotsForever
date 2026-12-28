@@ -442,8 +442,6 @@ bool HealthReset(std::uint64_t low, std::uint64_t health, std::uint64_t maxHealt
 
 bool AvoidResetWaterTarget(const Run& r, std::uint64_t guid);
 
-bool StandPullStillCombatQuiet(const Run& r, const Facts& f);
-
 bool StepFightUnitOutOfReach(Run const& r, Facts const& f, OwnUnitFact const& u);
 
 bool SharedRowHasOpenUnits(const Run& r, const Facts& f);
@@ -516,6 +514,8 @@ bool AvoidHeldTarget(const Run& r, std::uint32_t entry, std::uint32_t originalEn
 bool CannotDieNow(const Run& r, std::uint64_t guid);
 
 std::unordered_set<std::uint64_t> WaterTargetsToAvoid(const Run& r, const Facts& f);
+
+bool StandPullStillCombatQuiet(const Run& r, const Facts& f);
 
 bool CombatLetGo(const Run& r);
 
