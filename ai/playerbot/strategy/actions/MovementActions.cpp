@@ -27,6 +27,7 @@
 #include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/LeadWayGlue.h"
+#include "runtime/DungeonRunPolicy.h"
 #include "../../../../runtime/RunTrace.h"
 #include "../../../../runtime/MeshHolePolicy.h"
 #include "../../../../runtime/PathRequestSwitch.h"
@@ -6847,11 +6848,23 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
     {
         if (std::fabs(from.z - to.z) <= 2.5f)
         {
-            // The static sight ray can intersect the slope beside a fresh on-foot track.
-            if (map->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + 1.0f, to.x, to.y, to.z + 1.0f,
+            if (!map->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + 1.0f, to.x, to.y, to.z + 1.0f,
                     LINEOFSIGHT_CHECK_GOBJECT, VMAP::ModelIgnoreFlags::Nothing))
+            {
+                blocked = "join-object";
+                return false;
+            }
+            auto const staticSight = [&](float height)
+            {
+                return map->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + height, to.x, to.y, to.z + height,
+                    LINEOFSIGHT_CHECK_VMAP, VMAP::ModelIgnoreFlags::Nothing);
+            };
+            // The lower ray can cut into the slope beside the recorded track.
+            bool const lowClear = staticSight(1.0f);
+            bool const highClear = !lowClear && staticSight(3.0f);
+            if (TortoiseBots::DungeonRun::RunFollowJoinSightAllows(lowClear, highClear))
                 return true;
-            blocked = "join-object";
+            blocked = "join-wall";
         }
         else
             blocked = "join-height";
