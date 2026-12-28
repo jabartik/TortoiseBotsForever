@@ -225,7 +225,7 @@ namespace ai
             rangedLosSearch = other.rangedLosSearch;
             spellReachRetry = other.spellReachRetry;
             playerLeashHoldNotice = other.playerLeashHoldNotice;
-            playerCasterWait = other.playerCasterWait;
+            playerChaseWait = other.playerChaseWait;
             reachWalkSplineId = other.reachWalkSplineId;
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
@@ -544,9 +544,10 @@ namespace ai
         PlayerLeashHoldNotice playerLeashHoldNotice;
         struct
         {
-            ObjectGuid target, shot;
+            ObjectGuid target, shot, refused, reachTarget;
             uint32 ms = 0, splineId = 0, coverSlot = 0;
-        } playerCasterWait;
+            uint32 refusedMs = 0, reachSplineId = 0;
+        } playerChaseWait;
         Event moveEvent;
     };
 

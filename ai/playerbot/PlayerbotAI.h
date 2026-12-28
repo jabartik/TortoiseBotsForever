@@ -1300,9 +1300,10 @@ public:
     // resurrect with the killer. The same hook also keeps the short self-defence
     // memory below, so a hit is answered even after the attacker scan drops it.
     void NoteDamager(Unit* damager);
-    void NotePlayerCasterContact(ObjectGuid target, bool playerAttacked);
-    bool PlayerCasterContact(Unit const* target) const;
-    Unit* PlayerCasterPlayerAttack();
+    void NotePlayerChaseHit(ObjectGuid target, ObjectGuid member);
+    Player* RecentPlayerChaseVictim(Unit const* target);
+    bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
+    bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
@@ -1715,8 +1716,8 @@ protected:
     };
     static constexpr uint8 kRecentDamagerSlots = 4;
     RecentDamager recentDamagers_[kRecentDamagerSlots];
-    std::set<ObjectGuid> playerCasterContacts;
-    ObjectGuid playerCasterPlayerAttack;
+    std::map<ObjectGuid, std::pair<ObjectGuid, uint32>> playerChaseHits;
+    std::set<ObjectGuid> playerChaseRunners;
     uint8 recentDamagerNext_ = 0;
     void ClearRecentDamagers();
     // `NoAnswer` row throttle and the sustained-hit watchdog that writes it.

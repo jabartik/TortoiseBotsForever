@@ -6,6 +6,7 @@
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "playerbot/policy/combat/PackSafeKillPolicy.h"
+#include "playerbot/policy/combat/RunnerGuardPolicy.h"
 #include "playerbot/policy/combat/WaitStepPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"   // ApproachPoint: the lead bot's trail
@@ -24,6 +25,7 @@
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/LeadWayGlue.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "ObjectAccessor.h"
 #include "CombatManager.h"
@@ -3450,27 +3452,63 @@ Player* ai::PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot)
     return here(leader) ? leader : nullptr;
 }
 
-Player* ai::PlayerCasterChaseLeader(PlayerbotAI* ai, Player* bot)
+Player* ai::PlayerChaseLeader(PlayerbotAI* ai, Player* bot)
 {
     if (!tbhost::livekeys::Get().playerKeepClearOfIdle || !bot->IsInWorld() || !bot->GetMap()->IsNonRaidDungeon() ||
         !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
+        return nullptr;
+    if (!bot->GetGroup() || bot->GetGroup()->GetMembersCount() > 5)
         return nullptr;
     Player* const leader = PlayerDungeonRealPlayer(ai, bot);
     return leader && leader->IsAlive() ? leader : nullptr;
 }
 
-bool ai::PlayerCasterChaseCandidate(Unit* target)
+bool ai::PlayerChaseCandidate(Unit* target)
 {
-    return target && target->IsCreature() && !target->GetCharmerOrOwnerPlayerOrPlayerItself() &&
-        (target->GetMaxPower(POWER_MANA) > 0 || target->IsNonMeleeSpellCast(false));
+    return target && target->IsCreature() && !target->GetCharmerOrOwnerPlayerOrPlayerItself();
+}
+
+bool ai::PlayerChaseMarked(Player* bot, Unit* target)
+{
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (uint8 icon = 0; icon < 8; ++icon)
+        if (group->GetTargetIcon(icon) == target->GetGUID())
+            return !TortoiseBots::bossplan::IsRunMark(group, target->GetGUID());
+    return false;
 }
 
 namespace
 {
-constexpr float kPlayerCasterChaseYd = 15.0f;
-constexpr uint32 kPlayerCasterWaitMs = 2000;
+constexpr float kPlayerChaseHelpYd = 30.0f;
+constexpr uint32 kPlayerChaseRetryMs = 2000;
 
-std::vector<ai::StandPullIdlePack> PlayerCasterIdlePacks(PlayerbotAI* ai, Player* bot)
+std::vector<WorldPosition> FightTetherRemainingRoute(Player* bot);
+
+ai::StandPullWalkPoint ChasePoint(WorldObject const* unit)
+{
+    return {unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()};
+}
+
+bool PlayerChasePartyHit(PlayerbotAI* ai, Player* leader, Unit* target, bool fleeing)
+{
+    auto const nearbyMember = [&](Player* member)
+    {
+        return member && member->IsInWorld() && member->IsAlive() && member->FindMap() == leader->FindMap() &&
+            member->GetGroup() == leader->GetGroup() && leader->GetExactDist(member) <= kPlayerChaseHelpYd;
+    };
+    // A runner can keep its old victim while it flees.
+    if (fleeing)
+        return false;
+    if (Unit* const victim = target->GetVictim(); victim &&
+        (target->IsWithinMeleeRange(victim) || target->IsNonMeleeSpellCast(false)) &&
+        nearbyMember(victim->GetCharmerOrOwnerPlayerOrPlayerItself()))
+        return true;
+    return nearbyMember(ai->RecentPlayerChaseVictim(target));
+}
+
+std::vector<ai::StandPullIdlePack> PlayerChaseIdlePacks(PlayerbotAI* ai, Player* bot)
 {
     std::vector<ai::StandPullIdlePack> packs;
     for (ObjectGuid const& guid : ai::AttackersValue::NearbyTargets(ai, true))
@@ -3485,82 +3523,147 @@ std::vector<ai::StandPullIdlePack> PlayerCasterIdlePacks(PlayerbotAI* ai, Player
     return packs;
 }
 
-bool PlayerCasterWalkWakes(PlayerbotAI* ai, Player* bot, Unit* target)
+bool PlayerChaseLegWakes(Player* bot, ai::StandPullWalkPoint const& start, ai::StandPullWalkPoint const& end,
+    ai::StandPullIdlePack const& pack)
 {
-    ai::StandPullWalkPoint const start{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    ai::StandPullWalkPoint const end{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()};
-    for (ai::StandPullIdlePack const& pack : PlayerCasterIdlePacks(ai, bot))
+    if (ai::StandPullTargetNearIdlePack(end.x, end.y, end.z, &pack, 1, 0.0f) &&
+        ai::FormationPackSeen(bot, end.x, end.y, end.z, pack))
+        return true;
+
+    ai::StandPullWalkPoint from, to;
+    if (!ai::StandPullLegOnFloor(start, end, pack.z, pack.floorYd, from, to))
+        return false;
+    float x, y, z;
+    float const distance = ai::PackSafeSegmentClosest(from.x, from.y, from.z, to.x, to.y, to.z,
+        pack.x, pack.y, pack.z, x, y, z);
+    if (distance > pack.radius)
+        return false;
+    if (ai::FormationPackSeen(bot, x, y, z, pack))
+        return true;
+
+    // A wall can hide the closest point while a doorway exposes another point in the same notice range.
+    float const length = ai::StandPullLeashDistance(from.x, from.y, from.z, to.x, to.y, to.z);
+    int const steps = static_cast<int>(std::ceil(length / ai::kPackSafeSampleYd));
+    for (int i = 1; i < steps; ++i)
     {
-        if (ai::StandPullTargetNearIdlePack(end.x, end.y, end.z, &pack, 1, 0.0f) &&
-            ai::FormationPackSeen(bot, end.x, end.y, end.z, pack))
+        float const t = static_cast<float>(i) / steps;
+        x = from.x + (to.x - from.x) * t;
+        y = from.y + (to.y - from.y) * t;
+        z = from.z + (to.z - from.z) * t;
+        if (ai::StandPullLeashDistance(x, y, z, pack.x, pack.y, pack.z) <= pack.radius &&
+            ai::FormationPackSeen(bot, x, y, z, pack))
             return true;
+    }
+    return false;
+}
 
-        ai::StandPullWalkPoint from, to;
-        if (!ai::StandPullLegOnFloor(start, end, pack.z, pack.floorYd, from, to))
+bool PlayerChaseWalkWakes(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPullWalkPoint const& start,
+    ai::StandPullWalkPoint const& end, std::vector<WorldPosition> const* route)
+{
+    for (ai::StandPullIdlePack const& pack : PlayerChaseIdlePacks(ai, bot))
+    {
+        if (pack.id == TortoiseBots::guid::Key(target->GetGUID()))
             continue;
-        float x, y, z;
-        float const distance = ai::PackSafeSegmentClosest(from.x, from.y, from.z, to.x, to.y, to.z,
-            pack.x, pack.y, pack.z, x, y, z);
-        if (distance > pack.radius)
-            continue;
-        if (ai::FormationPackSeen(bot, x, y, z, pack))
-            return true;
-
-        // A wall can hide the closest point while a doorway exposes another point in the same notice range.
-        float const length = ai::StandPullLeashDistance(from.x, from.y, from.z, to.x, to.y, to.z);
-        int const steps = static_cast<int>(std::ceil(length / ai::kPackSafeSampleYd));
-        for (int i = 1; i < steps; ++i)
+        if (!route)
         {
-            float const t = static_cast<float>(i) / steps;
-            x = from.x + (to.x - from.x) * t;
-            y = from.y + (to.y - from.y) * t;
-            z = from.z + (to.z - from.z) * t;
-            if (ai::StandPullLeashDistance(x, y, z, pack.x, pack.y, pack.z) <= pack.radius &&
-                ai::FormationPackSeen(bot, x, y, z, pack))
+            if (PlayerChaseLegWakes(bot, start, end, pack))
                 return true;
+            continue;
+        }
+        auto from = start;
+        for (WorldPosition const& step : *route)
+        {
+            ai::StandPullWalkPoint const to{step.getX(), step.getY(), step.getZ()};
+            if (PlayerChaseLegWakes(bot, from, to, pack))
+                return true;
+            from = to;
         }
     }
     return false;
 }
 }
 
-bool ai::PlayerCasterChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd,
+    std::vector<WorldPosition> const* route)
 {
-    if (!tbhost::livekeys::Get().playerKeepClearOfIdle || !PlayerCasterChaseCandidate(target) ||
-        !target->IsInCombat() || !bot->IsInWorld() ||
-        !target->IsAlive() || target->FindMap() != bot->FindMap() || !bot->IsValidAttackTarget(target) ||
-        bot->IsWithinMeleeRange(target) || (!PlayerbotAI::IsTank(bot) && (ai->IsRanged(bot) || PlayerbotAI::IsHeal(bot))))
+    if (!tbhost::livekeys::Get().playerKeepClearOfIdle || !PlayerChaseCandidate(target) || !target->IsInWorld() ||
+        !target->IsAlive() || target->FindMap() != bot->FindMap() || !bot->IsValidAttackTarget(target))
         return false;
-    Player* const leader = PlayerCasterChaseLeader(ai, bot);
-    if (!leader || leader->GetExactDist(target) <= kPlayerCasterChaseYd ||
-        leader->GetVictim() == target || StandPullPlayerOrdered(ai, target) || ai->PlayerCasterContact(target) ||
+    Player* const leader = PlayerChaseLeader(ai, bot);
+    if (!leader || StandPullPlayerOrdered(ai, target) || PlayerChaseMarked(bot, target) ||
         target->ToCreature()->IsDungeonBoss() || IsBossUnit(target))
         return false;
+    bool const fleeing = TortoiseBots::run::UnitIsFleeing(target);
+    if (PlayerChasePartyHit(ai, leader, target, fleeing))
+        return false;
 
-    ai::StandPullWalkPoint const end = ai::IdleClearWalkEnd(
-        {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
-        {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()}, bot->GetMeleeRange(target));
-    return leader->GetExactDist(end.x, end.y, end.z) > kPlayerCasterChaseYd && PlayerCasterWalkWakes(ai, bot, target);
+    auto const start = ChasePoint(bot);
+    auto const goal = ChasePoint(target);
+    auto const end = route && route->size() > 1
+        ? StandPullWalkPoint{route->back().getX(), route->back().getY(), route->back().getZ()}
+        : IdleClearWalkEnd(start, goal, stopYd >= 0.0f ? stopYd : bot->GetMeleeRange(target));
+    float const endYd = leader->GetExactDist(end.x, end.y, end.z);
+    float const targetYd = leader->GetExactDist(target);
+    if (ai->HoldPlayerRunner(target->GetGUID(), fleeing, targetYd, endYd))
+        return true;
+    if (!IdleClearHolds(PlayerbotAI::IsTank(bot), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot)))
+        return false;
+    auto const& wait = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().playerChaseWait;
+    if (!route && targetYd > kPlayerChaseLimitYd && wait.refused == target->GetGUID() &&
+        WorldTimer::getMSTime() - wait.refusedMs < kPlayerChaseRetryMs)
+        return true;
+    return PlayerChaseChecksPacks(leader->GetExactDist(bot), endYd) &&
+        PlayerChaseWalkWakes(ai, bot, target, start, end, route);
 }
 
-Unit* ai::PlayerCasterChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target)
+void ai::PlayerChaseSupervise(PlayerbotAI* ai, Player* bot)
 {
-    if (!PlayerCasterChaseHeld(ai, bot, target))
+    if (!tbhost::livekeys::Get().playerKeepClearOfIdle || !bot->IsInWorld() || bot->movespline->Finalized() ||
+        !bot->GetMap()->IsNonRaidDungeon())
+        return;
+    LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    auto& wait = movement.playerChaseWait;
+    Unit* target = nullptr;
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+        target = sServerFacade.GetChaseTarget(bot);
+    else if (wait.reachSplineId && wait.reachSplineId == bot->movespline->GetId())
+        target = ai->GetUnit(wait.reachTarget);
+    if (!target)
+        return;
+    auto const route = FightTetherRemainingRoute(bot);
+    if (!PlayerChaseHeld(ai, bot, target, -1.0f, &route))
+        return;
+    wait.refused = target->GetGUID();
+    wait.refusedMs = WorldTimer::getMSTime();
+    ai->StopMoving();
+    ai->ClearActionClock();
+}
+
+Unit* ai::PlayerChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!PlayerChaseHeld(ai, bot, target))
         return nullptr;
 
+    Player* const leader = PlayerChaseLeader(ai, bot);
+    if (!leader)
+        return nullptr;
     Unit* standIn = nullptr;
     float nearest = 0.0f;
+    bool const ranged = !PlayerbotAI::IsTank(bot) && ai->IsRanged(bot);
+    if (ranged && bot->GetDistance(target) <= ai->GetRange("spell") &&
+        bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return nullptr;
     CcGuard cc(ai);
-    auto const targets = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    auto const targets = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
     for (ObjectGuid const& guid : targets)
     {
         Unit* const other = ai->GetUnit(guid);
         if (!other || other == target || !other->IsAlive() || !other->IsInCombat() || !bot->IsValidAttackTarget(other) ||
             AttackersValue::IsKeepoutSetAside(other, bot) || PossibleAttackTargetsValue::LeftAsImmune(other, bot) ||
             cc.IsHeldCcMark(other) || FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, other) ||
-            TortoiseBots::run::AvoidHeldTarget(bot, other) || PlayerCasterChaseHeld(ai, bot, other))
+            TortoiseBots::run::AvoidHeldTarget(bot, other) || PlayerChaseHeld(ai, bot, other))
             continue;
-        float const distance = bot->GetExactDist(other);
+        float const distance = leader->GetExactDist(other);
         if (!standIn || distance < nearest)
         {
             standIn = other;
@@ -3570,45 +3673,50 @@ Unit* ai::PlayerCasterChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target)
     return standIn;
 }
 
-Unit* ai::PlayerCasterPlayerTarget(PlayerbotAI* ai, Player* bot)
+Unit* ai::PlayerChaseReturnedRunner(PlayerbotAI* ai, Player* bot)
 {
-    Player* const leader = PlayerCasterChaseLeader(ai, bot);
-    if (!leader)
+    Player* const leader = PlayerChaseLeader(ai, bot);
+    if (!leader || !IdleClearHolds(PlayerbotAI::IsTank(bot), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot)))
         return nullptr;
-    Unit* const current = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
-    if (current && current->IsAlive() &&
-        (IsBossUnit(current) || (current->IsCreature() && current->ToCreature()->IsDungeonBoss())))
-        return nullptr;
-    for (Unit* target : {leader->GetVictim(), ai->PlayerCasterPlayerAttack()})
-        if (PlayerCasterChaseCandidate(target) && target->IsAlive() && target->IsInCombat() &&
-            leader->GetExactDist(target) > kPlayerCasterChaseYd && bot->IsValidAttackTarget(target) &&
+    CcGuard cc(ai);
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        if (!ai->WasPlayerRunnerHeld(guid))
+            continue;
+        Unit* const target = ai->GetUnit(guid);
+        if (target && target->IsAlive() && target->IsInCombat() && bot->IsValidAttackTarget(target) &&
+            leader->GetExactDist(target) <= kPlayerRunnerReturnYd && !cc.IsHeldCcMark(target) &&
+            !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target) &&
             !AttackersValue::IsKeepoutSetAside(target, bot) && !PossibleAttackTargetsValue::LeftAsImmune(target, bot) &&
-            !TortoiseBots::run::AvoidHeldTarget(bot, target) &&
-            !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
+            !TortoiseBots::run::AvoidHeldTarget(bot, target))
             return target;
+    }
     return nullptr;
 }
 
-bool ai::ReachTargetAction::WaitForPlayerCaster(Unit* target)
+bool ai::ReachTargetAction::WaitNearPlayer(Unit* target)
 {
-    Player* const leader = PlayerCasterChaseLeader(ai, bot);
+    Player* const leader = PlayerChaseLeader(ai, bot);
     LastMovement& movement = AI_VALUE(LastMovement&, "last movement");
-    auto& wait = movement.playerCasterWait;
+    auto& wait = movement.playerChaseWait;
     bool const waitingWalk = wait.splineId && wait.splineId == bot->movespline->GetId() && !bot->movespline->Finalized();
     if (sServerFacade.GetChaseTarget(bot) == target ||
-        (!waitingWalk && movement.reachWalkTarget == target->GetGUID() && !bot->movespline->Finalized()))
+        (wait.reachTarget == target->GetGUID() && wait.reachSplineId == bot->movespline->GetId() &&
+            !bot->movespline->Finalized()))
         ai->StopMoving();
-    if (!leader || !ai->CanMove() || ai->HasStrategy("stay", ai->GetState()) || waitingWalk ||
+    if (!leader || !IdleClearHolds(PlayerbotAI::IsTank(bot), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot)) || waitingWalk ||
         bot->IsNonMeleeSpellCast(false, false, true) || AI_VALUE(Unit*, "current target") != target)
         return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
 
     uint32 const now = WorldTimer::getMSTime();
-    if (wait.target == target->GetGUID() && now - wait.ms < kPlayerCasterWaitMs)
+    if (wait.target == target->GetGUID() && now - wait.ms < kPlayerChaseRetryMs)
         return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
     wait.target = target->GetGUID();
     wait.ms = now;
 
-    bool lastCaster = PlayerbotAI::IsTank(bot);
+    bool const fleeing = TortoiseBots::run::UnitIsFleeing(target);
+    bool lastCaster = !fleeing && PlayerbotAI::IsTank(bot) &&
+        (target->GetMaxPower(POWER_MANA) > 0 || target->IsNonMeleeSpellCast(false));
     if (lastCaster)
         for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
             if (Unit* const other = ai->GetUnit(guid); other && other != target && other->IsAlive() && other->IsInCombat())
@@ -3618,10 +3726,26 @@ bool ai::ReachTargetAction::WaitForPlayerCaster(Unit* target)
             }
 
     bool const casterSeesBot = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    if (fleeing && wait.shot != target->GetGUID() && casterSeesBot && !CcGuard(ai).IsHeldCcMark(target) &&
+        !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target) &&
+        !AttackersValue::IsKeepoutSetAside(target, bot))
+    {
+        auto const cast = [&](char const* spell)
+        {
+            return std::strcmp(spell, "frost nova") != 0 && ai->CanCastSpell(spell, target) &&
+                ai->CastSpell(spell, target);
+        };
+        if (cast("concussion blow") || PickRunnerSlow(cast))
+        {
+            wait.shot = target->GetGUID();
+            SetDuration(ai->GetAIInternalUpdateDelay());
+            return true;
+        }
+    }
     auto const shoot = [&]
     {
         PullStrategy const* const pull = PullStrategy::Get(ai);
-        if (!lastCaster || !casterSeesBot || !pull || bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+        if ((!lastCaster && !fleeing) || !casterSeesBot || !pull || bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
             return false;
         std::string const spell = pull->GetSpellName();
         if (spell.empty() || !ai->CanCastSpell(spell, target) || !ai->CastSpell(spell, target))
@@ -3632,8 +3756,10 @@ bool ai::ReachTargetAction::WaitForPlayerCaster(Unit* target)
     };
     if (wait.shot != target->GetGUID() && shoot())
         return true;
+    if (!ai->CanMove() || ai->HasStrategy("stay", ai->GetState()))
+        return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
 
-    auto const packs = PlayerCasterIdlePacks(ai, bot);
+    auto const packs = PlayerChaseIdlePacks(ai, bot);
     auto const walk = [&](float x, float y, float z, bool cover)
     {
         launchGuard = [&](std::vector<G3D::Vector3> const& path)
@@ -3648,7 +3774,7 @@ bool ai::ReachTargetAction::WaitForPlayerCaster(Unit* target)
                 route.push_back({vertex.x, vertex.y, vertex.z});
             return !WalkWakesIdlePack(bot, route, packs);
         };
-        bool const moved = MoveTo(bot->GetMapId(), x, y, z, false, false, false, false, "wait for caster");
+        bool const moved = MoveTo(bot->GetMapId(), x, y, z, false, false, false, false, "wait near player");
         launchGuard = nullptr;
         if (moved)
             wait.splineId = bot->movespline->GetId();
