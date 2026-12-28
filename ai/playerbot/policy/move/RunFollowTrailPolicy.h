@@ -13,9 +13,11 @@ namespace ai
 {
 inline constexpr std::uint32_t kRunFollowTrailMs = 120000;
 inline constexpr std::uint32_t kRunFollowLinkMs = 1000;
+inline constexpr std::uint32_t kRunFollowRestMs = 3000;
 inline constexpr float kRunFollowSampleSpacingYd = 1.5f;
 // The lead uses ordinary on-foot run speed (7 yd/s). Allow for timing and position rounding.
 inline constexpr float kRunFollowMaxFootYds = 8.0f;
+inline constexpr float kRunFollowFootSlackYd = 1.5f;
 
 struct RunFollowSample
 {
@@ -41,7 +43,8 @@ struct RunFollowTrail
     std::optional<std::uint32_t> lastReadMs;
     std::optional<std::uint32_t> lastWetMs;
 
-    void Note(std::uint32_t nowMs, std::optional<ApproachPoint> point, std::optional<bool> wet = std::nullopt)
+    void Note(std::uint32_t nowMs, std::optional<ApproachPoint> point, std::optional<bool> wet = std::nullopt,
+        std::uint32_t linkMs = kRunFollowLinkMs)
     {
         while (!samples.empty() && !RunFollowSampleFresh(nowMs, samples.front()))
             samples.pop_front();
@@ -52,7 +55,7 @@ struct RunFollowTrail
         }
         bool const swimSample = wet.has_value();
         float const gap = samples.empty() ? 0.0f : RunFollowDistance(samples.back().point, *point);
-        bool const linked = !samples.empty() && lastReadMs && nowMs - *lastReadMs <= 1000 &&
+        bool const linked = !samples.empty() && lastReadMs && nowMs - *lastReadMs <= linkMs &&
             (!swimSample || gap <= 4.0f);
         lastReadMs = nowMs;
         if (wet.value_or(false))
@@ -62,29 +65,44 @@ struct RunFollowTrail
             samples.push_back({*point, nowMs, linked, wet.value_or(false)});
     }
 
-    void NoteFoot(std::uint32_t nowMs, std::optional<ApproachPoint> point)
+    void NoteFoot(std::uint32_t nowMs, std::optional<ApproachPoint> point, bool partyIsBotsOnly = true)
     {
+        if (botsOnly != partyIsBotsOnly)
+        {
+            *this = RunFollowTrail{};
+            botsOnly = partyIsBotsOnly;
+        }
         // A jump in position after standing can look slow when timed from the last retained sample.
-        if (point && lastFootPoint && lastReadMs &&
-            RunFollowDistance(*lastFootPoint, *point) > kRunFollowMaxFootYds * (nowMs - *lastReadMs) / 1000.0f + 0.5f)
-            lastReadMs.reset();
+        if (point && lastFootPoint && lastReadMs)
+        {
+            std::uint32_t const elapsed = nowMs - *lastReadMs;
+            float const slack = botsOnly ? kRunFollowFootSlackYd : 0.5f;
+            float const maxGap = botsOnly && elapsed > kRunFollowLinkMs ? kRunFollowSampleSpacingYd :
+                kRunFollowMaxFootYds * elapsed / 1000.0f + slack;
+            if (RunFollowDistance(*lastFootPoint, *point) > maxGap)
+                lastReadMs.reset();
+        }
         lastFootPoint = point;
-        Note(nowMs, point);
+        Note(nowMs, point, std::nullopt, botsOnly ? kRunFollowRestMs : kRunFollowLinkMs);
     }
 
     std::optional<ApproachPoint> lastFootPoint;
+    bool botsOnly = true;
 };
 
-inline constexpr float kRunFollowJoinYd = 4.0f;
+inline constexpr float kRunFollowJoinYd = 6.0f;
+inline constexpr float kRunFollowJoinHeightYd = 2.5f;
 inline constexpr float kRunFollowLandingYd = 8.0f;
 
-inline bool RunFollowFootLink(std::uint32_t nowMs, RunFollowSample const& from, RunFollowSample const& to)
+inline bool RunFollowFootLink(std::uint32_t nowMs, RunFollowSample const& from, RunFollowSample const& to, bool botsOnly)
 {
     std::uint32_t const elapsed = to.atMs - from.atMs;
     float const length = RunFollowDistance(from.point, to.point);
+    // The raw updates can prove a pause between kept points, but waiting adds no walking distance.
+    float const budget = kRunFollowMaxFootYds * std::min(elapsed, kRunFollowLinkMs) / 1000.0f +
+        (botsOnly ? kRunFollowFootSlackYd : 0.0f);
     return to.linked && RunFollowSampleFresh(nowMs, from) && RunFollowSampleFresh(nowMs, to) &&
-        elapsed > 0 && elapsed <= kRunFollowLinkMs && length > 0.0f &&
-        length <= kRunFollowMaxFootYds * elapsed / 1000.0f;
+        elapsed > 0 && elapsed <= (botsOnly ? kRunFollowTrailMs : kRunFollowLinkMs) && length > 0.0f && length <= budget;
 }
 
 inline ApproachPoint RunFollowProjection(ApproachPoint const& here, ApproachPoint const& from, ApproachPoint const& to)
@@ -121,17 +139,27 @@ inline std::optional<RunFollowJoin> FindRunFollowJoin(RunFollowTrail const& trai
     ApproachPoint const& start)
 {
     auto const& samples = trail.samples;
+    float const radius = trail.botsOnly ? kRunFollowJoinYd : 4.0f;
     std::optional<RunFollowJoin> best;
     for (std::size_t i = 1; i < samples.size(); ++i)
     {
-        if (!RunFollowFootLink(nowMs, samples[i - 1], samples[i]))
+        if (!RunFollowFootLink(nowMs, samples[i - 1], samples[i], trail.botsOnly))
             continue;
         auto const point = RunFollowProjection(start, samples[i - 1].point, samples[i].point);
         float const distance = RunFollowDistance(start, point);
-        if (distance <= kRunFollowJoinYd && (!best || distance < best->distance))
+        bool const sameLevel = !trail.botsOnly || std::fabs(start.z - point.z) <= kRunFollowJoinHeightYd;
+        if (distance <= radius && sameLevel && (!best || distance < best->distance))
             best = RunFollowJoin{point, i, distance};
     }
     return best;
+}
+
+template <typename Floor>
+bool RunFollowRequiresFoot(RunFollowTrail const& trail, std::uint32_t nowMs, ApproachPoint const& start,
+    bool stalled, bool standing, Floor floor)
+{
+    return trail.botsOnly && (stalled || standing) && FindRunFollowJoin(trail, nowMs, start) &&
+        (stalled || !floor(start));
 }
 
 template <typename SafePoint, typename ClearJoin, typename Floor>
@@ -154,7 +182,8 @@ std::vector<ApproachPoint> RunFollowGroundRoute(RunFollowTrail const& trail, std
     {
         auto const& next = samples[i];
         float const length = RunFollowDistance(route.back(), next.point);
-        if (!RunFollowFootLink(nowMs, samples[i - 1], next) || walked + join->distance + length > maxWalk ||
+        if (!RunFollowFootLink(nowMs, samples[i - 1], next, trail.botsOnly) ||
+            walked + join->distance + length > maxWalk ||
             !RunFollowSegmentSafe(route.back(), next.point, safePoint))
             break;
         if (length == 0.0f)

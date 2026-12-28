@@ -301,13 +301,15 @@ An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Ea
 A failed stand pull can retry its missing target with the existing body pull and route checks after a minute of waiting in a bots-only dungeon.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 Bot-led followers keep the core's usual follow and use the lead's feet for a goal that falls over three yards below the lead on foot.
-After the existing two-second stall watch, a follower in a bot-led five-player run can join a fresh on-foot segment within four yards in 3D.
+After the two-second stall watch, a follower in a five-player run with only bots can join a fresh on-foot segment
+within six yards in 3D. Bot-led parties with a player use four yards.
 Gaps between follow actions preserve the track's stall time while the follower stays in place.
+A stalled or unsupported standing follower near that trail stays on foot in a party of bots alone.
 A follower on confirmed floor with a complete path to the lead still uses ordinary follow.
 The checked route keeps the recorded heights in one spline to the first supported sample at least eight yards along the trail or a sample at the lead's level.
 The short join allows up to 2.5 yards of height change and skips static sight through the slope model.
 The crossing checks damaging liquid at the recorded walking height and still respects doors, exits, clouds and run holds.
-Automatic meals can wait up to eight seconds while a follower is stopped without floor support within four yards
+Automatic meals can wait up to eight seconds while a follower is stopped without floor support within join range
 of a fresh trail segment above the lead.
 A stalled swimmer in a bot-led party can join a visible lead sample within 12 yards and replay up to 40 yards, with a clear vertical rise as a fallback.
 A queued swimmer bring gives the follow attempt at least eight seconds to run before it can move that member.
