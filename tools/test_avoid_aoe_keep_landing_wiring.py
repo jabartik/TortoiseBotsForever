@@ -209,8 +209,12 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertIn("hazard.effectRadius = radius;", near)
         self.assertIn("hazard.effectRadius = hazardRadius;", near)
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
+        start = reach.index("virtual bool isUseful() override", reach.index("class ReachTargetAction :"))
+        reach = reach[start:reach.index("\n    };", start)]
         self.assertIn("if (InsideAoeHazard(ring, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))", reach)
-        self.assertIn("if (InsideAoeEffect(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),", reach)
+        self.assertLess(reach.index("Unit* const target = GetTarget();"), reach.index("if (target && InsideAoeEffect("))
+        self.assertRegex(reach, r"if \(target && InsideAoeEffect\(ring, target->GetPositionX\(\), target->GetPositionY\(\),"
+                                r"\s*target->GetPositionZ\(\)\)\)\s*return false;")
         tactics = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
         self.assertIn("InsideAoeEffect(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ()))", tactics)
 

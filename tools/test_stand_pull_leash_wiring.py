@@ -20,6 +20,7 @@ FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 FACTS_H = (ROOT / "forever/src/host/run/TbRunFacts.h").read_text()
 FACTS_PURE = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text()
 PULL_AGGRO = (ROOT / "ai/playerbot/PullAggroEstimatePolicy.h").read_text()
+DISPATCH_ROUTE_FLAGS = "DispatchMovement(movePath, endPos, generatePath, masterWalking, exactPath, supportWalkRouteGuard,"
 
 
 def body(text, start, end="\n}\n"):
@@ -603,7 +604,7 @@ class PullWindowWiringTest(unittest.TestCase):
         # segment, so a prefix can skip the bends the walk really takes.
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         dispatch = body(move, "bool MovementAction::DispatchMovement(", "\n}\n")
-        self.assertIn("DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,", move)
+        self.assertIn(DISPATCH_ROUTE_FLAGS, move)
         guard = dispatch.rindex("if (supportWalkRouteGuard)\n    {\n        std::vector<WorldPosition> walkedRoute;")
         self.assertGreater(guard, dispatch.index("std::size_t const airAt"))          # after the rewrites
         point_path = dispatch.index("std::vector<G3D::Vector3> pointPath =")
@@ -640,17 +641,21 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn("choice.point.x", legs)  # and its landing leg
 
     def test_route_flags_keep_their_positions(self):
-        # exactRoute is the old fourth argument: a caller that still passes it positionally must bind it there, never to
-        # supportWalkRouteGuard. Both flags default off.
         header = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
-        self.assertIn("bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, "
-                      "bool exactRoute = false,\n            bool supportWalkRouteGuard = false,", header)
-        self.assertIn("std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, "
-                      "bool fixedSpline = false,\n            bool swimLeg = false, Player* followLeader = nullptr, "
-                      "Unit* followTarget = nullptr,\n            bool allowShortDetour = true);", header)
+        self.assertIn("bool DispatchMovement(TravelPath movePath, WorldPosition const& requested, bool generatePath, "
+                      "bool masterWalking, bool exactRoute = false, bool supportWalkRouteGuard = false, "
+                      "bool travelDispatch = false, bool walkStartRestored = false, "
+                      "std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, "
+                      "bool fixedSpline = false, bool swimLeg = false, Player* followLeader = nullptr, "
+                      "Unit* followTarget = nullptr, bool allowShortDetour = true);", " ".join(header.split()))
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         self.assertEqual(move.count("DispatchMovement("), 2)  # the definition and MoveTo2's one call
-        self.assertIn("DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,", move)
+        self.assertIn("bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& requested, "
+                      "bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, "
+                      "bool travelDispatch, bool walkStartRestored,", " ".join(move.split()))
+        self.assertIn(DISPATCH_ROUTE_FLAGS + " travelDispatch, walkStartRestored, clouds, leadTrackPath, "
+                      "fixedSpline || playerDungeonDoor, swimLeg, readDetour ? followLeader : nullptr, "
+                      "followTarget, allowShortDetour)", " ".join(move.split()))
 
     def test_swim_handoff_runs_the_support_route_guard(self):
         # Codex r6: a support walk in water could hand its move to the swim hand-off, which launched its own spline (or let
@@ -919,7 +924,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         fn = body(self.MOVE, "bool MovementAction::MoveTo2(", "\n}\n")
         self.assertIn("bool const castCutWaits = supportWalkRouteGuard ||", fn)    # and a ledge row's step out (#1265)
         before = fn.index("if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))")
-        dispatch = fn.index("if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,")
+        dispatch = fn.index("if (!" + DISPATCH_ROUTE_FLAGS)
         after = fn.index("if (castCutWaits && dispatchLaunched && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))")
         refused = fn.index("return false; // nowhere to go", dispatch)
         self.assertLess(before, dispatch)
