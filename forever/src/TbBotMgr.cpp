@@ -4428,8 +4428,9 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
     auto const destination = enemy ? ai::GroundFollowPoint(enemy) : goal;
     if (enemy && !ai::GroundFightHopTarget(me, enemy))
         return;
+    ai::GroundMeshProbe mesh(me);
     auto const* landing = ai::OwnerGapLanding(guard.trail, start, destination, [&](ai::TrailStep const& step) {
-        return ai::GroundFollowFloor(me, step.x, step.y, step.z) &&
+        return ai::GroundFollowFloor(mesh, step.x, step.y, step.z) &&
             me->IsWithinLOS(step.x, step.y, step.z + 0.5f, LINEOFSIGHT_ALL_CHECKS);
     });
     if (landing)

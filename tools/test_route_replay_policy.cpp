@@ -348,6 +348,75 @@ static void TestLowerBlackrockSpireDeck()
     CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return lowerFloor; }, twoFloors) == 0);
 }
 
+static void TestGroundMeshSupport()
+{
+    GroundPoint const legs[][2] = {
+        {{2130.0f, 1558.0f, 81.5f}, {2144.0f, 1546.0f, 76.1f}},
+        {{2060.8f, 1613.9f, 63.1f}, {2065.8f, 1614.0f, 62.9f}},
+        {{2144.0f, 1545.9f, 76.6f}, {2142.8f, 1547.1f, 74.7f}},
+        {{2015.3f, 1644.0f, 82.6f}, {2010.3f, 1646.8f, 80.4f}},
+        {{2034.4f, 1581.5f, 77.7f}, {2038.4f, 1580.4f, 77.1f}},
+        // Model continuous support between the first two Shaper's Terrace plan points.
+        {{-5914.01f, -977.20f, 63.38f}, {-5894.65f, -1006.33f, 9.60f}},
+    };
+    auto const missing = [](GroundPoint const&) -> std::optional<float> { return std::nullopt; };
+    for (auto const& leg : legs)
+    {
+        int meshReads = 0;
+        auto const floor = [&](GroundPoint const& p)
+        {
+            return GroundFloorSupport(p, missing, [&](GroundPoint const& sample) -> std::optional<float>
+            {
+                ++meshReads;
+                return sample.z;
+            });
+        };
+        auto const at = [&](int32_t) { return leg[1]; };
+        CHECK(FirstGroundDeparture(leg[0], 0, 1, at, floor) == 1);
+        CHECK(FirstUnsupportedGroundLeg(leg[0], 0, 1, at,
+            [&](float x, float y, float z) { return floor({x, y, z}).has_value(); },
+            [](auto const&, auto const&, int32_t) { return false; }) == 1);
+        if (leg[0].x == 2130.0f)
+            CHECK(meshReads == 40);
+        if (leg[0].x == -5914.01f)
+            CHECK(meshReads == 162);
+    }
+
+    GroundPoint const feet{0.0f, 0.0f, 76.1f};
+    auto const collision = [](GroundPoint const& p) -> std::optional<float> { return p.z - 0.1f; };
+    int skippedReads = 0;
+    auto const mesh = [&](GroundPoint const&) -> std::optional<float> { ++skippedReads; return 77.0f; };
+    CHECK(GroundFloorSupport(feet, collision, mesh) == collision(feet));
+    CHECK(skippedReads == 0);
+    CHECK(GroundFloorSupport(feet, missing, mesh) == 77.0f);
+    CHECK(skippedReads == 1);
+    CHECK(GroundMeshFloorNear(feet, GroundPoint{0.3f, 0.3f, 78.0f}));
+    CHECK(!GroundMeshFloorNear(feet, GroundPoint{0.4f, 0.4f, 77.0f}));
+    CHECK(!GroundMeshFloorNear(feet, GroundPoint{0.0f, 0.0f, 78.2f}));
+
+    GroundPoint const gaps[][2] = {
+        {{18.4f, -593.4f, 30.5f}, {17.0f, -590.8f, 8.1f}},
+        {{14.7f, -592.2f, 30.0f}, {13.7f, -589.5f, -18.6f}},
+        {{1956.5f, 1589.3f, 82.4f}, {1959.0f, 1588.0f, 78.4f}},
+        {{1956.5f, 1589.3f, 82.4f}, {1959.0f, 1588.0f, 73.9f}},
+        {{772.8f, -170.7f, -56.7f}, {783.3f, -192.0f, -75.4f}},
+    };
+    for (auto const& leg : gaps)
+    {
+        // Only the two floor levels are modelled. These are not extracted polygons.
+        auto const meshFloor = [&](GroundPoint const& p) -> std::optional<float>
+        {
+            for (auto const& end : leg)
+                if (GroundMeshFloorNear(p, GroundPoint{p.x, p.y, end.z}))
+                    return end.z;
+            return std::nullopt;
+        };
+        auto const floor = [&](GroundPoint const& p) { return GroundFloorSupport(p, missing, meshFloor); };
+        CHECK(FirstGroundDeparture(leg[0], 0, 1, [&](int32_t) { return leg[1]; }, floor) == 0);
+    }
+    CHECK(!GroundFloorSupport(feet, missing, missing));
+}
+
 static void TestRazorfenKraulDrop()
 {
     GroundPoint const start{2129.7f, 1557.2f, 81.5f}, landing{2140.0f, 1540.4f, 74.1f};
@@ -418,6 +487,7 @@ static void TestStratholmeRefusedFollow()
 int main()
 {
     TestRazorfenKraulFollowDetour();
+    TestGroundMeshSupport();
     TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();
     GroundPoint const rogue[] = {{22.1f, -589.3f, 31.6f}, {21.3f, -589.1f, 29.3f},

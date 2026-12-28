@@ -106,12 +106,29 @@ namespace ai
 
     inline constexpr float kGroundWalkCheckDz = 6.0f;
     inline constexpr float kGroundDepartureYd = 2.0f;
+    inline constexpr float kGroundMeshHorizontalYd = 0.5f;
+    inline constexpr float kGroundMeshVerticalYd = 2.0f;
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
     inline constexpr float kGroundDropMaxHeightYd = 8.0f;
     inline constexpr float kGroundDropMaxUnsupportedYd = 20.0f;
     inline constexpr float kGroundDropLandingFloorYd = 1.5f;
     inline constexpr float kGroundDropTargetLevelYd = 3.0f;
     inline constexpr float kGroundDropEndGapYd = 1.5f;
+
+    template <typename Point, typename Height, typename Mesh>
+    std::optional<float> GroundFloorSupport(Point const& point, Height const& height, Mesh&& mesh)
+    {
+        if (auto const floor = height(point))
+            return floor;
+        return mesh(point);
+    }
+
+    template <typename Point>
+    bool GroundMeshFloorNear(Point const& point, Point const& floor)
+    {
+        return std::fabs(floor.z - point.z) <= kGroundMeshVerticalYd &&
+            std::hypot(floor.x - point.x, floor.y - point.y) <= kGroundMeshHorizontalYd;
+    }
 
     inline bool GroundDropPathReaches(uint32_t type, float endGap)
     {
