@@ -206,8 +206,13 @@ A bot takes part in a group the way a player does:
 - **A map change.** A bot keeps its master while the owner changes maps, even when the party has another player; it follows the owner again after the new map loads.
 - **Summon on the invite.** With `AiPlayerbot.OwnedBotSummonWhenGroup = 1`, a bot of your own (or a hire) that is on your map and farther than `AiPlayerbot.SightDistance` is summoned to you on the accept. The five condition switches above apply, plus `AiPlayerbot.OwnedBotSummonCooldown` as its own per-bot wait. Off by default.
 - **A summon request.** A warlock's Ritual of Summoning, or any spell that sends a summon request, brings the bot to the summon point: it accepts like a client would, and its live pet comes with it. A bot that is dead or in combat declines.
-- **A meeting stone or a summoning ritual you use.** Using a summoning object with a bot of yours selected (or, with nothing selected, a bot of your party) lets that bot answer: it comes to you; a meeting stone beside you also lets it come; a meeting stone beside the bot brings **you** to the bot (`Welcome!`). Both meeting-stone routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default) an innkeeper beside one of you does the same, and the character that moves spends its hearthstone cooldown (`You have no hearthstone`, `My hearthstone is not ready`). `AiPlayerbot.NonGmFreeSummon = 1` gives a non-GameMaster the instant summon without a stone. When nothing applies the bot says `Not enough place to summon`.
-  With ritual fill enabled, eligible ritual objects use the [automatic fill](whispers.md#filling-an-object-you-use).
+- **A meeting stone you use.** Use the stone with a bot of yours selected, or with nothing selected to ask your own party bots.
+  A meeting stone beside you lets the bot come to you. A meeting stone beside the bot brings you to the bot (`Welcome!`).
+  Both routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default),
+  an innkeeper beside one of you does the same and the character that moves spends its hearthstone cooldown. The bot says
+  `You have no hearthstone` or `My hearthstone is not ready` if it needs a hearthstone it cannot use. `AiPlayerbot.NonGmFreeSummon = 1`
+  gives a non-GameMaster the instant summon. If no route applies, the bot says `Not enough place to summon`.
+  Altars and ritual portals give no meeting-stone reply. They can use the [automatic fill](whispers.md#filling-an-object-you-use).
 
 ## Revive
 

@@ -183,9 +183,10 @@ def check_hold_facts(src):
     # range it began with. Named holds have no private release path (the policy test walks each exit).
     service = strip_comments(src["service"])
     pure = strip_comments(src["pure"])
-    for line in ("facts.inCombat = bot->IsInCombat();", "facts.dead = !bot->IsAlive();",
+    for line in ("facts.inCombat = bot->IsInCombat() || (hold.casters > 1 && GroupInCombat(bot));",
+                 "facts.dead = !bot->IsAlive();",
                  "facts.objectPresent = go && go->isSpawned() && (hold.named || go->InSamePhase(bot));",
-                 "facts.objectReady = go && go->GetGoState() == GO_STATE_READY;",
+                 "facts.objectReady = hold.casters > 1 ? RitualReady(go) : go && go->GetGoState() == GO_STATE_READY;",
                  "facts.outOfRange = go && !bot->IsBeingTeleported() && bot->GetDistance(go) > hold.rangeYd;",
                  "facts.ownerPresent = initiator != nullptr;",
                  "facts.ownerAuthorized = hold.named ? OwnedBy(bot, initiator)",
@@ -479,6 +480,66 @@ def check_default_off(src):
 
 
 class Wiring(unittest.TestCase):
+    def test_135017_only_meeting_stones_can_start_summon_routes(self):
+        """The 13:50:17 click on altar 130511 must be silent in both fill modes."""
+        flow = read(SRC / "host/TbHostSummonFlow.cpp")
+        click = flow.split("void ApplyClick(", 1)[1].split("\n}\n", 1)[0]
+        gate = "if (go->GetGoType() != GAMEOBJECT_TYPE_MEETINGSTONE)"
+        self.assertIn(gate, click)
+        self.assertLess(click.index(gate), click.index("SummonRoute(player, bot)"))
+        self.assertNotIn("ritualfill::", click)
+
+    def test_135018_completion_closes_the_target_and_releases_its_bots(self):
+        """At 13:50:18 the Keepers wake. Scripted altars can reach completion with a zero core count."""
+        src = sources()
+        service = strip_comments(src["service"])
+        self.assertIn("void CheckTargetEnd(", service)
+        finish = service.split("void CheckTargetEnd(", 1)[1].split("\n}\n", 1)[0]
+        for signal in ("RitualReady(go)", "CompletionSpellCast(", "objuse::Users(facts) >= target.casters"):
+            with self.subTest(signal=signal):
+                self.assertIn(signal, finish)
+        self.assertIn("ritualfill::NoteSpellCast(player, spell->GetSpellInfo()->Id)", src["scripts"])
+        self.assertIn("watch.casts.Record(", service)
+        self.assertIn("target.completionSpell = go->GetGOInfo()->ritual.spell", service)
+        count = service.split("FillFacts CountUsers(", 1)[1].split("\n}\n", 1)[0]
+        for used in ("++facts.recordedUsers", "++facts.heldBotsUsed", "++facts.walking"):
+            self.assertIn(used, count)
+        step = service.split("void StepHolds()", 1)[1].split("\n}\n", 1)[0]
+        used = step.split("SendGameObjectUse(bot, go)", 1)[1]
+        self.assertLess(used.index("hold.used = true"), used.index("CheckTargetEnd("))
+        release = service.split("void ReleaseEndedHolds(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("ReleaseHold(hold++, target->second.endReason)", release)
+
+    def test_135041_135058_135122_party_fight_blocks_later_walks_and_uses(self):
+        """The healer at 13:50:41 and tank at 13:50:58 and 13:51:22 must leave the altar alone."""
+        service = strip_comments(sources()["service"])
+        self.assertIn("void CheckTargetEnd(", service)
+        finish = service.split("void CheckTargetEnd(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("GroupInCombat(initiator)", finish)
+        fill = service.split("void FillTarget(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("CheckTargetEnd(", fill.split("WalkToRitual(", 1)[0])
+        step = service.split("void StepHolds()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("GroupInCombat(bot)", step.split("SendGameObjectUse(", 1)[0])
+        self.assertIn("target->second.endReason", step.split("SendGameObjectUse(", 1)[0])
+        self.assertLess(step.index("objuse::JudgeHold("), step.index("WalkToRitual("))
+        tick = service.split("void Tick(std::uint32_t diffMs)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("EndFightingTargets();", tick.split("if (ElapsedMs() < kTickMs)", 1)[0])
+        self.assertIn("ReleaseEndedHolds();", tick.split("if (ElapsedMs() < kTickMs)", 1)[0])
+
+    def test_portal_scan_cannot_reopen_a_closed_target(self):
+        service = strip_comments(sources()["service"])
+        prune = service.split("void PruneTargets(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("target.owned && FindObject(FindPlayer(target.owner)", prune)
+        self.assertIn("it = Targets().erase(it);", prune)
+        scan = service.split("void ScanOwnedRituals()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (target.endReason)", scan)
+        self.assertNotIn("endReason =", scan)
+        click = service.split("void DrainClicks()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (target.endReason)", click)
+        self.assertIn("target.owned || click.ms <= target.endedMs", click)
+        self.assertIn("target = Target{};", click)
+        self.assertIn("clicks = Clicks().Drain();", click)
+
     def test_slice_only(self):
         check_slice_only(sources())
 
@@ -555,7 +616,7 @@ class Wiring(unittest.TestCase):
             self.assertIn(entry, classify)
         self.assertIn("RitualCasters(go)", service.split("void DrainClicks()", 1)[1].split("\n}\n", 1)[0])
         self.assertIn("RitualCasters(go)", service.split("void ScanOwnedRituals()", 1)[1].split("\n}\n", 1)[0])
-        self.assertIn("if (!target.owned && !recorded)", service)
+        self.assertIn("(!target.owned && !facts.recordedUsers)", service)
 
     def test_no_engine_key(self):
         check_no_engine_key(sources())
@@ -642,7 +703,7 @@ class Mutations(unittest.TestCase):
         self.assertFails(check_hold_before_use)
 
     def test_release_on_combat_dropped(self):
-        self.mutate("service", "facts.inCombat = bot->IsInCombat();\n", "")
+        self.mutate("service", "facts.inCombat = bot->IsInCombat() || (hold.casters > 1 && GroupInCombat(bot));\n", "")
         self.assertFails(check_hold_facts)
 
     def test_named_hold_unbounded(self):

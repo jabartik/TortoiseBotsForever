@@ -397,9 +397,19 @@ A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in par
 
 ### Filling an object you use
 
-When you use an altar that needs several people, such as either Uldaman altar or the Blackrock Altar in UBRS, your own group bots within 30 yards can join. They also help with a summoned ritual while its caster channels. The fill sends only as many bots as the object still needs, with damage dealers first and tanks and healers last. Each bot whispers `using <object name>` when it is sent. Bots wait for a clear route past doors and idle enemies, and give priority to combat, dungeon runs and player orders.
+When you use an altar that needs several people, such as either Uldaman altar or the Blackrock Altar in UBRS, your own group
+bots within 30 yards can join. They also help with a summoned ritual while its caster channels. The fill sends only as many
+bots as needed and uses tanks and healers only if there are too few damage dealers. Each bot whispers `using <object name>`
+when it is sent. Bots wait for a clear route past doors and idle enemies, and give priority to dungeon runs and player orders.
 
-A filled bot lets go when the object is done, gone or no longer ready, the bot is out of the fill's range, the summoner stops channeling, the bot fights, dies or changes map, you leave the group or the map or log out, you are no longer the bot's owner, or the hold runs out. The scripted Blackrock Altar never counts its users in the game core, so the module counts the real players still standing at it plus the bots it sent. A hold that `use` or `ritual` started ends on the same list, and also when you order the bot `follow`, `stay` or `attack`.
+Help ends when the ritual casts its final spell, the object becomes unusable, enough users have joined, or any member of
+the group enters combat. Bots stop walking to the object and return to their usual actions. An altar needs another player
+click to get help again. A finished portal is left alone.
+
+An individual bot also lets go if it leaves the fill's range, the summoner stops channeling, the bot dies or changes map,
+you leave the group or the map or log out, you are no longer the bot's owner, or the hold runs out. For the scripted Blackrock
+Altar, the module counts the real players still standing at it and the bots that have used it. Commanded holds also end
+when you order the bot `follow`, `stay` or `attack`.
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |

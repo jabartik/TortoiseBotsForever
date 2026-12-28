@@ -1,7 +1,6 @@
 // The summon flow (see host/TbHostSummonFlow.h for what it answers and why it is host-driven).
 
 #include "host/TbCoreGlue.h"
-#include "host/TbHostRitualFill.h"
 #include "host/TbHostSummonFlow.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
@@ -414,10 +413,7 @@ void ApplyClick(Click const& click)
     GameObject* go = map->GetGameObject(click.go);
     if (!go || !go->GetGOInfo())
         return;
-    if (ritualfill::HandlesObject(go))
-        return;
-    GameobjectTypes const type = go->GetGoType();
-    if (type != GAMEOBJECT_TYPE_RITUAL && type != GAMEOBJECT_TYPE_MEETINGSTONE)
+    if (go->GetGoType() != GAMEOBJECT_TYPE_MEETINGSTONE)
         return;
 
     // The donor's addressee rule: the selected character, or (nothing selected) the bots of the player's own party.

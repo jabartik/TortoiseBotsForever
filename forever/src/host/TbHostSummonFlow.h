@@ -3,7 +3,7 @@
 //     through the core's own Player::SummonIfPossible, the call the client's CMSG_SUMMON_RESPONSE reaches;
 //   * a party invite from a real player's client is answered through the core's own PartyInviteResponse handler, and a bot of an owned
 //     or hired character is summoned to the inviter when AiPlayerbot.OwnedBotSummonWhenGroup is on (the donor condition dials apply);
-//   * a real player's use of a summoning ritual / meeting stone lets the player's own bots answer it: the bot comes to the player, or
+//   * a real player's use of a meeting stone lets the player's own bots answer it: the bot comes to the player, or
 //     (a meeting stone or innkeeper beside the bot) the player is brought to the bot - the donor UseMeetingStoneAction's routes.
 //
 // Why the host drives it rather than the engine's packet triggers: a bot session's packets have no handler table here
