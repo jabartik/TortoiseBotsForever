@@ -75566,6 +75566,12 @@ static void TestBlackfathom57ClosePullRetriesBeforeItCanSkip()
         }
         CHECK(order == "pull 9 body" && r.closePullRetry && r.pullGuid == 9 && r.pullTries[9] == 2);
         CHECK(r.phaseMs == 0 && !r.pullSwung && !r.passed.count(9));
+        for (char const* answer : {"invalid-target", "unreachable"})
+        {
+            Run refused = r;
+            OrderRefused(refused, order, answer);
+            CHECK(refused.state == State::Running);
+        }
 
         order.clear();
         r.phaseMs = kPullNoFightMs;
