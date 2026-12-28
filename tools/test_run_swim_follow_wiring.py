@@ -34,7 +34,7 @@ class RunSwimFollowWiring(unittest.TestCase):
     def test_swim_has_its_own_samples_and_a_bring_window(self):
         host = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
         record = body(host, "static void NoteStalledFollowTrail(")
-        self.assertIn("rec.stalledFollowTrail.Note(", record)
+        self.assertIn("rec.stalledFollowTrail.NoteFoot(", record)
         swim = body(host, "static void NoteStalledSwimTrail(")
         for guard in ("IsNonRaidDungeon()", "IsPlayerLed(", "IsBeingTeleported()", "InSwimmableWater("):
             self.assertIn(guard, swim)
