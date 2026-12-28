@@ -127,8 +127,11 @@ Eight boss steps ship, one per plan boss.
 
 The plan's live runs stopped at the places below. Each fix is in the committed migrations named.
 
+- **Step 34 (leg 1 seq 18), the walk to the first Circle firing stand.** The stand now uses the dry ramp after a fight
+  below the bridge. Both pulls keep their enemy lists. The change still needs a live run:
+  `2026_12_28_04_tortoisebots_plan_city_of_dalaran_circle_ramp_return.sql`.
 - **Step 35 (leg 1 seq 19), the first Circle stand pull.** The Mindless Horror 255068 wandered off its spawn and could
-  not be shot from the stand (it was 24.8 yd out after the 30 s wander wait). The pull now drops 255068 from its
+  not be shot from the old stand (it was 24.8 yd out after the 30 s wander wait). The pull now drops 255068 from its
   entries and removes its unit row (idx 5); the second stand pull (leg 1 seq 22) keeps 255068 and all six unit rows:
   `2026_12_21_04_tortoisebots_plan_city_of_dalaran_full7_stand_pull.sql`.
 - **Leg 2 seq 20, the pack below the city gate.** It was a stand pull that shot once and paused, because the party does
