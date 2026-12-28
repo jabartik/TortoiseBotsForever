@@ -48,6 +48,9 @@ See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) 
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
 When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
 A follower on dry ground can enter where you just did if its route is missing or more than 1.5 times the direct distance. A stay order takes priority.
+If combat starts or you leave the water, a follower still on land stops its dive.
+A follower past the edge finishes at the point checked when the dive started.
+If the walk to the edge would wake idle enemies, the bot skips the dive and tries ordinary follow.
 A rescue swim checks the distance to you every three seconds and chooses again if the gap is greater than when the swim began. Coming up for air still takes priority.
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
@@ -153,6 +156,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
 - If the route is over 2.5 times the straight distance and adds more than 20 yards, they try a clear straight walk, then a spot beside you on your floor.
 - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.
+- A bot that stops because of a detour waits two seconds before trying the same follow again.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.

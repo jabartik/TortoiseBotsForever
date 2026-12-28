@@ -110,6 +110,36 @@ class UnderwaterShoreWiring(unittest.TestCase):
         self.assertLess(dispatch, launch.index("gapDropSpline = bot->movespline->GetId()"))
         self.assertIn("move.gapDropSpline == id", body(MOVES_CPP, "bool ai::UpdatePlayerFollowWalk("))
 
+    def test_dive_past_the_edge_keeps_its_spline_until_it_finishes(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertIn("if (trackedShoreDiving)", keep, "the dive has no completion check")
+        hold = keep.index("if (trackedShoreDiving)")
+        self.assertLess(keep.index("!canTrack(bot)"), hold)
+        self.assertLess(keep.index("guide->FindMap() != map"), hold)
+        self.assertLess(keep.index("trackedShoreMap != map"), hold)
+        for interrupt in ("diving != trackedShoreDiving", "bot->IsInCombat()", "LaunchTrackedDive("):
+            self.assertLess(hold, keep.index(interrupt))
+        dive = body(keep, "if (trackedShoreDiving)")
+        self.assertRegex(dive, r"if \(!TrackedShoreRunning\(\)\)\s*return release\(\);")
+        combat = body(AI, "void PlayerbotAI::OnCombatStarted(")
+        self.assertRegex(combat, r"!TrackedDiveFinishing\(\)\)\s*\{\s*StopMoving\(\);")
+        self.assertRegex(dive, r"if \(TrackedDiveFinishing\(\)\)\s*return true;")
+        finish = body(AI, "bool PlayerbotAI::TrackedDiveFinishing(")
+        self.assertIn("if (!trackedDivePastEdge)", finish)
+        self.assertIn("GetHeight(", finish)
+        self.assertIn("z - floor > 2.0f", finish)
+        self.assertIn("return trackedDivePastEdge;", finish)
+        self.assertIn("trackedDivePastEdge = false;", body(keep, "auto const release"))
+
+    def test_dive_rejects_idle_packs_on_its_land_route(self):
+        launch = body(MOVES_CPP, "bool MovementAction::LaunchTrackedDive(")
+        self.assertIn("start.toPointsArray(route)", launch, "the dive does not pass its land points to the pack check")
+        walk = launch.index("start.toPointsArray(route)")
+        self.assertLess(launch.index("route.push_back(edge)"), walk)
+        self.assertLess(walk, launch.index("route.push_back(surface)"))
+        self.assertRegex(launch, r'why = "dive refused: idle pack";\s*'
+                                 r'if \(ai::HealSightWalkWakes\(ai, bot, edge, &landPoints\)\)\s*return false;')
+
     def test_tracked_shore_owns_the_recorded_rejoin_moves(self):
         move = body(MOVES_CPP, "bool MovementAction::MoveTo2(")
         self.assertIn("KeepTrackedShore()", move)

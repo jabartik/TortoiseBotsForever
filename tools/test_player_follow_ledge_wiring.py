@@ -274,6 +274,18 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertNotIn("SwapFollowDetour(", brake)
         self.assertNotIn("FollowDetourReplacement(", brake)
 
+    def test_empty_detour_delays_the_same_core_follow(self):
+        swap = body(MOVE, "static bool SwapFollowDetour(")
+        self.assertRegex(swap, r"if \(replacement->empty\(\)\)\s*\{\s*"
+                               r"move\.gapBlockedFollow = followed->GetGUID\(\);\s*"
+                               r"move\.gapBlockedInstanceId = bot->GetInstanceId\(\);\s*"
+                               r"move\.gapBlockedMs = WorldTimer::getMSTime\(\);")
+        follow = body(MOVE, "bool MovementAction::GuardedFollow(")
+        for check in ("gapBlockedFollow == target->GetGUID()", "gapBlockedInstanceId == bot->GetInstanceId()",
+                      "movement.gapBlockedMs < ai::kGroundFightRetryMs"):
+            self.assertLess(follow.index(check), follow.index("MoveFollow("))
+        self.assertIn("kGroundFightRetryMs = 2000u", POLICY)
+
     def test_follow_detour_tries_original_then_side_then_hold(self):
         helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
         self.assertLess(helper.index("straightClear(points.back())"), helper.index("SameLevelFloorHeight("))

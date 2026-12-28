@@ -116,6 +116,9 @@ All notable changes to TortoiseBotsForever are documented here.
  - Chase safety is on by default in five-player dungeons you lead. Tanks can leave a marked enemy to pick up adds. Bots can shoot or interrupt a caster in reach while waiting for a clear route.
  - Only bots on follow, stay or guard retrace your exit from the water.
  - A follow order given during a climb out of the water takes effect when the climb ends.
+ - A follower past the edge finishes its dive at the checked landing spot if combat starts or you briefly leave the water.
+ - A follower waits two seconds before retrying a follow route that was stopped because of a detour.
+ - A follower tries ordinary follow if the walk to a dive would wake idle enemies.
  - Enemy attacks on nearby party members count for five seconds, including attacks that deal no damage.
  - Each bot checks which nearby enemies are idle once per update and reuses that list for its chase checks.
  - The Shaper's Terrace scout report uses the new step numbers after the two entrance moves were added.
