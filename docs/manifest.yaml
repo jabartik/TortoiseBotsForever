@@ -152,7 +152,7 @@ nodes:
   - id: play-dungeons-sunken-temple
     path: play/dungeons/sunken-temple.md
     category: play
-    summary: The Sunken Temple route for the run leader, with its eight legs, 102 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the level-54 full run, its keys, its known spots and its limits.
+    summary: The Sunken Temple route for the run leader, with its eight legs, 102 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the earlier level-54 full run, its keys, its known spots and its limits.
   - id: play-dungeons-razorfen-downs
     path: play/dungeons/razorfen-downs.md
     category: play
