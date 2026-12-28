@@ -201,6 +201,108 @@ void TestTrailKeepsTheFootOfTheSlope()
     }
 }
 
+void TestShallowEntrancePool()
+{
+    using ai::RunFollowFootRead;
+    using ai::RunFollowLiquid;
+    constexpr ai::ApproachPoint start{-5907.3f, -980.7f, 57.8f};
+    constexpr ai::ApproachPoint lip{-5895.2f, -1005.4f, 12.4f};
+    constexpr ai::ApproachPoint surface{-5894.6f, -1006.3f, 10.8f};
+    constexpr ai::ApproachPoint across{-5870.1f, -1029.5f, 10.8f};
+    constexpr ai::ApproachPoint shore{-5855.0f, -1038.6f, 12.7f};
+    constexpr float bed = 8.1f;
+    constexpr std::array<ai::ApproachPoint, 19> descent{{
+        {-5913.8f, -977.5f, 62.9f}, {-5912.7f, -979.1f, 59.9f}, {-5911.8f, -980.4f, 57.6f},
+        {-5911.7f, -980.7f, 57.1f}, {-5910.6f, -982.3f, 54.1f}, {-5909.5f, -983.9f, 51.2f},
+        {-5908.4f, -985.5f, 48.3f}, {-5907.4f, -987.1f, 45.4f}, {-5906.3f, -988.8f, 42.5f},
+        {-5905.2f, -990.4f, 39.6f}, {-5904.1f, -992.0f, 36.7f}, {-5903.1f, -993.6f, 33.8f},
+        {-5902.0f, -995.2f, 30.8f}, {-5900.9f, -996.8f, 27.9f}, {-5899.8f, -998.4f, 25.0f},
+        {-5898.8f, -1000.1f, 22.1f}, {-5897.7f, -1001.7f, 19.2f}, {-5896.6f, -1003.3f, 16.2f},
+        {-5895.5f, -1004.9f, 13.4f}
+    }};
+    constexpr std::array<ai::ApproachPoint, 8> exit{{
+        {-5868.5f, -1031.0f, 11.5f}, {-5866.8f, -1032.6f, 12.0f}, {-5865.1f, -1034.2f, 12.0f},
+        {-5863.4f, -1035.9f, 12.0f}, {-5861.5f, -1037.0f, 12.1f}, {-5859.2f, -1037.6f, 12.3f},
+        {-5856.9f, -1038.3f, 12.6f}, shore
+    }};
+    ai::RunFollowTrail dry;
+    for (std::size_t i = 0; i < descent.size(); ++i)
+    {
+        std::uint32_t const offset = i >= 3 ? 500u : 0u;
+        dry.NoteFoot(14500 + 500 * static_cast<std::uint32_t>(i) + offset, descent[i]);
+    }
+    dry.NoteFoot(24200, lip);
+    CHECK(ai::RunFollowGroundRoute(dry, 27290, start, across, safe, clear, noFloor).empty());
+
+    auto const replay = [&](bool water, float floor, bool dive)
+    {
+        auto trail = dry;
+        // Use the measured surface endpoints over the full gap in the foot trail.
+        for (std::uint32_t i = 0; i <= 24; ++i)
+        {
+            float const t = i / 24.0f;
+            ai::ApproachPoint const point{surface.x + t * (across.x - surface.x),
+                surface.y + t * (across.y - surface.y), surface.z - (dive && i == 0 ? 3.1f : 0.0f)};
+            auto const liquid = ai::RunFollowLiquidOf(0x02, point.z, surface.z, floor, water);
+            trail.NoteFoot(24500 + 500 * i, point, true, RunFollowFootRead::Moving, liquid);
+        }
+        for (std::size_t i = 0; i < exit.size(); ++i)
+            trail.NoteFoot(37000 + 500 * static_cast<std::uint32_t>(i), exit[i]);
+        return trail;
+    };
+    auto const wet = replay(true, bed, false);
+    CHECK(ai::RunFollowDistance(wet.samples.back().point, shore) < 1.5f);
+    for (std::size_t i = 1; i < wet.samples.size(); ++i)
+        CHECK(ai::RunFollowFootLink(40500, wet.samples[i - 1], wet.samples[i], true));
+    auto const dryFloorOnly = [&](ai::ApproachPoint const& p)
+    {
+        CHECK(p.z != surface.z);
+        return false;
+    };
+    auto const route = ai::RunFollowGroundRoute(wet, 40500, start, shore, safe, clear, dryFloorOnly);
+    CHECK(route.size() > 2 && ai::RunFollowDistance(route.front(), start) == 0.0f);
+    CHECK(route.back().z == surface.z && route.back().y < lip.y);
+
+    auto const magma = replay(false, bed, false);
+    auto const dive = replay(true, bed, true);
+    auto const deep = replay(true, 3.0f, false);
+    for (auto const* trail : {&magma, &dive, &deep})
+    {
+        ai::RunFollowRouteFailure failure;
+        CHECK(ai::RunFollowGroundRoute(*trail, 40500, start, shore, safe, clear, noFloor, &failure).empty());
+        CHECK(std::string_view(failure.reason) == "link");
+    }
+    auto const poolRefused = [&](ai::ApproachPoint const& p) { return p.y > surface.y; };
+    CHECK(ai::RunFollowGroundRoute(wet, 40500, start, shore, poolRefused, clear, noFloor).empty());
+}
+
+void TestShallowWaterRest()
+{
+    using ai::RunFollowFootRead;
+    using ai::RunFollowLiquid;
+    ai::RunFollowTrail trail;
+    constexpr ai::ApproachPoint start{0.0f, 0.0f, 2.0f}, water{9.0f, 0.0f, 0.0f};
+    trail.NoteFoot(0, start);
+    trail.NoteFoot(500, ai::ApproachPoint{3.0f, 0.0f, 1.0f});
+    trail.NoteFoot(1000, ai::ApproachPoint{6.0f, 0.0f, 1.0f});
+    auto const rest = [&](std::uint32_t t)
+    {
+        trail.NoteFoot(t, water, true, RunFollowFootRead::Standing, RunFollowLiquid::Shallow);
+    };
+    rest(1500);
+    CHECK(ai::RunFollowGroundRoute(trail, 1500, start, water, safe, clear, noFloor).empty());
+    rest(2499);
+    CHECK(ai::RunFollowGroundRoute(trail, 2499, start, water, safe, clear, noFloor).empty());
+    rest(2500);
+    auto const route = ai::RunFollowGroundRoute(trail, 2500, start, water, safe, clear, noFloor);
+    CHECK(route.size() == 4 && ai::RunFollowDistance(route.back(), water) == 0.0f);
+
+    CHECK(ai::RunFollowLiquidOf(0, 0.0f, 0.0f, 0.0f, false) == RunFollowLiquid::Dry);
+    CHECK(ai::RunFollowLiquidOf(0x11, 4.0f, 0.0f, -7.0f, false) == RunFollowLiquid::Dry);
+    CHECK(ai::RunFollowLiquidOf(0x14, 0.0f, 3.0f, 0.0f, true) == RunFollowLiquid::Shallow);
+    CHECK(ai::RunFollowLiquidOf(0x18, -0.01f, 3.0f, 0.0f, true) == RunFollowLiquid::Refused);
+}
+
 void TestFootRouteRefusals()
 {
     constexpr ai::ApproachPoint start{1.0f, 1.0f, 0.0f}, lead{100.0f, 0.0f, 0.0f};
@@ -393,6 +495,8 @@ int main()
     TestRecordedEntranceDescent();
     TestUnevenEntranceDescent();
     TestTrailKeepsTheFootOfTheSlope();
+    TestShallowEntrancePool();
+    TestShallowWaterRest();
     TestFootRouteRefusals();
     TestTrackLiquidHeight();
     TestTrackStallSurvivesGapBetweenFollowActions();

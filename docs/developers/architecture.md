@@ -310,6 +310,8 @@ A follower on confirmed floor with a complete path to the lead still uses ordina
 The checked route keeps recorded heights in one walk to a sample within 1.5 yards of the lead
 or the first supported sample at least eight yards along the trail.
 With only bots, a recorded stop of at least one second also counts as an end, even if the height check finds no floor.
+For a party of bots alone, checked shallow water also counts as an end once the lead has moved on or rested there.
+Once the walk finishes, ordinary follow or stalled swimmer recovery takes over.
 The short join allows up to 2.5 yards of height change and skips static sight through the slope model.
 The crossing checks damaging liquid at the recorded walking height and still respects doors, exits, clouds and run holds.
 Automatic meals can wait up to eight seconds while a follower is stopped without floor support within join range

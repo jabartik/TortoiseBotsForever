@@ -87,7 +87,7 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `link` reports a break in the trail with both recorded heights (`from-z`, `to-z`)
 and the gap in yards and milliseconds (`gap-yd`, `gap-ms`).
 `too-long` means the walk exceeded 80 yards including the join.
-`no-floor` means the trail ran out before a supported point, a point near the lead or an eligible recorded stop.
+`no-floor` means the trail ran out before a supported point, a dry point near the lead, an eligible stop or a shallow end.
 `join-wall` means static geometry blocked both sight lines, one and three yards above each end of the step onto the track.
 Each bot can write one refusal every five seconds.
 `follow-run-swim-track` marks a stalled swimmer taking its lead's recorded route or rising to the surface to join it.

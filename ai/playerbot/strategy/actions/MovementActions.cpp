@@ -62,6 +62,7 @@
 #include "host/TbGameObjectUse.h"
 #include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
+#include "host/run/TbRunFollowLiquid.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunHooks.h"      // BotInLiveRun
 #include "host/run/TbRunTuning.h"     // ChaseSlotFloorOn
@@ -6882,7 +6883,9 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
     char const* blocked = nullptr;
     auto const safePoint = [&](ai::ApproachPoint const& p)
     {
-        if (LeaveLiquidNearAt(map->GetTerrain(), p.x, p.y, p.z, true))
+        bool const refusedLiquid = trail->botsOnly ? ai::RunFollowLiquidAt(*bot, p) == ai::RunFollowLiquid::Refused :
+            LeaveLiquidNearAt(map->GetTerrain(), p.x, p.y, p.z, true);
+        if (refusedLiquid)
             blocked = "liquid";
         else if (ai::SpotInExitTrigger(bot, map, p.x, p.y, p.z))
             blocked = "exit";

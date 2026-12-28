@@ -66,6 +66,30 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertNotIn("MOVEMENTFLAG_MASK_MOVING", record)
         self.assertRegex(record, r"if \(botsOnly && lead && lead->IsMounted\(\).*\)\s+rec.stalledFollowTrail =")
 
+    def test_only_bot_parties_record_shallow_water_on_the_foot_track(self):
+        record = body(HOST, "static void NoteStalledFollowTrail(")
+        for check in ("botsOnly && lead->GetLiquidStatus()", "RunFollowLiquidAt(*lead,",
+                      "GroundFollowOnFoot(lead, liquid == ai::RunFollowLiquid::Shallow)",
+                      "stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read, liquid)"):
+            self.assertIn(check, record)
+        liquid = (ROOT / "forever/src/host/run/TbRunFollowLiquid.h").read_text()
+        for check in ("GetLiquidStatus(player.GetPhaseShift()", "liquid.level", "liquid.depth_level",
+                      "::Magma", "::Slime", "::DarkWater", "type->SpellID"):
+            self.assertIn(check, liquid)
+
+    def test_foot_route_checks_shallow_water_and_hands_back_to_follow(self):
+        walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
+        self.assertIn("!ai::GroundFollowOnFoot(bot)", walk)
+        self.assertIn("ai::RunFollowLiquidAt(*bot, p) == ai::RunFollowLiquid::Refused", walk)
+        self.assertLess(walk.index("RunFollowLiquidAt(", walk.index("auto const safePoint")),
+                        walk.index("RunFollowGroundRoute("))
+        route = body(TRAIL, "std::vector<ApproachPoint> RunFollowGroundRoute(")
+        self.assertIn("if (next.wet)", route)
+        self.assertLess(route.index("if (next.wet)"), route.index("floor(next.point)"))
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(follow.index("->Finalized()"), follow.index("SwimStalledRunFollow("))
+        self.assertLess(follow.index("SwimStalledRunFollow("), follow.index("RescueStalledDungeonFollow("))
+
     def test_mount_cast_restarts_the_bots_only_track_clock(self):
         mount = body(MOUNT, "bool CheckMountStateAction::Mount(")
         self.assertLess(mount.index("if (didMount)"), mount.index("RestartRunTrackStall("))
@@ -265,7 +289,7 @@ class RunSlopeFollowTest(unittest.TestCase):
         for check in ("State::Running", "IsPlayerLed(rec)", "IsNonRaidDungeon()", "InRunInstance(",
                       "GroundFollowOnFoot(", "IsMounted()", "IsFalling()", "isRaidGroup()"):
             self.assertIn(check, record)
-        self.assertIn("stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read)", record)
+        self.assertIn("stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read, liquid)", record)
         self.assertIn("EFFECT_MOTION_TYPE", record)
         update = body(HOST, "void Update(uint32 diffMs)")
         self.assertRegex(update, r"NoteStalledFollowTrail\(rec, doorNowMs\);\n        if \(doorWatchTick\)")

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../combat/RangedApproachPolicy.h"
+#include "../combat/RunnerLiquidPolicy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,6 +48,17 @@ inline bool RunFollowFootGap(ApproachPoint const& from, ApproachPoint const& to,
 }
 
 enum class RunFollowFootRead { Moving, Standing, Break };
+enum class RunFollowLiquid { Dry, Shallow, Refused };
+
+inline RunFollowLiquid RunFollowLiquidOf(std::uint32_t status, float z, float surface, float bed, bool harmlessWater)
+{
+    if (!LiquidPresentAtTrackHeight(status, surface, z))
+        return RunFollowLiquid::Dry;
+    constexpr float maxDepthYd = 3.0f;
+    float const depth = surface - bed;
+    return harmlessWater && depth >= 0.0f && depth <= maxDepthYd && surface - z <= maxDepthYd ?
+        RunFollowLiquid::Shallow : RunFollowLiquid::Refused;
+}
 
 struct RunFollowTrail
 {
@@ -77,7 +89,7 @@ struct RunFollowTrail
     }
 
     void NoteFoot(std::uint32_t nowMs, std::optional<ApproachPoint> point, bool partyIsBotsOnly = true,
-        RunFollowFootRead read = RunFollowFootRead::Moving)
+        RunFollowFootRead read = RunFollowFootRead::Moving, RunFollowLiquid liquid = RunFollowLiquid::Dry)
     {
         if (botsOnly != partyIsBotsOnly)
         {
@@ -96,10 +108,11 @@ struct RunFollowTrail
 
         while (!samples.empty() && !RunFollowSampleFresh(nowMs, samples.front()))
             samples.pop_front();
-        if (!point || read == RunFollowFootRead::Break)
+        bool const broken = read == RunFollowFootRead::Break || liquid == RunFollowLiquid::Refused;
+        if (!point || broken)
         {
             restSince.reset();
-            if (read == RunFollowFootRead::Break)
+            if (broken)
                 lastReadMs.reset();
             return;
         }
@@ -115,16 +128,19 @@ struct RunFollowTrail
                 // A sample skipped for spacing can still be needed before a short drop.
                 if (RunFollowDistance(kept.point, *lastFootPoint) > 0.0f &&
                     RunFollowFootGap(kept.point, *lastFootPoint, *lastReadMs - since))
-                    samples.push_back({*lastFootPoint, *lastReadMs, true});
+                    samples.push_back({*lastFootPoint, *lastReadMs, true, kept.wet});
                 auto const& from = samples.back();
                 linked = RunFollowFootGap(from.point, *point, nowMs - from.stoodAtMs.value_or(from.atMs));
             }
         }
 
         bool const standing = read == RunFollowFootRead::Standing;
+        bool const wet = liquid == RunFollowLiquid::Shallow;
         float const gap = samples.empty() ? 0.0f : RunFollowDistance(samples.back().point, *point);
-        if (!linked || gap >= kRunFollowSampleSpacingYd || (standing && gap > 0.0f))
-            samples.push_back({*point, nowMs, linked});
+        if (!linked || gap >= kRunFollowSampleSpacingYd || (gap > 0.0f && (standing || wet != samples.back().wet)))
+            samples.push_back({*point, nowMs, linked, wet});
+        else if (gap == 0.0f)
+            samples.back().wet = wet;
         if (standing)
         {
             if (!linked || !restSince || RunFollowDistance(*lastFootPoint, *point) > 0.0f)
@@ -265,6 +281,13 @@ std::vector<ApproachPoint> RunFollowGroundRoute(RunFollowTrail const& trail, std
             continue;
         route.push_back(next.point);
         walked += length;
+        if (next.wet)
+        {
+            bool const wentOn = i + 1 < samples.size() && RunFollowFootLink(nowMs, next, samples[i + 1], trail.botsOnly);
+            if (next.rested || (walked >= kRunFollowLandingYd && wentOn))
+                return route;
+            continue;
+        }
         bool const leadLevel = RunFollowDistance(next.point, lead) <= kRunFollowSampleSpacingYd;
         if (leadLevel || (trail.botsOnly && next.rested) || (walked >= kRunFollowLandingYd && floor(next.point)))
             return route;

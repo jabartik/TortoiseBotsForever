@@ -23,10 +23,11 @@ inline TrailStep GroundFollowPoint(WorldObject const* object)
     return {object->GetPositionX(), object->GetPositionY(), object->GetPositionZ()};
 }
 
-inline bool GroundFollowOnFoot(Player* player)
+inline bool GroundFollowOnFoot(Player* player, bool allowShallowWater = false)
 {
     return player->IsAlive() && !player->IsBeingTeleported() && !player->GetTransport() && !player->GetVehicle() &&
-        !player->IsInWater() && !player->IsUnderWater() && !player->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) &&
+        (allowShallowWater || (!player->IsInWater() && !player->IsUnderWater() &&
+            !player->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING))) &&
         !player->IsFlying() && !player->IsInFlight();
 }
 
