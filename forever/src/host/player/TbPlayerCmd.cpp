@@ -8,6 +8,7 @@
 #include "host/TbOwnedReturn.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbSavedPartyPure.h"
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerCommanderPure.h"
 #include "host/player/TbLogoutHireReplyPure.h"
@@ -552,6 +553,34 @@ bool ResolveBot(std::string_view name, Player*& bot, std::string& code)
     return true;
 }
 
+// An offline member of the caller's own saved party: `.bot remove` and `.bot uninvite` reach it with the usual rights
+// (owner, guild bot controller or GameMaster; never somebody else's character). True = answered (done or refused here);
+// false = the name is not such a member and the caller gives its usual answer.
+bool HandleOfflinePartyMember(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view verb,
+    std::string_view name)
+{
+    CharacterCacheEntry const* entry = nullptr;
+    std::string code;
+    if (!ResolveCharacter(name, entry, code))
+        return false;
+    Group* const group = player->GetGroup();
+    bool const online = ObjectAccessor::FindConnectedPlayer(entry->Guid) || BotMgr::Instance().IsBot(entry->Guid);
+    OfflineMemberFacts const facts{ online, BotMgr::Instance().GroupHolds(group, entry->Guid),
+        BotMgr::Instance().InOtherGroup(entry->Guid, group) };
+    if (!IsOfflinePartyMember(facts))
+        return false;
+    std::uint32_t const guidLow = std::uint32_t(entry->Guid.GetCounter());
+    bool const guildControl = ClaimLifecycle::Instance().MayControl(guidLow, player);
+    if (!MayManageOfflineMember(caller.gm, scope.Owns(entry->AccountId), guildControl))
+    {
+        Refuse(player, std::string(verb), "not-yours", "you may not remove that bot from your party");
+        return true;
+    }
+    group->RemoveMember(entry->Guid, GROUP_REMOVEMETHOD_DEFAULT);
+    Say(player, "TortoiseBots: " + std::string(verb) + " " + std::string(entry->Name) + ": ok left your party");
+    return true;
+}
+
 bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
 {
     std::string_view const name = FirstWord(tail);
@@ -683,6 +712,24 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     Say(player, "TortoiseBots: logout " + bot->GetName() + ": ok logged out");
+    return true;
+}
+
+bool HandleRemove(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const name = FirstWord(tail);
+    if (name.empty())
+    {
+        Refuse(player, "remove", "usage", ".bot remove <name>");
+        return true;
+    }
+    Player* bot = nullptr;
+    std::string code;
+    if (ResolveBot(name, bot, code))
+        return HandleLogout(player, caller, scope, tail);
+    if (code == "not-found" && HandleOfflinePartyMember(player, caller, scope, "remove", name))
+        return true;
+    Refuse(player, "remove", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
     return true;
 }
 
@@ -1106,6 +1153,8 @@ bool HandleUninvite(Player* player, Caller const& caller, OwnerScope const& scop
     std::string code;
     if (!ResolveBot(name, bot, code))
     {
+        if (code == "not-found" && HandleOfflinePartyMember(player, caller, scope, "uninvite", name))
+            return true;
         char const* text = code == "not-found" ? "no such online bot" : "that character is not a bot";
         Refuse(player, "uninvite", code.c_str(), text);
         return true;
@@ -2565,7 +2614,11 @@ bool Dispatch(Player* player, std::string_view rest)
     if (verb == "add")
         return HandleAdd(player, caller, scope, AfterFirstWord(rest));
     if (verb == "logout" || verb == "remove")
+    {
+        if (verb == "remove")
+            return HandleRemove(player, caller, scope, AfterFirstWord(rest));
         return HandleLogout(player, caller, scope, AfterFirstWord(rest));
+    }
     if (verb == "alts")
         return HandleAlts(player);
     if (verb == "follow" || verb == "stay" || verb == "attack" || verb == "flee")
