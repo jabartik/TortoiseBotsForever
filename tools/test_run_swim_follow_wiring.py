@@ -1,6 +1,9 @@
 """Check the bot-led swim recovery's host, follow and bring entry points."""
+from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_water_reach_wiring import FOLLOW, MOVE, ROOT, body
 
 
