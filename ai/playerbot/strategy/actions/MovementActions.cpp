@@ -10855,8 +10855,29 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             std::any_of(damagingHazards.begin(), damagingHazards.end(),
                 [&](AoeHazardCircle const& hazard) { return RouteEntersAoeHazard(hazard, way); }));
     };
-    // A guarded walk: the judged route is handed to the dispatch, and what it really launches is judged again right before
-    // the launch (end in no effect, read round the end itself; way past nobody). True only for a walk that was launched.
+    // Dispatch can change the route or landing, so check the final path and scan again around its endpoint.
+    LaunchGuard const exitAllowed = [&](std::vector<G3D::Vector3> const& vertices)
+    {
+        std::vector<AoePoint> points;
+        for (G3D::Vector3 const& p : vertices)
+            points.push_back(AoePoint{ p.x, p.y, p.z });
+        return AoeLaunchAllowed(AoePoint{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() }, points,
+            [&](AoePoint const& end)
+            {
+                std::vector<AoeHazardCircle> traps, clouds;
+                CollectDamagingTrapHazardsAt(ai, bot, end.x, end.y, end.z, traps);
+                CollectDamagingDynObjHazardsAt(ai, bot, end.x, end.y, end.z, clouds);
+                return InsideAoeHazard(hazardCircle, end.x, end.y, end.z) ||
+                    LandingInsideHazard(damagingHazards, end.x, end.y, end.z) ||
+                    LandingInsideHazard(traps, end.x, end.y, end.z) || LandingInsideHazard(clouds, end.x, end.y, end.z);
+            },
+            [&](std::vector<AoePoint> const& way)
+            {
+                keptStep.way = way; // what is launched, and the margin it is judged with
+                keptStep.marginYd = packMarginYd;
+                return wakesPack(way) || crossesCloud(way);
+            });
+    };
     auto guardedMove = [&](float x, float y, float z, std::vector<WorldPosition> const& route)
     {
         if (route.size() < 2)
@@ -10864,25 +10885,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         bool launched = false;
         launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
         {
-            std::vector<AoePoint> points;
-            for (G3D::Vector3 const& p : vertices)
-                points.push_back(AoePoint{ p.x, p.y, p.z });
-            launched = AoeLaunchAllowed(AoePoint{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() }, points,
-                [&](AoePoint const& end)
-                {
-                    std::vector<AoeHazardCircle> traps, clouds;
-                    CollectDamagingTrapHazardsAt(ai, bot, end.x, end.y, end.z, traps);
-                    CollectDamagingDynObjHazardsAt(ai, bot, end.x, end.y, end.z, clouds);
-                    return InsideAoeHazard(hazardCircle, end.x, end.y, end.z) ||
-                        LandingInsideHazard(damagingHazards, end.x, end.y, end.z) ||
-                        LandingInsideHazard(traps, end.x, end.y, end.z) || LandingInsideHazard(clouds, end.x, end.y, end.z);
-                },
-                [&](std::vector<AoePoint> const& way)
-                {
-                    keptStep.way = way; // what is launched, and the margin it is judged with
-                    keptStep.marginYd = packMarginYd;
-                    return wakesPack(way) || crossesCloud(way);
-                });
+            launched = exitAllowed(vertices);
             return launched;
         };
         bool const moved = MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, IsReaction(), false, true, nullptr, nullptr,
@@ -11567,24 +11570,43 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                     continue;
                 WorldPosition const to(bot->GetMapId(), x, y, z);
                 std::vector<WorldPosition> const route = botPos.getPathTo(to, bot);
-                AoeLineExit spot{ x, y, z, 0.0f, to.isPathTo(route) };
-                for (std::size_t n = 1; spot.free && n < route.size(); ++n)
+                if (!to.isPathTo(route))
+                    continue;
+                std::vector<AoePoint> const way = wayTo(route);
+                if (wakesPack(way) || crossesCloud(way) || doorVetoed(x, y, z))
+                    continue;
+                AoeLineExit spot{ x, y, z, 0.0f, true };
+                for (std::size_t n = 1; n < route.size(); ++n)
                     spot.walkYd += route[n - 1].distance(route[n]);
-                spot.free = spot.free && !wakesPack(wayTo(route)) && !doorVetoed(x, y, z);
                 spots.push_back(spot);
             }
-        int const pick = AoeLineExitPick(spots, botPos.getZ());
+        int pick = AoeLineExitPick(spots, botPos.getZ());
         // One cast for another member in need finishes first; any other cast would block the walk and is stopped.
         bool const healing = pick >= 0 && HealsOtherInNeed(ai, bot);
         if (healing && (!ledgeHealMs || nowMs - ledgeHealMs > 10000))
             ledgeHealMs = nowMs ? nowMs : 1u;
-        if (pick >= 0 && isPossible() && !(healing && nowMs - ledgeHealMs < 3000))
+        while (pick >= 0 && isPossible() && !(healing && nowMs - ledgeHealMs < 3000))
         {
-            AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
+            AoeLineExit& out = spots[static_cast<std::size_t>(pick)];
+            if (corpseCloud)
+            {
+                WorldPosition const to(bot->GetMapId(), out.x, out.y, out.z);
+                bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
+                int32 launchMs = 0;
+                uint32 const before = bot->movespline->GetId();
+                if (!LaunchLandWalk(bot, to, walk, nullptr, getName().c_str(), &launchMs, &exitAllowed,
+                        false, nullptr, nullptr, false, LedgeHoldGate::None, false) || launchMs <= 0 ||
+                    bot->movespline->GetId() == before)
+                {
+                    out.free = false;
+                    pick = AoeLineExitPick(spots, botPos.getZ());
+                    continue;
+                }
+            }
             bot->InterruptNonMeleeSpells(false);
             if (bot->IsSitState())
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
-            if (!ai::RunDoorPoint(ai, bot, 0, out.x, out.y, out.z, true, getName().c_str()))
+            if (!corpseCloud && !ai::RunDoorPoint(ai, bot, 0, out.x, out.y, out.z, true, getName().c_str()))
                 return false;
             // The ledge net (LedgeHoldNet) would stop this walk on the next tick. The exemption is this spline's only and ends
             // with the reaction: arrived, or clear of every cloud (ReactionEndsEarly).

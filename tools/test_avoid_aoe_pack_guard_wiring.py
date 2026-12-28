@@ -45,8 +45,9 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn("CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach()", SLEEPERS)
 
     def test_every_guarded_walk_is_judged_again_at_its_launch(self):
-        launch = STEP[STEP.index("auto guardedMove = ["):STEP.index("#1265 ledge hold: a landing")]
+        launch = STEP[STEP.index("LaunchGuard const exitAllowed"):STEP.index("#1265 ledge hold: a landing")]
         self.assertIn("launchGuard = [&](std::vector<G3D::Vector3> const& vertices)", launch)
+        self.assertIn("launched = exitAllowed(vertices);", launch)
         self.assertIn("AoeLaunchAllowed(", launch)
         self.assertIn("CollectDamagingTrapHazardsAt(ai, bot, end.x, end.y, end.z,", launch)
         self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, end.x, end.y, end.z,", launch)
