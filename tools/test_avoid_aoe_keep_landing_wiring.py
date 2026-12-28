@@ -68,7 +68,7 @@ struct AvoidAoeAction
     ObjectGuid keepoutSource;
     int* keepoutRow = nullptr;
     uint32 keepoutNoLandingUntilMs = 0;
-    bool hazardIsMine = false, ledgeStepExempt = false, stepFromCloud = true;
+    bool hazardIsMine = false, ledgeStepExempt = false, stepFromCloud = true, corpseCloud = false;
     AoeStayClock ledgeStay;
     uint32 launchId = 0;
     bool OwnsHazardWalk() const;
@@ -150,12 +150,13 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         for source in (MOVE, near):
             self.assertNotIn("sPlayerbotAIConfig.avoidAoeKeepLanding", source)
 
-    def test_off_only_records_a_walk_during_the_reclaim_hold(self):
+    def test_off_keeps_corpse_cloud_exits_and_walks_during_the_reclaim_hold(self):
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
         self.assertIn("if (!keptStep.splineId)\n        return false;", ends)
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
         self.assertIn("bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot);", execute)
-        self.assertIn("(keepLanding && fromEffect) || ai->PartyReclaimHeld()", execute)
+        self.assertIn("(keepLanding || corpseCloud) && fromEffect", execute)
+        self.assertIn("(keepEffectWalk || ai->PartyReclaimHeld())", execute)
         self.assertEqual(MOVE.count("keptStep.splineId = "), 1)
 
     def test_the_reaction_lasts_the_walk_and_ends_with_it(self):
@@ -171,7 +172,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
         self.assertIn("bool const fromEffect = AvoidAuraWithDynamicObj(radius, center) || AvoidDamagingTrap(radius, center);",
                       execute)
-        self.assertIn("if (keepLanding && fromEffect)\n                SetDuration(bot->movespline->Duration()", execute)
+        self.assertIn("if (keepEffectWalk)\n                SetDuration(bot->movespline->Duration()", execute)
         self.assertLess(execute.index("keptStep = AoeKeptStep{};"), execute.index("StrafeToSafety("))
 
     def test_an_unsafe_walk_of_ours_is_stopped_and_no_other(self):

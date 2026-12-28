@@ -148,9 +148,24 @@ The addon's `interrupt` action picks one party member that can interrupt the cur
 
 ## Hazards
 
-Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardEvasionDistance` (12 yards) and `AiPlayerbot.AvoidCreatureAuras` (on) apply. With `AiPlayerbot.AvoidAoePackGuard` on (off by default) that step never leads into another group of enemies: a bot with no free way out goes towards a party member who stands clear, or else stays in the effect and goes on casting. This is a general reaction, not per-boss scripting: a boss mechanic that needs a specific movement (a kite, a jump, a lineup) is still your call. The same goes for Gnomeregan's Dark Iron Land Mines: every bot but a pack-holding tank steps out of a mine's ring; the tank waits until the walk out fits in the arming time left (about 2.5 seconds at normal speed), then steps out before the mine can fire, dragging its target along. Neither the stand-pull leash nor the fight tether walks anyone into one, follow and chase hold outside a live mine's ring when the bot or its goal stands on that mine's level, and the stand-pull walk is judged by the route it really takes (the navmesh path, or the straight line when none is found), so a walk out of a ring is never refused. A leash or tether walk already under way is checked again twice a second: a mine that appears on its way, or a re-path after a root, stops the walk.
+In five-player dungeons, bots use a ground aura on them to find a damaging cloud left by a defeated enemy.
+They take the shortest checked way out they find on their floor, clear of unpulled enemies.
+The tank draws its target out when it can. Melee can fight from a clear side, and healers and ranged bots keep clear.
 
-- When firm hazard avoidance and keeping the dodge landing both apply, a bot outside a hostile ground cloud skips ordinary walks that would end inside one. Healers use their usual movement rules.
+Bots step out of harmful ground effects automatically. `AiPlayerbot.AvoidCreatureAuras` (on by default) also covers listed
+creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) checks that the way out stays clear of unpulled
+enemies. A bot with no clear way out tries moving towards a party member standing clear. If it finds no safe route, it
+stays and can keep casting. Some boss mechanics need specific movement, such as kiting, jumping or spreading out.
+
+For Gnomeregan's Dark Iron Land Mines, a tank holding a pack waits until the walk fits in the arming time left (about 2.5
+seconds at normal speed), then steps out before the mine can fire and draws its target along. Other bots step out as soon
+as they detect the mine. The stand-pull leash, fight tether, follow and chase keep bots out of live mines on the same level.
+The stand-pull check uses the route the bot will walk, including a straight line when no navmesh path is found. It allows
+walks out of the ring. Leash and tether walks are checked twice a second and stop if a mine appears on the route or a root
+causes an unsafe change of route.
+
+- When firm hazard avoidance and keeping the dodge landing both apply, bots also check for other hostile ground clouds
+  on ordinary walks. Healers use their usual movement rules for those clouds.
 - If a follow slot is inside a cloud, a follower covered by this rule stops at the first clear spot within reach and sight of the leader, or at the last clear spot before the cloud. The follower can continue when the cloud clears or the leader moves.
 - At dispatch, the rule lets a tank in combat or a melee bot facing a target too deep to reach from clear ground walk into the cloud.
 - A melee walk aimed into a cloud tries up to four clear positions within reach of its target.

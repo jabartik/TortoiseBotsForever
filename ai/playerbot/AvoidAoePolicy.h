@@ -79,6 +79,8 @@ namespace ai
         bool flat = false;
         float landOutYd = 0.0f;
         float contactRadius = 0.0f; // The landing margin can expand radius while the aura lingers.
+        bool corpseCloud = false;
+        bool affectsBot = false;
     };
 
     constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
@@ -915,7 +917,7 @@ namespace ai
         for (AoeHazardCircle circle : hazards)
         {
             circle.radius += kTrapHazardMarginYd; // the usual margin
-            if (InsideAoeHazard(circle, bot.x, bot.y, bot.z))
+            if (circle.affectsBot || InsideAoeHazard(circle, bot.x, bot.y, bot.z))
                 return AoeKeptVerdict::Keep;
         }
         return AoeKeptVerdict::Release;

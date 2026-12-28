@@ -29,7 +29,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn('avoidAoePackGuard = config.GetBoolDefault("AiPlayerbot.AvoidAoePackGuard", false);',
                       text("ai/playerbot/PlayerbotAIConfig.cpp"))
         self.assertIn("AiPlayerbot.AvoidAoePackGuard = 0", text("forever/conf/aiplayerbot.conf.dist"))
-        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine, !keepoutSource.IsEmpty())",
+        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule || corpseCloud,",
                       body(MOVE, "bool AvoidAoeAction::PackGuardOn() const"))
         self.assertIn("bool const packGuard = PackGuardOn();", STEP)
 
