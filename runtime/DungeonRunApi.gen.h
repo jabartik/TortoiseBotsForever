@@ -515,6 +515,8 @@ bool AvoidHeldTarget(const Run& r, std::uint32_t entry, std::uint32_t originalEn
 
 bool CannotDieNow(const Run& r, std::uint64_t guid);
 
+std::unordered_set<std::uint64_t> WaterTargetsToAvoid(const Run& r, const Facts& f);
+
 bool CombatLetGo(const Run& r);
 
 bool CombatLetGoAllowsSkip(const Run& r, bool fighting);

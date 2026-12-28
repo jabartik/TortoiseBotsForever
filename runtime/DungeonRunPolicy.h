@@ -58494,6 +58494,30 @@ inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u)
     return WaterReleasedUnit(r, f, u, WaterReleaseGuardOf(r, f));
 }
 
+TB_RUN_FN std::unordered_set<std::uint64_t> WaterTargetsToAvoid(const Run& r, const Facts& f)
+{
+    std::unordered_set<std::uint64_t> targets;
+    if (r.state != State::Running || r.playerLed || !f.anyInCombat || f.engagedUnits.empty())
+        return targets;
+    WaterReleaseGuard const gate = WaterReleaseGuardOf(r, f);
+    if (!gate.open())
+        return targets;
+    bool const partyDry = !PartyInTheWater(f);
+    const PlanStep& step = *Current(r);
+    for (const UnitFact& u : f.engagedUnits)
+    {
+        if (!u.guid || u.seriousWaterHarm)
+            continue;
+        auto const calm = r.calmWater.find(u.guid);
+        if ((calm != r.calmWater.end() &&
+                (calm->second.resetCalm || (calm->second.calmDropAtMs && CalmWaterPlace(r, f, u)))) ||
+            WaterReleasedUnit(r, f, u, gate) ||
+            (partyDry && !IsStepTarget(step, u.entry) && UnitDeepUnderWater(f, u)))
+            targets.insert(u.guid);
+    }
+    return targets;
+}
+
 // A unit's current read stands out of the party's reach in one of the release's ways, whatever path its release took.
 // The shallow-margin way is JoinedUnitUnderWater's: a pull row's own swimmer is not the joined-unit exception.
 inline bool WaterOutOfReachGeometry(const Run& r, const Facts& f, const UnitFact& u)

@@ -108,6 +108,7 @@
 #include "playerbot/PullAggroEstimatePolicy.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/Event.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/actions/LootRollAction.h"
 #include "playerbot/policy/combat/TargetChangePolicy.h"
 #include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
@@ -136,16 +137,20 @@ namespace TortoiseBots
 {
 namespace run
 {
-bool AvoidHeldTarget(RunRec const& rec, Unit const& target, bool includeResetWater)
+bool AvoidHeldTarget(RunRec const& rec, Unit const& target, bool includeWater)
 {
     Creature const* creature = target.ToCreature();
     if (rec.run.playerLed || !creature || !rec.run.plan || target.GetMapId() != rec.run.plan->map ||
         (rec.instanceId && target.GetInstanceId() != rec.instanceId))
         return false;
 
-    if (includeResetWater && rec.run.state == DungeonRun::State::Running && !rec.run.calmWater.empty() &&
-        DungeonRun::AvoidResetWaterTarget(rec.run, FindHandle(rec.leader, target.GetGUID())))
-        return true;
+    if (includeWater && rec.run.state == DungeonRun::State::Running &&
+        (!rec.run.calmWater.empty() || !rec.waterTargets.empty()))
+    {
+        uint64 const handle = FindHandle(rec.leader, target.GetGUID());
+        if (DungeonRun::AvoidResetWaterTarget(rec.run, handle) || rec.waterTargets.count(handle))
+            return true;
+    }
 
     bool staticHold = false;
     if (creature->HasFlag(CREATURE_STATIC_FLAG_UNKILLABLE))
@@ -1437,8 +1442,10 @@ bool PartyAttacked(RunRec const& rec)
 // rest. For the leader and every bound member: the queued orders of the run (fromRun) are removed (a hand-typed order stays), and a pull the run started (the
 // tank's pull strategy, every member's join window and hold) is ended where nothing fights the bot: a pull units are already attacking is a fight in
 // progress, which a run's end never cuts (#805). Called BEFORE the final stay of a stop, on a pause and when a stop is pending.
-void CancelRunWork(RunRec const& rec, bool endPulls)
+void CancelRunWork(RunRec& rec, bool endPulls)
 {
+    if (rec.run.state != State::Running)
+        rec.waterTargets.clear();
     // Review fix 2: the executor's list of orders still waiting for their result goes with the queued orders. CancelRunOrders leaves the bot's result at
     // `fail:cancelled`; a pending entry left behind would be settled by the first tick after `.tb run resume` (TakeLateFailures) as a refusal of an order
     // the pause itself cancelled, and the policy would pause the run again for it.
@@ -2841,13 +2848,14 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
 {
     if (IsPlayerLed(rec))
         return;
+    rec.waterTargets = DungeonRun::WaterTargetsToAvoid(rec.run, facts);
     bool const holding = std::any_of(facts.engagedUnits.begin(), facts.engagedUnits.end(),
         [](DungeonRun::UnitFact const& u) { return u.heldFromStart; });
     bool const resetWater = std::any_of(rec.run.calmWater.begin(), rec.run.calmWater.end(),
         [](const auto& item) { return item.second.resetCalm; });
-    if (!holding && !resetWater && !rec.run.walkPastHeld)
+    if (!holding && !resetWater && rec.waterTargets.empty() && !rec.run.walkPastHeld)
         return;
-    auto const stopTarget = [&rec](Unit* attacker)
+    auto const stopTarget = [&rec](Unit* attacker, bool stopOffence)
     {
         Unit* victim = attacker->GetVictim();
         if (victim && AvoidHeldTarget(rec, *victim))
@@ -2861,8 +2869,7 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
             {
                 // By guid: the run ticks before the maps, so the spell's cached pointer can name a unit that is gone.
                 Unit* target = ObjectAccessor::GetUnit(*attacker, spell->m_targets.GetUnitTargetGUID());
-                if ((target && AvoidHeldTarget(rec, *target)) ||
-                    (rec.run.walkPastHeld && !spell->m_spellInfo->IsPositive()))
+                if ((target && AvoidHeldTarget(rec, *target)) || (stopOffence && !spell->m_spellInfo->IsPositive()))
                     attacker->InterruptSpell(type);
             }
     };
@@ -2872,12 +2879,13 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
         PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
         if (!ai || !bot->IsAlive())
             continue;
-        stopTarget(bot);
+        bool const walkPast = rec.run.walkPastHeld && !ActiveRunPull(ai);
+        stopTarget(bot, walkPast);
         if (Pet* pet = bot->GetPet())
         {
             if (resetWater)
                 ai->UpdateCharmedAllyPetHold();
-            stopTarget(pet);
+            stopTarget(pet, rec.run.walkPastHeld);
         }
 
         ai::AiObjectContext* context = ai->GetAiObjectContext();
@@ -2896,7 +2904,7 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
         if (held(bot->GetTarget()))
             bot->SetSelection(ObjectGuid());
 
-        if (rec.run.walkPastHeld)
+        if (walkPast)
         {
             if (!wasWalking && guid != rec.leader)
                 ai->SetMovementStrategy("follow");
@@ -2914,8 +2922,11 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
             return false;
         if (stopped)
         {
+            PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+            if (ActiveRunPull(ai))
+                return false;
             bot->CombatStopWithPets(true);
-            if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->GetAiObjectContext())
+            if (ai && ai->GetAiObjectContext())
             {
                 ai->Reset(false);
                 // A cached attacker list or bool would re-enter combat on the next reaction and stop the walk again.
@@ -6683,6 +6694,19 @@ bool WalkingPastHeldFight(Player* bot)
 {
     RunRec const* rec = RunOfBot(bot);
     return rec && rec->run.state == State::Running && rec->run.walkPastHeld;
+}
+
+bool ActiveRunPull(PlayerbotAI* ai)
+{
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    RunRec const* rec = RunOfBot(bot);
+    if (!rec || rec->run.playerLed || rec->run.state != State::Running ||
+        rec->run.phase != DungeonRun::Phase::AwaitPull || bot->GetGUID() != rec->leader || !rec->run.pullGuid)
+        return false;
+    ai::PullStrategy* const pull = ai::PullStrategy::Get(ai);
+    Unit* const target = pull ? pull->GetTarget() : nullptr;
+    return target && target->IsAlive() && target->IsInWorld() && target->FindMap() == bot->FindMap() &&
+        FindHandle(rec->leader, target->GetGUID()) == rec->run.pullGuid && !AvoidHeldTarget(*rec, *target);
 }
 
 bool ResetWaterDropBlocked(Player* bot)

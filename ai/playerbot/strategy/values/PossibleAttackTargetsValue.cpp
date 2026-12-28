@@ -431,6 +431,9 @@ bool PossibleAttackTargetsValue::IsPossibleTarget(Unit* target, Player* player, 
 
     if(target)
     {
+        if (PlayerbotAI* viewer = PlayerbotAIStorage::Instance().GetAI(player); viewer && viewer->AvoidsHeldTarget(target))
+            return false;
+
         // Defer to the same attackability check the real spell-cast validation uses
         // (Spell::CheckCast -> WorldObject::IsValidAttackTarget). This rejects targets
         // that have turned friendly (PvP flag drop, charm/MC ended, etc.) as well as

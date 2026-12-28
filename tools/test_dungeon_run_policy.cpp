@@ -130249,6 +130249,69 @@ static void TestAHealthResetIsReadBelowFull()
     CHECK(!HealthReset(90, 94, 100) && !HealthReset(94, 91, 100) && !HealthReset(100, 100, 100) && !HealthReset(0, 0, 0));
 }
 
+static void TestWaterTargetsBetweenBlackfathomPulls()
+{
+    DungeonPlan plan = CalmFishPlan({4811});
+    PlanStep next = Step(PlanStepKind::Pull, -814.0f, -56.0f, -29.7f);
+    next.entries = {4812};
+    ai::NormalizePlanStep(next);
+    plan.steps[1] = next;
+    Facts f = CalmFishFacts();
+    f.stepFightUnits.clear();
+    f.leadX = -809.9f;
+    f.leadY = -56.1f;
+    f.leadZ = -28.8f;
+    f.pointLiquidSurfaceZ = [](float, float y, float)
+    { return y > -50.0f ? -31.8f : std::numeric_limits<float>::quiet_NaN(); };
+    f.engagedUnits.reserve(2);
+    UnitFact& fish = f.engagedUnits.front();
+    fish.x = -819.6f;
+    fish.y = -41.4f;
+    Run r = Start(&plan);
+    std::pair<unsigned, unsigned> const readings[] = {{181, 100}, {185, 98}, {186, 93}, {188, 100},
+        {189, 91}, {190, 100}};
+    for (auto const& [second, health] : readings)
+    {
+        r.runMs = second * kTickMs;
+        fish.health = health;
+        CalmWaterTick(r, f, kTickMs);
+        CHECK(WaterTargetsToAvoid(r, f).count(fish.guid) == (second == 190));
+    }
+    r.step = 1;
+    f.leadX = next.x;
+    f.leadY = next.y;
+    f.leadZ = next.z;
+    UnitFact pack = Unit(8, 4812, 16.5f);
+    pack.x = -818.0f;
+    pack.y = -75.0f;
+    pack.z = next.z;
+    pack.hostile = pack.attackable = true;
+    f.units = {pack};
+    r.runMs = 196000;
+    for (std::uint32_t second = 197; second <= 300; ++second)
+    {
+        r.runMs += kTickMs;
+        CalmWaterTick(r, f, kTickMs);
+        CHECK(WalkPastHeldFight(r, f));
+        CHECK(f.leadInCombat && f.anyInCombat);
+        auto const avoid = WaterTargetsToAvoid(r, f);
+        CHECK(avoid.count(fish.guid) == 1 && avoid.count(pack.guid) == 0);
+    }
+    pack.engaged = pack.hitsParty = pack.hitting = pack.reachesTarget = true;
+    f.engagedUnits.push_back(pack);
+    CHECK(WaterTargetsToAvoid(r, f).size() == 1 && !WalkPastHeldFight(r, f));
+    f.engagedUnits.pop_back();
+    fish.hitting = fish.reachesTarget = fish.seriousWaterHarm = true;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(WaterTargetsToAvoid(r, f).empty() && !WalkPastHeldFight(r, f));
+    r.calmWater.clear();
+    fish.hitting = fish.reachesTarget = fish.seriousWaterHarm = false;
+    fish.z = -38.0f;
+    CHECK(WaterTargetsToAvoid(r, f).count(fish.guid) == 1);
+    r.playerLed = true;
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+}
+
 static void TestResetWaterPlaceAboveTheSurface()
 {
     Facts f = CalmFishFacts();
@@ -132530,6 +132593,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestResetWaterEnemyBesideTheRowPack)
     RUN_CASE(TestResetWaterPlaceAboveTheSurface)
     RUN_CASE(TestAHealthResetIsReadBelowFull)
+    RUN_CASE(TestWaterTargetsBetweenBlackfathomPulls)
     RUN_CASE(TestCalmWaterBitesAndHarm)
     RUN_CASE(TestCalmWaterStartsFreshAfterPause)
     RUN_CASE(TestCalmWaterRemembersDamageFromACutRead)
