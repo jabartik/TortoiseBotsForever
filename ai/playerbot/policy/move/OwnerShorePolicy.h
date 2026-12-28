@@ -12,7 +12,8 @@ namespace ai
 
     struct TrackedShoreExit
     {
-        static constexpr float kGuideDriftYd = 15.0f;
+        // He walks on at once: three seconds after leaving the water he is 25 yd from the way out (Blackfathom Deeps).
+        static constexpr float kGuideDriftYd = 45.0f;
         std::optional<FollowTrailPoint> lastWet, firstDry;
         std::optional<std::uint32_t> lastCheck, spline;
         std::uint32_t wetMs = 0;
@@ -42,14 +43,14 @@ namespace ai
 
         bool Nearby(FollowTrailPoint const& bot, FollowTrailPoint const& guide) const
         {
-            return firstDry && Distance(bot, guide) <= 60.0f && Distance(*firstDry, guide) <= kGuideDriftYd;
+            return firstDry && Distance(bot, *firstDry) <= 60.0f && Distance(*firstDry, guide) <= kGuideDriftYd;
         }
 
         bool Recent(std::uint32_t now) const { return firstDry && now - wetMs < 18000; }
 
         bool Try(bool wet, std::uint32_t now)
         {
-            if (!wet || !Recent(now) || (lastCheck && now - *lastCheck < 3000))
+            if (!wet || !Recent(now) || (lastCheck && now - *lastCheck < 1000))
                 return false;
             lastCheck = now;
             return true;

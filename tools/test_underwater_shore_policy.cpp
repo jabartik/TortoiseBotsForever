@@ -243,14 +243,17 @@ static void TestTrackedBlackfathomExit()
     CHECK(trail.Try(true, 10900));
     CHECK(!trail.Try(true, 11000));    // Add all loot.
     CHECK(!trail.Try(true, 11300));    // Failed follow.
-    CHECK(!trail.Try(true, 12500));    // Follow aimed back underwater.
+    CHECK(trail.Try(true, 12500));     // Follow aimed back underwater: one look a second.
     CHECK(trail.Try(true, 14500));     // Free move range rescue can retry if the spline was interrupted.
     CHECK(!trail.Try(false, 17500));   // A dry follower never probes.
 
     FollowTrailPoint const rise{wet.x, wet.y, -30.77f};
     float const shore = trail.Distance(bot, wet) + trail.Distance(wet, rise) + trail.Distance(rise, dry);
     CHECK(shore < 30.0f && 120.0f > 2.0f * shore);
-    CHECK(!trail.Nearby(bot, {-735.0f, -83.0f, -29.0f})); // The player has moved on.
+    // Live, 28 December: 3 s after the exit the player stood at (-731,-100), then at (-738,-104).
+    CHECK(trail.Nearby(bot, {-731.0f, -100.0f, -30.0f}));
+    CHECK(trail.Nearby({-694.0f, -63.0f, -37.0f}, {-738.0f, -104.0f, -30.0f}));
+    CHECK(!trail.Nearby(bot, {-778.0f, -106.0f, -33.0f})); // The player has moved far on.
     CHECK(!trail.Nearby({-655.0f, -83.0f, -29.0f}, dry));
     CHECK(!trail.Try(true, 28500));   // The swim is too old.
     trail.Record(wet, true, 30000);   // The player went back into the water.
