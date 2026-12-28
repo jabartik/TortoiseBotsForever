@@ -15,6 +15,7 @@ namespace ai
 		virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool CanDeadFollow(Unit* target);
+        bool RunTrackStalled(Unit const* target) const;
 
     private:
         bool ExecuteFollow(Unit* followTarget);

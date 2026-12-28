@@ -91,6 +91,9 @@ bool CheckMountStateAction::Decide(Player* requester)
         return UnMount();
     }
 
+    if (ai::RunFollowRequiresFoot(ai, bot))
+        return UnMount();
+
     bool hasAttackers = AI_VALUE(bool, "has attackers");
     bool hasEnemy = AI_VALUE(bool, "has enemy player targets") || AI_VALUE(Unit*, "dps target");
 

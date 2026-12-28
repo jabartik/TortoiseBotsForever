@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ACTIONS = ROOT / "ai/playerbot/strategy/actions"
 MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
+MOUNT = (ACTIONS / "CheckMountStateAction.cpp").read_text()
 HOST = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 FLOOR = (ROOT / "ai/playerbot/policy/move/FloorLevelPolicy.h").read_text()
@@ -28,6 +29,33 @@ def body(source, signature):
 
 
 class RunSlopeFollowTest(unittest.TestCase):
+    def test_track_prevents_mounting_and_dismounts_a_follower_before_walking(self):
+        decide = body(MOUNT, "bool CheckMountStateAction::Decide(")
+        self.assertRegex(decide, r"if \(ai::RunFollowRequiresFoot\(ai, bot\)\)\s+return UnMount\(\);")
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(follow.index("RunFollowRequiresFoot(ai, bot, followTarget)"), follow.index("boostFollow"))
+        self.assertLess(follow.index("ai->Unmount();"), follow.index("RescueStalledDungeonFollow("))
+        requires_foot = body(MOVE, "bool ai::RunFollowRequiresFoot(")
+        for check in ("IsNonRaidDungeon()", "BotRunStalledFollowTrail(bot)", "trail->botsOnly",
+                      "BotLedRunLead(bot)", "TrackStalled(", "RunFollowFloorSupported("):
+            self.assertIn(check, requires_foot)
+
+    def test_only_bot_only_foot_tracks_use_the_wider_same_level_join(self):
+        join = body(TRAIL, "inline std::optional<RunFollowJoin> FindRunFollowJoin(")
+        self.assertIn("trail.botsOnly", join)
+        self.assertIn("kRunFollowJoinHeightYd", join)
+        self.assertIn("kRunFollowJoinYd = 6.0f", TRAIL)
+        record = body(HOST, "static void NoteStalledFollowTrail(")
+        self.assertIn("!PartyHasPlayer(", record)
+
+    def test_foot_recording_handles_update_jitter_and_a_short_rest(self):
+        note = TRAIL[TRAIL.index("void NoteFoot("):TRAIL.index("std::optional<ApproachPoint> lastFootPoint;")]
+        self.assertIn("kRunFollowFootSlackYd", note)
+        self.assertIn("kRunFollowRestMs", note)
+        self.assertIn("kRunFollowSampleSpacingYd", note)
+        link = body(TRAIL, "inline bool RunFollowFootLink(")
+        self.assertIn("std::min(elapsed, kRunFollowLinkMs)", link)
+
     def test_grounded_slot_keeps_the_leads_level(self):
         samples = ((-5909.2, -988.2, 12.0, 48.8), (-5908.6, -989.2, 12.0, 47.1),
                    (-5905.4, -985.4, 14.85, 49.30), (-5909.09, -982.07, 26.19, 57.25))
@@ -216,7 +244,8 @@ class RunSlopeFollowTest(unittest.TestCase):
         for check in ("State::Running", "IsPlayerLed(rec)", "IsNonRaidDungeon()", "InRunInstance(",
                       "GroundFollowOnFoot(", "IsMounted()", "IsFalling()", "isRaidGroup()"):
             self.assertIn(check, record)
-        self.assertIn("stalledFollowTrail.NoteFoot(nowMs, point)", record)
+        self.assertIn("stalledFollowTrail.NoteFoot(nowMs, point, botsOnly)", record)
+        self.assertIn("EFFECT_MOTION_TYPE", record)
         update = body(HOST, "void Update(uint32 diffMs)")
         self.assertRegex(update, r"NoteStalledFollowTrail\(rec, doorNowMs\);\n        if \(doorWatchTick\)")
         read = body(HOST, "ai::RunFollowTrail const* BotRunStalledFollowTrail(")

@@ -30,6 +30,7 @@
 #include "Map.h"
 #include "MoveSplineInit.h"
 #include "Phasing/PhasingHandler.h"
+#include <cmath>
 namespace ai
 {
     // Defined in ReachTargetActions.cpp.
@@ -221,6 +222,14 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
                     "move_follow");
             return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z);
         }
+    }
+
+    if (bot->IsMounted() && followTarget && ai::RunFollowRequiresFoot(ai, bot, followTarget))
+    {
+        ai->Unmount();
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        return true;
     }
 
     // BoostFollow: match the mount state instead of speed-hacking. A mounted
@@ -1101,6 +1110,14 @@ bool FollowAction::ObserveDungeonFollowStall(Unit* followTarget)
     }
     return followStallWatch.Observe(WorldTimer::getMSTime(), bot->GetPositionX(), bot->GetPositionY(),
         bot->GetDistance(followTarget), ai->GetRange("follow"), held);
+}
+
+bool FollowAction::RunTrackStalled(Unit const* target) const
+{
+    return followStallTarget == target->GetGUID() && followStallInstance == bot->GetInstanceId() &&
+        followStallWatch.TrackStalled(WorldTimer::getMSTime()) &&
+        std::hypot(bot->GetPositionX() - followStallWatch.anchorX, bot->GetPositionY() - followStallWatch.anchorY) <=
+            ai::kDungeonFollowStallMoveYd;
 }
 
 // Inside a dungeon the core follow can stand still for good: with a partial

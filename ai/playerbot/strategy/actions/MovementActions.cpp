@@ -15,6 +15,7 @@
 #include "playerbot/ReachChaseAngle.h"
 #include "playerbot/CastCancelLog.h"
 #include "BossTacticsActions.h"
+#include "FollowActions.h"
 #include "playerbot/BossStandPolicy.h"
 #include "playerbot/BossTacticsStand.h"
 #include "MotionMaster.h"
@@ -6735,6 +6736,36 @@ bool MovementAction::RetryRunFollowAfterMagma(Unit* target, WorldPosition const&
     lastMove.directFollowerSplineId = bot->movespline->GetId();
     ai::NoteFollowPlace(bot, leader, lead.x, lead.y, lead.z, "follow-rescue-lead");
     return true;
+}
+
+bool ai::RunFollowRequiresFoot(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    Map const* const map = bot->FindMap();
+    if (!map || !map->IsNonRaidDungeon() || !ai::GroundFollowOnFoot(bot) || bot->IsFalling() || ai->IsJumping() ||
+        bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT))
+        return false;
+    auto const* trail = TortoiseBots::run::BotRunStalledFollowTrail(bot);
+    if (!trail || !trail->botsOnly || trail->samples.size() < 2 ||
+        ai->HasStrategy("stay", ai->GetState()) || !ai->HasStrategy("follow", ai->GetState()))
+        return false;
+    auto* const context = ai->GetAiObjectContext();
+    if (!context)
+        return false;
+    if (!target)
+        target = AI_VALUE(Unit*, "follow target");
+    if (!target || target == bot || !target->IsInWorld() || !target->IsAlive() || target->FindMap() != map ||
+        target->GetGUID() != TortoiseBots::BotCommands::BotLedRunLead(bot) ||
+        ai::FollowWithinDeadZone(bot->GetDistance(target), ai->GetRange("follow") + ai::kDungeonFollowStallSlackYd) ||
+        ai::ExitLatchBlocks(ai, bot) || ai::StandLeashHoldsMember(ai, bot))
+        return false;
+
+    auto const* follow = dynamic_cast<FollowAction const*>(context->GetAction("follow"));
+    bool const stalled = follow && follow->RunTrackStalled(target);
+    bool const standing = bot->GetStandState() == UNIT_STAND_STATE_STAND &&
+        (!bot->movespline || bot->movespline->Finalized());
+    WorldPosition const start(bot);
+    return ai::RunFollowRequiresFoot(*trail, GameTime::GetGameTimeMS(), {start.x, start.y, start.z}, stalled, standing,
+        [&](ai::ApproachPoint const&) { return RunFollowFloorSupported(bot, start); });
 }
 
 bool ai::RunFollowDefersMeal(PlayerbotAI* ai, Player* bot)

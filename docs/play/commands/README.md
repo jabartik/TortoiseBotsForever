@@ -165,7 +165,11 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - A bot-led run can pull its next pack while a water creature it left behind still keeps the party in combat.
 - The tank steps closer for a second attempt when a nearby pull starts no fight.
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
-- After two seconds without progress, a stalled follower in a bot-led five-player run can join the lead's recent steps within four yards, even when the floor is missing from the map's height check.
+- After two seconds without progress in a five-player run with only bots, a follower can join the lead's recent steps
+  within six yards and 2.5 yards of height difference, even where the height check finds no floor.
+  Bot-led parties with a player use four yards.
+- Near that trail, a stalled follower or one standing without floor support stays on foot and dismounts before following.
+- The trail can continue through brief stops and uneven movement updates.
 - A stalled follower checks for a wall before joining the lead's track. A clear higher sight line allows the step on a slope.
 - The follower takes one walk to the first confirmed floor at least eight yards along the route or to the lead's level. Shut doors, exits, magma and damaging clouds still block the walk.
 - Automatic meals can wait up to eight seconds while a follower is stopped near the lead's recent trail

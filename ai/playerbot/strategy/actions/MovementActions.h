@@ -36,6 +36,7 @@ namespace ai
     Player* GroundDropLeader(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool RunFollowRequiresFoot(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
     bool RunFollowDefersMeal(PlayerbotAI* ai, Player* bot);
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
     bool BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix);

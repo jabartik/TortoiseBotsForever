@@ -5396,13 +5396,16 @@ static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
 {
     Player* const lead = rec.run.state == State::Running && !IsPlayerLed(rec) && !rec.raid && rec.run.plan ?
         ObjectAccessor::FindPlayer(rec.leader) : nullptr;
+    Group* const group = lead ? lead->GetGroup() : nullptr;
+    bool const botsOnly = group ? !PartyHasPlayer(group) : rec.stalledFollowTrail.botsOnly;
     std::optional<ai::ApproachPoint> point;
     if (lead && lead->IsInWorld() && lead->FindMap() && lead->GetMap()->IsNonRaidDungeon() &&
         ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec.run.plan->map, rec.instanceId) &&
-        lead->GetGroup() && !lead->GetGroup()->isRaidGroup() && ai::GroundFollowOnFoot(lead) &&
-        !lead->IsMounted() && !lead->IsFalling() && !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+        group && !group->isRaidGroup() && ai::GroundFollowOnFoot(lead) && !lead->IsMounted() && !lead->IsFalling() &&
+        !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) &&
+        (!botsOnly || lead->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE))
         point = ai::ApproachPoint{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
-    rec.stalledFollowTrail.NoteFoot(nowMs, point);
+    rec.stalledFollowTrail.NoteFoot(nowMs, point, botsOnly);
 }
 
 static void NoteStalledSwimTrail(RunRec& rec, uint32 nowMs)
