@@ -2,376 +2,157 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
-## After 1.0
-
-- In dungeons and raids you lead, bots use nearby walkable ground when a height check misses the floor.
-- Bots can descend a short, fully walkable slope even when its edge blocks sight.
-- Bots can stop on the walking map when the height check finds no floor within two yards above or below their feet.
-- A stop supported only by the walking map keeps the last known floor within three yards as a fallback.
-- In dungeons and raids you lead, bots can take a checked short drop toward someone they follow, fight, heal or raise.
-- After a refused walk to a fallen member, a healer retries after two seconds or when either one moves two yards.
-- In player-led dungeons and raids, bots retry refused attack and healing walks after two seconds or two yards of movement.
-- In player-led dungeons and raids, a bot that stops without footing returns to its last supported spot within three yards.
-- Logging out clears cooldowns for notices about followers falling behind in dungeons.
-- A bot-led run keeps attacking its current pull target unless it is deep underwater.
-- The tank steps closer and tries again when a pull within eight yards starts no fight on the first try.
-- An unanswered pull reports a swing or shot only when the game recorded one.
-- Bots count the walk to your first recorded step before replacing a long follow route.
-- Bots check for harmful ground clouds before switching to a shorter follow route.
-- Bots check for harmful ground clouds where they step back onto the walking mesh.
-- Bots check for harmful ground clouds at the edge before walking there to dive.
-- The bot being summoned never helps click its own portal.
-- Bots help at a summoning portal only if they are already within its interaction reach.
-- The portal asks only for the missing number of clicks, using the game's participant count.
-- Each bot tries the portal once, and the ritual sends at most one whisper even if a click is refused.
-- Bots wait for their owner to reach the portal's instance before automatically helping with a summon.
-- In dungeons and raids, bots following a player stop before unsupported climbs or drops of more than six yards.
-- Between fights in dungeons you lead, bots catch up when over 20 yards away or over six yards up or down
-  and they have not come two yards closer for three seconds.
-- Bots keep walking to their formation places while getting closer and finish gathering within their allowed range.
-- When a ground route fails, followers try your recent steps, including crossings up to 15 yards.
-- In five-player dungeons you lead, they then try another bot’s recent walk before testing a start two to five yards aside.
-- Followers retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
-- Followers can copy your latest drop after you continue uphill or downhill from the landing.
-- Followers check for ground above the walking line on steep slopes before stopping.
-- In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
-  reach a nearby body.
-- The Drowned City tank pulls the elevated enemy from a lower stand and keeps the pull due if the shot fails.
-- The run waits for a tank to finish breathing at the surface before it checks for a floor rescue.
-- After a death or a resume, bot-led dungeon runs regroup and start the way back before waiting at a locked door again.
-- Nearby bots can open a locked door while another member is away. After 60 seconds the run uses its usual rule for a missing member.
-- Bot-led dungeon runs check locked doors on the actual walk, so a side door can stay shut while the party goes past.
-- During a paused run, bots can defend themselves against enemies they were leaving alone in water and accept orders to attack them. The run checks again after a resume.
-- Bots resume treating a calm enemy in water as a threat when they see it hurt the party, even if the enemy list is incomplete.
-- A forced combat drop for a resetting enemy in water also waits until each other calm enemy has been calm for 60 seconds and is more than 40 yards from the party.
-- Uneven run updates can no longer shorten the 60-second wait before a forced combat drop for a resetting enemy in water.
-- The tank fetches the last enemy it cannot see from a stand when the route to it and back is short and clear.
-- A living party gathered at the firing stand resumes from there without starting a wipe return.
-- In a bot-led run, an enemy outside the plan is left alone after twice returning to full health in water, including near the bank during a fight with the row's pack.
-- Bots stop swinging, shooting and casting at that enemy and stop their pets from attacking it.
-- When only calm enemies in water remain, the group clears the row and walks on. A forced combat drop waits at least 60 seconds and until the party is more than 40 yards away.
-- A bot-led tank carries out the next pull while an enemy left in the water still keeps the party in combat.
-- The party leaves enemies it has given up on in the water out of its attacks and still answers reachable threats.
-- The additional water target checks require a complete enemy list and a fight without a boss.
-- Skipping a run step clears that step's water target list immediately.
-- A rest that needs combat to end waits up to 60 seconds, then stays due for the next quiet stop.
-- A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
-- A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
-- An underwater follower whose dry party member is within 60 yards, while the path is over twice as long, swims up to the surface and out to a walkable edge at most two yards above the water before following on foot; formation station, loot and a new follow order wait for a running climb-out, at most 10 seconds.
-- The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
-- A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
-- A bot-led pull no longer starts or uses the 20-second calm-water clock while a living player of the party is in combat: the clock starts again, and a calm enemy in the water counts for nothing in that fight.
-- A fight ends at once in calm water only when every engaged enemy has itself stood calm for 20 seconds: a calm fish beside a newly engaged unattackable enemy keeps the usual grace time.
-- The shut-door exemption for a bot opening a gate covers only the open task's walk on the bot's side of the gate: a way with a point across the gate's plane, a follow, a running spline and other walks are checked as before; the open stand stays before the leaf on the bot's side and is not given when it cannot be within the object's reach.
-- A single companion hire into a party now requires the party leader, and a companion that is still mustering holds its party seat; other characters receive `not-leader` or `group-full`.
-- A bot told to stay outside is not summoned into the dungeon when it comes back after a lost connection: it keeps its controller outside and the player gets one chat line.
-- Four saved bots of a party come back together after a reconnect instead of only the first; a fifth bot without a saved place is still refused.
-- A bot far behind its player in a player-led dungeon is no longer held by an enemy on another floor: packs along the route are read with the floor and sight rules.
-- A bot alone in an old dungeon copy while its player already stands outside keeps its controller there, and takes the usual way out after the known wait.
-- A bot-led run member does not search a path when the tank is 100 yards or more away, where the long-way rule cannot apply.
-- A dead party bot left on another map than its real player master keeps its brain and releases by the normal rule.
-- In a bot-led dungeon run, a member outside a fight does not start a long way to a near tank: he stands, tries again every 2 seconds, and walks as before after 20 seconds without a change.
-- The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
-- The Uldaman route updates keep a party's own changes to those route rows and skip themselves instead.
-- A cancelled pull can wait briefly for a wandering enemy and try again, with up to 30 seconds to find a safe opening.
-- Cancelled pulls identify a nearby pack that blocks the approach and use the route's listed enemies to tell packs apart.
-- The Wailing Caverns route adds one walk point on the way back out, so the party walks round the cave on foot instead of being teleported.
-- Dungeon wipe recovery waits for the fight to end and gives bots two seconds to release once the wipe is confirmed.
-- A bot keeps its master while the owner changes maps, even when the party has another player.
-- A healer who already released at the entrance does not count as a raiser for the dead bots left at their bodies.
-- After you release in a five-player dungeon you lead, the wipe release still starts when you are already back inside alive.
-- Bots still follow their own living player inside the dungeon, and a follow order ends the wait before leaving.
-- A second player with a self-resurrection ready gets up to 30 seconds before the bots release together.
-- Bots skip automatic dungeon summons during battlegrounds, arenas and test fights.
-- Hire contracts show saved boss kills as soon as you open them after cleanup.
-- After you release, walk back into the dungeon while the healer raises fallen bots inside.
-
-- The switch list includes the optional dungeon swim-follow setting.
-- The movement checks account for the swim-follow launch and verify that it checks for shut doors first.
-- The swim replay covers ordinary swimming with shore tracking off.
-- The dungeon release check verifies that a successful release revive starts the entrance wait.
-- The dungeon run check verifies that summons, portal follows and party flights skip the lead bot.
-- The dungeon entry check verifies that a refused portal teleport is reported before the general entry timeout.
-- A fight during a post-wipe dungeon return no longer stops a bot in midair after knockback.
-- The movement order check verifies that distance and queue checks come before follower pathfinding.
-- The door position check covers paths toward a creature on both sides of a closed door.
-- The door walk check covers a door that shuts during a walk toward a creature.
-- The enemy scan source checks cover the current teleport and travel paths.
-- The enemy scan replay fixture supports clearing shore tracking on teleport.
-
-- Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They try ordinary follow immediately if the route gives them no move, and can swim back down once their breath is full. Water tracking is off by default.
-- Bots coming up for air wait for a full breath before following a healer to a dead party member.
-- Nearby party bots stop eating or drinking for the portal into a five-player dungeon you lead.
-- A bot attacked outside a dungeon can try the portal again after combat.
-- The outside notice explains which followers are too far from the entrance, including bots away on errands.
-- Rogues resume their usual abilities when Stealth ends, even with automatic Stealth turned off.
-- Shutdown pauses new pool account work and character reservations, including those already scheduled.
-- Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
-- Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.
-- Restorable characters keep their saved settings and contract kills.
-- Character numbers above 4,294,967,295 skip startup cleanup and the stores that use 32-bit keys.
-- A failed startup cleanup retries at the next configuration load. Guild order stores wait for it to finish.
-- Bot purchases, paid repairs and training wait for both guild order and refund records to be read.
-- A missing guild order table leaves bot creation, login and spending available.
-- A guild bank visit reports no work when guild orders are disabled because their table is missing.
-- The guild order log identifies uncertain character records and older orders that still hold guild gold.
-- Reassigning an order is refused if the full guild gold refund balance cannot be stored.
-- Replacing an order that holds guild gold checks where the gold went before a bot can repay it.
-- The release checks cover current guild refunds, shutdown, door safety, player orders, travel and dungeon items.
-
-- A door that shuts in front of a lead bot stalled for 10 seconds can be opened again up to three times in that step.
-- A dungeon party recovers and walks back before the bots ask a player to open a locked door.
-- With bot keys enabled, the bots still open hand doors when a player has the key for another door on the same leg.
-- Pool reconciliation checks both registry lists before updating unfinished entries.
-- Pool pruning checks both lists and reads each character's current state before removing its account.
-- Unfinished entries with no account ID are kept until an account lookup gives a definite answer.
-- The pool retries incomplete roster reads and loads the roster once both lists are complete.
-- Pool resets check registry removals and retry incomplete verification reads within the usual timeout.
-- Pool resets clear registry entries for characters confirmed missing after reset planning.
-- Pool resets use character IDs through renames, refuse account moves and clear entries for characters kept as deleted.
-- Pool resets remove a deleted character's registry entry without an extra read before removal.
-- A creation ends after 30 seconds of unanswered ownership checks, leaving its entry for reconciliation.
-- Pool creation waits for a verified account count before adding an account.
-- Recovered and newly created pool characters become ready after their matching account is verified as ready.
-
 ## Unreleased (1.0)
 
- - The Drowned City lower stand update checks the contents of leg two and records a skip if they differ.
- - The resurrection replay checks that healers wait after a refused walk and while a drop is in progress.
- - The Blackmaw Hold replay uses the current party read and reports compiler errors.
- - A bot-led run paused for a player can regroup once the player leaves the party and combat ends.
- - The player-tank guide clears expired combat tracking.
- - A finished player-tank guide releases its record when the bot it started with has logged out.
- - Walks up to a shut door check the shorter route for the stand boundary, ledge, side room, clouds, idle packs and exit.
- - Followers check the route they will use when switching to your trail or taking a shorter walk.
- - A follower waits for a fresh route if stopping its old walk moves it from the checked starting point.
- - A tank holding the boss can only pick up a returning runner if the boss's rules allow it.
- - The settings template wraps the description of the chase limit so it is easier to read.
- - The code that follows a player's path avoids a name conflict with Windows headers.
+### For players
 
- - Bots step out of damaging clouds left by defeated dungeon enemies, including in parties led by a player.
- - Melee bots use a clear side when they can reach the target, and tanks try to draw their target out with them.
- - Healers and ranged bots avoid walking back into these clouds.
- - Standing in one cloud no longer lets bots choose a landing in another cloud left by a defeated enemy.
- - Bots check sloped escape paths for damaging clouds at the height where the path crosses them.
- - Bots reject ledge escape routes that cross another damaging cloud left by a defeated enemy.
- - After a won fight with one or two losses, a bot-led dungeon party rests in place while raised members walk back, healer first.
- - The party waits up to four minutes for the return and resumes once the raised members are within 15 yards.
- - If a raised member is attacked or its route is blocked, the party walks back to it. If that walk also fails, the bring event gives both reasons.
- - An attack order ends fishing immediately and puts the bot's weapons back.
- - An ordered rogue starts fighting without a stealth opener if it cannot open within three seconds.
- - Ordered rogues keep their swing ready while closing in and take a direct approach if the path behind an enemy ends outside melee reach.
- - An ordered rogue keeps an enemy it can reach when that enemy cannot path to its own target.
- - Chase safety is on by default in five-player dungeons you lead. Tanks can leave a marked enemy to pick up adds. Bots can shoot or interrupt a caster in reach while waiting for a clear route.
- - Only bots on follow, stay or guard retrace your exit from the water.
- - A follow order given during a climb out of the water takes effect when the climb ends.
- - In the first five seconds in deep water, dry followers within 20 yards head to your edge and dive once you pass 4 yards.
- - If the straight walk to the edge is blocked, followers can walk a route of up to 25 yards before diving.
- - A flooded floor no longer replaces the last dry edge, even when the player briefly reads as out of the water.
- - Combat flags alone no longer block a dive. Recent hits or an enemy in reach still stop followers on land.
- - A follower past the edge finishes its dive at the checked landing spot if combat starts or you briefly leave the water.
- - A follower already in the air finishes its dive if you change maps.
- - Bots skip or stop a dive after you when their follow target is another party member.
- - Followers finish stepping out of damaging ground effects before trying to dive after you.
- - Followers stop checking for your water exit on every update when three seconds pass without a dry landing.
- - A follower waits two seconds before retrying a follow route that was stopped because of a detour.
- - If the walk to the edge would wake idle enemies, followers wait out the first five seconds, then try ordinary follow.
- - Enemy attacks on nearby party members count for five seconds, including attacks that deal no damage.
- - Each bot checks which nearby enemies are idle once per update and reuses that list for its chase checks.
- - The Shaper's Terrace uses its original entrance route after the two added moves stalled the party above the pool.
- - In dungeons run by bots alone, a follower stalled or standing without floor near the lead's trail stays on foot.
- - These followers can join the lead's trail within six yards and with at most 2.5 yards of height difference.
- - A missed movement update or a short drop no longer cuts off the trail in dungeons run by bots alone.
- - The trail keeps the lead's stopping point even where the floor check fails.
- - Run traces distinguish a broken link, a walk that is too long and a trail that ends without a safe stopping point.
- - Mounting clears the lead's trail, and starting a mount cast restarts the follower's stall clock.
- - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
- - For routes over 2.5 times the straight distance that add more than 20 yards, bots try a clear straight walk, then a spot beside you on your floor.
- - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.
- - A pool reset leaves out bots claimed into a guild after the reset was planned.
- - A pool prune preview leaves registry rows and tables untouched.
- - Mail and trade refuse gold amounts with repeated or out-of-order units or digits without a final unit.
- - Guild orders count every item in a usable mail stack.
- - Bots help with the Uldaman altar rituals you start by default.
- - On update, a missing ritual help setting turns it on. An explicit setting keeps its value.
- - Ritual help yields to combat, dungeon runs and player orders, and waits for a clear path past doors and idle enemies.
- - Altars and ritual portals give no meeting-stone reply, even with ritual help turned off.
- - Ritual help ends at completion or group combat. Bots need a new player click to return to an altar.
- - Bot-led dungeon runs can walk to a standing pack after a failed pull even if a leftover combat flag stays on.
- - Bot-led runs can check the route to a standing pack while an unreachable enemy left in the water keeps the combat flag on.
- - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
- - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.
- - During a pause, bots routinely check these buffs at most once a second in player groups and bot-led runs, and every four seconds elsewhere.
- - The spell check includes the attack power added to Rend and Thunder Clap.
- - The spell check uses the hunter's ranged attack power at each Serpent Sting tick.
- - The spell check skips Summon Hawk and names the server core fault.
- - The spell check supplies combo points for Rupture and uses the applied bleed duration.
- - The spell check accounts for Curse of Agony growing stronger over its duration.
- - The spell check accounts for the reduced healing power of Heal and Lesser Heal at level 60.
- - The spell check includes Arcane Wrath's maximum mana bonus.
- - The spell check scores the Flamestrike impact separately from burning ground.
- - The install and update guides state the memory needed for one machine and how long startup and the first database import take.
- - The performance and log message guides explain a world stop after heavy swapping and what helps, in order.
- - The README lists the server memory requirement.
- - Party bots resume playing when they arrive in a battleground, arena or test fight.
- - Bots in those fights stop any dungeon portal walk and skip automatic dungeon entry and catch-up teleports.
- - Living bots stay inside a five-player dungeon after their leader dies, for up to ten minutes once the leader is alive outside.
- - After you release in a five-player dungeon you lead, walk back into the dungeon while the healer raises fallen bots inside.
- - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
- - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
- - The SQL catalog lists every shipped characters database update.
- - A configuration reload retries an unfinished cleanup report without removing saved rows again.
- - The server clears the add-on chat fallback record when a character is deleted.
- - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
- - After saved character cleanup finishes, hire contracts read saved boss kills before awarding more credit.
- - Resetting a bot's AI keeps positions and wait times saved in named presets.
- - Boss kills stop counting toward hire contracts while startup cleanup is pending.
- - Startup cleanup preserves saved rows for character numbers above 4,294,967,295.
- - The route guard tools run on Python 3.9.
- - Updated release checks for saved settings, death counts, deliveries, grouped farm travel and hire creation.
- - The player-led check leaves out openers while the tank is dead or on a stay order, stops the tank clock when an enemy targets or strikes the tank, counts one player cast as one opener, and reports helper openers.
- - The player-led check ends a tank stay order on a free or guard order to the tank and on a group follow or free order.
- - The player-led check counts an enemy already on the tank at an opener only with a fresh target sample and a four-second hold or a tank hit.
- - The player-led check opens no pull on a periodic damage hit of a spell with no cast or group, and the hit still moves the last damage time for the next direct hit.
-
-### Before you update
-
-- Update the module, the core (ForeverCore 0.1.44) and the core's database files together, and back up first.
-- Your config files keep their values. Old lines keep the old behaviour: compare them with the new templates and delete the lines where you want the new default.
-- On the new core most dungeon trash hits much less hard, some bosses hit harder, and many spells do less damage.
+- `.bot dungeon <name>` brings your party bots to a dungeon entrance. By default you need at least five online members, including a tank, a healer and three damage dealers.
+- `.bot summon` tells you why a bot could not come.
+- `.bot uninvite` or Kick from group removes a bot you control and leaves it online.
+- Refused orders can tell you why they failed and what to try next.
+- The party leader can hire a companion when there is a free seat. A companion still getting ready holds its seat.
+- Where raid hiring is allowed, get a price quote before hiring a whole raid in chat or in the addon.
+- Hired bots come with bags and get the raid entry keys and attunements you have. They keep their own gold, and dismissing one keeps your other hires.
+- Bots remember who told them to wait, and keep that player as their leader during a map change.
+- Your own bots can rejoin within ten minutes of a disconnect, including all four saved party bots. Bots told to stay outside still wait there.
+- Bots help with supported altars, including the ones in Uldaman, until the ritual finishes, combat starts or you give them another order.
+- Summoning portals get only the extra clicks they need, once per helper in reach. The bot being summoned cannot help. Automatic helpers wait for you to be on the portal's map, in the same copy if it is a dungeon.
+- With party chat enabled, bots tell you when they drink, are ready or need a resurrection.
+- An attack order stops fishing and puts the bot's weapons back.
+- Priests, druids and mages give the party the Fortitude, Mark of the Wild or Arcane Intellect they can afford before starting another drink.
+- Healers use cheaper spells at low mana and can use mana potions, Prayer of Mending and Mana Tide.
+- Mages, hunters and warlocks use area spells on packs the tank holds, while avoiding crowd-controlled and idle enemies.
+- Bots use the highest spell ranks they know and keep spells taught by their trainers.
+- Hunters leave Summon Hawk unused by default.
+- Bots board boats and zeppelins and get off at the right stop.
+- Free bots can travel to gather herbs and ore, and can flee or use crowd control when a pack is too much for them.
+- Free bots join campfires more often and take shorter rests there.
+- Free bots can make room for players in battlegrounds.
+- Bots shop more often at the auction house. The offline seller can pick up where it left off after a restart.
+- New free bots start with gold based on their level. Free bot supplies cannot be sold or traded.
+- `.bot version` shows the module version and which core it was built for.
 
 ### Dungeons
 
-- When an ordinary pull draws no fight for 25 seconds, the tank can walk up on the retry and return to the party if the target is over eight and at most twenty yards away and the way is clear.
-- Bots with a combat healing strategy pause mana-costing damage spells against five or more attackers when a player
-  in their group is in the same dungeon instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and
-  player attack orders keep their usual rules.
-- A bot leading a swimming run can swim straight to a nearby route point in the same pool when the way is clear.
-- Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
-  instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
-- Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
-- Many dungeon routes are new or safer: better places to pull from, rests before hard fights and fewer extra packs.
-- The settings the successful test runs used are now the defaults. Automatic crowd control is off in five-player dungeon runs.
-- A run may now last twelve hours instead of three.
-- Blackrock Depths passed a full run on 26 December: all 11 bosses in about 4 hours, with no deaths.
-- The undead side of Stratholme passed a full run on the new core: every step, all 6 bosses, 2 hours 30 minutes, 2 deaths, no wipe, no pause, no outside help and nobody through a shut door.
-- The routes of the Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut door.
-- The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and five walks stop farther from doors that close on their own or take the party farther through them.
-- Eight walk points in Shadowfang Keep's courtyard now cross solid floor.
-- In Shadowfang Keep, each faction frees its prisoner and waits for the courtyard door before walking into the yard.
-- Installing the Shadowfang Keep courtyard door route clears the floor update warning.
-- Three northern courtyard pulls start from solid paving.
-- Four pulls leave the Black Rat alone.
-- Shadowfang Keep bots fight the prisoner to 1% health and let him leave. The entrance figure stops assisting nearby worgs.
-- Bot-only parties open locked doors with a key or a rogue, and open doors again that shut in front of them.
-- Bot-led parties reopen a timed gate that shuts between the whole party and the enemies they are fighting.
-- Timed gate recovery tries another available walker when needed and records a reopening once confirmed.
-- In bot-led Shadowfang Keep runs, bots choose exits closer to their goal, use normal ranged approaches from outside gaps, and skip flees that start or end in a gap.
-- Bots respect shut doors: they wait, walk round or tell you, and do not walk, charge or cast their way through.
-- The run report counts crossings through a shut door (`door-walked-through`).
-- Bots gather inside a boss door before the fight starts.
-- Bots walk much more safely on ramps, stairs, ledges and drops, and in water.
-- In bot-led Shadowfang Keep runs, bots walk around gaps in the upper floor's walking map.
-- Bots step out of fire and poison and stay out of sleeping groups while they move.
-- Tanks handle pulls better: close targets, patrols, stragglers and casters that do not come.
-- Healers drink long enough, wait for their own buffs and walk around corners to reach a hurt friend.
-- Runs stop less often: unreachable enemies, missing patrols, dead bosses, loot and stuck bots are handled, and a pause says why.
-- A run started halfway through a dungeon begins at the first step that still needs doing (`TortoiseBots.Run.MidBindResume`).
-- A run that waited for you goes on when you are back, and a dead lead bot pauses the run instead of ending it.
-- Bot-only parties can borrow potions. Bots in your party can refill ammunition. Your own characters get none for free.
+- Bots can lead a party through the [shipped dungeon routes](docs/play/dungeon-reference.md#shipped-plans).
+- Where a route is available, an optional guide can give directions while you tank and pull for the bots.
+- Set the kill order, area spells, fear, crowd control and tank position from chat or the addon.
+- Bot-only parties can borrow potions, and eligible party bots can refill ammunition.
+- After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
+- Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
+- Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.
+- A healer can walk around corners to reach hurt allies, take a clear detour to a body, and tell you if the way is blocked.
+- In dungeons and raids you lead, bots retry blocked walks to attack, heal or raise after two seconds or two yards of movement.
+- Dead bots can wait up to 15 seconds longer for a resurrection that a party member is already casting.
+- After you release in a five-player dungeon you lead, bots get two seconds to release together once the fight is over and a wipe is confirmed. A member with self-resurrection ready gets up to 30 seconds.
+- Bots that release after a wipe revive at your dungeon entrance, even when the graveyard is outdoors. Bots already at the graveyard try to follow you back in within a minute.
+- A dead bot can still release after you leave the dungeon. You can return through the entrance while the healer raises fallen bots inside.
+- After a win with one or two losses, a bot-led party can wait up to four minutes for members raised at the entrance, healer first. It goes back if they are attacked or blocked.
+- A bot-led party can regroup after the player it was waiting for leaves and combat ends. A dead lead bot can pause a run that includes a player.
+- A living party already gathered at the tank's firing spot can resume from there.
+- Against five or more attackers with a player in the same dungeon copy, healers pause mana-costing damage spells. Holy Nova, Judgement, wands, interrupts and attack orders keep their usual rules.
+- Tanks pick up extra enemies when it is safe to leave their marked target. Bots can shoot or interrupt a caster from where they are when the way is blocked.
+- A tank can step closer and retry a pull that starts no fight, wait up to 30 seconds for a wandering enemy to clear the way, or fetch a lone enemy from a nearby blind corner.
+- A bot-led tank can walk to a standing pack after a failed pull even if the party is still marked in combat due to an enemy left in the water.
+- Bots and their pets can leave enemies that keep resetting in water and move on. They fight back if those enemies hurt the party, and a paused run accepts attack orders against them.
+- Bot-led groups can end combat with enemies left in the water after at least 60 seconds of calm, more than 40 yards away. The calm count starts over while a player is fighting.
+- A rest held up by combat can wait up to a minute and still take place at the next quiet stop.
+- A swimming tank can head straight to a nearby route point in the same pool when the way is clear. The run lets the tank catch its breath before trying to help it back to solid ground.
+- Bot-only parties can open supported locked doors with a key or rogue, even when another member is away.
+- Bots that return after a wipe regroup and walk back before waiting at a locked door. A party already back on its feet can reopen a gate that closes again.
+- Bots check the way they will walk so they can pass a closed side door. A bot opening a door has to reach it from its own side.
+- Bot-led parties can reopen a timed gate that cuts them off from the fight and try another bot if needed.
+- Bots step out of damage left by dead enemies. Melee bots find a clear side, tanks try to draw the enemy out, and ranged bots and healers stay out of the cloud.
+- In dungeons and raids you lead, bots can use nearby walkable ground when the floor is hard to find and step down short, checked drops to follow, fight, heal or raise.
+- Bots can turn back to nearby solid ground if they lose their footing. They avoid unsupported climbs or drops of more than six yards while following you.
+- Between fights, bots that fall behind can catch up while others keep their places. If a walk fails, followers try your steps and can then try another bot's steps or move aside in five-player dungeons.
+- Followers retry a blocked walk after two seconds or a yard of movement and tell you when they have waited at least ten seconds without a way.
+- Followers check for doors, idle enemies and harmful clouds before taking shortcuts, stepping aside or heading into water.
+- A bot-led follower close to its tank can wait and retry a shorter walk before taking a long way round. Player-led followers also check for shorter ways to reach you between fights.
+- Near the start of a swim, dry followers can walk to your entry point and dive once the way is clear. A bot in the air finishes its dive even if you change maps.
+- With swim tracking enabled, followers can retrace your swim and leave the water where you did. They fall back to ordinary follow if that gives them no way to move.
+- An underwater follower can swim up to a nearby dry party member instead of taking a long loop. It finishes climbing out before taking another follow order.
+- Bots coming up for air wait for a full breath before following a healer to a fallen party member.
+- At the Shaper's Terrace entrance, bots on foot can retrace the lead bot's way down the slope, including short drops and the last place it stopped.
+- The Drowned City tank pulls a raised enemy from a lower spot and can try again after a failed shot.
+- The Uldaman tank starts the scorpid pull farther back on the ramp to make room for a shot.
+- The Wailing Caverns party walks around the cave on the way out.
+- The Hall of Thanes route goes through the north room to avoid the locked hall door.
+- The Alcaz Prison route gets the party through the second gate before the bow pull and gives it room at doors that close on their own.
+- The Shadowfang Keep party frees its faction's prisoner, waits for the courtyard door, makes pulls from solid paving and walks around gaps in the upper floor.
 
-### Dungeons with your own party
+### For server owners
 
-- New routes let you lead four bots through most dungeons, with boss order, doors and places to stop for mana.
-- A run can guide you as the tank: you pull, the bots follow and heal. It is off by default.
-- When you die, a healer walks back to raise you and tells you if the way is blocked.
-- In dungeons you lead, a healer keeps walking to the same fallen party member between legs of a safe route.
- - In a five-player dungeon you lead, dead bots can still wait for a raise while you are alive. After you release, bots get two seconds to release once the wipe is confirmed; they wait while a member is still fighting and give a fallen member up to 30 seconds from your release to use their own resurrection. If the group recovers or 15 minutes pass, the usual individual waits apply.
-- Bots that release after a wipe revive at the entrance inside your dungeon copy, including dungeons with an outdoor graveyard.
-- Bots already alive at the graveyard follow you into the same copy within 60 seconds of your return. If entry fails, each bot tells you why once. Use `.bot summon` to bring it in.
-- Bots wait for you after a death or a wipe, and stay in your dungeon copy for a short time while you are a ghost.
-- Your bot tank helps you and the healer when you are attacked, and turns to the enemy you open on.
-- Bots in your party keep away from packs you have not pulled.
-- In player-led dungeons, bots check for shut doors before stepping aside to make room.
-- Stuck followers can step onto nearby floor to catch up in dungeons you lead.
-- A healer can finish drinking while you stand close by.
-- Set boss tactics (kill order, area damage, fear, crowd control, tank spot) in chat or in the addon.
+- From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.44 build and the core database files together. See the [update guide](docs/server/install.md#updating).
+- The first start applies pending module SQL when the updater is enabled. For a manual update, include `2026_12_27_00_tb_character_row_audit.sql` so character cleanup can finish.
+- Explicit config values stay in effect. Remove a line to use the new default. See the [changes since 0.4.1](docs/server/install.md#defaults-that-changed-since-the-last-release). The startup log flags dungeon settings that differ from the tested defaults.
+- The new guarded route files keep rows you edited. City of Dalaran pulls from a dry ramp, Dire Maul North uses crowd control in the Reaver room, and Sunken Temple uses more stairs and ring paths.
+- The new Drowned City and Uldaman route files also check the rows and skip their update if you changed them. The server logs these skips.
+- Chase and movement safety around idle enemies is on in five-player dungeons you lead. Set `TortoiseBots.Player.KeepClearOfIdle = 0` to turn it off.
+- Automatic altar and summoning help is on when no value is set. Set `TortoiseBots.RitualFill.Enable = 0` to turn it off.
+- Dungeon entrance travel is on for players. Set `TortoiseBots.Player.DungeonTeleport = 0` to limit it to game masters.
+- In a partly cleared dungeon, a run can start at the first unfinished step. Set `TortoiseBots.Run.MidBindResume = 0` to turn that off.
+- Free bots can make gathering trips by default. Set `TortoiseBots.World.GatherTrips = 0` to turn them off.
+- Dungeon bots share interrupts by default. Set `AiPlayerbot.DungeonRunInterruptOrder = 0` to turn this off.
+- Dungeon tanks can pull casters around corners by default. Set `AiPlayerbot.DungeonRunLosPull = 0` to turn this off.
+- Dungeon bots follow special rules for boss auras by default. Set `AiPlayerbot.DungeonRunAuraTactics = 0` to turn this off.
+- Runs can pause when a walk fails repeatedly. Set `AiPlayerbot.DungeonRunStallGuards = 0` to turn this off.
+- `AiPlayerbot.DungeonRunMaxMinutes` goes from `180` to `720`, raising the default run limit from three to twelve hours.
+- `AiPlayerbot.DungeonRunAutoCc` defaults to off in five-player runs. Set `AiPlayerbot.AvoidAoeKeepLanding = 0` to turn off the new default that lets bots finish a move out of danger.
+- Swim tracking ships off. Set `AiPlayerbot.FollowPlayerWaterTrack = 1` to let bots retrace a player's swim.
+- Saved boat and zeppelin route updates ship off. Set `AiPlayerbot.UpgradeStoredShipRoutes = 1` to update those routes.
+- The offline auction buyer ships off as `AiPlayerbot.AhBot.Buyer.Enabled = 0`. See the [settings guide](docs/server/switches.md) for other optional features.
+- The dashboard runs on Windows and its 3D fight view fits on smaller screens.
 
-### Playing with your bots
+### For addon and Lua authors
 
-- Bots keep waiting orders tied to the player who gave them.
-- `.bot dungeon <name>` takes you to a dungeon entrance and brings your bots.
-- `.bot summon` works in more places, picks the right dungeon wing and says why when it cannot bring a bot.
-- Bots follow you into dungeons more reliably and do not walk out while you stand near the exit.
-- Dungeon bots that fail to follow you underwater can swim along your recent route after five seconds.
-- Dungeon bots stuck on a bank for five seconds can enter the water along a clear route to your swim trail.
-- Dead bots come back at the right entrance, look for a safe place outdoors and say what they are waiting for.
-- `.bot uninvite` or Kick from group removes a bot and leaves it online.
-- After a lost connection your own bots come back when you log in again within ten minutes.
-- Refused orders say why and what to do instead.
-- Your own bots and hired bots no longer accept duels from strangers.
-- Hired bots get bags and your raid keys, keep their own gold, and sending one away keeps your others.
-- Changing a bot's bag no longer destroys what is inside, and bots do not swap to a bow or gun without ammunition.
-- Bots keep their gear on when recovery records cannot be read and finish restoring it before starting another resistance swap.
-- With party chat switched on, bots say when they drink, are ready or need somebody raised.
-- The addon shows more: free bag slots, more spells and the result of mailing. It still gets your lists when its own channel is lost.
-- You can hire a whole raid with a price quote first, also from the addon, if your server allows it.
+- The addon receives bag space, longer spell lists and mail results, and can fetch lists over chat if the addon channel is unavailable.
+- The server sends extra addon capability messages when the list is too long for one message.
+- The addon can request the full dungeon plan list and use the same hire quotes and raid hiring controls as chat.
+- Lua scripts using bot API 2.1 can handle named dungeon steps. A step reports when Lua support is unavailable or the script fails.
 
-### Classes
+### Repairs
 
-- Bots use the shot and attack speed of the ranged weapon they have equipped.
-- Bots use the highest spell ranks they have learned and keep the spells their trainer sells.
-- Mages, hunters and warlocks use area spells on packs the tank holds, and leave crowd control and sleeping packs alone.
-- Healers use cheaper spells when low on mana, drink potions in hard fights and use new tools such as Prayer of Mending and Mana Tide.
-- Tanks protect themselves and hold enemies better.
-- Damage dealers have better rotations for almost every class.
-- Rogues, druids and shamans no longer stand idle in stealth or a travel form during a fight.
-- Automatic crowd control, when switched on, is smarter and breaks less often.
-- Hunter bots do not summon a hawk until the server core has a fix for it.
-- Bot pets get their old stance back after they were held back.
+- Party bots continue playing in battlegrounds and arenas without trying to catch up with the party by entering a dungeon.
+- A dungeon follower already in the air can finish a knockback even if another fight starts during the return after a wipe.
+- Logging out clears the wait before a follower can notify you again that it has fallen behind.
+- A rogue ordered to attack can go straight into melee if the stealth opener is blocked. Rogues resume their usual attacks when Stealth ends, even with automatic Stealth off.
+- Shaman bots leave travel form in combat, and druids avoid starting Prowl in the middle of a party fight.
+- Bots recover their pets' previous stance after holding them back.
+- Replacing a bag keeps the items inside. A bot passes up a bow or gun it has no ammunition for.
+- When saved resistance gear cannot be read, bots keep their current gear on and finish restoring it before swapping again.
+- Resetting a bot keeps positions and wait times saved in named presets.
+- Owned and hired bots refuse duels from strangers.
+- Bots check that the trade window is open before offering conjured items. Stopping bots clears any pending warlock trades.
+- Mail and trade reject badly formed gold amounts. Guild orders count every item in an eligible mail stack.
+- Orders with numbers the server cannot read are ignored and logged.
+- Cancelled and reassigned guild orders keep gold due back to the guild bank. Reassignment waits if the refund cannot be saved in full.
+- Guild orders wait for saved orders and refunds before moving gold. Surplus listings and disenchant requests wait for their saved records too.
+- Guild bank grants wait for verified ranks, tabs and rights. After a new tab is bought, bots check for missing access on all tabs again.
+- A bot promoted to guild master keeps the rank if its old join rank was still pending.
+- A Group Finder listing stays up while bots are still filling it or joining the party.
+- A bot whose saved data could not be loaded waits outside the world and retries without saving over it.
+- Startup records each saved row it removes for a permanently deleted character. Restorable characters and records with IDs too large for the bot tables are kept.
+- If startup cleanup fails, a config reload retries it. The startup warning points to the missing SQL update or the incomplete table.
+- Hire contracts show saved boss kills once cleanup finishes and wait for the old kills to load before counting new ones.
+- Purchases, paid repairs and training wait for saved guild orders and refunds to load. If the guild order table is missing, bot spending and login still work.
+- A guild bank visit reports no work when the order table is missing. The log flags uncertain character records and older orders that still hold guild gold.
+- Pool creation waits for complete counts and verifies a new or recovered bot before marking it ready. Checks still unanswered after 30 seconds leave the work for a later retry.
+- Pool cleanup waits for complete lists and for proof that unfinished records can be removed. A preview leaves the saved records alone.
+- A pool reset verifies removals and clears records for missing or deleted characters. It retries incomplete reads, follows renames, refuses transfers and keeps bots claimed into a guild after planning.
+- Shutdown stops new pool work, including work already scheduled.
+- Free bots wait for saved family history before creating more alts, choosing a starting kit or moving to a new zone.
 
-### World and economy
+### For developers
 
-- Bots find better long routes, and use boats and zeppelins and get off at the right place.
-- Updating old saved boat and zeppelin routes is safer. It is off by default.
-- Gathering bots travel farther for herbs and ore, and bots duel and use campfires more often.
-- Bots on their own flee or use crowd control when a pack is too much for them.
-- Free bots can make room for players in battlegrounds.
-- Bots buy and sell more often on the auction house, and the offline seller survives restarts.
-- The auction buyer limits how many failed account lookups it remembers.
-- Bots check that the trade window is still open before offering conjured items.
-- Turning bots off clears the trade details held for warlocks.
-- Guild gold refunds add each new amount to the debt already owed.
-- Cancelled guild orders keep unspent guild gold queued for return to the bank.
-- Guild surplus waits for the auction ledger to be readable before it is listed.
-- Guild orders wait for their saved orders before replacing an order or moving its gold.
-- Guild bank grants wait for the saved ranks, tabs and rights to be verified.
-- After a bank tab purchase, bots check for missing access on all saved tabs after 2, 6 and 20 seconds.
-- A bot that becomes guild master while waiting for its join rank keeps the master rank.
-- Guild bank access checks reuse the pool roster and retry a few guilds at a time.
-- Disenchant requests and their items wait safely while the queue is being read again.
-- Pool bots wait for their saved family history before creating more alts.
-- Pool bots also wait for their family history before choosing a starting kit or moving to a new zone.
-- New pool bots start with some gold for their level.
-- Free supplies that bots get cannot be sold or traded.
-- Group finder and quest list faults are fixed.
-
-### Server and settings
-
-- Bots that cannot load their checked saved data wait outside the world and retry without saving.
-- The module is more robust against orders it cannot use.
-- Most causes of short freezes of the whole server are removed, and bots take less server time and memory.
-- The server releases old records from checks on channeled area spells.
-- Bots discard expired records from walks to buff party members.
-- Restarts, shutdowns, pool resets and database faults are handled more safely.
-- Bots skip creatures and objects whose data is missing.
-- `.bot version` shows which version you run, so you can name it when you report a fault.
-- The log is quieter and clearer, and says which dungeon settings differ from the tested ones.
-- The dashboard's 3D fight view shows more, keeps replays after a restart and works better on a phone.
-- The dashboard now works on Windows installs.
-- Game Masters get new test tools for spells, group damage and run recordings.
-- Many new extras ship switched off. The switches guide lists them.
-- The update guide lists each step, what you see at the first start and how to go back.
+- Expanded dungeon checks and replays cover doors, walking, swimming, portal entry, wipes and resurrection.
+- The player-led run checker measures the tank's response only when the tank can act and counts a cast once, including when it hits several enemies.
+- Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
+- Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.
+- The dashboard keeps saved fight replays after a restart.
+- The server clears old records from area spell checks and walks to buff party members.
+- The route guard tools run on Python 3.9.
+- Release checks cover saved settings, pool work, travel, gear, guild orders and refunds, and shutdown.
 
 ## v0.4.1 (2026-12-10)
 
