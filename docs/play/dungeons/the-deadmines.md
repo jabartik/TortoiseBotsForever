@@ -46,6 +46,7 @@ The `deadmines` plan has been run end to end at level 22 with its doors, the gun
   Door or Foundry Door shuts behind you, its lever is just past it on the far side.
 - Loot the Defias Gunpowder near the cannon yourself. Kill the Defias Overseer that comes when you take it. Let the healer
   drink, then fire the Defias Cannon with the powder to open the **Iron Clad Door**. The bots won't fire it on their own.
+  When you lead the party, bots leave the gunpowder in the crate unless you order them to loot it.
 - At the dock, fight **Mr. Smite**. Keep the healer and ranged fighters back before his Stomp at 66% and 33% health.
 - Climb the ship to **Captain Greenskin**, then **Edwin VanCleef**. Interrupt Greenskin's Poisoned Harpoon if you can.
   Kill the Defias Blackguards first when VanCleef calls them at half health.
