@@ -126,6 +126,9 @@ void TestThePlayersMovementOrder()
             { "follow", " +stay", "follow" },           // a space is no sign either
             { "stay", ",,+food,", "stay" },
             { "follow", "", "follow" },
+            { "", "-follow", "" },                      // switching follow off is no follow order
+            { "", "+a,-follow", "" },                   // judged entry by entry
+            { "stay", "-follow", "stay" },              // another hold stays
         };
         for (Row const& row : rows)
         {
@@ -146,6 +149,14 @@ void TestThePlayersMovementOrder()
             order.Given(EditedMovement(row.list, [&mode](std::string const& name) { return name == mode; }), 0, 1.0f, 2.0f, 3.0f);
             Check(order.word == row.after, row.list);
         }
+        Check(EditedMovement("-follow", [](std::string const&) { return false; }).empty(),
+            "switching follow off is no order to follow");
+        Check(EditedMovement("~follow", [](std::string const&) { return false; }).empty(),
+            "a follow toggle switched off is no order to follow");
+        Check(EditedMovement("+a,-follow", [](std::string const&) { return false; }).empty(),
+            "a list is judged entry by entry: +a then -follow is no order to follow");
+        Check(EditedMovement("~follow", [](std::string const& name) { return name == "follow"; }) == "follow",
+            "a follow toggle switched on is an order to follow");
     }
     {   // Review 1: giving a role back undid a newer stay; it ends on the one value.
         Host h;

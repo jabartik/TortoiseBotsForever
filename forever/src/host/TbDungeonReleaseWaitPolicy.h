@@ -58,6 +58,13 @@ inline bool WipeSelfRaiseHolds(bool ready, std::uint32_t elapsed)
     return ready && elapsed < kWipeSelfRaiseMs;
 }
 
+// A living member in the wipe scan: a bot marked at the entrance does not count as somebody who can raise and is
+// skipped; any other living member, a healer included, only holds the joint release.
+inline bool WipeScanLivingHolds(bool isBot, bool here, bool inCombat, bool entranceMarked)
+{
+    return !(isBot && here && !inCombat && entranceMarked);
+}
+
 struct WipeReleaseWindow
 {
     std::uint32_t requestedAt;

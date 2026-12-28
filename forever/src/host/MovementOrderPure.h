@@ -6,6 +6,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
@@ -62,16 +63,44 @@ inline bool GoesBackToHold(bool fromRun, bool heldBefore, bool holdsNow, bool fa
     return !fromRun && failed && heldBefore && !holdsNow;
 }
 
-// What a list of strategy edits (`nc -follow,+stay`) left the bot on: asked of the engine after the whole list (`has`), where only one movement
-// mode is on at a time. Empty when no entry the engine acts on ('+', '-' or '~' first, Engine::ChangeStrategy) names one of them.
+// What a list of strategy edits (`nc -follow,+stay`) left the bot on: asked of the engine after the whole list (`has`),
+// where only one movement mode is on at a time. Empty when no entry the engine acts on ('+', '-' or '~' first,
+// Engine::ChangeStrategy) names one of them, and when the list only switches follow off: '-follow', '~follow' off,
+// and lists like '+a,-follow' are judged entry by entry.
 template <class Has>
 std::string EditedMovement(std::string const& list, Has const& has)
 {
-    for (char const* mode : { "stay", "guard", "follow", "free", "wander" })
-        for (char const sign : { '+', '-', '~' })
-            if (("," + list + ",").find(std::string(",") + sign + mode + ",") != std::string::npos)
-                return has("stay") ? "stay" : has("guard") ? "guard" : "follow";
-    return {};
+    std::string lastMode;
+    char lastSign = 0;
+    for (std::size_t from = 0; from <= list.size();)
+    {
+        std::size_t const comma = list.find(',', from);
+        std::string const token = list.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+        if (!token.empty() && (token[0] == '+' || token[0] == '-' || token[0] == '~'))
+        {
+            std::string const name = token.substr(1);
+            if (name == "stay" || name == "guard" || name == "follow" || name == "free" || name == "wander")
+            {
+                lastMode = name;
+                lastSign = token[0];
+            }
+        }
+        if (comma == std::string::npos)
+            break;
+        from = comma + 1;
+    }
+    if (lastMode.empty())
+        return {};
+    if (has("stay"))
+        return "stay";
+    if (has("guard"))
+        return "guard";
+    if (has("follow") || has("free") || has("wander"))
+        return "follow";
+    if ((lastSign == '-' || lastSign == '~') &&
+        (lastMode == "follow" || lastMode == "free" || lastMode == "wander"))
+        return {};
+    return "follow";
 }
 
 // Whether the bot stays outside its player's dungeon: an order its engine has not run yet is the newest word, else a placement or the kept word.

@@ -12,6 +12,7 @@ using tbhost::dungeonwait::Wait;
 using tbhost::dungeonwait::WipeRelease;
 using tbhost::dungeonwait::WipeReleaseScope;
 using tbhost::dungeonwait::WipeMemberHolds;
+using tbhost::dungeonwait::WipeScanLivingHolds;
 
 static void TestUnclearMemberHoldExpires()
 {
@@ -21,6 +22,28 @@ static void TestUnclearMemberHoldExpires()
     assert(!WipeMemberHolds(false, true, 1000));
     assert(!WipeMemberHolds(false, false, 0));
     assert(WipeMemberHolds(true, false, 30000));
+}
+
+static void TestMarkedHealerInTheWipeScan()
+{
+    // A bot marked at the entrance does not count as somebody who can raise; any other living healer only delays.
+    assert(!WipeScanLivingHolds(true, true, false, true));
+    assert(WipeScanLivingHolds(true, true, false, false));
+    assert(WipeScanLivingHolds(true, true, true, true));
+    assert(WipeScanLivingHolds(false, true, false, true));
+}
+
+static void TestHealerWhoFallsLaterReleases()
+{
+    bool holds = WipeScanLivingHolds(true, true, false, false);
+    assert(holds && !WipeRelease(true, false, true, holds, false));
+    // The healer fell later: a dead member is no living hold, so the joint release goes ahead.
+    holds = false;
+    assert(WipeRelease(true, false, true, holds, false));
+    // The 15 minute limit stays.
+    tbhost::dungeonwait::WipeReleaseWindow window{1000, {}};
+    assert(!window.Expired(1000 + tbhost::dungeonwait::kWipeRequestMs - 1));
+    assert(window.Expired(1000 + tbhost::dungeonwait::kWipeRequestMs));
 }
 
 static void TestWipeEntrances()
@@ -212,6 +235,8 @@ static void TestSummonEndsWaitThroughLaterOutdoorMapChange()
 int main()
 {
     TestUnclearMemberHoldExpires();
+    TestMarkedHealerInTheWipeScan();
+    TestHealerWhoFallsLaterReleases();
     TestWipeEntrances();
     TestReleasedLeaderReturnsToTheOriginalCopy();
     TestLivingPlayerStillOffersARaise();
