@@ -276,10 +276,11 @@ def check_no_engine_key(src):
     for name in ("SLICE-W4.txt",):
         assert "TbHostRitualFill" not in (ROOT / "forever" / name).read_text()
         assert "TbHostObjectUse" not in (ROOT / "forever" / name).read_text()
-    assert "AiObjectContext" not in strip_comments(src["service"])
-    use = strip_comments(src["use"])
-    for forbidden in ("creators[", "RegisterStrategy", "RegisterTrigger", "RegisterAction"):
-        assert forbidden not in use, f"the chat words add no engine key ({forbidden})"
+    # Reading a value (a player's own attack order) is fine; adding a key is not.
+    for name in ("service", "use"):
+        code = strip_comments(src[name])
+        for forbidden in ("creators[", "RegisterStrategy", "RegisterTrigger", "RegisterAction"):
+            assert forbidden not in code, f"{name} adds no engine key ({forbidden})"
 
 
 # ---- round 2: the chat words ----
