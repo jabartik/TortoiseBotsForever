@@ -23,10 +23,11 @@ class BlackmawHostPause(unittest.TestCase):
                     host.index('SnapshotStepFacts(rec, facts);')]
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / 'checkpoint'
-            build_cpp('g++', ['-std=c++17', '-O0', '-I.', '-Iruntime'], '-', exe,
-                      cwd=ROOT, header='runtime/DungeonRunPolicy.h',
-                      input=DRIVER.replace('HOST_READ', read).replace('HOST_LOOT', loot),
-                      text=True, check=True)
+            built = build_cpp('g++', ['-std=c++17', '-O0', '-I.', '-Iruntime'], '-', exe,
+                              cwd=ROOT, header='runtime/DungeonRunPolicy.h',
+                              input=DRIVER.replace('HOST_READ', read).replace('HOST_LOOT', loot),
+                              text=True, stderr=subprocess.PIPE)
+            self.assertEqual(built.returncode, 0, built.stderr)
             subprocess.run([exe], cwd=tmp, check=True)
 
 
@@ -42,7 +43,8 @@ namespace TortoiseBots::run::tasks { void Cancel(int) {} }
 namespace tasks = TortoiseBots::run::tasks;
 using ObjectGuid = std::uint64_t;
 ObjectGuid GuidKeyCompat(ObjectGuid id) { return id; }
-struct Rec { Run run; int leader = 11, ticks = 0, sends = 0; };
+struct Rec { Run run; int leader = 11, ticks = 0, sends = 0; bool raid = false; };
+struct Group { bool isRaidGroup() const { return false; } };
 void PauseWith(Rec&, const char*) {}
 void Observe(Rec&, unsigned, Facts*) {}
 
@@ -51,6 +53,8 @@ void host(Rec& rec, ObjectGuid partner, const ai::PlanStep& at, int loot)
     auto& run = rec.run;
     unsigned nowMs = 1000;
     struct { Rec* rec; } c{&rec};
+    Group party;
+    Group* const group = &party;
     std::vector<ObjectGuid> order{11, partner};
     Facts facts;
     auto& f = facts;

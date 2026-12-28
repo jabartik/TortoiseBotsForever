@@ -3,21 +3,23 @@
 -- Use the last lower-floor point on that path as the firing stand.
 START TRANSACTION;
 
-SET @drc_lower_stand := (SELECT COUNT(*) FROM `ai_dungeon_step`
-  WHERE `plan` = 'the_drowned_city' AND `leg` = 2 AND `seq` = 37 AND `kind` = 'pull'
-    AND ABS(`x` - (-13065.3)) < 0.005 AND ABS(`y` - 2666.94) < 0.005 AND ABS(`z` - (-7.07)) < 0.005
-    AND ABS(`radius` - 10) < 0.005 AND `entries` = '259987' AND `comment` = 'pull group 7'
-    AND `flags` = 0 AND `item` = 0 AND `param` = 0 AND `entry` = 0 AND `door` = 0 AND `timeout_s` = 0
-    AND `stand_leash_yd` IS NULL AND `step_off_yd` IS NULL AND `patrol_clear_yd` IS NULL AND `patrol_wait_s` IS NULL
-    AND `vendor` = 0 AND `vendor_item` = 0 AND `vendor_count` = 0 AND `object_state` = 0
-    AND `pull_no_healer` IS NULL AND `rest_hp_pct` IS NULL AND `rest_mana_pct` IS NULL AND `hook` IS NULL);
-SET @drc_lower_stand := @drc_lower_stand = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step`
-       WHERE `plan` = 'the_drowned_city' AND `leg` = 2 AND `seq` >= 37) = 7
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step`
-       WHERE `plan` = 'the_drowned_city' AND `leg` = 2 AND `seq` BETWEEN 37 AND 43) = 7
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit`
-       WHERE `plan` = 'the_drowned_city' AND `leg` = 2 AND `seq` >= 44) = 0;
+SET @drc_lower_stand := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
+  `seq`, QUOTE(`kind`), `entry`, HEX(ST_AsWKB(POINT(`x`, 0))), HEX(ST_AsWKB(POINT(`y`, 0))), HEX(ST_AsWKB(POINT(`z`,
+  0))), HEX(ST_AsWKB(POINT(`radius`, 0))), `item`, `param`, `door`, `vendor`, `vendor_item`, `vendor_count`,
+  `object_state`, QUOTE(`ledge`), IFNULL(HEX(ST_AsWKB(POINT(`stand_leash_yd`, 0))), 'N'),
+  IFNULL(HEX(ST_AsWKB(POINT(`step_off_yd`, 0))), 'N'), IFNULL(`patrol_wait_s`, 'N'),
+  IFNULL(HEX(ST_AsWKB(POINT(`patrol_clear_yd`, 0))), 'N'), IFNULL(`pull_no_healer`, 'N'), IFNULL(`rest_hp_pct`, 'N'),
+  IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step`
+  WHERE `plan` = 'the_drowned_city' AND `leg` = 2) IN ('44:88796162694');
+SET @drc_lower_stand := @drc_lower_stand = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `seq`, `idx`, `entry`, HEX(ST_AsWKB(POINT(`x`, 0))), HEX(ST_AsWKB(POINT(`y`, 0))),
+  HEX(ST_AsWKB(POINT(`z`, 0))), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
+  WHERE `plan` = 'the_drowned_city' AND `leg` = 2) IN ('52:115846217239');
+INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT
+  '2026_12_28_01_tortoisebots_plan_the_drowned_city_lower_stand.sql', 2970, @drc_lower_stand = 0
+  FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @drc_lower_stand = 0);
+SELECT @drc_lower_stand AS guard_expect_1;
 
 UPDATE `ai_dungeon_step` SET `seq` = `seq` + 100
   WHERE @drc_lower_stand = 1 AND `plan` = 'the_drowned_city' AND `leg` = 2 AND `seq` BETWEEN 37 AND 43;

@@ -136,6 +136,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - The Drowned City lower stand update checks the contents of leg two and records a skip if they differ.
+ - The resurrection replay checks that healers wait after a refused walk and while a drop is in progress.
+ - The Blackmaw Hold replay uses the current party read and reports compiler errors.
  - A bot-led run paused for a player can regroup once the player leaves the party and combat ends.
  - The player-tank guide clears expired combat tracking.
  - A finished player-tank guide releases its record when the bot it started with has logged out.
