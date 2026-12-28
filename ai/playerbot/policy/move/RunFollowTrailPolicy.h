@@ -38,7 +38,6 @@ struct RunFollowTrail
 {
     std::deque<RunFollowSample> samples;
     std::optional<std::uint32_t> lastReadMs;
-    std::optional<ApproachPoint> lastFootPoint;
 
     void Note(std::uint32_t nowMs, std::optional<ApproachPoint> point)
     {
@@ -49,7 +48,7 @@ struct RunFollowTrail
             lastReadMs.reset();
             return;
         }
-        bool const linked = !samples.empty() && lastReadMs && nowMs - *lastReadMs <= kRunFollowLinkMs;
+        bool const linked = !samples.empty() && lastReadMs && nowMs - *lastReadMs <= 1000;
         lastReadMs = nowMs;
         if (!linked || RunFollowDistance(samples.back().point, *point) >= kRunFollowSampleSpacingYd)
             samples.push_back({*point, nowMs, linked});
@@ -64,6 +63,8 @@ struct RunFollowTrail
         lastFootPoint = point;
         Note(nowMs, point);
     }
+
+    std::optional<ApproachPoint> lastFootPoint;
 };
 
 inline constexpr float kRunFollowJoinYd = 4.0f;
@@ -72,7 +73,7 @@ inline constexpr float kRunFollowLandingYd = 8.0f;
 inline bool RunFollowFootLink(std::uint32_t nowMs, RunFollowSample const& from, RunFollowSample const& to)
 {
     std::uint32_t const elapsed = to.atMs - from.atMs;
-    float const length = RunFollowDistance(from, to);
+    float const length = RunFollowDistance(from.point, to.point);
     return to.linked && RunFollowSampleFresh(nowMs, from) && RunFollowSampleFresh(nowMs, to) &&
         elapsed > 0 && elapsed <= kRunFollowLinkMs && length > 0.0f &&
         length <= kRunFollowMaxFootYds * elapsed / 1000.0f;

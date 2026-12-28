@@ -6626,11 +6626,14 @@ bool MovementAction::RetryRunFollowAfterMagma(Unit* target, WorldPosition const&
 
 bool ai::RunFollowDefersMeal(PlayerbotAI* ai, Player* bot)
 {
-    if (ai->RunFollowSplineRunning())
-        return true;
+    auto* const context = ai->GetAiObjectContext();
+    if (!context)
+        return false;
+
     Map const* const map = bot->FindMap();
     if (!map || !map->IsNonRaidDungeon() || !ai::GroundFollowOnFoot(bot) ||
         bot->IsMounted() || bot->IsFalling() || ai->IsJumping() ||
+        (bot->movespline && !bot->movespline->Finalized()) ||
         bot->GetStandState() != UNIT_STAND_STATE_STAND || !ai->CanMove() ||
         ai->HasStrategy("stay", ai->GetState()) || !ai->HasStrategy("follow", ai->GetState()))
         return false;
@@ -6649,13 +6652,15 @@ bool ai::RunFollowDefersMeal(PlayerbotAI* ai, Player* bot)
     auto& delay = AI_VALUE(LastMovement&, "last movement").runFollowMealDelay;
     bool const sameSpot = delay.instance == bot->GetInstanceId() &&
         delay.spot.distance(start) <= ai::kDungeonFollowStallMoveYd;
-    if (sameSpot)
-        return now - delay.since < ai::kDungeonFollowWalkMaxIntervalMs;
-    if (!ai::FindRunFollowJoin(*trail, now, {start.x, start.y, start.z}) || RunFollowFloorSupported(bot, start))
+    if (sameSpot && now - delay.since >= ai::kDungeonFollowWalkMaxIntervalMs)
+        return false;
+    if (!ai::FindRunFollowJoin(*trail, now, {start.x, start.y, start.z}) || RunFollowFloorSupported(bot, start) ||
+        ai::ExitLatchBlocks(ai, bot) || ai::StandLeashHoldsMember(ai, bot))
         return false;
 
     // A meal started on this slope can keep the stall watch asleep after the bot stops.
-    delay = {bot->GetInstanceId(), now, start};
+    if (!sameSpot)
+        delay = {bot->GetInstanceId(), now, start};
     return true;
 }
 

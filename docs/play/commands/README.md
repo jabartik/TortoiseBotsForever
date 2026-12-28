@@ -165,7 +165,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
 - After two seconds without progress, a stalled follower in a bot-led five-player run can join the lead's recent steps within four yards, even when the floor is missing from the map's height check.
 - The follower takes one walk to the first confirmed floor at least eight yards along the route or to the lead's level. Shut doors, exits, magma and damaging clouds still block the walk.
-- Automatic meals wait briefly when a member is on an unsupported part of the descent and wait for a recovery walk already in progress to finish.
+- Automatic meals can wait up to eight seconds while a follower is stopped near the lead's recent trail
+  where the height check finds no floor.
 - In a bot-led five-player run, if magma blocks a stalled follower's catch-up walk, it tries a checked walk to the lead.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.

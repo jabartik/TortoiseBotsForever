@@ -100,6 +100,7 @@ class RunSlopeFollowTest(unittest.TestCase):
         for check in ("to.linked", "RunFollowSampleFresh(nowMs, from)", "RunFollowSampleFresh(nowMs, to)",
                       "to.atMs - from.atMs", "kRunFollowMaxFootYds"):
             self.assertIn(check, link)
+        self.assertIn("RunFollowDistance(from.point, to.point)", link)
         join = body(TRAIL, "inline std::optional<RunFollowJoin> FindRunFollowJoin(")
         for check in ("RunFollowProjection(", "kRunFollowJoinYd", "RunFollowFootLink("):
             self.assertIn(check, join)
@@ -113,15 +114,26 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertIn("movement.directFollowerSplineId = movement.runFollowSplineId =", walk)
         follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertLess(follow.index("lastMove.directFollowerSplineId"), follow.index("RescueStalledDungeonFollow("))
+        combat = body(AI, "void PlayerbotAI::OnCombatStarted()")
+        self.assertIn("!(RunFollowSplineRunning() && !bot->IsInCombat())", combat)
+
+    def test_meals_only_wait_at_a_stopped_unsupported_spot_near_the_track(self):
         for meal in ("DrinkAction", "EatAction"):
             guard = MEAL[MEAL.index(f"class {meal}"):].split("bool isPossible()", 1)[0]
             self.assertIn("RunFollowDefersMeal(ai, bot)", guard)
         meal = body(MOVE, "bool ai::RunFollowDefersMeal(")
-        for check in ("RunFollowSplineRunning()", "FindRunFollowJoin(", "RunFollowFloorSupported(",
-                      "kDungeonFollowWalkMaxIntervalMs", "HasStrategy(\"stay\""):
-            self.assertIn(check, meal)
-        combat = body(AI, "void PlayerbotAI::OnCombatStarted()")
-        self.assertIn("!(RunFollowSplineRunning() && !bot->IsInCombat())", combat)
+        first_value = meal.index("AI_VALUE(")
+        self.assertLess(meal.index("context = ai->GetAiObjectContext()"), first_value)
+        self.assertLess(meal.index("if (!context)"), first_value)
+        first_delay = meal.index("return true;")
+        for check in ("!bot->movespline->Finalized()", "FindRunFollowJoin(", "RunFollowFloorSupported(",
+                      "IsNonRaidDungeon()", "BotRunStalledFollowTrail(bot)", "HasStrategy(\"stay\"",
+                      "ExitLatchBlocks(", "StandLeashHoldsMember(",
+                      "if (sameSpot && now - delay.since >= ai::kDungeonFollowWalkMaxIntervalMs)"):
+            self.assertLess(meal.index(check), first_delay)
+        self.assertNotIn("RunFollowSplineRunning()", meal)
+        self.assertRegex(meal, r"if \(!sameSpot\)\s+delay = \{")
+        self.assertIn("constexpr uint32_t kDungeonFollowWalkMaxIntervalMs = 8000", STALL)
 
     def test_magma_refusal_retries_the_leads_actual_position(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
