@@ -309,6 +309,17 @@ bool AttackersValue::IsValidForGroup(Unit* target)
     return false;
 }
 
+std::list<ObjectGuid> AttackersValue::NearbyTargets(PlayerbotAI* ai, bool cachedOnly)
+{
+    const std::vector<std::string> qualifiers = {std::to_string(static_cast<int32>(GetRange())), std::to_string(true)};
+    auto* const value = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets",
+        Qualified::MultiQualify(qualifiers, ":"));
+    if (!cachedOnly)
+        return value->Get();
+    auto* const nearby = dynamic_cast<PossibleTargetsValue*>(value);
+    return nearby && nearby->HasCachedValue() ? nearby->LazyGet() : std::list<ObjectGuid>();
+}
+
 void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std::set<ObjectGuid>& invalidTargets, bool getOne)
 {
     // If the player is available
@@ -322,10 +333,7 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
         {
             // Get all the units around the player
             // NOTE: We don't validate the value here because it will be validated later on
-            const std::string ignoreValidate = std::to_string(true);
-            const std::string range = std::to_string((int32)GetRange());
-            const std::vector<std::string> qualifiers = { range, ignoreValidate };
-            const std::list<ObjectGuid> possibleTargets = PAI_VALUE2(std::list<ObjectGuid>, "possible targets", Qualified::MultiQualify(qualifiers, ":"));
+            const std::list<ObjectGuid> possibleTargets = NearbyTargets(playerBot);
             for (const ObjectGuid& guid : possibleTargets)
             {
                 if (Unit* unit = ai->GetUnit(guid))

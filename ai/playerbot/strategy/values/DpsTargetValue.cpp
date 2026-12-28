@@ -30,6 +30,7 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "host/TbGuidKey.h"
 #include "host/TbIgnore.h"
+#include "host/TbLiveKeys.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/BossPlanTarget.h"
@@ -147,6 +148,9 @@ namespace
     {
         if (!ai || !bot || !target || !bot->GetGroup() || PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot) ||
             ai->IsRanged(bot))
+            return false;
+        if (tbhost::livekeys::Get().playerKeepClearOfIdle && PlayerCasterChaseCandidate(target) &&
+            PlayerCasterChaseLeader(ai, bot))
             return false;
         Map* const map = bot->FindMap();
         if (!map || !map->IsDungeon() || map->IsRaid())
@@ -1007,11 +1011,39 @@ char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
     return KillWakesPack(ai, bot, unit) ? "wakes-pack" : nullptr;
 }
 
+static Unit* PlayerCasterRangedTarget(PlayerbotAI* ai, Player* bot)
+{
+    if (!PlayerCasterChaseLeader(ai, bot) || !ai->IsRanged(bot) || PlayerbotAI::IsHeal(bot) || PlayerbotAI::IsTank(bot))
+        return nullptr;
+    auto* const context = ai->GetAiObjectContext();
+    CcGuard cc(ai);
+    for (ObjectGuid const& guid : context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get())
+    {
+        Unit* const target = ai->GetUnit(guid);
+        if (!PlayerCasterChaseCandidate(target) || !target->IsAlive() || bot->GetDistance(target) > ai->GetRange("spell") ||
+            !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) || HeldDpsTarget(ai, bot, target) ||
+            cc.IsHeldCcMark(target) || PossibleAttackTargetsValue::LeftAsImmune(target, bot) ||
+            FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
+            continue;
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            if (member != bot && member->IsAlive() && member->FindMap() == bot->FindMap())
+                if (PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+                    memberAi && PlayerCasterChaseHeld(memberAi, member, target))
+                    return target;
+    }
+    return nullptr;
+}
+
 Unit* DpsTargetValue::Calculate()
 {
     g_packSafeBudget = ai::kPackSafeSightBudget;
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
     {
+        if (Unit* const standIn = PlayerCasterChaseStandIn(ai, bot, unit))
+        {
+            unit = standIn;
+            rule = targetchange::TargetPick::Tournament;
+        }
         if (unit)
             NoteTargetPick(ai, lastTargetPick, unit, rule);
         return unit;
@@ -1054,6 +1086,10 @@ Unit* DpsTargetValue::Calculate()
     if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot))
         if (Unit* charmed = AttackersValue::CharmedAllyDamageBreakTarget(ai, bot))
             return pick(charmed, targetchange::TargetPick::CharmedAlly);
+
+    if (!PlayerbotAI::IsHeal(bot))
+        if (Unit* const caster = PlayerCasterPlayerTarget(ai, bot))
+            return pick(caster, targetchange::TargetPick::Tournament);
 
     // A Four Horsemen mark carrier fights the horseman at its new corner
     // (a raid mark on another corner would walk it back into the mark).
@@ -1108,6 +1144,9 @@ Unit* DpsTargetValue::Calculate()
         return pick(fankriss, targetchange::TargetPick::FankrissSpawn);
 
     GeneralDpsStrategy ccProbe(ai, 0.0f);
+
+    if (Unit* const caster = PlayerCasterRangedTarget(ai, bot))
+        return pick(caster, targetchange::TargetPick::Tournament);
 
     // A nearly dead mob running from the fight comes before the tank's victim:
     // left alone it fetches help or leaves an event wave unfinished.

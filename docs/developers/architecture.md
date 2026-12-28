@@ -316,6 +316,7 @@ Return walks on an incomplete path pause after the existing allowance for progre
 
 The runner guard shares targeting, movement and pet rules across active dungeon runs and eligible player-led dungeon parties. Each scope has its own setting, and both use the same cached pack read.
 The run tick matches early casts to the runner's active effects at first sight of flight and carries early slow refusals into the event.
+The player-led caster chase guard uses the attacker scan's cached nearby enemies for target selection and movement, and checks the straight approach before asking for a move.
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).
 

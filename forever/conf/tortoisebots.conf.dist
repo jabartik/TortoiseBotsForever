@@ -2386,6 +2386,11 @@ TortoiseBots.Player.RunnerGuard = 0
 #        Description: In five-player dungeons led by a player outside an active run, ranged bots and healers avoid
 #                     sleeping groups when fleeing, blinking or stepping out to shoot. A bot that has to hold its place
 #                     after a refused walk tells its player once at that spot. Apply with .reload config.
+#                     In player-led five-player dungeon fights, tanks and melee bots also hold a caster chase
+#                     beyond 15 yards from the player if the caster or the way would wake an idle enemy.
+#                     They take another enemy or wait by the player. Ranged bots shoot and interrupt in reach.
+#                     The tank shoots the last caster or seeks nearby cover if a safe walk is available.
+#                     Bosses, enemies that hurt a party member and player attacks or orders take priority.
 #        Default:     0
 #        Re-read on .reload config.
 #

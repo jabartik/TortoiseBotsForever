@@ -43,6 +43,12 @@ namespace ai
     // A tank whose chase is held and who has nothing in reach: true (once a second) when he is to take an enemy in reach.
     bool IdleClearEngageDue(PlayerbotAI* ai, Player* bot);
 
+    Player* PlayerCasterChaseLeader(PlayerbotAI* ai, Player* bot);
+    bool PlayerCasterChaseCandidate(Unit* target);
+    bool PlayerCasterChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target);
+    Unit* PlayerCasterChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target);
+    Unit* PlayerCasterPlayerTarget(PlayerbotAI* ai, Player* bot);
+
     // The `ledge-hold` event (#1265): the member, what was refused (`source`), the target's entry and the point the refused
     // move would have ended at (the target's own spot). At most one per member per ai::kLedgeHoldEventThrottleMs. Queued
     // for the run's next tick; nothing happens when the member is in no run.

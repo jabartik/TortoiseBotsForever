@@ -138,6 +138,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
             continue;
         if (LedgeHoldBeyondFor(ai, bot, unit, "gapclose"))
             continue;
+        if (PlayerCasterChaseHeld(ai, bot, unit))
+            continue;
         if (PlayerDungeonLeapShut(ai, bot, unit))
             continue;
 

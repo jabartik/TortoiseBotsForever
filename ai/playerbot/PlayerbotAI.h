@@ -11,6 +11,7 @@
 #include "host/TbBotGiftPure.h"
 #include <optional>
 #include <queue>
+#include <set>
 #include <stack>
 #include <string_view>
 #include <vector>
@@ -1299,6 +1300,9 @@ public:
     // resurrect with the killer. The same hook also keeps the short self-defence
     // memory below, so a hit is answered even after the attacker scan drops it.
     void NoteDamager(Unit* damager);
+    void NotePlayerCasterContact(ObjectGuid target, bool playerAttacked);
+    bool PlayerCasterContact(Unit const* target) const;
+    Unit* PlayerCasterPlayerAttack();
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
@@ -1711,6 +1715,8 @@ protected:
     };
     static constexpr uint8 kRecentDamagerSlots = 4;
     RecentDamager recentDamagers_[kRecentDamagerSlots];
+    std::set<ObjectGuid> playerCasterContacts;
+    ObjectGuid playerCasterPlayerAttack;
     uint8 recentDamagerNext_ = 0;
     void ClearRecentDamagers();
     // `NoAnswer` row throttle and the sustained-hit watchdog that writes it.
