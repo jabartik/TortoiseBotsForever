@@ -163,6 +163,7 @@ struct RunRec
     // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
     DoorWatch::State doorWatch;
     std::map<ObjectGuid, ClickGate> clickGates;
+    std::optional<RouteKeyGate> routeKeyGate;
     RunnerWatch::Watch runnerWatch;
     std::map<DoorWatch::MemberId, std::uint32_t> doorVetoEvents;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end

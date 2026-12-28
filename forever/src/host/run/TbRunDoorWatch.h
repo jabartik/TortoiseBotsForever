@@ -52,6 +52,14 @@ struct ClickGate
     bool wasOpen = false;
 };
 
+struct RouteKeyGate
+{
+    DoorWatch::NearDoor spot;
+    std::size_t row;
+    int exitSide;
+    uint32 startedMs;
+};
+
 void NoteRunGateOpened(RunRec& rec, Player* opener, GameObject* door);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool PlainClickGate(GameObject* door);

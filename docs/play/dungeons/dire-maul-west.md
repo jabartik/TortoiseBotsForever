@@ -72,6 +72,7 @@ To see where the run is, type `.tb run status <LeadBot>`.
 
 Doors 177221 and 179550 take the Crescent Key (18249) or Lockpicking 300. By default the run lends missing keys to
 a bot-only party. If you join the party, bring the key or use your own Lockpicking.
+On steps 207 and 217 a bot-led party waits at shut door 177221 while a member opens it, then walks through together.
 
 ## How long it takes
 

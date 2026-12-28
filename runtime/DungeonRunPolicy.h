@@ -2906,6 +2906,8 @@ struct Facts
     // waits at a shut gate or is shut out of one, the live packs around the lead bot (the walk back to the gate).
     bool gateWaitOn = false;
     std::string clickGateName;
+    std::string clickGateMissingKey;
+    bool clickGateRoute = false;
     bool clickGateExpired = false;
     std::uint32_t clickGateWaitMs = 0;
     std::uint32_t clickGateReopen = 0;
@@ -14826,7 +14828,12 @@ inline bool PackOnTheWay(const Run& r, const Facts& f, const std::vector<StandPa
 inline bool IsStepTarget(const PlanStep& s, std::uint32_t entry);
 inline bool WipeReturnInFlight(const Run& r);
 inline std::string DoorBot(const Facts& f, const ai::PlanLegNeed& door);
-inline bool DoorWalkRow(const PlanStep& s);
+TB_RUN_FN bool DoorWalkRow(const PlanStep& s)
+{
+    if (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect)
+        return true;
+    return (s.kind == PlanStepKind::Pull || s.kind == PlanStepKind::Boss) && !(s.flags & ai::kPlanFlagStandPull);
+}
 
 // A Door leg-need row is skipped when an Open or UseOn row of the SAME leg already handles the same object (the
 // plan's own row is the only use, e.g. Blackrock Depths leg 5 Shadowforge Lock 161460 and its open row seq 18).
@@ -14930,14 +14937,6 @@ inline bool DoorNear(const Run& r, const Facts& f)
     if (!s || !f.doorNeedRead)
         return false;
     return ai::PlanDistance(f.leadX, f.leadY, f.leadZ, f.doorNeedX, f.doorNeedY, f.doorNeedZ) <= kDoorNearYd;
-}
-
-// A walk row, or a plain pull/boss approach walk to its point.
-inline bool DoorWalkRow(const PlanStep& s)
-{
-    if (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect)
-        return true;
-    return (s.kind == PlanStepKind::Pull || s.kind == PlanStepKind::Boss) && !(s.flags & ai::kPlanFlagStandPull);
 }
 
 // Where row `row`'s walk starts: the last earlier row with a point, else where the lead stands.
@@ -63017,6 +63016,11 @@ inline bool ClickGateHoldTick(Run& r, const Facts& f, std::string& order)
         }
     }
     r.note = "Waiting for the party at " + f.clickGateName + ".";
+    if (!f.clickGateMissingKey.empty() && r.clickGateStayed)
+    {
+        Pause(r, f.clickGateMissingKey);
+        return true;
+    }
     if (f.leadInCombat || f.leadHasAttacker)
     {
         r.clickGateStayed = false;
@@ -63049,7 +63053,7 @@ inline bool ClickGateHoldTick(Run& r, const Facts& f, std::string& order)
         }
         else if (!r.clickGateStayed)
         {
-            order = "stay " + f.carrier;
+            order = f.clickGateRoute ? "stay" : "stay " + f.carrier;
             r.clickGateStayed = true;
         }
     }
