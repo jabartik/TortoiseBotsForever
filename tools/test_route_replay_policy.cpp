@@ -198,6 +198,13 @@ static void TestGroundReachRefusalRetry()
     CHECK(!retry.Due(500, {bot.x + 1.99f, bot.y, bot.z}, target));
     CHECK(retry.Due(500, {bot.x + 2.0f, bot.y, bot.z}, target));
     CHECK(retry.Due(500, bot, {target.x, target.y, target.z - 2.0f}));
+    GroundPoint const movedTarget{target.x + 2.0f, target.y, target.z};
+    CHECK(!retry.Due(500, bot, {target.x + 1.99f, target.y, target.z}));
+    CHECK(retry.Due(500, bot, movedTarget));
+    retry.Refused(500, bot, movedTarget);
+    CHECK(!retry.Due(500, bot, movedTarget));
+    CHECK(!retry.Due(2499, bot, movedTarget));
+    CHECK(retry.Due(2500, bot, movedTarget));
     retry.Refused(UINT32_MAX - 999, bot, target);
     CHECK(!retry.Due(999, bot, target));
     CHECK(retry.Due(1000, bot, target));

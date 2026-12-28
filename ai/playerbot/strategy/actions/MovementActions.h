@@ -499,7 +499,7 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
-        bool PacesGroundReach() const
+        bool PacesGroundReach()
         {
             return getName() == "reach melee" || getName() == "reach spell" ||
                 getName() == "reach party member to heal" || getName() == "ranged sight walk";

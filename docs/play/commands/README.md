@@ -174,7 +174,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - When escaping a cloud left by a defeated enemy, bots check the route past the ledge line for other damaging clouds.
 - In dungeons and raids you lead, bots check for unsupported drops before following or walking into range to fight or heal.
 - If a stop leaves no floor within half a yard, bots you lead return to their last supported spot within three yards.
-- In dungeons and raids, bots retry a refused attack or healing walk after two seconds or when either side moves two yards.
+- In dungeons and raids you lead, bots retry refused attack and healing walks after two seconds or two yards of movement.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
 - Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their

@@ -109,7 +109,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         move = body(MOVE, "bool MovementAction::MoveTo2(")
         self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || "
                       "static_cast<bool>(launchGuard) || clouds || swimLeg;", move)
-        self.assertIn("if ((swimLeg || ledgeStep || launchGuard) && !dispatchLaunched)", move)
+        self.assertRegex(move, r"if \(!dispatchLaunched &&\s+\(swimLeg \|\| ledgeStep \|\| launchGuard \|\|")
         self.assertIn("if (castCutWaits && dispatchLaunched && bot == mover", move)
 
     def test_the_trail_is_tried_before_it_stays_and_every_branch_is_named(self):

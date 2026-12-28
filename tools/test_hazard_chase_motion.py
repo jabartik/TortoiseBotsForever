@@ -11,7 +11,7 @@ class HazardChaseMotionTest(unittest.TestCase):
     def test_next_motion_update_after_hazard_spline(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         source = (root / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
-        start = source.index("bool MovementAction::ChaseTo(")
+        start = source.index("bool MovementAction::ChaseNearTarget(")
         start = source.index("bool const hazardPath = GeneratePathAvoidingHazards(path);", start)
         start = source.index("if (hazardPath)\n", start)
         start = source.index("{", start) + 1
@@ -84,21 +84,22 @@ struct MoveSplineInit {
 }
 struct AoeHazardCircle {};
 enum class CloudWalk { Allow, Refuse, FindMeleePoint };
-struct PlayerbotAI {};
+enum class GroupLeader { None, Bot, Player };
+struct PlayerbotAI { GroupLeader leader; };
 namespace ai {
 bool PlayerGroundRouteBlocked(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&) { return false; }
 bool RunWalkDoorVetoed(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&, const char*) { return false; }
 void RememberPlayerGroundWalk(PlayerbotAI*) {}
 bool RestorePlayerGroundWalk(PlayerbotAI*) { return false; }
 }
-bool GroundReachOnFoot(PlayerbotAI*, Unit*) { return true; }
+bool GroundReachOnFoot(PlayerbotAI* ai, Unit*) { return ai->leader == GroupLeader::Player; }
 struct Log { template<class... T> void outDetail(const char*, T...) {} } sLog;
 struct MovementAction {
     Unit* bot;
     PlayerbotAI* ai;
     bool waited = false;
     bool paced = false;
-    bool PacesGroundReach() const { return paced; }
+    bool PacesGroundReach() { return paced; }
     std::string getName() const { return "chase"; }
     CloudWalk CloudWalkVerdict(const std::vector<AoeHazardCircle>*, float, float, float, Unit*) {
         return CloudWalk::Allow;
@@ -106,26 +107,29 @@ struct MovementAction {
     void WaitForReach(float) { waited = true; }
     float MeshHoleSpellRange() const { return 0; }
     std::optional<bool> MeshHoleUnitWalk(Unit*, float, float) { return std::nullopt; }
-    bool ExecuteHazardBranch(Unit* obj) {
+    bool ExecuteHazardBranch(Unit* obj, float distance) {
         MotionMaster& mm = bot->motion;
         WorldPosition botPosition;
         std::vector<WorldPosition> path(3);
         const float distanceToTarget = 20;
         const std::vector<AoeHazardCircle>* clouds = nullptr;
         Unit* const chased = obj;
+        {
 '''
         harness += branch + r'''
+        }
     }
 };
-void CheckHazardChase(bool succeeds, bool idleOnly, bool paced) {
+void CheckHazardChase(bool succeeds, bool idleOnly, bool paced, GroupLeader leader) {
     Unit bot, target;
     bot.launchSucceeds = succeeds;
     if (idleOnly) bot.motion.generators.clear();
-    PlayerbotAI ai;
+    PlayerbotAI ai{leader};
     MovementAction action{&bot, &ai};
     action.paced = paced;
-    assert(action.ExecuteHazardBranch(&target) == (succeeds || !paced));
-    assert(action.waited == (succeeds || !paced));
+    bool const expected = succeeds || !paced || leader != GroupLeader::Player;
+    assert(action.ExecuteHazardBranch(&target, 3.0f) == expected);
+    assert(action.waited == expected);
     assert(bot.moving == succeeds);
     assert(bot.motion.generators.empty());
     assert(bot.motion.defaultGenerator);
@@ -139,7 +143,8 @@ int main() {
     for (bool succeeds : {true, false})
         for (bool idleOnly : {true, false})
             for (bool paced : {true, false})
-                CheckHazardChase(succeeds, idleOnly, paced);
+                for (GroupLeader leader : {GroupLeader::None, GroupLeader::Bot, GroupLeader::Player})
+                    CheckHazardChase(succeeds, idleOnly, paced, leader);
 }
 '''
         with tempfile.TemporaryDirectory(prefix="hazard-chase-") as folder:

@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
-- In dungeons and raids, bots retry a refused walk into attack or healing range after two seconds or two yards of movement.
+- In player-led dungeons and raids, bots retry refused attack and healing walks after two seconds or two yards of movement.
 - In player-led dungeons and raids, a bot that stops without footing returns to its last supported spot within three yards.
 - Logging out clears cooldowns for notices about followers falling behind in dungeons.
 - A bot-led run keeps attacking its current pull target unless it is deep underwater.

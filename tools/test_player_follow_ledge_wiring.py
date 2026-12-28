@@ -54,11 +54,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for action in ("reach melee", "reach spell", "reach party member to heal", "ranged sight walk"):
             self.assertIn(f'getName() == "{action}"', MOVE_H)
         gate = body(MOVE, "bool ai::GroundReachHeld(")
-        self.assertIn("GroundReachOnFoot(", gate)
-        self.assertNotIn("GroundWalkLeader(", gate)
-        eligible = body(MOVE, "static bool GroundReachOnFoot(")
-        for condition in ("IsDungeon()", "IsRaid()", "GroundStopOnFoot(", "InWaterForApproach("):
-            self.assertIn(condition, eligible)
+        self.assertIn("Due(GameTime::GetGameTimeMS(), GroundFollowPoint(ai->GetBot()), GroundFollowPoint(target))", gate)
         brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
         self.assertIn("NoteGroundReachRefused(ai, target)", brake)
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
@@ -69,6 +65,39 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         move_to = body(MOVE, "bool MovementAction::MoveTo2(")
         failed = move_to.index("if (!dispatchLaunched &&")
         self.assertIn("PacesGroundReach() && GroundReachOnFoot(ai, groundFightTarget)", move_to[failed:])
+
+    def test_reach_clock_requires_a_player_led_instance(self):
+        leader = body(MOVE, "static Player* GroundWalkLeader(")
+        for condition in ("map->IsDungeon() || map->IsRaid()", "!group", "ai->IsRealPlayer(player)",
+                          "player->GetGroup() == group", "!= ai::OwnerRunRole::BotLed"):
+            self.assertIn(condition, leader)
+        eligible = body(MOVE, "static bool GroundReachOnFoot(")
+        for condition in ("GroundWalkLeader(ai, bot)", "GroundStopOnFoot(", "InWaterForApproach("):
+            self.assertIn(condition, eligible)
+        for method in ("bool ai::GroundReachHeld(", "void ai::NoteGroundReachRefused(", "void ai::NoteGroundReachSpline("):
+            gate = body(MOVE, method)
+            self.assertLess(gate.index("if (!GroundReachOnFoot(ai, target))"), gate.index("GroundReachState(ai)"), method)
+        spline = body(MOVE, "Unit* ai::GroundReachSplineTarget(")
+        self.assertLess(spline.index("if (!GroundWalkLeader("), spline.index("GroundReachState(ai)"))
+
+    def test_chase_and_mesh_hole_keep_their_ordinary_fallbacks_without_a_player_leader(self):
+        chase = body(MOVE, "bool MovementAction::ChaseNearTarget(")
+        self.assertIn("init.Launch() <= 0 && PacesGroundReach() && GroundReachOnFoot(ai, chased)", chase)
+        self.assertIn("rearSlot || (PacesGroundReach() && GroundReachOnFoot(ai, chased))", chase)
+        guarded = body(MOVE, "bool MovementAction::GuardedChase(")
+        self.assertLess(guarded.index("GroundFightHeld("), guarded.index("MeshHoleUnitWalk("))
+        held = body(MOVE, "bool ai::GroundFightHeld(")
+        self.assertLess(held.index("GroundWalkLeader(ai, bot)"), held.index("fight.retry.Due("))
+        mesh = body(MOVE, "std::optional<bool> MovementAction::MeshHoleUnitWalk(")
+        self.assertIn("return MoveTo2(destination,", mesh)
+
+    def test_ground_fight_retry_cannot_wake_a_bot_led_run(self):
+        note = body(MOVE, "static void NoteGroundFightBlocked(")
+        self.assertLess(note.index("GroundWalkLeader(ai, bot)"), note.index("fight.retry.Due("))
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        recovery = update[update.index("if (fight.pending"):update.index("Unit* const retryTarget")]
+        self.assertRegex(recovery, r"if \(Player\* const leader = GroundWalkLeader\(ai, bot\)\)\s*\{")
+        self.assertIn("fight.wakeAtRetry && GroundWalkLeader(ai, bot)", update)
 
     def test_ground_stops_restore_before_any_post_stop_refusal(self):
         for method, stop, next_check in (
