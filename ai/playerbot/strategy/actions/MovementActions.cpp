@@ -1001,7 +1001,7 @@ bool ai::GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     auto const& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     if (move.gapBlocked.IsEmpty() || !bot->movespline->Finalized() || !ai->CanMove() || ai->IsFollowDrinkHold() ||
-        bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT) || ai->ExitLatchBlocks(ai, bot) ||
+        bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT) || ExitLatchBlocks(ai, bot) ||
         ai->HasStrategy("stay", ai->GetState()) || FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     Player* const leader = GroundFollowLeader(ai, bot, target);
