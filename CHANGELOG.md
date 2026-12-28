@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
 - A cancelled pull can wait briefly for a wandering enemy and try again, with up to 30 seconds to find a safe opening.
 - Cancelled pulls identify a nearby pack that blocks the approach and use the route's listed enemies to tell packs apart.
+- The Wailing Caverns route adds one walk point on the way back out, so the party walks round the cave on foot instead of being teleported.
 - Dungeon wipe recovery waits for the fight to end and gives bots two seconds to release once the wipe is confirmed.
 - Bots still follow their own living player inside the dungeon, and a follow order ends the wait before leaving.
 - A second player with a self-resurrection ready gets up to 30 seconds before the bots release together.

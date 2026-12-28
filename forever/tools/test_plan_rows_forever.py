@@ -40383,6 +40383,11 @@ def main():
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
+    problems = test_wailing_caverns_back_way()
+    print('wailing_caverns back way:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     return 1 if bad else 0
 
 
@@ -44337,6 +44342,148 @@ def test_alcaz_prison_timed_doors():
     if state(edited) != local or skipped(edited) != [(2994, 1)]:
         problems.append('a local edit outside the changed rows must preserve the route and record a skip')
     edited.db.close()
+    return problems
+
+
+WC_BACK_WAY = '2026_12_28_00_tortoisebots_plan_wailing_caverns_back_way.sql'
+WC_BACK_WAY_POINT = (34.8, 473.7, -66.3)
+
+
+def _wc_approach_cap(points, target):
+    """Whether the approach hop rule drops before the point is seen: 40 yd hops, 5 yd progress, cap 8."""
+    leg = [0.0]
+    for a, b in zip(points, points[1:]):
+        leg.append(leg[-1] + math.dist(a, b))
+    total = leg[-1]
+    best = math.dist(points[0], target)
+    hops = 0
+
+    def at(dist):
+        for i in range(len(points) - 1):
+            if leg[i + 1] >= dist:
+                t = (dist - leg[i]) / (leg[i + 1] - leg[i]) if leg[i + 1] > leg[i] else 0.0
+                return tuple(points[i][j] + (points[i + 1][j] - points[i][j]) * t for j in range(3))
+        return points[-1]
+
+    walked = 40.0
+    while True:
+        spot = at(min(walked, total))
+        to_point = math.dist(spot, target)
+        if to_point <= 60.0:
+            return False
+        if to_point < best - 5.0:
+            best, hops = to_point, 0
+        else:
+            hops += 1
+            if hops > 8:
+                return True
+        if walked >= total:
+            return True
+        walked += 40.0
+
+
+def test_wailing_caverns_back_way():
+    """Leg 20 gets one walk point on walked ground before the long point, so the approach hops do not drop."""
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
+    import test_route_guard as R
+
+    plan = 'wailing_caverns'
+    name = WC_BACK_WAY
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.isfile(path):
+        return [f'{name} is missing']
+    problems = []
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    after, after_units = final_plan(plan, upto=name)
+    walked = (float(before[(5, 0)]['x']), float(before[(5, 0)]['y']), float(before[(5, 0)]['z']))
+    if WC_BACK_WAY_POINT != walked:
+        problems.append('the new point is not the leg 5 seq 0 point the party walked')
+    expected = {key: row for key, row in before.items() if key[0] != 20}
+    expected[(20, 0)] = before[(20, 0)]
+    expected[(20, 1)] = {**before[(20, 0)], 'seq': 1, 'x': 34.8, 'y': 473.7, 'z': -66.3, 'flags': 131072,
+                         'comment': 'back (way round the cave on foot)'}
+    for seq in range(1, 11):
+        row = dict(before[(20, seq)])
+        row['seq'] = seq + 1
+        if seq == 1:
+            row['flags'] = 0
+        expected[(20, seq + 1)] = row
+    if after != expected:
+        problems.append('only the leg 20 rows should change: one new walk point and the old rows moved up one')
+    if after_units != before_units:
+        problems.append('the unit rows should not change')
+    if len(after) != 303 or sum(1 for row in after.values() if row['kind'] == 'pull') != 87:
+        problems.append(f'{len(after)} steps in the plan, not 303')
+    if header_counts(path, plan) != (31, 303, 87, 193):
+        problems.append(f'header counts {header_counts(path, plan)}')
+
+    forward = [(before[(20, 0)]['x'], before[(20, 0)]['y'], before[(20, 0)]['z'])]
+    for leg in (4, 5):
+        forward += [(r['x'], r['y'], r['z']) for (l, _s), r in sorted(before.items()) if l == leg]
+    target = (before[(20, 1)]['x'], before[(20, 1)]['y'], before[(20, 1)]['z'])
+    at_point = forward.index(WC_BACK_WAY_POINT)
+    if _wc_approach_cap(forward[:at_point + 1], WC_BACK_WAY_POINT):
+        problems.append('the approach hops still drop before the new point')
+    if _wc_approach_cap(forward[at_point:], target):
+        problems.append('the approach hops drop before the long point')
+    if not _wc_approach_cap(forward, target):
+        problems.append('the old direct walk should fail the hop cap')
+
+    text = _sql_text(path)
+    problems.extend(R.problems(text, name))
+    replay = R.Replay()
+    with closing(replay.db):
+        for earlier in R.world_files():
+            base = os.path.basename(earlier)
+            if base < name and 'ai_dungeon_step' in _sql_text(earlier) and plan in _sql_text(earlier):
+                replay.apply_path(earlier)
+        original = R.Replay(schema_ready=False)
+        with closing(original.db):
+            replay.db.backup(original.db)
+            route_tables = ('ai_dungeon_step', 'ai_dungeon_step_unit')
+
+            def state(case):
+                return {table: case.rows(table) for table in route_tables}
+
+            def skips(case):
+                return [(r['map'], r['skipped']) for r in case.rows('ai_route_skip') if r['file'] == name]
+
+            wrong = replay.apply_path(path)
+            if wrong or skips(replay) != [(43, 0)]:
+                problems.append(f'first run: {wrong}, skip records {skips(replay)}')
+            for table, want in (('ai_dungeon_step', list(after.values())),
+                                ('ai_dungeon_step_unit', after_units)):
+                if route_guard.checksum(table, {'plan': plan}, replay.rows(table), exact_floats=True) != \
+                        route_guard.checksum(table, {'plan': plan}, want, exact_floats=True):
+                    problems.append(f'{table} differs from the plan rows')
+            applied = state(replay)
+            replay.apply_path(path)
+            if state(replay) != applied or skips(replay) != [(43, 0)]:
+                problems.append('a second run changes rows or records a skip')
+            for label, sql, skip in (
+                    ('leg 20 edit', "UPDATE ai_dungeon_step SET comment = 'local edit' "
+                                    'WHERE plan = ? AND leg = 20 AND seq = 4', 1),
+                    ('other leg edit', "UPDATE ai_dungeon_step SET comment = 'local edit' "
+                                       'WHERE plan = ? AND leg = 4 AND seq = 0', 0)):
+                case = R.Replay(schema_ready=False)
+                with closing(case.db):
+                    original.db.backup(case.db)
+                    case.db.execute(sql, (plan,))
+                    held = state(case)
+                    wrong = case.apply_path(path)
+                    if skips(case) != [(43, skip)]:
+                        problems.append(f'{label}: skip records {skips(case)}')
+                    if skip and state(case) != held:
+                        problems.append(f'{label}: the rows changed')
+                    if not skip:
+                        if wrong:
+                            problems.append(f'{label}: {wrong}')
+                        row = [r for r in case.rows('ai_dungeon_step')
+                               if r['plan'] == plan and r['leg'] == 4 and r['seq'] == 0]
+                        if not row or row[0]['comment'] != 'local edit':
+                            problems.append(f'{label}: the local edit was lost')
+                        if len(case.rows('ai_dungeon_step')) != len(applied['ai_dungeon_step']):
+                            problems.append(f'{label}: the migration did not apply')
     return problems
 
 
