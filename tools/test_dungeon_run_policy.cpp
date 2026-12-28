@@ -52103,8 +52103,7 @@ static void TestStepUnitsNeverEnterTheRunWideSet()
         for (int i = 0; i < 200 && r.state == State::Running; ++i)
         {
             std::size_t const step = r.step;
-            std::string const sent = Tick(r, f);
-            if (sent == "pullback 7" || sent == "pull 7 body") // the second try at a unit beside the tank walks up to it
+            if (Tick(r, f) == "pullback 7")
                 ++(step == 0 ? first : second);
         }
         CHECK(first == static_cast<int>(kPullTriesPerUnit));
@@ -58161,11 +58160,8 @@ static void TestPatrollerGiveUpIsRunWide()
         std::string order;
         int pulls = 0;
         for (int i = 0; i < 80 && !r.patrolGaveUp.count(0x6b51); ++i)
-        {
-            std::string const sent = Tick(r, f);
-            if (sent == "pullback 27473" || sent == "pull 27473 body")
+            if (Tick(r, f) == "pullback 27473")
                 ++pulls;
-        }
         CHECK(pulls == 2 && r.patrolGaveUp.count(0x6b51));
         // It walked out again: no step waits for it any more (this one, nor the next that lists 4860 too).
         f.units.clear();
