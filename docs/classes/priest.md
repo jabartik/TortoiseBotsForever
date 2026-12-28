@@ -75,7 +75,8 @@ The bot verifies that the target does not have the *Weakened Soul* debuff before
 
 ## Utility & interrupts
 
-- **Party Buffs:** In a safe pause, the priest checks *Power Word: Fortitude* on each turn and uses the known rank's current mana cost. Healing comes first. The priest gives affordable Fortitude casts to members who need them before other buffs or a new drink. If the next cast costs more mana than the priest has, the priest can drink to finish the group. A drink already started finishes by the normal rule, and an upcoming pull keeps the usual mana reserve.
+- **Party Buffs:** In a safe pause, the priest uses the known rank's current mana cost for *Power Word: Fortitude*. Healing comes first. The priest gives affordable Fortitude casts to members who need them before other buffs or a new drink. If the next cast costs more mana than the priest has, the priest can drink to finish the group. A drink already started finishes by the normal rule, and an upcoming pull keeps the usual mana reserve.
+- The priest checks Fortitude at most once a second in a group with a player or in a bot-led run, and every four seconds elsewhere during routine checks.
 - The priest uses group prayers when trained, stocked and usable. Other priest buffs can proceed after 10 seconds without a successful Fortitude cast or after two refused casts. The hold can start again a minute later.
 - Outside combat, priests can cast *Power Word: Fortitude* on individual allies while *Prayer of Fortitude* is unavailable.
 - In combat, priests cast *Power Word: Fortitude* and *Divine Spirit* on party members only with at least 80% mana, everyone at 90% health or higher, and no elite fighting the group in a dungeon or raid.

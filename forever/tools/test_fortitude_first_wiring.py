@@ -52,12 +52,39 @@ class BuffBeforeDrink(unittest.TestCase):
                  "fear ward", "touch of weakness", "shadowguard")
         self.assertGreater(min(ranks[name] for name in primary), max(ranks[name] for name in other))
 
-    def test_primary_buff_checks_on_each_idle_cast_turn(self):
-        triggers = read("triggers/GenericTriggers.cpp")
-        check = function(triggers, "bool BuffTrigger::needCheck()")
-        self.assertIn("!bot->IsInCombat()", check)
-        self.assertIn("IsPrimaryPartyBuff(spell)", check)
-        self.assertIn("Trigger::needCheck()", check)
+    def test_ungrouped_primary_buffs_keep_the_four_second_check(self):
+        check = function(read("triggers/GenericTriggers.cpp"), "bool BuffTrigger::needCheck()")
+        normal = re.search(r"if \(Trigger::needCheck\(\)\)\s*\{[^}]*return true;", check)
+        self.assertIsNotNone(normal)
+        ungrouped = re.search(r"if \(!group \|\| bot->IsInCombat\(\)\)\s*return false;", check)
+        self.assertIsNotNone(ungrouped)
+        self.assertLess(normal.start(), ungrouped.start())
+
+        spells = {"priest": ("power word: fortitude", "prayer of fortitude"),
+                  "druid": ("mark of the wild", "gift of the wild"),
+                  "mage": ("arcane intellect", "arcane brilliance")}
+        for member_class, (single, greater) in spells.items():
+            with self.subTest(member_class=member_class):
+                header = read(f"{member_class}/{member_class.title()}Triggers.h")
+                self.assertIn(f'BuffTrigger(ai, "{single}", 4)', header)
+                self.assertIn(f'BuffOnPartyTrigger(ai, "{single}", 4)', header)
+                self.assertIn(f'GreaterBuffOnPartyTrigger(ai, "{greater}", "{single}", 4)', header)
+
+    def test_player_party_and_run_primary_buffs_check_at_most_once_per_second(self):
+        check = function(read("triggers/GenericTriggers.cpp"), "bool BuffTrigger::needCheck()")
+        limit = re.search(r"if \(nowMs - lastPrimaryBuffPollMs < 1000\)\s*return false;"
+                          r"\s*lastPrimaryBuffPollMs = nowMs;", check)
+        self.assertIsNotNone(limit)
+        self.assertIn("WorldTimer::getMSTime()", check)
+        self.assertIn("lastPrimaryBuffPollMs = WorldTimer::getMSTime();", check[:limit.start()])
+        self.assertNotIn("IsPrimaryPartyBuff(", check)
+        self.assertIn("primaryPartyBuff(IsPrimaryPartyBuff(spell))", read("triggers/GenericTriggers.cpp"))
+        group = check[limit.end():]
+        self.assertIn("LiveGroupMembers(group)", group)
+        self.assertIn("ai->IsRealPlayer(member)", group)
+        self.assertRegex(group, r"if \(!hasPlayer && TortoiseBots::run::RunRoleOf\(bot\) != OwnerRunRole::BotLed\)"
+                         r"\s*return false;")
+        self.assertRegex(group, r"lastCheckTime = time\(nullptr\);\s*return true;")
 
     def test_mana_exception_respects_danger_pulls_and_rest(self):
         actions = read("actions/GenericSpellActions.cpp")
