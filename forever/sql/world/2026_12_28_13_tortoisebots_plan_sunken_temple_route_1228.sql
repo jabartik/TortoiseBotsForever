@@ -1,18 +1,16 @@
--- sunken_temple: map 109, 8 legs, 4446 steps, 101 pull groups, 343 unit rows
+-- sunken_temple: map 109, 8 legs, 4446 steps, 102 pull groups, 343 unit rows
 --
 -- The live run of 2026-12-28 (level 54) found three places and the long floor moves:
---   leg 2 seq 237 (global step 1529, 02:57): group 7 (5259,8318,5267 at -575.59 187.54 -69.4) stands
---     21.4 yd above the lower floor and 15.4 yd below the upper floor, 49.5 yd from the nearest upper-floor
---     route point. The pull becomes a move at that point and the pack stays out as optional; its seven unit
---     rows stay unchanged.
---   leg 2 seq 322 (global step 1614, 03:08): the walk to the west stairs point -589.1 57.9 -67.3 could not
---     be walked; four upper-ring and west-stairs route points lead the party on foot, and a pull at the
---     stair point fights the 8318 wanderer (spawn 20038085) that stands 14.0 yd from it.
---   leg 3 seq 184 (global step 1989, 03:54): the 119.7 yd hop from the west stairs point to -515.5 149.3
---     -90.8 teleported all five bots about 195 yd (hop-cap, nearest 99.2 yd); it is now walked down the west
---     stairs (leg 3 seq 80-70) and round the -90 ring (leg 7 seq 13-18), every hop under 62 yd.
---   legs 3 to 5: the other floor-crossing hops over 100 yd (leg 3 seq 743 -> 744, leg 4 seq 318 -> 319,
---     leg 5 seq 309 -> 310) get the same route points (the upper ring and the west stairs).
+--   leg 2 seq 97 (live step 1389): group 7 (5259,8318,5267 at -575.59 187.54 -69.4, middle floor z -69.4)
+--     is pulled from the route point at -561.87 182.4 -68.83 on the same floor (z -69.33), where the live
+--     run fought the pack. The pull row and its seven unit rows move from old seq 237 to seq 97; old seq 237
+--     becomes the move to the first upper-floor point -529.33 178.67 -54.03.
+--   leg 2 seq 322-326 (old step 1614): the walk to the west stairs point -589.1 57.9 -67.3 is walked on foot
+--     from four upper-floor and west-stairs route points; a pull at the stair point fights the 8318 wanderer
+--     (spawn 20038085) with radius 15, which reaches no spawn of another pack.
+--   leg 3 seq 184-199 (old step 1989): the 119.7 yd hop from the west stairs point to -515.5 149.3 -90.8 is
+--     walked down the west stairs and round the lower ring on existing route points, every hop under 62 yd.
+--   legs 3 to 5: the other floor-crossing hops over 100 yd get the same route points (upper ring, west stairs).
 --
 -- One content guard over the original rows of legs 2 to 5 (forever/tools/route_guard.py exact stored FLOAT
 -- checksum); one transaction. The old rows move only behind the new points; no other leg changes.
@@ -36,10 +34,18 @@ INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT
   KEY UPDATE `skipped` = LEAST(`skipped`, @g_st_route = 0);
 SELECT @g_st_route AS guard_expect_1;
 
--- leg 2 seq 237: leave the group 7 pack out as an optional pack
+-- leg 2 seq 97: the group 7 pull stands on the pack's own middle floor (the live run fought it at step 1389)
 UPDATE `ai_dungeon_step`
-  SET `kind` = 'move', `x` = -529.333, `y` = 178.667, `z` = -54.030, `radius` = 0.000, `entries` = '',
-      `comment` = 'upper-floor move; optional pack 5259,8318,5267 left out (nearest upper-floor point 49.5 yd away)'
+  SET `kind` = 'pull', `entry` = 0, `x` = -575.590, `y` = 187.540, `z` = -69.400, `radius` = 18.200,
+      `entries` = '5259,8318,5267', `comment` = 'pull group 7'
+  WHERE @g_st_route = 1 AND `plan` = 'sunken_temple' AND `leg` = 2 AND `seq` = 97;
+-- the seven group 7 unit rows move from old seq 237 to the pull at seq 97
+UPDATE `ai_dungeon_step_unit` SET `seq` = 97
+  WHERE @g_st_route = 1 AND `plan` = 'sunken_temple' AND `leg` = 2 AND `seq` = 237;
+-- old leg 2 seq 237 becomes the move to the first upper-floor point
+UPDATE `ai_dungeon_step`
+  SET `kind` = 'move', `entry` = 0, `x` = -529.333, `y` = 178.667, `z` = -54.030, `radius` = 0.000,
+      `entries` = '', `comment` = 'upper-floor path'
   WHERE @g_st_route = 1 AND `plan` = 'sunken_temple' AND `leg` = 2 AND `seq` = 237;
 -- leg 2 seq: old 323 and on move 5 seq down; old 322 moves 4; the four walk points go at 322-325
 UPDATE `ai_dungeon_step` SET `seq` = `seq` + 30000
@@ -520,7 +526,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   FROM DUAL WHERE @g_st_route = 1;
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`,
   `flags`, `timeout_s`, `entries`, `comment`)
-  SELECT 'sunken_temple', 2, 327, 'pull', 0, -589.070, 57.870, -67.330, 14, 0, 0, 0, 0, '8318',
+  SELECT 'sunken_temple', 2, 327, 'pull', 0, -589.070, 57.870, -67.330, 15, 0, 0, 0, 0, '8318',
     'pull the 8318 wanderer of the leg 6 group 0 pack where it meets the party on the west stairs'
   FROM DUAL WHERE @g_st_route = 1;
 

@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
-- The Sunken Temple route leaves the leg 2 group 7 pack out as optional, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
+- The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
 - A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
 - In a bot-led dungeon run, a member outside a fight does not start a long way to a near tank: he stands, tries again every 2 seconds, and walks as before after 20 seconds without a change.
 - The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
