@@ -104,6 +104,8 @@ Raid routes remain experimental and are off by default.
 
 - When you stop, bots pick places near you that keep clear of packs you have yet to pull. They stay inside when you stand near the exit.
 - Bots waiting at an entrance can follow you inside, even if you formed the party in the dungeon. Lost companions get a clearer summon report.
+- Between fights, bots stranded off the walking mesh in a dungeon or raid you lead try your recorded steps first,
+  then look for a clear, dry walk of up to 15 yards back onto the mesh.
 - Your tank reacts when an enemy attacks you, and melee bots can attack as soon as they reach their target.
 - In a dungeon you lead, a bot tank turns to the enemy you open on and swings as soon as it is in reach. It can still
   save a healer or player and stop a cast during that opening.

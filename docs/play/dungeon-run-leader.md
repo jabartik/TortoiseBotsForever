@@ -628,6 +628,7 @@ Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.Dun
 - The bots stop targeting and attacking that enemy, including spells, wands and pet attacks. They fight it again as soon as serious harm is seen, even if the enemy list is incomplete.
 - While the run is paused, bots can defend themselves and accept attack orders against enemies they were leaving alone in water. A resumed run checks for calm enemies afresh.
 - When only calm enemies in water remain after such a reset, the row clears and the party continues while combat can still be active. A forced drop waits at least 60 seconds from each enemy's second health jump or, for other enemies, from when it first qualified as calm. The whole party must be more than 40 yards from every such enemy.
+- The tank carries out the next pull with the combat flag still on. Enemies left in the water stay out of attack choices.
 - At a rest that needs peace, the party waits for combat to end for up to 60 seconds. If still in combat, it carries the rest forward to the next quiet stop.
 - A pause for the fight ceiling goes on by itself only when every engaged unit cannot be attacked or cannot die now; respawn-nest units are real fights on ForeverCore.
 - Charmed and fake-death units read as cannot-attack. A party member possessed by a damage-break possess (Baroness
@@ -745,7 +746,7 @@ After a failed stand pull in a bot-led dungeon, the tank walks in if the enemy b
 for 20 seconds, and the row allows walking. The stand's wait and pause still apply if a complete route clear of other live
 packs cannot be found.
 A leftover combat flag stops holding the stand after 20 seconds with no enemy engaged. The group can also go on if
-only calm enemies in the water or the standing enemy keep the flag on without fighting.
+only calm or unreachable enemies left in the water, or the standing enemy, keep the flag on without fighting.
 The 25-second pull timeout and route checks continue while the flag stays on. A fight takes over if one starts.
 Stand-pull order events show which enemy the tank was ordered to pull.
 

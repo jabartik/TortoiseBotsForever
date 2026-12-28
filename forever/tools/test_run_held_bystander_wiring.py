@@ -38,6 +38,7 @@ AVOID_HELD_HARNESS = r"""
 #include "runtime/DungeonRunPolicy.h"
 #include <cassert>
 using namespace TortoiseBots;
+using uint64 = std::uint64_t;
 constexpr unsigned CREATURE_STATIC_FLAG_UNKILLABLE = 1;
 struct Map { int GetDifficultyID() const { return 0; } };
 struct Guid { unsigned GetEntry() const { return 4444; } };
@@ -79,9 +80,15 @@ struct Creature : Unit
     bool isWorldBoss() const { return false; }
 };
 Creature const* Unit::ToCreature() const { return static_cast<Creature const*>(this); }
-struct RunRec { DungeonRun::Run run; Guid leader; unsigned instanceId = 1; };
+struct RunRec
+{
+    DungeonRun::Run run;
+    Guid leader;
+    unsigned instanceId = 1;
+    std::unordered_set<std::uint64_t> waterTargets;
+};
 std::uint64_t FindHandle(Guid, Guid) { return 7; }
-bool AvoidHeldTarget(RunRec const&, Unit const&, bool includeResetWater = true);
+bool AvoidHeldTarget(RunRec const&, Unit const&, bool includeWater = true);
 
 @AVOID@
 
@@ -120,6 +127,12 @@ int main()
     assert(AvoidHeldTarget(rec, prisoner));
     rec.run.state = DungeonRun::State::Paused;
     assert(!AvoidHeldTarget(rec, prisoner));
+    rec.run.calmWater.clear();
+    rec.waterTargets.insert(7);
+    assert(!AvoidHeldTarget(rec, prisoner));
+    rec.run.state = DungeonRun::State::Running;
+    assert(AvoidHeldTarget(rec, prisoner));
+    assert(!AvoidHeldTarget(rec, prisoner, false));
 }
 """
 
@@ -259,7 +272,7 @@ class HeldBystanderWiring(unittest.TestCase):
         avoid = source(RUN, "bool AvoidHeldTarget(RunRec const&")
         drop = source(RUN, "bool ResetWaterDropBlocked(Player* bot)")
         with self.subTest(gate="target"):
-            self.assertRegex(avoid, r"includeResetWater && rec\.run\.state == (?:DungeonRun::)?State::Running &&")
+            self.assertRegex(avoid, r"includeWater && rec\.run\.state == (?:DungeonRun::)?State::Running &&")
             self.assertIn("AvoidResetWaterTarget(rec.run,", avoid)
         with self.subTest(gate="combat drop"):
             self.assertIn("rec->run.state == State::Running && rec->run.resetWaterDropBlocked", drop)

@@ -153,6 +153,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
         return false;
+    if (ai->KeepTrackedShore())
+        return true;
     if (ai->OwnerShoreReady() && FollowOwnerShore(followTarget))
         return true;
     if (FollowClimbOut(followTarget)) return true;
@@ -236,6 +238,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     // The player's own way, his jumps included, where the navmesh has no route to him: a walk the bot's own update started.
     if (FollowOwnerSteps(followTarget, moved))
         return moved;
+
+    if (!stationStop && TryFollowFromOffMesh(followTarget))
+        return true;
 
     if (FollowOwnerLegs(followTarget, moved))
         return moved;
@@ -1744,6 +1749,8 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     if (SurfacingForBreath(ai))
         return false;
+    if (ai->KeepTrackedShore())
+        return true;
     auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
     if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
         return true;

@@ -61,8 +61,13 @@ class HazardWalkFirmWiring(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         step = moves[moves.index("bool AvoidAoeAction::StrafeToSafety("):]
         step = step[:step.index("bool FleeWithPetAction::Execute(")]
-        self.assertLess(step.index("ai::AoeRingSearch("), step.index("AoeLineExitPick(spots"))
-        self.assertLess(step.index("AoeLineExitPick(spots"), step.index("*outcome = AoeStepOutcome::LedgeHeld;"))
+        ring = step.index("bool found = !anchorFailed && searchRing();")
+        last_resort = step.index("AoeLastResortRun(")
+        ledge = step.index("AoeLineExitPick(spots")
+        self.assertLess(step.index("return AoeRingSearch("), ring)
+        self.assertLess(ring, last_resort)
+        self.assertLess(last_resort, ledge)
+        self.assertLess(ledge, step.index("*outcome = AoeStepOutcome::LedgeHeld;"))
         self.assertIn("spot.free = spot.free && !wakesPack(wayTo(route)) && !doorVetoed(x, y, z);", step)
         self.assertIn("if (!packGuard)\n            readSleepers();", step)
 

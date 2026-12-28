@@ -1556,6 +1556,8 @@ public:
     bool OwnerShoreReady() const { return ownerShore.ready; }
     ai::OwnerShoreTrail& GetOwnerShoreTrail() { return ownerShore; }
 private:
+    bool TrackedDiveFighting(Player* guide);
+    bool TrackedDiveFinishing();
     std::vector<FollowTrailPoint> leadTrail;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
@@ -1566,6 +1568,8 @@ private:
     std::optional<Event> deferredFollow;
     ai::TrackedShoreEntry trackedDive;
     bool trackedShoreDiving = false;
+    bool trackedDiveApproaching = false;
+    bool trackedDivePastEdge = false;
     uint32 trackedGroundMs = 0;
     Map const* trackedShoreMap = nullptr;
     ObjectGuid trackedShoreGuide;

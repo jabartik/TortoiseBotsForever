@@ -4,6 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- The bot being summoned never helps click its own portal.
+- Bots help at a summoning portal only if they are already within its interaction reach.
+- The portal asks only for the missing number of clicks, using the game's participant count.
+- Each bot tries the portal once, and the ritual sends at most one whisper even if a click is refused.
 - In dungeons and raids, bots following a player stop before unsupported climbs or drops of more than six yards.
 - Followers try your steps across gaps up to 15 yards wide, then look for a safe ledge step before saying they will wait. Catch-up can still run if enabled.
 - Followers can copy your latest drop after you continue uphill or downhill from the landing.
@@ -24,6 +28,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In a bot-led run, an enemy outside the plan is left alone after twice returning to full health in water, including near the bank during a fight with the row's pack.
 - Bots stop swinging, shooting and casting at that enemy and stop their pets from attacking it.
 - When only calm enemies in water remain, the group clears the row and walks on. A forced combat drop waits at least 60 seconds and until the party is more than 40 yards away.
+- A bot-led tank carries out the next pull while an enemy left in the water still keeps the party in combat.
+- The party leaves enemies it has given up on in the water out of its attacks and still answers reachable threats.
 - A rest that needs combat to end waits up to 60 seconds, then stays due for the next quiet stop.
 - A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
 - A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
@@ -119,6 +125,13 @@ All notable changes to TortoiseBotsForever are documented here.
  - Chase safety is on by default in five-player dungeons you lead. Tanks can leave a marked enemy to pick up adds. Bots can shoot or interrupt a caster in reach while waiting for a clear route.
  - Only bots on follow, stay or guard retrace your exit from the water.
  - A follow order given during a climb out of the water takes effect when the climb ends.
+ - In the first five seconds in deep water, dry followers within 20 yards head to your edge and dive once you pass 4 yards.
+ - If the straight walk to the edge is blocked, followers can walk a route of up to 25 yards before diving.
+ - A flooded floor no longer replaces the last dry edge, even when the player briefly reads as out of the water.
+ - Combat flags alone no longer block a dive. Recent hits or an enemy in reach still stop followers on land.
+ - A follower past the edge finishes its dive at the checked landing spot if combat starts or you briefly leave the water.
+ - A follower waits two seconds before retrying a follow route that was stopped because of a detour.
+ - If the walk to the edge would wake idle enemies, followers wait out the first five seconds, then try ordinary follow.
  - Enemy attacks on nearby party members count for five seconds, including attacks that deal no damage.
  - Each bot checks which nearby enemies are idle once per update and reuses that list for its chase checks.
  - The Shaper's Terrace scout report uses the new step numbers after the two entrance moves were added.
@@ -135,6 +148,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - Altars and ritual portals give no meeting-stone reply, even with ritual help turned off.
  - Ritual help ends at completion or group combat. Bots need a new player click to return to an altar.
  - Bot-led dungeon runs can walk to a standing pack after a failed pull even if a leftover combat flag stays on.
+ - Bot-led runs can check the route to a standing pack while an unreachable enemy left in the water keeps the combat flag on.
  - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
  - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.
  - During a pause, bots routinely check these buffs at most once a second in player groups and bot-led runs, and every four seconds elsewhere.

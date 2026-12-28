@@ -43265,27 +43265,6 @@ inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
     return e && CalmWaterFish(r, f, *e);
 }
 
-TB_RUN_FN bool StandPullStillCombatQuiet(const Run& r, const Facts& f)
-{
-    if (!f.anyInCombat || !f.engagedRead || r.playerLed || f.raid.on || !f.players.empty() || !f.leadAlive ||
-        !StandPullPullRow(r) || StandPullNoWalk(*Current(r)) || r.standPullNoWalkAsked || InEvent(r) || EscortEventOn(r))
-        return false;
-    if (f.engagedUnits.empty())
-        return f.staleCombat && r.staleRunMs > kStaleCombatGraceMs;
-    bool const standOrder = r.phase == Phase::AwaitPull && r.standHoldStep == r.step && r.pullGuid && !r.pullHop;
-    std::uint64_t const guid = standOrder ? r.pullGuid : r.standPullStill.guid;
-    return std::all_of(f.engagedUnits.begin(), f.engagedUnits.end(), [&](const UnitFact& u)
-    {
-        if (u.hitting || u.seriousWaterHarm)
-            return false;
-        if (CalmWaterFish(r, f, u))
-            return true;
-        return guid && u.guid == guid && !u.partyHits && !u.reachesTarget && !u.hurtPartyRecently && !u.polymorphed &&
-            std::any_of(f.standPullOwnBodies.begin(), f.standPullOwnBodies.end(),
-                [&](const StandPullOwnBody& b) { return b.guid == guid && b.formation && !PlanBossEntry(r, b.entry); });
-    });
-}
-
 inline bool ResetWaterPartyClear(const Facts& f, const UnitFact& u)
 {
     auto const clear = [&](float x, float y, float z)
@@ -58523,6 +58502,53 @@ inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u, c
 inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u)
 {
     return WaterReleasedUnit(r, f, u, WaterReleaseGuardOf(r, f));
+}
+
+TB_RUN_FN std::unordered_set<std::uint64_t> WaterTargetsToAvoid(const Run& r, const Facts& f)
+{
+    std::unordered_set<std::uint64_t> targets;
+    if (r.state != State::Running || r.playerLed || !f.anyInCombat || f.engagedUnits.empty())
+        return targets;
+    WaterReleaseGuard const gate = WaterReleaseGuardOf(r, f);
+    if (!gate.open())
+        return targets;
+    bool const partyDry = !PartyInTheWater(f);
+    const PlanStep& step = *Current(r);
+    for (const UnitFact& u : f.engagedUnits)
+    {
+        if (!u.guid || u.seriousWaterHarm)
+            continue;
+        auto const calm = r.calmWater.find(u.guid);
+        if ((calm != r.calmWater.end() &&
+                (calm->second.resetCalm || (calm->second.calmDropAtMs && CalmWaterPlace(r, f, u)))) ||
+            WaterReleasedUnit(r, f, u, gate) ||
+            (partyDry && !IsStepTarget(step, u.entry) && UnitDeepUnderWater(f, u)))
+            targets.insert(u.guid);
+    }
+    return targets;
+}
+
+TB_RUN_FN bool StandPullStillCombatQuiet(const Run& r, const Facts& f)
+{
+    if (!f.anyInCombat || !f.engagedRead || r.playerLed || f.raid.on || !f.players.empty() || !f.leadAlive ||
+        !StandPullPullRow(r) || StandPullNoWalk(*Current(r)) || r.standPullNoWalkAsked || InEvent(r) || EscortEventOn(r))
+        return false;
+    if (f.engagedUnits.empty())
+        return f.staleCombat && r.staleRunMs > kStaleCombatGraceMs;
+    bool const standOrder = r.phase == Phase::AwaitPull && r.standHoldStep == r.step && r.pullGuid && !r.pullHop;
+    std::uint64_t const guid = standOrder ? r.pullGuid : r.standPullStill.guid;
+    auto const waterTargets = guid ? WaterTargetsToAvoid(r, f) : std::unordered_set<std::uint64_t>{};
+    return std::all_of(f.engagedUnits.begin(), f.engagedUnits.end(), [&](const UnitFact& u)
+    {
+        if (u.hitting || u.seriousWaterHarm)
+            return false;
+        if (CalmWaterFish(r, f, u) ||
+            (!u.reachesTarget && !u.coreBoss && !u.engagedCoreBoss && waterTargets.count(u.guid)))
+            return true;
+        return guid && u.guid == guid && !u.partyHits && !u.reachesTarget && !u.hurtPartyRecently && !u.polymorphed &&
+            std::any_of(f.standPullOwnBodies.begin(), f.standPullOwnBodies.end(),
+                [&](const StandPullOwnBody& b) { return b.guid == guid && b.formation && !PlanBossEntry(r, b.entry); });
+    });
 }
 
 // A unit's current read stands out of the party's reach in one of the release's ways, whatever path its release took.

@@ -30,7 +30,7 @@ This page is the index of the command surfaces the Forever build actually has. E
 | **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. A player may also use `.tb order`, `.tb role`, `.tb lfg`, `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` for their own bots, and `.tb los`; other `.tb` words answer GameMaster-only. |
 
 Automatic ritual help is on by default. Use the altar yourself to start it. Help ends when the ritual finishes or a group
-member enters combat. See [Filling an object you use](whispers.md#filling-an-object-you-use).
+member enters combat. Summoning portals use nearby helpers and exclude the summon target. See [Filling an object you use](whispers.md#filling-an-object-you-use).
 
 When enabled, `say it` in whisper or party chat has a separate 10-second cooldown per bot. Repeats during that cooldown are rejected before selecting a chat reaction. See [Whisper Commands](whispers.md).
 
@@ -45,14 +45,25 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
+Between fights in a dungeon or raid you lead, a bot stuck off the walking mesh first tries your recorded steps,
+then looks for a clear, dry walk of up to 15 yards back onto the mesh.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
 When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
-A follower on dry ground can enter where you just did if its route is missing or more than 1.5 times the direct distance. A stay order takes priority.
+For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
+They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
+If the straight walk is blocked, they can take a normal route of up to 25 yards to the edge before diving.
+The edge is recorded only where you stand out of liquid and the floor is at or above the liquid level.
+After the first five seconds, followers still try your recent entry if their route is missing or over 1.5 times
+the direct distance. A stay order takes priority.
+A follower still on land stops its dive if it has been hit recently, an enemy is in reach, or you leave the water.
+A follower past the edge finishes at the point checked when the dive started.
+If the walk to the edge would wake idle enemies, the bot skips the dive and waits out the first five seconds.
 A rescue swim checks the distance to you every three seconds and chooses again if the gap is greater than when the swim began. Coming up for air still takes priority.
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
-If neither the dive nor the recorded route gives a move, ordinary follow and the swim retry can start on the same turn.
+After the first five seconds, if neither the dive nor the recorded route gives a move, ordinary follow and the swim
+retry can start on the same turn.
 An underwater follower whose dry party member is up to 60 yards away straight, but whose path is over twice as long, swims up to the surface and straight to a walkable edge at most two yards above the water before following on foot. It looks toward the party first and tries again after 3 seconds once the bot or the party member moved more than 5 yards. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
 Formation, loot and moving into range wait while a swimming party bot climbs out where you just did. A follow order given during the climb takes effect when it ends. The `free` order still changes its movement mode, which takes effect ashore.
 
@@ -143,6 +154,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `summon`, `revive`, `goto`, `maintenance`, `autogear`, `role`, `talents`, `trade`, ...) needs the owner, a guild bot the player may control, or a GM; `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer of a hired companion, and a hire's recorded master may also use `goto` on that hire. `role` and `talents` do not accept the bot's master or a group leader who is not the owner.
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding or a `.bot commander bind` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
+- A bot-led run can pull its next pack while a water creature it left behind still keeps the party in combat.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
@@ -151,9 +163,12 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Bots wait at least two seconds before trying the same refused follow or chase again.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
+- Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their route is more than twice as long. They join at the nearest visible step on solid ground within 10 yards and use ordinary follow if the trail fails a walk check.
+- Bots keep up to 80 yards of your recent walk in the same trail they use for gap crossings.
 - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
 - If the route is over 2.5 times the straight distance and adds more than 20 yards, they try a clear straight walk, then a spot beside you on your floor.
 - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.
+- A bot that stops because of a detour waits two seconds before trying the same follow again.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
