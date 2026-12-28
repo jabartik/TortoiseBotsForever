@@ -257,6 +257,8 @@ bool HopLandingPathWanted(const Run& r, const std::string& name, float botZ, flo
 bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
     std::string& order, float arriveYd = kArriveYd, bool tankOnly = false);
 
+bool ActiveRowPull(const Run& r, std::uint64_t guid);
+
 std::uint32_t LiveHealthPct(float pct);
 
 bool Pullable(const Run& r, const Facts& f, const UnitFact& u);

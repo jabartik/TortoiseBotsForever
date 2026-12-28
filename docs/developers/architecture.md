@@ -299,6 +299,7 @@ A stance order ends the holds, and a stance saved for another pet stays owed to 
 When only held bystanders remain, the party can follow the route while the core still reports combat.
 The fallback gives scripted bystanders time to evade.
 The reset-water rule keeps a twice-reset outsider out of target selection for the fight, even while the row's pack is engaged.
+The active pull target takes priority over earlier water releases unless the target is deep underwater.
 The same walk starts once only calm water enemies remain. The policy remembers serious harm even from an incomplete enemy list.
 The lead bot keeps its combat engine for the active pull when the run would otherwise switch it to the non-combat engine.
 For a forced combat drop, it checks a 60-second delay from the read that classified each enemy as calm and requires the party to be more than 40 yards from each of them.

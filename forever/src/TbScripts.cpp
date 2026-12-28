@@ -902,6 +902,15 @@ public:
     {
         TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (attacker && victim && victim->IsCreature())
+            if (Player* player = attacker->ToPlayer())
+                if (auto* session = dynamic_cast<TortoiseBots::BotSession*>(player->GetSession());
+                    session && session->WatchingPullSwing())
+                {
+                    SpellInfo const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+                    if (!spellId || (spell && (spell->IsRangedWeaponSpell() || spell->IsAutoRepeatRangedSpell())))
+                        session->NotePullSwing(victim->GetGUID());
+                }
         if (victim && victim->IsPlayer())
         {
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);

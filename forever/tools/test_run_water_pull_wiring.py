@@ -59,6 +59,31 @@ class WaterPullWiring(unittest.TestCase):
         cancel = body(host, "void CancelRunWork(RunRec& rec, bool endPulls)\n{\n", "ForgetRunOrders(rec.leader)")
         self.assertTrue(cancel.startswith("    rec.waterTargets.clear();\n"))
 
+    def test_row_57_order_takes_precedence_over_an_old_water_release(self):
+        policy = "runtime/DungeonRunPolicy.h"
+        reset = body(policy, "AvoidResetWaterTarget(const Run&", "inline bool CalmWaterFish")
+        self.assertIn("ActiveRowPull(r, guid)", reset)
+        release = body(policy, "WaterReleasedUnit(const Run&", "// A unit whose release holds")
+        self.assertIn("ActiveRowPull(r, u.guid) && !UnitDeepUnderWater(f, u)", release)
+        targets = body(policy, "WaterTargetsToAvoid(const Run&", "TB_RUN_FN bool StandPull")
+        self.assertIn("ActiveRowPull(r, u.guid)", targets)
+        self.assertIn("UnitDeepUnderWater(f, u)", targets)
+
+    def test_row_57_second_order_steps_in_and_faces_the_same_target(self):
+        policy = "runtime/DungeonRunPolicy.h"
+        fight = body(policy, "inline void FightStep(", "if (r.phase == Phase::AwaitPull)")
+        self.assertIn("PullNoAnswerTick(r, f, &order)", fight)
+        retry = body(policy, "inline bool RetryClosePull(", "inline bool PullNoAnswerTick(")
+        self.assertIn("kClosePullRetryYd", retry)
+        self.assertIn('order = "pull " + std::to_string(r.pullGuid) + " body"', retry)
+        reach = body("ai/playerbot/strategy/actions/ReachTargetActions.h", "class ReachPullAction",
+                     "class ReachPartyMemberToHealAction")
+        self.assertIn("CloseRunPull(bot, target)", reach)
+        self.assertIn("DeadZoneStepPoint(", reach)
+        attack = body("ai/playerbot/strategy/actions/PullActions.cpp", 'if (actionName == "reach pull")',
+                      "else if (strategy->HasPullActionCast())")
+        self.assertLess(attack.index("bot->SetInFront(target)"), attack.index("bot->Attack(target, true)"))
+
 
 if __name__ == "__main__":
     unittest.main()

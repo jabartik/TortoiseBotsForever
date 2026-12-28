@@ -356,9 +356,9 @@ constexpr float kExactBackYd = 6.5f;              // a `cmd move` shorter than ~
                                                   // nearer than this is walked back along the plan's own points first
 constexpr std::uint32_t kExactCapMs = kWalkRetryMs * kWalkTries; // the tighten's ceiling out of combat (36 s): then pause
 constexpr std::uint32_t kPullNoFightMs = 25000;   // a pull that started no fight in this time failed
-// ... and one whose target the tank has swung at needs no longer than this to be seen as one that cannot be hit or never
-// fights back (Stratholme's Plagued Insect beside a stand): passed after that one try (PullNoAnswerTick).
+// A resolved swing or shot starts a shorter wait for combat.
 constexpr std::uint32_t kPullNoAnswerMs = 5000;
+constexpr float kClosePullRetryYd = 8.0f;
 // A pull's joiners: hostiles engaged with the party in this window after its pullback that are not in
 // the pulled pack (turtle-agent counts its own from the frames over the same 10 s).
 constexpr std::uint32_t kJoinerWindowMs = 10000;
@@ -3818,8 +3818,7 @@ struct Facts
     bool pullDeadZoneCancelled = false;
     bool pullDeadZoneCanWait = false;
     std::string pullDeadZoneWhy;
-    // The lead bot swings at the unit of its pull: in melee reach and sight, that unit is its victim, or one the core
-    // does not let it attack.
+    // A melee or ranged attack on the pull target resolved, including a miss.
     bool pullSwung = false;
     // kPlanFlagStandPullBody: the live hostiles around the body pull's step-off point (Run::bodyScanGuid), read by the
     // glue while the run holds for the scan; bodyPullReachFor is the unit handle the read answered for (0: not read yet
@@ -4666,6 +4665,7 @@ struct Run
     std::uint64_t deadZoneRetryUntil = 0;
     bool pullSwung = false;        // this pull's first swing was seen (Facts::pullSwung), at pullSwungMs of its wait
     std::uint32_t pullSwungMs = 0;
+    bool closePullRetry = false;
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
@@ -8139,6 +8139,7 @@ TB_RUN_FN void EnterPhase(Run& r, Phase p)
     r.phaseMs = 0;
     r.pullSwung = false; // a pull's swing is its own: every pull enters AwaitPull anew
     r.pullSwungMs = 0;
+    r.closePullRetry = false;
 }
 
 // A rest starts: the rest cap extension's window begins at the party's readings now (RestCapExtend).
@@ -23134,6 +23135,12 @@ inline bool UnitDeepUnderWater(const Facts& f, const UnitFact& u)
     return surface == surface && u.z < surface - deepYd && u.z < f.leadZ - deepYd;
 }
 
+TB_RUN_FN bool ActiveRowPull(const Run& r, std::uint64_t guid)
+{
+    return guid && r.pullGuid == guid && r.state == State::Running && r.phase == Phase::AwaitPull &&
+        !r.playerLed && !r.pullHop && !r.walkBack;
+}
+
 // Where a unit in liquid is under the party's reach: nothing of it while a party member is in the water there, which swims down
 // to it whatever the lead bot's height (a lead bot on a ledge must not make a fish beside a swimming bot deep); otherwise more
 // than kDeepUnitYd below the lead bot, or, with the lead bot above the liquid's surface there (on the edge or a ledge; a lead
@@ -30117,13 +30124,38 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     return true;
 }
 
-// A pull with no answer: the tank swung at its unit kPullNoAnswerMs ago and no fight started. A trash row's pull or a
-// hop only: a boss, a stand pull and a wait's walker keep their own rules. A row that may be skipped passes the unit
-// after this one try; a trash row with nothing else to pull or wait for ends as skipped, never as cleared. A row no
-// failed pull may skip (FailedPullPauses) retries the unit once, then pauses with its unit still owed. It ends a row
-// where a dead-zone cancel does (true: the tick is over), never inside AwaitPull, after which a row's step would run
-// on with the old row.
-inline bool PullNoAnswerTick(Run& r, const Facts& f)
+inline bool RetryClosePull(Run& r, const Facts& f, UnitFact const* unit, std::string& order)
+{
+    if (!unit || !unit->attackable || r.closePullRetry || !ActiveRowPull(r, unit->guid) || GateBlocksPull(f) ||
+        (f.dead && !InEvent(r)) ||
+        UnitDeepUnderWater(f, *unit) ||
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z) > kClosePullRetryYd)
+        return false;
+    auto const tried = r.pullTries.find(unit->guid);
+    if (tried == r.pullTries.end() || tried->second >= kPullTriesPerUnit)
+        return false;
+    ++tried->second;
+    ++r.pulls;
+    ClearStandTankHold(r);
+    ClearStandLeash(r);
+    r.pullLosFailedGuid = 0;
+    EnterPhase(r, Phase::AwaitPull);
+    r.closePullRetry = true;
+    order = "pull " + std::to_string(r.pullGuid) + " body";
+    r.note = "stepping closer to retry the pull at " + PulledUnitText(f, r.pullGuid);
+    return true;
+}
+
+inline void NotePullNoAnswer(Run& r, const std::string& answer)
+{
+    Run::EventNote event;
+    event.name = "pull-no-answer";
+    event.why = "step " + std::to_string(r.step) + ": the pull at " + answer;
+    r.runEvents.push_back(event);
+}
+
+// An unanswered pull can end the row here, before FightStep uses the old row again.
+inline bool PullNoAnswerTick(Run& r, const Facts& f, std::string* order = nullptr)
 {
     const PlanStep* const s = Current(r);
     if (r.phase != Phase::AwaitPull || r.pullGuid == 0 || r.pullGuid == r.waitWalkerOutGuid || f.anyInCombat ||
@@ -30131,30 +30163,38 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
         return false;
     // A swing seen before the unit started to evade (running home) is no swing of this pull: drop it, and the wait
     // starts over from a new swing once it is back.
+    const UnitFact* unit = nullptr;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
         for (const UnitFact& u : *list)
-            if (u.guid == r.pullGuid && u.evading)
+            if (u.guid == r.pullGuid)
             {
-                r.pullSwung = false;
-                r.pullSwungMs = 0;
-                return false;
+                unit = &u;
+                if (u.evading)
+                {
+                    r.pullSwung = false;
+                    r.pullSwungMs = 0;
+                    return false;
+                }
             }
     if (f.pullSwung && !r.pullSwung)
     {
         r.pullSwung = true;
         r.pullSwungMs = r.phaseMs;
     }
-    if (!r.pullSwung || r.phaseMs - r.pullSwungMs < kPullNoAnswerMs)
+    bool const swungAndWaited = r.pullSwung && r.phaseMs - r.pullSwungMs >= kPullNoAnswerMs;
+    bool const timedOut = r.phaseMs >= kPullNoFightMs;
+    if (!swungAndWaited && !timedOut)
+        return false;
+    if (order && RetryClosePull(r, f, unit, *order))
+        return true;
+    if (!swungAndWaited)
         return false;
     std::uint64_t const pulled = r.pullGuid;
     bool const hop = r.pullHop;
     std::string const answer = PulledUnitText(f, pulled) +
-        " drew no answer: a swing at it started no fight (it cannot be hit or never fights back)";
+        " drew no answer: a swing or shot started no fight (it cannot be hit or never fights back)";
     std::string const why = "the pull at " + answer;
-    Run::EventNote event;
-    event.name = "pull-no-answer";
-    event.why = "step " + std::to_string(r.step) + ": " + why;
-    r.runEvents.push_back(event);
+    NotePullNoAnswer(r, answer);
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
@@ -30243,14 +30283,19 @@ inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)
         // or whose swing an evade dropped, pauses the row here instead of marking it passed. (A boss row keeps its
         // own after-timeout pause, which names where he is alive.)
         const PlanStep* const pending = Current(r);
-        if (r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull && FailedPullPauses(*pending))
+        bool const pause = r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull &&
+            FailedPullPauses(*pending);
+        std::string answer;
+        if (pause || r.closePullRetry)
         {
-            std::string const answer = PulledUnitText(f, r.pullGuid) + " drew no answer in " +
-                std::to_string(kPullNoFightMs / 1000) + " s: a swing at it started no fight";
-            Run::EventNote event;
-            event.name = "pull-no-answer";
-            event.why = "step " + std::to_string(r.step) + ": the pull at " + answer;
-            r.runEvents.push_back(event);
+            answer = PulledUnitText(f, r.pullGuid) + " drew no answer in " +
+                std::to_string(kPullNoFightMs / 1000) + " s";
+            if (!r.pullSwung)
+                answer += ": no swing or shot was recorded";
+            NotePullNoAnswer(r, answer);
+        }
+        if (pause)
+        {
             ClearStandTankHold(r);
             ClearStandLeash(r);
             r.pullGuid = 0;
@@ -43246,13 +43291,16 @@ inline bool ResetWaterPlace(const Facts& f, const UnitFact& u)
 
 TB_RUN_FN bool AvoidResetWaterTarget(const Run& r, std::uint64_t guid)
 {
+    if (ActiveRowPull(r, guid))
+        return false;
     auto const it = r.calmWater.find(guid);
     return it != r.calmWater.end() && it->second.resetCalm;
 }
 
 inline bool CalmWaterFish(const Run& r, const Facts& f, const UnitFact& u)
 {
-    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
+    if ((ActiveRowPull(r, u.guid) && !UnitDeepUnderWater(f, u)) ||
+        !WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
         return false;
     auto const it = r.calmWater.find(u.guid);
     return it != r.calmWater.end() && !it->second.hurt && (it->second.resetCalm ||
@@ -45668,7 +45716,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     std::uint64_t const standAttempt = r.phase == Phase::AwaitPull && !r.standPullStill.tried &&
         r.pullGuid == r.standPullStill.guid && r.pullGuid != r.standPullAwayPullGuid
         ? r.pullGuid : 0;
-    if (DeadZonePullCancelTick(r, f) || PullNoAnswerTick(r, f) || StandPullShotLosFailedTick(r, f, s))
+    if (DeadZonePullCancelTick(r, f) || PullNoAnswerTick(r, f, &order) || StandPullShotLosFailedTick(r, f, s))
     {
         if (standAttempt && !r.pullGuid && r.standPullStill.guid == standAttempt)
             r.standPullStill.failed = true;
@@ -58492,7 +58540,7 @@ inline WaterReleaseGuard WaterReleaseGuardOf(const Run& r, const Facts& f)
 
 inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u, const WaterReleaseGuard& gate)
 {
-    if (!gate.open())
+    if (!gate.open() || (ActiveRowPull(r, u.guid) && !UnitDeepUnderWater(f, u)))
         return false;
     auto const it = r.waterReleased.find(u.guid);
     return it != r.waterReleased.end() && !WaterReleaseRevoked(it->second, WaterUnitNowOf(f, u, &r));
@@ -58521,6 +58569,12 @@ TB_RUN_FN std::unordered_set<std::uint64_t> WaterTargetsToAvoid(const Run& r, co
     {
         if (!u.guid || u.seriousWaterHarm)
             continue;
+        if (ActiveRowPull(r, u.guid))
+        {
+            if (partyDry && UnitDeepUnderWater(f, u))
+                targets.insert(u.guid);
+            continue;
+        }
         auto const calm = r.calmWater.find(u.guid);
         if ((calm != r.calmWater.end() &&
                 (calm->second.resetCalm || (calm->second.calmDropAtMs && CalmWaterPlace(r, f, u)))) ||
@@ -58593,6 +58647,8 @@ inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const UnitFact
     // engaged read by guid first, wherever the unit came from.
     const UnitFact* const engaged = EngagedHostile(f, u.guid);
     const UnitFact& now = engaged ? *engaged : u;
+    if (ActiveRowPull(r, now.guid) && !UnitDeepUnderWater(f, now))
+        return false;
     if (WaterReleasedUnit(r, f, now, gate))
         return true;
     if (f.anyInCombat || !r.stepReleased.count(u.guid))
@@ -58609,6 +58665,8 @@ inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitF
 {
     if (const UnitFact* const engaged = EngagedHostile(f, u.guid))
         return WaterReleasedOutOfReach(r, f, *engaged, gate);
+    if (ActiveRowPull(r, u.guid) && !UnitDeepUnderWater(f, WaterReleaseFactOf(u)))
+        return false;
     if (f.anyInCombat || !r.stepReleased.count(u.guid))
         return false;
     if (u.state == OwnUnitState::Dead)
