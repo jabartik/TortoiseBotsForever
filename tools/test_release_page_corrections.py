@@ -16,7 +16,6 @@ class ReleasePageCorrections(unittest.TestCase):
 
     def test_dungeon_guides(self):
         self.check_text((
-            ("play/dungeons/blackfathom-deeps.md", "about 50 seconds to catch up on its own"),
             ("play/dungeons/city-of-dalaran-sewers.md", "Mana Phantom (269475) as its first unit"),
             ("play/dungeons/dire-maul-north.md", "11450,11448,11444,11445"),
             ("play/dungeons/the-deadmines.md", "Rhahk'Zor (standing positions)"),

@@ -169,7 +169,7 @@ class PlayerTankGuide(unittest.TestCase):
         finish = func(RUN_CPP, "uint32 Finish(RunRec& rec, uint32 nowMs")
         self.assertIn("if (rec.pl.guide)\n        rec.endFight = false;", finish)
         drops = func(RUN_CPP, "void ApplyStopCombatDrops(")
-        self.assertLess(drops.index("if (rec.pl.guide)"), drops.index("rec.endFight"))
+        self.assertLess(drops.index("if (rec.pl.guide ||"), drops.index("rec.endFight"))
 
 
 class GuideCompanions(unittest.TestCase):
