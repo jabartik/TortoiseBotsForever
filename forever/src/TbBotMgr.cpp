@@ -674,16 +674,22 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
         uint32 members = 1;
         bool isRaid = false;
         bool inInstance = false;
+        Group* group = nullptr;
         if (Player* leader = ObjectAccessor::FindPlayer(master))
-            if (Group* group = leader->GetGroup())
-            {
-                isRaid = group->isRaidGroup();
-                inInstance = PartyInFivePlayerInstance(group);
-                // A bot that is already a member of its player's saved party reclaims its own member slot: it adds no
-                // member and needs no free place (host/player/TbSavedPartyPure.h).
-                player::SavedPlaceFacts const saved{ GroupHolds(group, characterGuid), InOtherGroup(characterGuid, group) };
-                members = player::MembersCountingOwnPlace(group->GetMembersCount(), saved);
-            }
+            group = leader->GetGroup();
+        // A bot that holds a place in another player's saved party is never pulled out of it: the login is refused
+        // before the bot enters the world, so no failed join can log it out and take that place away.
+        if (InOtherGroup(characterGuid, group))
+            return "the bot holds a place in another party: it must leave that party before it can join yours";
+        if (group)
+        {
+            isRaid = group->isRaidGroup();
+            inInstance = PartyInFivePlayerInstance(group);
+            // A bot that is already a member of its player's saved party reclaims its own member slot: it adds no
+            // member and needs no free place (host/player/TbSavedPartyPure.h).
+            player::SavedPlaceFacts const saved{ GroupHolds(group, characterGuid), InOtherGroup(characterGuid, group) };
+            members = player::MembersCountingOwnPlace(group->GetMembersCount(), saved);
+        }
         for (auto const& [guid, other] : _bots)
             if (other.wantParty && other.master == master)
                 ++members;
@@ -767,7 +773,10 @@ std::string BotMgr::JoinParty(Player* bot, Player* master, bool allowRaid)
         // The newcomer is not in the group yet, so its own map counts too: a bot logging in inside a five-player instance must
         // not turn an outside party into a raid either. A saved member of this party reclaims its own member slot.
         bool const inInstance = PartyInFivePlayerInstance(group) || InFivePlayerInstance(bot);
-        player::SavedPlaceFacts const saved{ GroupHolds(group, bot->GetGUID()), InOtherGroup(bot->GetGUID(), group) };
+        player::SavedPlaceFacts const saved{ GroupHolds(group, bot->GetGUID()),
+            Instance().InOtherGroup(bot->GetGUID(), group) };
+        if (saved.inAnotherGroup)
+            return "the bot is already in another party (use .tb ungroup first)";
         uint32 const members = player::MembersCountingOwnPlace(group->GetMembersCount(), saved);
         raidgroups::JoinPlan const plan = raidgroups::PlanJoin(raidsEnabled, group->isRaidGroup(), members, inInstance);
         if (plan.code == "party-full")
@@ -4210,7 +4219,7 @@ void BotMgr::TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool same
         master->GetSession() && !master->GetSession()->IsBot();
     bool const pvp = me->InBattleground() || (me->GetMap() && me->GetMap()->IsBattlegroundOrArena()) ||
         master->InBattleground() || (master->GetMap() && master->GetMap()->IsBattlegroundOrArena());
-    addedjoin::Facts facts;
+    tbhost::addedjoin::Facts facts;
     facts.justAdded = true;
     facts.placed = bot.placed;
     facts.inPartyOfRealPlayer = inParty;
@@ -4221,13 +4230,13 @@ void BotMgr::TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool same
     facts.battlegroundOrArena = pvp;
     facts.benchFight = TortoiseBots::arena::Holds(me->GetGUID());
     facts.partyFighting = PartyInFight(master);
-    addedjoin::Action const action = addedjoin::Decide(facts);
-    if (action == addedjoin::Action::None || action == addedjoin::Action::Wait)
+    tbhost::addedjoin::Action const action = tbhost::addedjoin::Decide(facts);
+    if (action == tbhost::addedjoin::Action::None || action == tbhost::addedjoin::Action::Wait)
         return;
     bot.addedDungeonDecided = true;
     bool summonStarted = false;
     std::string summonText, summonCode;
-    if (action == addedjoin::Action::Summon)
+    if (action == tbhost::addedjoin::Action::Summon)
     {
         PlayerConvenience::SummonOutcome const summon = PlayerConvenience::Instance().RequestSummon(master, me);
         summonStarted = summon.started;
@@ -4237,7 +4246,8 @@ void BotMgr::TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool same
             TC_LOG_INFO("tortoisebots", "BotMgr: {} is brought into the dungeon after its added master {}",
                 me->GetName(), master->GetName());
     }
-    addedjoin::Outcome const result = addedjoin::Resolve(action, summonStarted, summonText, summonCode, me->GetName());
+    tbhost::addedjoin::Outcome const result =
+        tbhost::addedjoin::Resolve(action, summonStarted, summonText, summonCode, me->GetName());
     if (result.message)
     {
         bot.addedDungeonRefused = true;

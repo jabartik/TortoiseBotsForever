@@ -28,10 +28,18 @@ class SavedPartyRejoinWiring(unittest.TestCase):
         self.assertIn("InOtherGroup(characterGuid, group)", login)
         self.assertLess(login.index("MembersCountingOwnPlace("), login.index("raidgroups::PlanJoin("))
 
+    def test_login_never_pulls_a_bot_out_of_another_players_saved_party(self):
+        login = body(MGR, "std::string BotMgr::Login(", "bool BotMgr::Logout(")
+        guard = "if (InOtherGroup(characterGuid, group))"
+        self.assertIn(guard, login)
+        self.assertIn("it must leave that party before it can join yours", login)
+        self.assertLess(login.index(guard), login.index("BeginLogin(characterGuid)"))
+
     def test_join_party_counts_the_bots_own_saved_place_too(self):
         join = body(MGR, "std::string BotMgr::JoinParty(", "void BotMgr::BindMaster(")
         self.assertIn("player::MembersCountingOwnPlace(group->GetMembersCount(),", join)
         self.assertIn("GroupHolds(group, bot->GetGUID())", join)
+        self.assertIn("if (saved.inAnotherGroup)", join)
         self.assertLess(join.index("MembersCountingOwnPlace("), join.index("raidgroups::PlanJoin("))
 
     def test_remove_works_on_an_offline_member_of_the_players_own_party(self):
@@ -60,6 +68,7 @@ class SavedPartyRejoinWiring(unittest.TestCase):
     def test_docs_follow_the_code(self):
         self.assertIn("own saved place", DOCS)
         self.assertIn("offline member of your party", DOCS)
+        self.assertIn("saved party of another player's group", DOCS)
 
 
 if __name__ == "__main__":
