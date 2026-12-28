@@ -22,6 +22,11 @@ Raid routes remain experimental and are off by default.
 ## Before you update
 
 - The last release was 0.4.1. Follow the [update steps](install.md#updating) to update the module, core and core database files together.
+- With the world server and its database on one machine and the shipped settings, the server needs at least 12 GB
+  of RAM (16 GB recommended; measured on our test servers). The server reaches `ready` in 7 to 8 minutes, and the
+  first database import takes about 50 minutes on a small machine. Less memory makes the server swap heavily and it
+  may stop with `World Thread hangs ... forcing a crash!`; see
+  [Memory and swapping](settings/performance.md#memory-and-swapping).
 - Stop the server. Back up all four databases, configuration, programs and SQL, and save the ship link counts.
 - To go back, [restore your backup](install.md#going-back). You will lose all play since the backup.
 - Compare both installed configuration files with the new templates using the read-only [`tools/conf_compare.py`](../../tools/conf_compare.py).

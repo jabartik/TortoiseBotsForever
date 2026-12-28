@@ -21,6 +21,43 @@ These settings control how the bot engine schedules its work, how much CPU time 
 
 The bot population is the main driver of CPU and memory use. When hosting hundreds or thousands of bots, the per-tick budgets below keep the world tick smooth.
 
+## Memory and swapping
+
+Measured on our test servers with nobody logged in. World server memory is RAM and swap together. The database
+(MySQL) needs 1.0 to 3.1 GB more, most right after the first import.
+
+| Run | At `ready` | After 10 minutes |
+| :--- | :---: | :---: |
+| Last release, 12 free bots | 5971 MB | 6251 MB |
+| New version, 12 free bots | 6020 MB | not measured |
+| New version, no free bots | 6002 MB | 5332 MB |
+
+- A server with 6.4 GB of RAM and 4 GB of swap ran the last release at its limit; with the new version it swapped
+  so much that the world stopped itself (`World Thread hangs ... forcing a crash!`) a few minutes after the start.
+- A server with 9 GB of RAM, a fresh database and the shipped 20 free bots stopped answering soon after its
+  first start.
+- The free bots' own share is small: about 20 to 300 MB for 12. Lowering the bot count helps only at the margin,
+  and `TortoiseBots.Pool.Enable = 0` alone does not solve it: without free bots the world still measured 6002 MB
+  at `ready` (5332 MB after 10 minutes), plus the database's 1.0 to 3.1 GB.
+
+What helps, in this order:
+
+1. More RAM: at least 12 GB for the world server and database on one machine with the shipped settings,
+   16 GB recommended.
+2. Move the database to another machine.
+3. Restart the database after the first import.
+4. Fewer free bots: lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0`
+   to stop the pool. This is the smallest gain of the four.
+
+`World Thread hangs ... forcing a crash!` with the machine swapping means the world thread did not finish within
+the core's 60-second freeze limit because RAM was exhausted, and the core stopped the server. It is not a bot
+engine fault.
+
+The core's low-memory defaults are [`GridUnload = 1`](#gridunload--basemaploadallgrids) and
+[`BaseMapLoadAllGrids = 0`](#gridunload--basemaploadallgrids): unused grids are unloaded. Setting `GridUnload = 0`
+with `BaseMapLoadAllGrids = 1` keeps every base map loaded and costs about 5 GB more memory (the core's own
+comment), so it does not help a server short of memory. No module setting lowers that map memory.
+
 ## Summary
 
 | Setting | Default | What it does |
