@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -19,7 +20,9 @@
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
+#include "playerbot/policy/move/WalkRefusalRetry.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
+#include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/SwimPathPolicy.h"
 
 using uint32 = std::uint32_t;
@@ -106,6 +109,21 @@ struct WorldPosition
     float getX() const { return x; }
     float getY() const { return y; }
     float getZ() const { return z; }
+    G3D::Vector3 getVector3() const { return { x, y, z }; }
+    std::vector<G3D::Vector3> toPointsArray(std::vector<WorldPosition> const& route) const
+    {
+        std::vector<G3D::Vector3> points;
+        for (auto const& point : route)
+            points.push_back(point.getVector3());
+        return points;
+    }
+    std::vector<WorldPosition> fromPointsArray(std::vector<G3D::Vector3> const& points) const
+    {
+        std::vector<WorldPosition> route;
+        for (auto const& point : points)
+            route.emplace_back(map, point.x, point.y, point.z);
+        return route;
+    }
     uint32 GetMapId() const { return map; }
     float distance(WorldPosition const& o) const
     {
@@ -317,7 +335,7 @@ static bool Crosses(std::vector<WorldPosition> const& path, Pack const& pack)
 }
 
 static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const& route,
-    std::vector<ObjectGuid> const*)
+    std::vector<ObjectGuid> const*, bool = false)
 {
     std::vector<ObjectGuid> packs;
     for (Pack const& pack : g_world.packs)
@@ -387,6 +405,13 @@ struct PlayerbotAIStorage
     PlayerbotAI* GetAI(Player* member) const { return member->ai; }
 };
 
+struct LastMovement
+{
+    uint32 moveTries = 0;
+    std::optional<uint32> gapDropSpline;
+    LastMovement& Get() { return *this; }
+};
+
 struct RaiseContext
 {
     Unit* target = nullptr;
@@ -397,7 +422,14 @@ struct RaiseContext
         bool Get() const { return useful; }
         void Set(std::time_t stamp) { lastCastTime = stamp; }
     } spellValues;
-    template <class T> RaiseContext* GetValue(std::string const&) { return this; }
+    LastMovement lastMovement;
+    template <class T> auto GetValue(std::string const&)
+    {
+        if constexpr (std::is_same_v<T, LastMovement&>)
+            return &lastMovement;
+        else
+            return this;
+    }
     template <class T> SpellValues* GetValue(std::string const&, std::string const&) { return &spellValues; }
     Unit* Get() const { return target; }
 };
@@ -423,6 +455,7 @@ public:
     bool stay = false;
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    std::map<TortoiseBots::partyraise::RaiseTargetKey, ai::WalkRefusalRetry> raiseWalkRefusals_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
     ObjectGuid partyRaiseWalkGoal_;
     uint32 partyRaiseSpline_ = 0;
@@ -512,10 +545,13 @@ public:
     bool PartyRaiseOtherCanGo(Player* player);
     void NotePartyRaiseCompanyOrder();
     void StopPartyRaiseMove() { StopMoving(); partyRaiseSpline_ = 0; }
-    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); raiseWalkRefusals_.clear(); }
     bool InPlayerLedOutdoors() const { return false; }
     void StopMoving() { ++stopped; bot->spline.finalized = true; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
+    void PartyRaiseNoteWalkRefused(Unit* target);
+    bool PartyRaiseWalkRetryHeld(Unit* target);
+    bool PartyRaiseDropMoving(Unit* target);
     TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     bool PartyRaiseBlocked(Unit* target);
     std::uint32_t PartyRaiseUnreadMs(Unit* target);
@@ -525,6 +561,17 @@ public:
     bool PartyReturnWayWakes(Unit* target);
     void NotePartyRaiseMemberState(Player*) {}
 };
+
+namespace ai
+{
+    Player* GroundDropLeader(PlayerbotAI* ai, Player*)
+    {
+        return ai->InPlayerLedDungeon() ? ai->GetLiveMaster() : nullptr;
+    }
+    // The fake floor supports every point and has no drop to plan.
+    template <class At> int32 GroundWalkBlockedAt(Player*, void const*, int32, int32 end, At) { return end; }
+    bool GroundDropRoute(Player*, WorldObject*, std::vector<G3D::Vector3>&, bool) { return false; }
+}
 
 #include "walk.inc"
 #include "members.inc"
@@ -625,7 +672,9 @@ namespace ai
         Player* bot;
         float range;
     };
+#define AI_VALUE(type, name) ai->GetAiObjectContext()->GetValue<type>(name)->Get()
 #include "action.inc"
+#undef AI_VALUE
 
     class CastSpellAction
     {
@@ -1595,6 +1644,53 @@ static void AReleasedPlayerEndsTheRaiseWalk()
     CHECK(fallenBot.IsResurrectRequested());
 }
 
+static void ARefusedWalkHoldsTheRaiseUntilRetry()
+{
+    Stage s(20.0f);
+    s.RaisePlayer();
+    s.action->target = s.ai.context.target = &s.player;
+    ai::ResurrectPartyMemberAction cast(&s.ai, "resurrection");
+    ai::Event event;
+    s.ai.PartyRaiseNoteWalkRefused(&s.player);
+    g_now += ai::WalkRefusalRetry::kWaitMs - 1;
+    CHECK(s.ai.PartyRaiseBlocked(&s.player));
+    CHECK(!s.action->isUseful());
+    CHECK(!s.action->ExecuteReach(event));
+    CHECK(!cast.isUseful());
+    CHECK(!cast.isPossible());
+    CHECK(!cast.Execute(event));
+    CHECK(!s.player.IsResurrectRequested());
+
+    ++g_now;
+    CHECK(s.action->isUseful());
+    CHECK(cast.isUseful() && cast.isPossible() && cast.Execute(event));
+    CHECK(s.player.IsResurrectRequested());
+}
+
+static void ARunningDropHoldsTheRaiseUntilLanding()
+{
+    Stage s(20.0f);
+    s.RaisePlayer();
+    s.action->target = s.ai.context.target = &s.player;
+    ai::ResurrectPartyMemberAction cast(&s.ai, "resurrection");
+    ai::Event event;
+    s.bot.spline = { 7, false };
+    s.ai.NotePartyRaiseWalkGoal(s.player.GetGUID());
+    s.ai.NotePartyRaiseMove(s.bot.spline.id);
+    s.ai.context.lastMovement.gapDropSpline = s.bot.spline.id;
+    CHECK(!s.action->isUseful());
+    CHECK(!s.action->ExecuteReach(event));
+    CHECK(!cast.isUseful());
+    CHECK(!cast.isPossible());
+    CHECK(!cast.Execute(event));
+    CHECK(!s.player.IsResurrectRequested());
+
+    s.bot.spline.finalized = true;
+    CHECK(s.action->isUseful());
+    CHECK(cast.isUseful() && cast.isPossible() && cast.Execute(event));
+    CHECK(s.player.IsResurrectRequested());
+}
+
 static void ASecondBodyDoesNotDivertTheHealer()
 {
     Stage s(100.0f);
@@ -2410,6 +2506,8 @@ int main()
     TheNextRaiseLegStartsWhenTheLastOneStops(false);
     TheNextRaiseLegStartsWhenTheLastOneStops(true);
     AReleasedPlayerEndsTheRaiseWalk();
+    ARefusedWalkHoldsTheRaiseUntilRetry();
+    ARunningDropHoldsTheRaiseUntilLanding();
     ASecondBodyDoesNotDivertTheHealer();
     AFarSearchThatFindsNothingIsMadeOnceASecond();
     AFarDeadPlayerIsWalkedTo();
