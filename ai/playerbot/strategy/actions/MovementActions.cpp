@@ -6589,7 +6589,7 @@ bool MovementAction::SwimStalledRunFollow(Unit* target, bool probeOnly)
     uint32 const now = GameTime::GetGameTimeMS();
     if (!watch->Ready(now, fighting) || !ai::RunSwimTrailFresh(*trail, now) || !ai::InSwimmableWater(bot, true) ||
         (!watch->surfaced && !bot->IsInWater() && !bot->IsUnderWater()) ||
-        ai->HasStrategy("stay", ai->GetState()) || ai->ExitLatchBlocks(ai, bot) || !ai->CanMove() ||
+        ai->HasStrategy("stay", ai->GetState()) || ai::ExitLatchBlocks(ai, bot) || !ai->CanMove() ||
         ai->IsJumping() || SurfacingForBreath(ai) || ai::StandLeashHoldsMember(ai, bot))
         return false;
     if (probeOnly)

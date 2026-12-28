@@ -11100,7 +11100,7 @@ inline bool HeldStragglerWait(Run& r, const Facts& f)
 // summon to the lead bot put it there, and its formation station walked it down again; the gather paused the run
 // four times ("a bot is 35-38 yd from the lead bot"). Out of the gather: past kGatherYd or kStragglerDzYd up or
 // down from the lead bot.
-inline bool OutOfGather(const MemberFact& m)
+TB_RUN_FN bool OutOfGather(const MemberFact& m)
 {
     return m.yd > kGatherYd || std::fabs(m.dz) > kStragglerDzYd;
 }

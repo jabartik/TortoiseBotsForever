@@ -5,6 +5,16 @@ from test_water_reach_wiring import FOLLOW, MOVE, ROOT, body
 
 
 class RunSwimFollowWiring(unittest.TestCase):
+    def test_swim_uses_the_free_exit_latch_guard(self):
+        swim = body(MOVE, "bool MovementAction::SwimStalledRunFollow(")
+        self.assertTrue("ai::ExitLatchBlocks(ai, bot)" in swim, "swim must call the free exit-latch guard")
+
+    def test_gather_check_is_exported_to_the_host(self):
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        api = (ROOT / "runtime/DungeonRunApi.gen.h").read_text()
+        self.assertTrue("TB_RUN_FN bool OutOfGather(const MemberFact& m)" in policy, "missing policy export")
+        self.assertTrue("bool OutOfGather(const MemberFact& m);" in api, "missing split-build declaration")
+
     def test_swimmer_can_follow_inside_the_flat_formation_dead_zone(self):
         triggers = (ROOT / "ai/playerbot/strategy/triggers/RangeTriggers.h").read_text()
         update = body(triggers, "class UpdateFollowTrigger")
