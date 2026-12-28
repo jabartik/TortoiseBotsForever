@@ -4096,7 +4096,9 @@ void PlayerbotAI::Reset(bool full)
     if (!bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty())
         bot->m_movementInfo.transport.Reset();
 
-    if (!HasActivePlayerMaster() && currentEngine == engines[(uint8)BotState::BOT_STATE_COMBAT] && sServerFacade.IsInCombat(bot) && time(0) - AI_VALUE(time_t,"combat start time") > 5 * MINUTE)
+    if (!HasActivePlayerMaster() && currentEngine == engines[(uint8)BotState::BOT_STATE_COMBAT] &&
+        sServerFacade.IsInCombat(bot) && time(0) - AI_VALUE(time_t,"combat start time") > 5 * MINUTE &&
+        !TortoiseBots::run::ResetWaterDropBlocked(bot))
     {
         bot->CombatStop();
     }
@@ -4833,7 +4835,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     // if in combat but stuck with old data - clear targets
     SC_PHASE("DoNextAction.staleTargetCheck", bot ? bot->GetName().c_str() : "(null)");
     if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && sServerFacade.IsInCombat(bot) &&
-        !TortoiseBots::run::WalkingPastHeldFight(bot))
+        !TortoiseBots::run::WalkingPastHeldFight(bot) && !TortoiseBots::run::ResetWaterDropBlocked(bot))
     {
         if (aiObjectContext->GetValue<Unit*>("current target")->Get() != NULL ||
             aiObjectContext->GetValue<ObjectGuid>("attack target")->Get() != ObjectGuid() ||

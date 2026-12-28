@@ -136,12 +136,16 @@ namespace TortoiseBots
 {
 namespace run
 {
-bool AvoidHeldTarget(RunRec const& rec, Unit const& target)
+bool AvoidHeldTarget(RunRec const& rec, Unit const& target, bool includeResetWater)
 {
     Creature const* creature = target.ToCreature();
     if (rec.run.playerLed || !creature || !rec.run.plan || target.GetMapId() != rec.run.plan->map ||
         (rec.instanceId && target.GetInstanceId() != rec.instanceId))
         return false;
+
+    if (includeResetWater && !rec.run.calmWater.empty() &&
+        DungeonRun::AvoidResetWaterTarget(rec.run, FindHandle(rec.leader, target.GetGUID())))
+        return true;
 
     bool staticHold = false;
     if (creature->HasFlag(CREATURE_STATIC_FLAG_UNKILLABLE))
@@ -1507,7 +1511,7 @@ void ClearRunMarks(RunRec& rec)
 // attacking keeps its fight. Bounded to kStopDropPasses per record: the pass at the stop/end, one re-check kStopDropRecheckMs later.
 void ApplyStopCombatDrops(RunRec& rec, uint32 nowMs)
 {
-    if (rec.pl.guide)                       // a guide run started no fight of theirs: none is dropped
+    if (rec.pl.guide || rec.run.resetWaterDropBlocked)
     {
         rec.stopDropPasses = stoppolicy::kStopDropPasses;
         return;
@@ -2839,7 +2843,9 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
         return;
     bool const holding = std::any_of(facts.engagedUnits.begin(), facts.engagedUnits.end(),
         [](DungeonRun::UnitFact const& u) { return u.heldFromStart; });
-    if (!holding && !rec.run.walkPastHeld)
+    bool const resetWater = std::any_of(rec.run.calmWater.begin(), rec.run.calmWater.end(),
+        [](const auto& item) { return item.second.resetCalm; });
+    if (!holding && !resetWater && !rec.run.walkPastHeld)
         return;
     auto const stopTarget = [&rec](Unit* attacker)
     {
@@ -2868,7 +2874,11 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
             continue;
         stopTarget(bot);
         if (Pet* pet = bot->GetPet())
+        {
+            if (resetWater)
+                ai->UpdateCharmedAllyPetHold();
             stopTarget(pet);
+        }
 
         ai::AiObjectContext* context = ai->GetAiObjectContext();
         auto const held = [&](ObjectGuid guid)
@@ -2958,11 +2968,13 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
     auto const nameUnit = [&](DungeonRun::UnitFact const& u)
     {
         bool const cannotDie = DungeonRun::CannotDieNow(run, u.guid);
-        if (u.attackable && !u.heldFromStart && !cannotDie)
+        bool const resetWater = DungeonRun::AvoidResetWaterTarget(run, u.guid);
+        if (u.attackable && !u.heldFromStart && !cannotDie && !resetWater)
             return;
         bool const heldLow = cannotDie || DungeonRun::HpHeldLow(u);
         std::string const one = DungeonRun::UnitDropName(u) +
-            (!u.attackable ? " (cannot be attacked)" : heldLow ? " (held at low health)" : " (left alone)");
+            (resetWater ? " (kept resetting in water)" : !u.attackable ? " (cannot be attacked)" :
+                heldLow ? " (held at low health)" : " (left alone)");
         if (why.find(one) == std::string::npos)
             why += (why.empty() ? "" : ", ") + one;
         held = true;
@@ -6671,6 +6683,12 @@ bool WalkingPastHeldFight(Player* bot)
 {
     RunRec const* rec = RunOfBot(bot);
     return rec && rec->run.state == State::Running && rec->run.walkPastHeld;
+}
+
+bool ResetWaterDropBlocked(Player* bot)
+{
+    RunRec const* rec = RunOfBot(bot);
+    return rec && rec->run.resetWaterDropBlocked;
 }
 
 bool BotInLiveRun(Player* bot)

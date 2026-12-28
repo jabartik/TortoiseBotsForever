@@ -4,6 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- In a bot-led run, two health jumps of at least 5% mark an out-of-reach enemy in water calm if it has hurt nobody and belongs to no plan row.
+- Bots stop swinging, shooting and casting at that enemy and stop their pets from attacking it.
+- When only calm enemies in water remain, the group clears the row and walks on. A forced combat drop waits at least 60 seconds and until the party is more than 40 yards away.
+- A rest that needs combat to end waits up to 60 seconds, then stays due for the next quiet stop.
 - A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
 - A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
 - The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.

@@ -2269,7 +2269,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     if (Creature const* creature = other->ToCreature())
     {
         e.formOf = creature->GetGUID().GetEntry();
-        e.heldFromStart = AvoidHeldTarget(*c.rec, *creature);
+        e.heldFromStart = AvoidHeldTarget(*c.rec, *creature, false);
         e.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss();
     }
     e.aquatic = other->IsCreature() && static_cast<Creature const*>(other)->IsAquatic();
@@ -2287,6 +2287,13 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.spawnId = other->IsCreature() ? static_cast<Creature*>(other)->GetSpawnId() : 0;
     e.health = other->GetHealth();
     e.maxHealth = other->GetMaxHealth();
+    auto const& policy = c.rec->run;
+    auto const water = policy.calmWater.find(e.handle);
+    if (policy.plan && c.map && e.spawnId && water != policy.calmWater.end() && water->second.jumps == 1 &&
+        e.health > water->second.low && std::uint64_t(e.health - water->second.low) * 20 >= e.maxHealth)
+        if (auto const plan = CheckPlanOnMap(policy.plan->name, c.map, false))
+            e.resetWaterPlanSpawn = std::any_of(plan->units.begin(), plan->units.end(), [&](const UnitCheck& u)
+                { return u.result == UnitResult::Matched && u.spawnId == e.spawnId; });
     if (auto const hit = victims.find(other->GetGUID()); hit != victims.end())
     {
         e.partyHits = true;
@@ -2319,6 +2326,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
         }
     // Or it hurt the party in the last kHurtPartyWindowMs: the instant casts (a creature's Shoot or Throw) never show as a current spell.
     bool const hurtRecently = run::hurtlog::Within(c.lead->GetInstanceId(), GuidKeyCompat(other->GetGUID()), GameTime::GetGameTimeMS());
+    e.hurtPartyRecently = hurtRecently;
     e.reachesTarget = fx::UnitReachesTarget(inMeleeReach, castsAtParty, hurtRecently);
     e.hitting = inMeleeReach || castsAtParty;
     // Its contact is a cast or a ranged hit, never melee reach of its victim (the cast-only add the guard and the
@@ -6726,6 +6734,12 @@ bool ResolveHandle(ObjectGuid leader, uint64 handle, ObjectGuid& out)
 {
     auto const it = States().find(leader);
     return it != States().end() && it->second.handles.Resolve(handle, out);
+}
+
+uint64 FindHandle(ObjectGuid leader, ObjectGuid guid)
+{
+    auto const it = States().find(leader);
+    return it == States().end() ? 0 : it->second.handles.Find(guid);
 }
 
 void PublishChaseRowOwn(RunRec& rec)

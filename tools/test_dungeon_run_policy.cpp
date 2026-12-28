@@ -129891,6 +129891,121 @@ static void TestCalmWaterMixedGroupWaitsTheGrace()
     CHECK(r.state == State::Running && r.unattackableFight);
 }
 
+static void TestCalmWaterAfterTwoHealthJumps()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    unsigned const health[] = {100, 86, 100, 83, 100, 91, 78};
+    for (std::size_t i = 0; i < std::size(health); ++i)
+    {
+        fish.health = f.stepFightUnits[0].health = health[i];
+        Tick(r, f);
+        CHECK(CalmWaterFish(r, f, fish) == (i >= 4));
+        CHECK(AvoidResetWaterTarget(r, fish.guid) == (i >= 4));
+        CHECK(r.step == (i < 4 ? 0u : 1u));
+        CHECK(r.combatDrops.empty() && !r.heldCombatDue && !Has(r.note, "dropped combat"));
+        if (i == 4)
+            CHECK(Has(r.note, "pack cleared"));
+    }
+}
+
+static void TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe()
+{
+    for (int kind = 0; kind < 5; ++kind)
+    {
+        DungeonPlan plan = CalmFishPlan(kind == 2 ? std::vector<std::uint32_t>{4813, 4827}
+                                                 : std::vector<std::uint32_t>{4813, 4814});
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        UnitFact& fish = f.engagedUnits[0];
+        fish.resetWaterPlanSpawn = kind == 4;
+        unsigned const health[] = {100, 86, 100, 83, 100, 79, 84};
+        for (std::size_t i = 0; i < std::size(health); ++i)
+        {
+            fish.health = f.stepFightUnits[0].health = kind == 3 && i == 4 ? 87 : health[i];
+            fish.hurtPartyRecently = fish.reachesTarget = kind == 0 && i == 0;
+            if (kind == 1 && i == 4)
+            {
+                PlayerFact player;
+                player.alive = player.inCombat = true;
+                f.players = {player};
+            }
+            Tick(r, f);
+            CHECK(CalmWaterFish(r, f, fish) == (kind == 3 && i == 6));
+            CHECK(!r.heldCombatDue && r.combatDrops.empty());
+        }
+        if (kind == 0)
+        {
+            for (int i = 0; i < 20; ++i)
+                Tick(r, f);
+            CHECK(r.step == 0 && !CalmWaterFish(r, f, fish));
+        }
+    }
+}
+
+static void TestCalmWaterResetDropWaitsForTimeAndDistance()
+{
+    DungeonPlan plan = CalmFishPlan();
+    plan.steps[1].x = -700.0f;
+    Facts f = CalmFishFacts();
+    MemberFact tank = MemberAt("Tanky", f.leadX, f.leadY, f.leadZ, 0.0f);
+    tank.inCombat = tank.engagedRead = true;
+    f.members = {tank};
+    Run r = Start(&plan);
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        f.engagedUnits[0].health = f.stepFightUnits[0].health = hp;
+        f.members[0].engaged = f.engagedUnits;
+        Tick(r, f);
+    }
+    CHECK(r.step == 1 && r.combatDrops.empty() && !r.heldCombatDue);
+    std::uint64_t const resetAt = r.runMs - kTickMs;
+    UnitFact const& fish = f.engagedUnits[0];
+    f.leadY = tank.y = fish.y;
+    f.leadZ = tank.z = fish.z + 6.0f;
+    f.leadX = tank.x = fish.x + 50.0f;
+    f.members[0] = tank;
+    r.runMs = resetAt + 59000;
+    Tick(r, f);
+    CHECK(r.combatDrops.empty() && !r.heldCombatDue && !Has(r.note, "dropped combat"));
+
+    tank.x = fish.x + 40.0f;
+    tank.z = fish.z;
+    f.members[0] = tank;
+    r.runMs = resetAt + 60000;
+    Tick(r, f);
+    CHECK(r.combatDrops.empty() && !r.heldCombatDue && !Has(r.note, "dropped combat"));
+
+    f.members[0].x = f.leadX;
+    Tick(r, f);
+    CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"Tanky"});
+}
+
+static void TestCalmWaterResetRestWaitsForPeace()
+{
+    DungeonPlan plan = CalmFishPlan();
+    plan.steps.insert(plan.steps.begin() + 1, Step(PlanStepKind::Rest));
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        f.engagedUnits[0].health = f.stepFightUnits[0].health = hp;
+        Tick(r, f);
+    }
+    CHECK(r.step == 1 && Tick(r, f).empty() && r.phase != Phase::Rest);
+
+    Run quiet = r;
+    Facts peace = f;
+    peace.anyInCombat = peace.leadInCombat = false;
+    peace.engagedUnits.clear();
+    CHECK(Tick(quiet, peace) == "rest" && quiet.phase == Phase::Rest);
+
+    r.runMs += 60000;
+    CHECK(Tick(r, f).empty() && r.step == 2 && r.restDue && r.resetWaterDropBlocked);
+}
+
 // The values 1.0 ships, tried together: the rest of this suite runs on BeforeOnePointOh(). Each scenario here runs a whole
 // flow with RunTuning{} and no key set by hand (#1244).
 static void TestShippedTuningRestWaitsForTheBuffs()
@@ -131872,6 +131987,10 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestCalmWaterFishIsNoFightAfter20s)
     RUN_CASE(TestCalmWaterStopsForALivingPlayerInCombat)
     RUN_CASE(TestCalmWaterMixedGroupWaitsTheGrace)
+    RUN_CASE(TestCalmWaterAfterTwoHealthJumps)
+    RUN_CASE(TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe)
+    RUN_CASE(TestCalmWaterResetDropWaitsForTimeAndDistance)
+    RUN_CASE(TestCalmWaterResetRestWaitsForPeace)
     RUN_CASE(TestFinalBossWithFallenMember)
     RUN_CASE(TestBossReadingNotTakenFromTheLeftRow)
     RUN_CASE(TestSelfAdjustW1PolicyTags)

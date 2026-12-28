@@ -449,6 +449,11 @@ public:
         out = it->second;
         return true;
     }
+    std::uint64_t Find(Key const& key) const
+    {
+        auto const it = _byKey.find(key);
+        return it == _byKey.end() ? 0 : it->second.handle;
+    }
     std::size_t Size() const { return _byKey.size(); }
     std::uint64_t Issued() const { return _next - 1; }
 
@@ -2976,6 +2981,7 @@ struct EngagedObs
     bool fleeing = false;           // UNIT_STATE_FLEEING or a flee / seek-assistance motion (UnitFact::fleeing)
     bool summon = false;            // a summoned creature (UnitFact::summon)
     std::uint32_t spawnId = 0;      // its DB spawn id (UnitFact::spawnId; 0: player or no static spawn)
+    bool resetWaterPlanSpawn = false;
     std::uint32_t health = 0, maxHealth = 0;
     bool partyHits = false;         // a party bot or pet has it as its victim
     std::vector<std::uint64_t> partyHitters; // ... which ones (handles; UnitFact::partyHitters)
@@ -2984,6 +2990,7 @@ struct EngagedObs
     std::string victimBot;          // ... and that victim is a bot: its name (UnitFact::victimBot)
     bool immobile = false;          // rooted or stunned (UnitFact::immobile)
     bool reachesTarget = false;     // it is within melee reach of that victim, or casts a spell at a party bot or pet (UnitFact::reachesTarget)
+    bool hurtPartyRecently = false;
     bool hitting = false;           // it hits its victim now: in melee reach of it, or casting at it from where it stands (UnitFact::hitting)
     bool castingAtRange = false;    // it hurts the party only from range (casting or a recent ranged hit), not in melee reach of its victim
     bool caster = false;
@@ -3023,6 +3030,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.fleeing = e.fleeing;
     u.summon = e.summon;
     u.spawnId = e.spawnId;
+    u.resetWaterPlanSpawn = e.resetWaterPlanSpawn;
     u.health = e.health;
     u.maxHealth = e.maxHealth;
     u.partyHits = e.partyHits;
@@ -3032,6 +3040,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.victimBot = e.victimBot;
     u.immobile = e.immobile;
     u.reachesTarget = e.reachesTarget;
+    u.hurtPartyRecently = e.hurtPartyRecently;
     u.hitting = e.hitting;
     u.castingAtRange = e.castingAtRange;
     u.caster = e.caster;

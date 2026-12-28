@@ -89,6 +89,7 @@ LeadFloorNow ReadLeadFloorNow(Player* lead);
 // the facts carried back into the guid (false: unknown or dropped). Both are per run (the leader's guid).
 uint64 HandleFor(ObjectGuid leader, ObjectGuid guid, uint32 nowMs);
 bool ResolveHandle(ObjectGuid leader, uint64 handle, ObjectGuid& out);
+uint64 FindHandle(ObjectGuid leader, ObjectGuid guid);
 
 // The current row's own units (Run::stepOwnFought, the units its fight took, and Run::joinerPack, the pack its pull took) as
 // full guids for the map threads' chase veto (RunRec::chaseRowOwn): both records keep the read's handles, which a map thread

@@ -1815,6 +1815,8 @@ struct UnitFact
     // It can hurt a party bot or pet now: within melee reach of its victim, or casting at one (read for the engaged units). hitsParty alone
     // is true of a crab 10 yd under the water that only targets a bot it cannot reach; UnitDeepUnderWater lets a unit go only without it.
     bool reachesTarget = false;
+    bool hurtPartyRecently = false;
+    bool resetWaterPlanSpawn = false;
     // Kill-first candidates (Facts::killFirst): in combat with a party member,
     // or summoned / owned (a healing ward) by a unit that is.
     bool engaged = false;
@@ -6914,8 +6916,15 @@ struct Run
     std::unordered_map<std::uint64_t, WaterRelease> waterReleased;
     // An enemy in water the current pull row does not list: how long it has stood without hurting anybody or being hit
     // while the party can hit it, and its last hp read. The 20 s calm rule lets the group walk on instead of pausing.
-    struct CalmWater { std::uint32_t ms = 0; std::uint32_t low = 0; bool hpRead = false; }; // low: last hp reading
+    struct CalmWater
+    {
+        std::uint32_t ms = 0, low = 0;
+        bool hpRead = false, hurt = false, resetCalm = false;
+        std::uint32_t jumps = 0;
+        std::uint64_t dropAtMs = 0;
+    };
     std::unordered_map<std::uint64_t, CalmWater> calmWater;
+    bool resetWaterDropBlocked = false;
     // The units a water release let go on this step: a released survivor stays out of the row's pulls through the
     // combat drop and rest after the release record ends, until it returns to the party's reach, genuinely
     // re-engages, or the step changes.
@@ -43041,8 +43050,11 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
 // ledge (lead -24.7, surface -31.8) held two 180 s pauses while its health reset every few seconds; the group walks on
 // and it evades when the party is far enough.
 constexpr std::uint32_t kCalmWaterMs = 20000;
+constexpr std::uint32_t kResetWaterDropMs = 60000;
+constexpr float kResetWaterDropYd = 40.0f;
 inline bool PlanBossOrHoldEntry(const Run& r, std::uint32_t entry);
 inline bool WaterReleaseAllowed(const Run& r, const Facts& f);
+inline bool StepOwnEngagedUnit(const Run& r, const Facts& f, const UnitFact& u);
 inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
 {
     const PlanStep* const s = Current(r);
@@ -43056,12 +43068,19 @@ inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
     return surface == surface && u.z >= surface - kSurfaceBandYd && u.z <= surface + kSurfaceBandYd;
 }
 
+TB_RUN_FN bool AvoidResetWaterTarget(const Run& r, std::uint64_t guid)
+{
+    auto const it = r.calmWater.find(guid);
+    return it != r.calmWater.end() && it->second.resetCalm;
+}
+
 inline bool CalmWaterFish(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
         return false;
     auto const it = r.calmWater.find(u.guid);
-    return it != r.calmWater.end() && it->second.ms >= kCalmWaterMs && CalmWaterPlace(r, f, u);
+    return it != r.calmWater.end() && !it->second.hurt &&
+        (it->second.ms >= kCalmWaterMs || it->second.resetCalm) && CalmWaterPlace(r, f, u);
 }
 
 inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
@@ -43070,30 +43089,75 @@ inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
     return e && CalmWaterFish(r, f, *e);
 }
 
-// Each tick: eligible engaged units accumulate their calm time; a lower hp than the last reading while the party can
-// hit it (!evading and attackable or a party victim) starts it over. A jump up only sets the new reading. A unit
-// hurting someone (CalmWaterPlace false) is dropped. Cleared out of combat.
+inline bool ResetWaterPartyClear(const Facts& f, const UnitFact& u)
+{
+    auto const clear = [&](float x, float y, float z)
+    { return ai::PlanDistance(x, y, z, u.x, u.y, u.z) > kResetWaterDropYd; };
+    return clear(f.leadX, f.leadY, f.leadZ) &&
+        std::all_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
+            { return m.offPlanMap || m.otherCopy || clear(m.x, m.y, m.z); }) &&
+        std::all_of(f.players.begin(), f.players.end(), [&](const PlayerFact& p)
+            { return !p.onMap || p.otherCopy || clear(p.x, p.y, p.z); });
+}
+
 inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
 {
-    if (!f.anyInCombat) { r.calmWater.clear(); return; }
-    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f)) { r.calmWater.clear(); return; }
-    if (!f.engagedRead)
+    if (!f.anyInCombat || r.playerLed)
+    {
+        r.calmWater.clear();
+        r.resetWaterDropBlocked = false;
         return;
+    }
+    bool const open = WaterReleaseAllowed(r, f) && !EngagedPlanBossOrHold(r, f);
+    bool const resetOpen = open && std::none_of(f.engagedUnits.begin(), f.engagedUnits.end(), [&](const UnitFact& u)
+    {
+        return u.coreBoss || u.engagedCoreBoss || (r.heldWaived.count(u.guid) && PlanBossOrHoldEntry(r, u.entry)) ||
+            (u.engagedFormOf != u.entry && PlanBossOrHoldEntry(r, u.engagedFormOf));
+    });
+    if (!f.engagedRead)
+    {
+        for (auto& item : r.calmWater)
+        {
+            Run::CalmWater& st = item.second;
+            st.resetCalm = st.resetCalm && resetOpen && !PartyInTheWater(f);
+            if (!open)
+                st.ms = st.jumps = 0;
+            r.resetWaterDropBlocked = r.resetWaterDropBlocked || st.dropAtMs != 0;
+        }
+        return;
+    }
+    r.resetWaterDropBlocked = false;
     bool const pullRow = Current(r) && Current(r)->kind == PlanStepKind::Pull;
     std::unordered_map<std::uint64_t, Run::CalmWater> next;
     for (const UnitFact& u : f.engagedUnits)
     {
         auto const had = r.calmWater.find(u.guid);
-        bool const wasCalm = had != r.calmWater.end() && had->second.ms >= kCalmWaterMs;
-        if (!CalmWaterPlace(r, f, u) || !(pullRow || wasCalm))
+        Run::CalmWater st = had == r.calmWater.end() ? Run::CalmWater{} : had->second;
+        st.hurt = st.hurt || u.hurtPartyRecently;
+        // Walking changes the lead's height. Losing the water band must not shorten an armed drop delay.
+        if (st.dropAtMs && (r.runMs < st.dropAtMs || !ResetWaterPartyClear(f, u)))
+            r.resetWaterDropBlocked = true;
+        bool const place = open && CalmWaterPlace(r, f, u);
+        if (!place && !st.hurt && !st.dropAtMs)
             continue;
-        bool const canHit = !u.evading && (u.attackable || u.partyHits);
-        bool const hit = had != r.calmWater.end() && had->second.hpRead && u.maxHealth && canHit &&
-            u.health < had->second.low;
-        Run::CalmWater st;
-        st.ms = hit ? 0 : (had == r.calmWater.end() ? dt : had->second.ms + dt);
+        bool const canReset = place && resetOpen && !st.hurt && !StepOwnEngagedUnit(r, f, u);
+        if (!canReset)
+            st.jumps = 0;
+        else if (st.jumps < 2 && !st.dropAtMs && st.hpRead && u.maxHealth && u.health > st.low &&
+            std::uint64_t(u.health - st.low) * 20 >= u.maxHealth)
+        {
+            if (++st.jumps == 2 && !u.resetWaterPlanSpawn &&
+                !ai::OwnedByOtherStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team))
+            {
+                st.dropAtMs = r.runMs + kResetWaterDropMs;
+                r.resetWaterDropBlocked = true;
+            }
+        }
+        st.resetCalm = canReset && st.dropAtMs;
+        bool const hit = st.hpRead && u.maxHealth && !u.evading && (u.attackable || u.partyHits) && u.health < st.low;
+        st.ms = !place || st.hurt || hit || !(pullRow || st.ms >= kCalmWaterMs) ? 0 : st.ms + dt;
         st.low = u.health;
-        st.hpRead = u.maxHealth != 0;
+        st.hpRead = place && u.maxHealth;
         next[u.guid] = st;
     }
     r.calmWater = std::move(next);
@@ -57943,9 +58007,7 @@ inline bool UnattackableOnlyFightOrHeld(const Run& r, const Facts& f)
     return true;
 }
 
-// A fight kept on only by calm enemies in the water (CalmWaterFish), on a step that lets it go: what the quiet view
-// notes and what the grace lets go at once (the 20 s clock is the proof already). Every engaged enemy must be calm by
-// its own 20 s: a mixed group keeps the usual grace time.
+// Each enemy must be calm on its own. A newly engaged unattackable enemy beside a calm one keeps the usual grace.
 inline bool CalmWaterOnlyFight(const Run& r, const Facts& f)
 {
     if (!f.anyInCombat || !f.engagedRead || f.engagedUnits.empty())
@@ -57956,6 +58018,18 @@ inline bool CalmWaterOnlyFight(const Run& r, const Facts& f)
         if (!CalmWaterFish(r, f, u))
             return false;
     return true;
+}
+
+inline bool ResetWaterOnlyFight(const Run& r, const Facts& f)
+{
+    if (!std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), [&](const UnitFact& u)
+        { return AvoidResetWaterTarget(r, u.guid); }) || !CalmWaterOnlyFight(r, f))
+        return false;
+    return std::all_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
+    {
+        return !m.inCombat || (m.engagedRead && !m.attackableControlledPartner &&
+            std::all_of(m.engaged.begin(), m.engaged.end(), [&](const UnitFact& u) { return CalmWaterFish(r, f, u); }));
+    });
 }
 
 // The party's combat is held by respawn nests alone: in combat, and every unit any member (or its pet) is engaged
@@ -58651,8 +58725,9 @@ inline bool LeavableHeldFight(const Run& r, const Facts& f)
 // after the ordinary grace (UnattackableGraceTick).
 inline bool WalkPastHeldFight(const Run& r, const Facts& f)
 {
-    return LeavableHeldFight(r, f) && std::none_of(f.players.begin(), f.players.end(), [](const PlayerFact& p)
-        { return p.alive && p.onMap && !p.otherCopy && p.inCombat; });
+    return ResetWaterOnlyFight(r, f) || (LeavableHeldFight(r, f) &&
+        std::none_of(f.players.begin(), f.players.end(), [](const PlayerFact& p)
+        { return p.alive && p.onMap && !p.otherCopy && p.inCombat; }));
 }
 
 // The run's live read let its whole fight go (Run::unattackableFight): the party is in combat only with units it
@@ -58719,7 +58794,7 @@ inline bool HeldCombatSweepPossible(const Facts& f)
 TB_RUN_FN std::vector<std::string> HeldCombatSweepNames(const Run& r, const Facts& f)
 {
     std::vector<std::string> names;
-    if (!r.heldCombatDue)
+    if (!r.heldCombatDue || r.resetWaterDropBlocked)
         return names;
     for (const MemberFact& m : f.members)
         if (!m.name.empty() && m.inCombat && m.engagedRead)
@@ -58737,6 +58812,8 @@ TB_RUN_FN std::vector<std::string> HeldCombatSweepNames(const Run& r, const Fact
 inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     r.heldCombatDue = false;
+    if (r.resetWaterDropBlocked)
+        return false;
     WaterReleaseGuard gate;
     bool const leavable = r.walkPastHeld || LeavableHeldFight(r, f);
     bool letGo = leavable;
@@ -58774,8 +58851,8 @@ inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
     // read budget the sweep names nobody, and the rest must go on waiting for the flags rather than trust a queue that
     // stops nothing. A member read whole since then makes it due at once.
     bool const sweepable = HeldCombatSweepPossible(f);
-    bool const due = leavable ? r.heldCombatMs >= kHeldWalkDropMs
-        : provenHeld || r.heldCombatMs >= kHeldCombatDropMs;
+    bool const due = ResetWaterOnlyFight(r, f) || (leavable ? r.heldCombatMs >= kHeldWalkDropMs
+        : provenHeld || r.heldCombatMs >= kHeldCombatDropMs);
     if (!sweepable || r.runMs < r.heldCombatNextMs || !due)
         return false;
     r.heldCombatDue = true;
@@ -59585,7 +59662,7 @@ inline void UpdatePlayerLedWalkCover(Run& r, const Facts& f, const std::string& 
 // kCombatDropRepeatMs so a unit reapplying combat every tick cannot keep resetting the active walk.
 inline bool WalkUnattackableAllowed(const Run& r, const Facts& f, const MemberFact& m)
 {
-    if (r.walkPastHeld)
+    if (r.walkPastHeld || r.resetWaterDropBlocked)
         return false;
     if (!Tuning().ignoreUnattackable || r.state != State::Running || r.walkCover == Run::WalkCover::None)
         return false;
@@ -59803,7 +59880,7 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
     // The host clears Run::combatDrops before this tick (a tick's outputs are its own), so the names dropped after
     // the last tick are read from the set kept for the left-over flag, which that reset leaves alone.
     r.combatDrops.clear();
-    if (r.walkPastHeld || HasHeldBystander(r, f))
+    if (r.resetWaterDropBlocked || r.walkPastHeld || HasHeldBystander(r, f))
     {
         r.combatDrop.clear();
         r.combatDropLeftOver.clear();
@@ -60033,6 +60110,8 @@ TB_RUN_FN Run::CombatDropKind DropKindOf(const Run& r, const std::string& name)
 TB_RUN_FN std::vector<std::string> DropCombatNames(const Run& r, const Facts& f)
 {
     std::vector<std::string> names;
+    if (r.resetWaterDropBlocked)
+        return names;
     for (const std::string& name : r.combatDrops)
     {
         const MemberFact* member = nullptr;
@@ -68641,6 +68720,12 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         case PlanStepKind::Rest:
             if (r.walkPastHeld)
             {
+                if (r.phaseMs < kResetWaterDropMs && std::any_of(r.calmWater.begin(), r.calmWater.end(),
+                    [&](const auto& unit) { return unit.second.resetCalm && r.runMs < unit.second.dropAtMs; }))
+                {
+                    r.note = "waiting to rest until the party leaves combat";
+                    break;
+                }
                 NextStep(r, "rest delayed while the party walks away");
                 r.restDue = true;
                 break;

@@ -621,6 +621,10 @@ Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.Dun
 - A member who fights an enemy it can attack itself keeps that fight: the party does not walk out and no drop ends it.
 - Beside such an enemy, an enemy that cannot die now is treated as without it: the 30-second rule above applies.
 - While such an enemy is in sight of a bot in a bot-led dungeon run, that bot's pet is kept passive and attacks on its owner's order, so it does not hit the enemy. A newly called pet or demon takes that order too; a pet set to passive on purpose takes none.
+- A bot-led party on dry ground treats an out-of-reach enemy in water as calm after two health jumps of at least 5% of maximum health, if it has hurt nobody and is outside the plan. A living player in combat or an engaged boss or hold unit prevents this.
+- The bots stop targeting and attacking that enemy, including spells, wands and pet attacks. Later hits do not restart the wait.
+- When only calm enemies in water remain after such a reset, the row clears and the party continues while combat can still be active. A forced drop requires 60 seconds since each enemy's second jump and more than 40 yards between each enemy and the party.
+- At a rest that needs peace, the party waits for combat to end for up to 60 seconds. If still in combat, it carries the rest forward to the next quiet stop.
 - A pause for the fight ceiling goes on by itself only when every engaged unit cannot be attacked or cannot die now; respawn-nest units are real fights on ForeverCore.
 - Charmed and fake-death units read as cannot-attack. A party member possessed by a damage-break possess (Baroness
   Anastari's Possess 17244) is listed as an engaged unit while charmed ("possessed by entry: name at hp %"), so its
