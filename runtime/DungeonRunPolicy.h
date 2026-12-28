@@ -43369,7 +43369,8 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
         next[u.guid] = st;
     }
     for (auto& [guid, st] : r.calmWater)
-        if ((st.hpRead || st.jumps || st.dropAtMs || st.hurt) && !next.count(guid))
+        // Without the reset watch (a living player in the fight) only harm or an armed drop is worth keeping.
+        if ((st.dropAtMs || st.hurt || (resetOpen && (st.hpRead || st.jumps))) && !next.count(guid))
         {
             st.resetCalm = st.resetCalm && resetOpen;
             st.hpRead = st.hpRead && resetOpen;

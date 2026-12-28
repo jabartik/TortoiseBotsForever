@@ -23,6 +23,7 @@
 #include "ai/playerbot/policy/loot/SkinningLootPolicy.h"   // CorpseReadyForSkinning: the core's own skinning gate
 
 #include <algorithm>
+#include <mutex>
 #include <sstream>
 #include <vector>
 
@@ -308,6 +309,8 @@ struct LootTableCopy
 inline LootTableCopy const& LootTableOf(std::string const& table)
 {
     static std::map<std::string, LootTableCopy> copies;
+    static std::mutex copiesMutex;   // two map threads may ask first at the same time; a stored copy never moves
+    std::lock_guard<std::mutex> const guard(copiesMutex);
     LootTableCopy& copy = copies[table];
     if (copy.loaded)
         return copy;
@@ -350,6 +353,8 @@ template <class Access>
 inline Access const* LootTemplateOf(std::string const& table, uint32 entry)
 {
     static std::map<std::pair<std::string, uint32>, Access> built;
+    static std::mutex builtMutex;
+    std::lock_guard<std::mutex> const guard(builtMutex);
     auto found = built.find({ table, entry });
     if (found != built.end())
         return &found->second;
