@@ -30,6 +30,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A rest that needs combat to end waits up to 60 seconds, then stays due for the next quiet stop.
 - A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
 - A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
+- An underwater follower whose dry party member is within 60 yards, while the path is over twice as long, swims up to the surface and out to a walkable edge at most two yards above the water before following on foot; formation station, loot and a new follow order wait for a running climb-out, at most 10 seconds.
 - The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
 - A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
 - A bot-led pull no longer starts or uses the 20-second calm-water clock while a living player of the party is in combat: the clock starts again, and a calm enemy in the water counts for nothing in that fight.

@@ -10,6 +10,61 @@ namespace ai
         return waterTrack && dungeon && breathWatch && groupedPlayer;
     }
 
+    struct TrackedShoreExit
+    {
+        // He walks on at once: three seconds after leaving the water he is 25 yd from the way out (Blackfathom Deeps).
+        static constexpr float kGuideDriftYd = 45.0f;
+        // overWater: his last point above the surface with no ground under him, just before a steep edge.
+        std::optional<FollowTrailPoint> lastWet, firstDry, overWater;
+        std::optional<std::uint32_t> lastCheck, spline;
+        std::uint32_t wetMs = 0;
+        bool accepted = false;
+
+        static float Distance(FollowTrailPoint const& a, FollowTrailPoint const& b)
+        {
+            return TrailDist(a.x, a.y, a.z, b.x, b.y, b.z);
+        }
+
+        void Record(FollowTrailPoint const& point, bool wet, std::uint32_t now)
+        {
+            if (wet)
+            {
+                lastWet = point;
+                wetMs = now;
+                firstDry.reset();
+                overWater.reset();
+            }
+            else if (lastWet && !firstDry)
+            {
+                if (now - wetMs <= 3000 && Distance(*lastWet, point) <= 20.0f)
+                    firstDry = point;
+                else
+                    lastWet.reset();
+            }
+        }
+
+        void RecordAir(FollowTrailPoint const& point, std::uint32_t now)
+        {
+            if (lastWet && !firstDry && now - wetMs <= 3000 && Distance(*lastWet, point) <= 20.0f)
+                overWater = point;
+        }
+
+        bool Nearby(FollowTrailPoint const& bot, FollowTrailPoint const& guide) const
+        {
+            return firstDry && Distance(bot, *firstDry) <= 60.0f && Distance(*firstDry, guide) <= kGuideDriftYd;
+        }
+
+        bool Recent(std::uint32_t now) const { return firstDry && now - wetMs < 18000; }
+
+        bool Try(bool wet, std::uint32_t now)
+        {
+            if (!wet || !Recent(now) || (lastCheck && now - *lastCheck < 1000))
+                return false;
+            lastCheck = now;
+            return true;
+        }
+    };
+
     struct OwnerShoreTrail
     {
         std::vector<FollowTrailPoint> points;

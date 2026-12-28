@@ -1595,6 +1595,9 @@ void ai::FormationEndSlotMove(Player* bot, Unit* leader, ai::FormationStationMem
 {
     if (!bot || !bot->IsInWorld())
         return;
+    PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (botAi && ai::UnderwaterClimbHolds(botAi, bot))
+        return;
     MotionMaster& mm = *bot->GetMotionMaster();
     bool const follows = mm.GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == leader;
     bool walks = false;
