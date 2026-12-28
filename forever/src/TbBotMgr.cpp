@@ -4364,7 +4364,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         // is between maps.
         // R10 (S2): a master that is gone from the server starts the grace (the bot stays); one that is only between maps is waited for.
         bool const deadKept = me->GetMap() &&
-            DeadEngineKeptOnOtherMap(!me->IsAlive(), me->GetMap()->Instanceable(), partyHere);
+            DeadEngineKeptOnOtherMap(!me->IsAlive(), me->GetMap()->Instanceable(), partyHere, false);
         if (!deadKept)
             DropBrain(bot);
         if (!ObjectAccessor::FindConnectedPlayer(bot.master))
@@ -4652,8 +4652,12 @@ void BotMgr::Think(Bot& bot, Player* me)
                     if (AloneInOldCopyKeepsController(me->IsAlive(), inInstance, partyHere, masterInInstance))
                         kept = true;
                 }
+                // A dead bot of a real player's own party keeps its dead engine outdoors too while its master is on
+                // another map (the dead kit releases it and accepts the party's resurrection).
+                bool const realMasterInGroup = !me->IsAlive() && master && master->GetSession() &&
+                    !master->GetSession()->IsBot() && me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
                 if (!me->IsAlive() && (IsCommandedHere(bot, me) || DungeonCorpseForReturn(me, master) ||
-                    DeadEngineKeptOnOtherMap(true, inInstance, partyHere)))
+                    DeadEngineKeptOnOtherMap(true, inInstance, partyHere, realMasterInGroup)))
                 {
                     if (bot.useEngine && !bot.engineFailed && !bot.brain && !bot.deadEngineFailed)
                     {

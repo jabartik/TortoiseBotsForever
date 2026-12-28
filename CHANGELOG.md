@@ -12,6 +12,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A bot far behind its player in a player-led dungeon is no longer held by an enemy on another floor: packs along the route are read with the floor and sight rules.
 - A bot alone in an old dungeon copy while its player already stands outside keeps its controller there, and takes the usual way out after the known wait.
 - A bot-led run member does not search a path when the tank is 100 yards or more away, where the long-way rule cannot apply.
+- A dead party bot left on another map than its real player master keeps its brain and releases by the normal rule.
 - In a bot-led dungeon run, a member outside a fight does not start a long way to a near tank: he stands, tries again every 2 seconds, and walks as before after 20 seconds without a change.
 - The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
 - The Uldaman route updates keep a party's own changes to those route rows and skip themselves instead.

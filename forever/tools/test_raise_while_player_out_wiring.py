@@ -26,8 +26,8 @@ def between(src, start, end):
 class RaiseWhilePlayerOut(unittest.TestCase):
     def test_dead_party_bot_keeps_its_dead_engine_in_the_dungeon(self):
         pure = text("forever/src/host/TbEngineMapPure.h")
-        self.assertIn("DeadEngineKeptOnOtherMap(bool dead, bool inInstance, bool partyHere)", pure)
-        self.assertIn("return dead && inInstance && partyHere;", pure)
+        self.assertIn("DeadEngineKeptOnOtherMap(bool dead, bool inInstance, bool partyHere, bool realMasterInGroup)", pure)
+        self.assertIn("return dead && ((inInstance && partyHere) || realMasterInGroup);", pure)
         mgr = text("forever/src/TbBotMgr.cpp")
         think = between(mgr, "void BotMgr::Think(Bot& bot, Player* me)", "\nvoid BotMgr::")
         # The party question is read before the no-master return, so a bot whose master is between
@@ -41,7 +41,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         dead = between(cross, "if (!me->IsAlive() &&", "else if (!kept)")
         self.assertIn("IsCommandedHere(bot, me)", dead)
         self.assertIn("DungeonCorpseForReturn(me, master)", dead)
-        self.assertIn("DeadEngineKeptOnOtherMap(true, inInstance, partyHere)", dead)
+        self.assertIn("DeadEngineKeptOnOtherMap(true, inInstance, partyHere, realMasterInGroup)", dead)
         self.assertIn("engine::Create(me, master, error)", dead)
         self.assertIn("PartyMemberOnMap(", think[:think.index("if (!master)")])
 
