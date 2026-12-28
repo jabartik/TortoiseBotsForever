@@ -27,7 +27,8 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         at = RANGE_TRIGGERS.index("class UpdateFollowTrigger")
         end = RANGE_TRIGGERS.index("class FormationStationTrigger", at)
         body = RANGE_TRIGGERS[at:end]
-        self.assertIn("if (!NotNearMasterTrigger::IsActive())", body)
+        self.assertIn("if (!NotNearMasterTrigger::IsActive() || !followTarget || !ai->IsSafe(followTarget))\n"
+                      "                return false;", body)
         self.assertIn("FollowInPlace(masterDistance, slotDistance, hasSlot, ai->GetRange(\"follow\"))", body)
         self.assertIn("station.formation == formation->GetSerial()", body)
 

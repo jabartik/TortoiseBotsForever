@@ -205,6 +205,7 @@ namespace ai {
 struct ApproachPoint { float x, y, z; };
 Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player*) { return nullptr; }
 bool FollowShutDoorLeadBack(Player*, DoorWatch::NearDoor const&, float, float&, float&, float&) { return false; }
+bool PlayerGroundRouteBlocked(PlayerbotAI*, Player*, std::vector<G3D::Vector3> const&) { return false; }
 bool WalkHeldGate(Player*, DoorWatch::Spot const&, DoorWatch::DoorBox const&, ObjectGuid, bool);
 }
 namespace TortoiseBots::BotCommands {

@@ -86,6 +86,7 @@ struct AoeHazardCircle {};
 enum class CloudWalk { Allow, Refuse, FindMeleePoint };
 struct PlayerbotAI {};
 namespace ai {
+bool PlayerGroundRouteBlocked(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&) { return false; }
 bool RunWalkDoorVetoed(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&, const char*) { return false; }
 }
 struct Log { template<class... T> void outDetail(const char*, T...) {} } sLog;

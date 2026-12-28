@@ -178,8 +178,10 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
     def test_an_unsafe_walk_of_ours_is_stopped_and_no_other(self):
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
         self.assertIn("bot->movespline->GetId() == keptStep.splineId", ends)
-        self.assertEqual(ends.count("bot->StopMoving()"), 1)
-        self.assertIn("if (verdict == AoeKeptVerdict::Stop)\n        bot->StopMoving();", ends)
+        self.assertEqual(ends.count("ai::StopPlayerGroundWalk(ai)"), 1)
+        self.assertIn("if (verdict == AoeKeptVerdict::Stop)\n        ai::StopPlayerGroundWalk(ai);", ends)
+        self.assertNotIn("bot->StopMoving()", ends)
+        self.assertNotIn("ai->StopMoving()", ends)
         step = body("bool AvoidAoeAction::StrafeToSafety(")
         self.assertIn("keptStep.way = way;", step)
         self.assertIn("keptStep.marginYd = packMarginYd;", step)
