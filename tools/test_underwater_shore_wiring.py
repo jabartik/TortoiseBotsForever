@@ -16,6 +16,8 @@ At A2, enter from (-741, -103, -29), swim to (-753, -112, -36), and lead the bot
 Start with four bots within six yards. Check that they go only toward the dry edge, including from off to its side,
 and all four are beside the player under water within 10 seconds. Check that a fish holding combat alone does not
 interrupt the dive. Repeat with a real fight, a stay order, a shut door, and a blocked entry.
+Change maps while a follower is already in the air and check that it reaches the water. Repeat while it is still on
+land and check that it stops the dive.
 
 Let a defeated enemy's ground effect cover a dry follower while the player enters nearby deep water. Block the walk to
 the dive edge and check that the follower completes its escape before trying to follow again. For shore probes, have
@@ -64,7 +66,7 @@ class UnderwaterShoreWiring(unittest.TestCase):
         track = keep[:keep.index("trackedShore.Record(")]
         for mode in ("follow", "stay", "guard", "wander", "runaway"):
             self.assertIn(f'HasStrategy("{mode}", BOT_STATE_NON_COMBAT)', track)
-        self.assertRegex(track, r'if \(\(!anchor && !HasStrategy\("follow", BOT_STATE_NON_COMBAT\)\) \|\|')
+        self.assertIn('bool const stopTracking = (!anchor && !HasStrategy("follow", BOT_STATE_NON_COMBAT)) ||', track)
 
     def test_follow_order_is_replayed_once_after_the_climb(self):
         shortcut = body(CHAT, "bool FollowChatShortcutAction::Execute(")
@@ -122,7 +124,7 @@ class UnderwaterShoreWiring(unittest.TestCase):
         hold = keep.index("if (trackedShoreDiving)")
         self.assertLess(keep.index("!canTrack(bot)"), hold)
         self.assertLess(keep.index("guide->FindMap() != map"), hold)
-        self.assertLess(keep.index("trackedShoreMap != map"), hold)
+        self.assertLess(keep.index("trackedShoreMap != bot->GetMapId()"), hold)
         for interrupt in ("diving != trackedShoreDiving", "bot->IsInCombat()", "LaunchTrackedDive("):
             self.assertLess(hold, keep.index(interrupt))
         dive = body(keep, "if (trackedShoreDiving)")
@@ -137,6 +139,21 @@ class UnderwaterShoreWiring(unittest.TestCase):
         self.assertIn("z - floor > 2.0f", finish)
         self.assertIn("return trackedDivePastEdge;", finish)
         self.assertIn("trackedDivePastEdge = false;", body(keep, "auto const release"))
+
+    def test_dive_finishes_without_its_guide_after_a_map_change(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertIn("if (stopTracking ||", keep, "losing the guide must check the dive before releasing it")
+        lost = body(keep, "if (stopTracking ||")
+        self.assertLess(keep.index("guide->FindMap() != map"), keep.index(lost))
+        self.assertRegex(lost, r"trackedShoreGuide.Clear\(\);\s*if \(TrackedDiveFinishing\(\)\)\s*"
+                               r"return true;\s*release\(\);")
+        before_guide = keep[:keep.index("GetLiveMaster()")]
+        self.assertRegex(before_guide, r"if \(trackedShoreDiving && trackedShoreGuide.IsEmpty\(\)\)\s*"
+                                       r"return TrackedDiveFinishing\(\) \|\| release\(\);")
+        finish = body(AI, "bool PlayerbotAI::TrackedDiveFinishing(")
+        self.assertIn("bot->GetMapId() != trackedShoreMap", finish)
+        self.assertIn("bot->GetInstanceId() != trackedShoreInstance", finish)
+        self.assertNotIn("guide", finish.lower())
 
     def test_dive_rejects_idle_packs_on_its_land_route(self):
         launch = body(MOVES_CPP, "bool MovementAction::LaunchTrackedDive(")

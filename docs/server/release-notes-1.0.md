@@ -157,6 +157,7 @@ Raid routes remain experimental and are off by default.
 - After saved character cleanup finishes, opening hire contracts shows your saved boss kills right away.
 - Where deep-water routing is enabled, swimmers can take a clear route toward allies and come up for air before
   following again. Healers can cast underwater as soon as they are in range and can see the patient.
+- A follower already in the air finishes its dive if you change maps.
 - A party bot explains when your follow order would wake enemies. A stealthed rogue or prowling druid takes its
   formation place while you lead.
 - `.bot summon` can raise a distant ghost outdoors when revive rules allow it. A dungeon summon stops if you leave
