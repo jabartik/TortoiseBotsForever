@@ -6525,7 +6525,7 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
         if (!MoveTo2(route.back(), false, false, false, false, nullptr, "move_follow",
                 &route, true, false, target, true, false, true, true) ||
             bot->movespline->GetId() == before || bot->movespline->Finalized())
-            return false;
+            return std::nullopt; // the recorded way was refused: the older rescue walk gets its turn
         AI_VALUE(LastMovement&, "last movement").directFollowerSplineId = bot->movespline->GetId();
         ai::NoteFollowPlace(bot, target, route.back().x, route.back().y, route.back().z, "follow-run-track");
         return true;

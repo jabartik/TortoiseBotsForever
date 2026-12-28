@@ -1,5 +1,8 @@
+import sys
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_plan_rows_forever as plans
 from test_door_watch_wiring import function_body
