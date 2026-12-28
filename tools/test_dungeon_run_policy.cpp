@@ -129793,6 +129793,87 @@ static void TestCalmWaterFishIsNoFightAfter20s()
     }
 }
 
+// A living player in a fight is a fight of his own: the calm 20 s clock starts again and the calm state is not used.
+static void TestCalmWaterStopsForALivingPlayerInCombat()
+{
+    // Starts to fight just before the 20 s: the clock starts over and the fish needs 20 s again.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        for (int i = 0; i < 19; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0 && r.calmWater.count(7) == 1);
+        PlayerFact player;
+        player.alive = true;
+        player.inCombat = true;
+        f.players = {player};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0 && r.calmWater.empty() && !r.unattackableFight);
+        f.players.clear();
+        for (int i = 0; i < 19; ++i)
+        {
+            Tick(r, f);
+            CHECK(r.state == State::Running && r.step == 0);
+        }
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && r.unattackableFight);
+    }
+    // Starts to fight just after the 20 s: the calm fish no longer counts for the fight or the per-bot drops.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        MemberFact tank = Mem("Tanky", 0);
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = f.engagedUnits;
+        f.members = {tank};
+        Run r = Start(&plan);
+        for (int i = 0; i < 20; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && r.unattackableFight);
+        CHECK(CalmWaterFish(r, f, f.engagedUnits[0]) && CalmWaterOnlyFight(r, f));
+        PlayerFact player;
+        player.alive = true;
+        player.inCombat = true;
+        f.players = {player};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && !r.unattackableFight);
+        CHECK(!CalmWaterFish(r, f, f.engagedUnits[0]) && !CalmWaterOnlyFight(r, f));
+        CHECK(!HeldByNoKill(r, tank, f) && !HeldByUnattackable(tank, &f, &r));
+    }
+}
+
+// A calm fish with a new unattackable enemy is a mixed group: no instant let-go, the usual grace decides.
+static void TestCalmWaterMixedGroupWaitsTheGrace()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    for (int i = 0; i < 19; ++i)
+        Tick(r, f);
+    UnitFact other = Unit(8, 7897, 5.0f);
+    other.x = -830.0f;
+    other.y = -86.0f;
+    other.z = -24.5f;
+    other.hostile = true;
+    other.attackable = false;
+    other.engaged = true;
+    other.maxHealth = 100;
+    other.health = 100;
+    f.engagedUnits.push_back(other);
+    Tick(r, f);
+    CHECK(r.state == State::Running && !r.unattackableFight);
+    CHECK(!CalmWaterOnlyFight(r, f) && CalmWaterFish(r, f, f.engagedUnits[0]));
+    for (int i = 0; i < kUnattackableGraceMs / kTickMs - 2; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && !r.unattackableFight);
+    }
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.unattackableFight);
+}
+
 // The values 1.0 ships, tried together: the rest of this suite runs on BeforeOnePointOh(). Each scenario here runs a whole
 // flow with RunTuning{} and no key set by hand (#1244).
 static void TestShippedTuningRestWaitsForTheBuffs()
@@ -131772,6 +131853,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestMemberDeepInThePoolLeavesAnIdleFishIdle)
     RUN_CASE(TestIdleFishReadViewKeepsAWetLandingAndADeepWalker)
     RUN_CASE(TestCalmWaterFishIsNoFightAfter20s)
+    RUN_CASE(TestCalmWaterStopsForALivingPlayerInCombat)
+    RUN_CASE(TestCalmWaterMixedGroupWaitsTheGrace)
     RUN_CASE(TestFinalBossWithFallenMember)
     RUN_CASE(TestBossReadingNotTakenFromTheLeftRow)
     RUN_CASE(TestSelfAdjustW1PolicyTags)

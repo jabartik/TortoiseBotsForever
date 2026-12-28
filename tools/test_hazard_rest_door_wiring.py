@@ -70,7 +70,8 @@ class HazardRestDoors(unittest.TestCase):
         self.assertIn("RunNearGates(bot)", walk)
         self.assertIn("return FirstShutDoorOnRoute(bot, gates, route, &to) != nullptr;", walk)
         signature = (r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
-                     r"std::vector<DoorWatch::NearDoor> const\* gates,\s+[^\n]+ObjectGuid except = ObjectGuid\(\)\)")
+                     r"std::vector<DoorWatch::NearDoor> const\* gates,\s+[^\n]+ObjectGuid except = ObjectGuid\(\),"
+                     r"\s+bool openWalk = false\)")
         first = function_body(reach, signature)
         self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", first)
         self.assertIn("GameObject* const door = FollowDoorObject(bot, spot);", first)

@@ -43036,10 +43036,13 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
 
 // An engaged enemy in water (the surface band under a dry party) that the current pull row does not list and that is
 // not a boss or hold unit: its 20 s calm clock runs while it hurts nobody and is not hit while the party can hit it.
-// Blackfathom Deeps step 346: Threshfin 4827 at z -31.4 under the party's ledge (lead -24.7, surface -31.8) held two
-// 180 s pauses while its health reset every few seconds; the group walks on and it evades when the party is far enough.
+// It uses the water release guard (WaterReleaseAllowed and EngagedPlanBossOrHold): a living player in a fight starts
+// the clock again and wins his own fight. Blackfathom Deeps step 346: Threshfin 4827 at z -31.4 under the party's
+// ledge (lead -24.7, surface -31.8) held two 180 s pauses while its health reset every few seconds; the group walks on
+// and it evades when the party is far enough.
 constexpr std::uint32_t kCalmWaterMs = 20000;
 inline bool PlanBossOrHoldEntry(const Run& r, std::uint32_t entry);
+inline bool WaterReleaseAllowed(const Run& r, const Facts& f);
 inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
 {
     const PlanStep* const s = Current(r);
@@ -43055,6 +43058,8 @@ inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
 
 inline bool CalmWaterFish(const Run& r, const Facts& f, const UnitFact& u)
 {
+    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
+        return false;
     auto const it = r.calmWater.find(u.guid);
     return it != r.calmWater.end() && it->second.ms >= kCalmWaterMs && CalmWaterPlace(r, f, u);
 }
@@ -43070,6 +43075,7 @@ inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
 inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (!f.anyInCombat) { r.calmWater.clear(); return; }
+    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f)) { r.calmWater.clear(); return; }
     if (!f.engagedRead)
         return;
     bool const pullRow = Current(r) && Current(r)->kind == PlanStepKind::Pull;
@@ -57937,20 +57943,18 @@ inline bool UnattackableOnlyFightOrHeld(const Run& r, const Facts& f)
 }
 
 // A fight kept on only by calm enemies in the water (CalmWaterFish), on a step that lets it go: what the quiet view
-// notes and what the grace lets go at once (the 20 s clock is the proof already).
+// notes and what the grace lets go at once (the 20 s clock is the proof already). Every engaged enemy must be calm by
+// its own 20 s: a mixed group keeps the usual grace time.
 inline bool CalmWaterOnlyFight(const Run& r, const Facts& f)
 {
     if (!f.anyInCombat || !f.engagedRead || f.engagedUnits.empty())
         return false;
-    bool any = false;
+    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
+        return false;
     for (const UnitFact& u : f.engagedUnits)
-        if (!KeepsNoFightOn(r, u) && !UnitDeepUnderWater(f, u))
-        {
-            if (!CalmWaterFish(r, f, u))
-                return false;
-            any = true;
-        }
-    return any;
+        if (!CalmWaterFish(r, f, u))
+            return false;
+    return true;
 }
 
 // The party's combat is held by respawn nests alone: in combat, and every unit any member (or its pet) is engaged

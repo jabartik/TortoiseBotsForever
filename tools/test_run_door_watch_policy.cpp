@@ -363,17 +363,25 @@ void TestThickGateOpenStand()
     CHECK(std::hypot(stand.x - gate.x, stand.y - gate.y) <= 4.5f + 0.001f);
     CHECK(!PlaneCrossed(gate, bot, stand));
     CHECK(!RayTouches(gate, bot, stand));
-    // A gate whose near face is beyond the reach keeps the stand at the reach, inside the leaf: the opener may walk there.
+    // A gate whose near face is beyond the reach gives no stand: never one inside or across the leaf.
     DoorBox const deep = Door(0.0f, 0.0f, 0.0f, 0.0f, -6.0f, -12.0f, -2.0f, 6.0f, 12.0f, 16.0f);
     Spot const sideBot = At(20.0f, 0.0f, 0.0f);
-    Spot const reachStand = [&] {
-        Spot out;
-        CHECK(DoorOpenStand(deep, sideBot, 1.5f, out, 4.5f));
-        return out;
-    }();
-    CHECK(std::hypot(reachStand.x - deep.x, reachStand.y - deep.y) <= 4.5f + 0.001f);
-    CHECK(DoorPlaneOffset(deep, reachStand.x, reachStand.y, reachStand.z) > 0.0f);
-    CHECK(RayTouches(deep, sideBot, reachStand));
+    Spot reachStand;
+    CHECK(!DoorOpenStand(deep, sideBot, 1.5f, reachStand, 4.5f));
+    // A leaf standing off the object's origin (local x 5 to 7): the stand is on the bot's side before the near face,
+    // and when the reach cannot be kept there it gives no stand rather than one across the leaf.
+    DoorBox const offset = Door(0.0f, 0.0f, 0.0f, 0.0f, 5.0f, -10.0f, -2.0f, 7.0f, 10.0f, 16.0f);
+    Spot const farBot = At(20.0f, 0.0f, 0.0f);
+    Spot offsetStand;
+    CHECK(DoorOpenStand(offset, farBot, 1.5f, offsetStand, 8.0f));
+    float local[3];
+    ToDoorLocal(offset, offsetStand.x, offsetStand.y, offsetStand.z, local);
+    CHECK(local[0] > offset.high[0] && local[0] <= 8.0f + 0.001f);
+    CHECK(DoorPlaneOffset(offset, offsetStand.x, offsetStand.y, offsetStand.z) > 0.0f);
+    CHECK(!PlaneCrossed(offset, farBot, offsetStand));
+    CHECK(!RayTouches(offset, farBot, offsetStand));
+    Spot noStand;
+    CHECK(!DoorOpenStand(offset, farBot, 1.5f, noStand, 4.5f));
     ++cases;
 }
 
