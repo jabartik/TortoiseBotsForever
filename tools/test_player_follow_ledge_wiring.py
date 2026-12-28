@@ -96,6 +96,14 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertLess(again, dispatch.index("init.Launch()", stop))
         self.assertNotRegex(MOVE, r"pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f")
 
+    def test_a_mounted_bot_far_behind_still_gets_the_older_walk(self):
+        self.assertIn("!bot->IsMounted()", body(MOVE, "static bool CanJudgeFollowDetour("))
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        ground = rescue[rescue.index("    if (ground)\n"):]
+        self.assertRegex(ground, r"if \(auto const recovered = RecoverPlayerFollow\(followTarget, &destination\)\)\s*\{"
+                                 r"[^{}]*return true;\s*\}\s*\}\s*auto const doorRead")
+        self.assertLess(ground.index("MoveTo2(destination"), ground.index("if (ground && moved)"))
+
     def test_a_leader_who_runs_ahead_does_not_make_the_follow_stalled(self):
         needed = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
         self.assertIn("watch.goalAway - bot->GetExactDist(watch.goalX, watch.goalY, watch.goalZ)", needed)

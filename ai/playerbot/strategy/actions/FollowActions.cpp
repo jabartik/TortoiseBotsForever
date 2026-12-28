@@ -1233,10 +1233,14 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     }
     if (ground)
     {
-        moved = RecoverPlayerFollow(followTarget, &destination).value_or(false);
-        if (moved)
-            watch.groundSpline = bot->movespline->GetId();
-        return true;
+        // No answer (a mounted bot, for example) means that the recovery is not for this bot: the walk below gets its turn.
+        if (auto const recovered = RecoverPlayerFollow(followTarget, &destination))
+        {
+            moved = *recovered;
+            if (moved)
+                watch.groundSpline = bot->movespline->GetId();
+            return true;
+        }
     }
     auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);
     bool const doorHeld = doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot;
@@ -1247,6 +1251,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         nullptr, false, false, followTarget);
     if (!moved && !inWater)
         moved = RetryRunFollowAfterMagma(followTarget, destination);
+    if (ground && moved)
+        watch.groundSpline = bot->movespline->GetId();
     watch.Walked(nowMs, moved);
     watchSwim();
     if (!moved)
