@@ -68,7 +68,8 @@ bool ai::TryWarriorRescueGapCloser(PlayerbotAI* ai, Unit* target, Event& event)
     if (victim && !ai->HasAura("intervene", victim) && ai->CanCastSpell("intervene", victim) &&
         clearLeap(victim) && ai->CastSpell("intervene", victim))
         return true;
-    return ai->CanCastSpell("charge", target) && clearLeap(target) && ai->DoSpecificAction("charge", event, true);
+    return !PlayerChaseHeld(ai, bot, target, 0.0f) && ai->CanCastSpell("charge", target) &&
+        clearLeap(target) && ai->DoSpecificAction("charge", event, true);
 }
 
 unsigned ai::WarriorTacticalMasteryRank(PlayerbotAI* ai, Player* bot)
@@ -138,7 +139,7 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
             continue;
         if (LedgeHoldBeyondFor(ai, bot, unit, "gapclose"))
             continue;
-        if (PlayerCasterChaseHeld(ai, bot, unit))
+        if (PlayerChaseHeld(ai, bot, unit, 0.0f))
             continue;
         if (PlayerDungeonLeapShut(ai, bot, unit))
             continue;

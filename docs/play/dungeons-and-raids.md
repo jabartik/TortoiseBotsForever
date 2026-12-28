@@ -96,10 +96,12 @@ With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), in a five-playe
 
 Your orders and a healer's walk to a party member take priority.
 
-The same setting keeps tank and melee bots from chasing casters more than 15 yards from you when the caster or the way would wake an idle enemy.
-They fight another enemy or wait near you while ranged bots shoot and interrupt the caster in reach.
-For the last caster, the tank shoots from range or looks for nearby cover that the caster cannot see and the tank can reach safely.
-Bosses, enemies that damage a party member, and targets you attack or order the bots to attack take priority.
+The same setting limits chases in any five-player dungeon you lead.
+
+- Tanks and melee bots stop a chase, charge or leap toward a non-boss if it takes them farther from you, past 20 yards, and the way or landing would wake an idle enemy.
+- They stop chasing runners past 20 yards even when the way is clear. Bots can slow, stun or shoot a runner in reach from where they stand.
+- Tanks and melee bots fight another enemy on the party or return to you. They can take the runner again when it comes within 15 yards of you.
+- Bosses, your attack orders and target marks, and enemies hitting a party member within 30 yards of you take priority.
 
 With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), in a five-player dungeon you lead outside a dungeon run:
 

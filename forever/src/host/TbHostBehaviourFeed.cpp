@@ -65,33 +65,26 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
                 tankAI->NotePlayerPull(player, victim);
 }
 
-static void NotePlayerCasterContact(Unit* attacker, Unit* victim)
+static void NotePlayerChaseContact(Unit* attacker, Unit* victim)
 {
-    Player* member = attacker->ToPlayer();
-    bool const playerAttacked = member != nullptr;
-    Unit* enemy = victim;
-    if (!member)
-    {
-        member = victim->ToPlayer();
-        enemy = attacker;
-    }
-    else if (!member->GetSession() || member->GetSession()->IsBot())
+    if (!::ai::PlayerChaseCandidate(attacker))
         return;
 
+    Player* const member = victim->ToPlayer();
     Group* const group = member ? member->GetGroup() : nullptr;
     Map* const map = member ? member->FindMap() : nullptr;
-    if (!group || !map || !map->IsNonRaidDungeon() || !::ai::PlayerCasterChaseCandidate(enemy))
+    if (!group || !map || !map->IsNonRaidDungeon())
         return;
     for (Player* bot : LiveGroupMembers(group))
         if (bot && bot->FindMap() == map)
-            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot); botAI && ::ai::PlayerCasterChaseLeader(botAI, bot))
-                botAI->NotePlayerCasterContact(enemy->GetGUID(), playerAttacked);
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot); botAI && ::ai::PlayerChaseLeader(botAI, bot))
+                botAI->NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID());
 }
 
 void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage)
 {
     if (damage && attacker && victim && livekeys::Get().playerKeepClearOfIdle)
-        NotePlayerCasterContact(attacker, victim);
+        NotePlayerChaseContact(attacker, victim);
     // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
     // dummy's script takes it to zero). No lock unless the rule is looking at some creature.
     if (std::uint32_t const hitMs = getMSTime(); ::ai::StaleHits().Watching(hitMs))

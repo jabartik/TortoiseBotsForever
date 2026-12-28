@@ -234,7 +234,7 @@ It records door refusals per candidate walk so the scan can check nearer exits w
 Checking an escape candidate can report a shut door without queuing a recovery walk.
 The gate watch matches movement refusals to confirmed clicks, checks the floor at separate stand and crossing points, and uses the ordinary object action for the nearest eligible bot.
 The lead's ordinary reopening can run after 20 seconds of active waiting. A dead lead clears the hold and leaves queued run work eligible to go out.
-With the optional player-led caster chase guard enabled, the damage hook records damage to party members and players' own hits on casters for the bots' current fight.
+With the optional player-led chase guard enabled, the damage hook records which party member an enemy last hit and when.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 

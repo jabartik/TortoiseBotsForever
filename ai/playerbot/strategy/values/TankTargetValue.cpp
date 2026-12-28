@@ -488,7 +488,7 @@ bool TankTargetValue::ReachWalkRefused(Unit* target)
     return ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) ||
         ai::StandPullLeashHoldsTarget(ai, bot, target, reachYd, standLeash, leash, tankFighting, tankTarget) ||
         ai::LedgeHoldBeyondFor(ai, bot, target) || ai::FightTetherHoldsTarget(ai, bot, target, reachYd) ||
-        ai::PlayerCasterChaseHeld(ai, bot, target) ||
+        ai::PlayerChaseHeld(ai, bot, target) ||
         ai::IdleClearReachHeld(ai, bot, target, reachYd) ||
         ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
             "reach melee");
@@ -770,7 +770,7 @@ Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)
             ::ai::RunnerNotPicked(ai, bot, unit) || !HeldBossLetsTankTake(ai, bot, heldBoss, unit))
             continue;
         if (!TankPlayerRescueInRange(distance) || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) ||
-            PlayerCasterChaseHeld(ai, bot, unit))
+            PlayerChaseHeld(ai, bot, unit))
             continue;
         if (!bot->IsWithinMeleeRange(unit))
         {
@@ -803,7 +803,7 @@ Unit* TankTargetValue::Calculate()
     refusedRescues.clear();
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
     {
-        Unit* standIn = PlayerCasterChaseStandIn(ai, bot, unit);
+        Unit* standIn = PlayerChaseStandIn(ai, bot, unit);
         if (!standIn)
             standIn = ReachStandIn(unit);
         if (standIn)
@@ -866,9 +866,6 @@ Unit* TankTargetValue::Calculate()
     if (Unit* boss = BoundKillFirstBoss(ai, bot))
         return pick(boss, targetchange::TargetPick::TankBoss);
 
-    if (Unit* const caster = PlayerCasterPlayerTarget(ai, bot))
-        return pick(caster, targetchange::TargetPick::TankPick);
-
     // mod-playerbots conditional tank RTI (LD-5, TankTargetValue.cpp:110-131):
     // take the marked target only when its victim is a non-tank (peel for
     // them) or a tank bot with a different RTI setting (else it is the other
@@ -880,6 +877,10 @@ Unit* TankTargetValue::Calculate()
     if (rti && (AttackersValue::IsKeepoutSetAside(rti, bot) || AttackersValue::IgnoresTrainingDummy(rti, bot) ||
             PossibleAttackTargetsValue::LeftAsImmune(rti, bot)))   // nor a marked dummy, or an immune unit, without an order
         rti = nullptr;
+    if (rti && PlayerChaseLeader(ai, bot) && PlayerChaseMarked(bot, rti))
+        return pickMark(rti);
+    if (Unit* const runner = PlayerChaseReturnedRunner(ai, bot))
+        return pick(runner, targetchange::TargetPick::Runner);
     // A kill-first boss on this tank keeps him: a mark on another enemy does not walk him off it.
     Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
     if (rti && !HeldBossLetsTankTake(ai, bot, heldBoss, rti))

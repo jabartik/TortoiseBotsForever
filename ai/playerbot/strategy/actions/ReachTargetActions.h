@@ -256,17 +256,26 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
-            if (!InWaterForApproach(bot) && !InWaterForApproach(target))
-                return ExecuteReach(event);
-            if (SurfacingForBreath(ai))
+            bool const water = InWaterForApproach(bot) || InWaterForApproach(target);
+            if (water && SurfacingForBreath(ai))
                 return false;
             uint32 const splineBefore = bot->movespline->GetId();
             bool const moved = ExecuteReach(event);
-            return WaterMovementResult(moved, splineBefore, target);
+            uint32 const splineAfter = bot->movespline->GetId();
+            if (target && splineBefore != splineAfter && PlayerChaseLeader(ai, bot) && bot->IsValidAttackTarget(target))
+            {
+                auto& wait = AI_VALUE(LastMovement&, "last movement").playerChaseWait;
+                if (wait.splineId != splineAfter)
+                {
+                    wait.reachTarget = target->GetGUID();
+                    wait.reachSplineId = splineAfter;
+                }
+            }
+            return water ? WaterMovementResult(moved, splineBefore, target) : moved;
         }
 
     protected:
-        bool WaitForPlayerCaster(Unit* target);
+        bool WaitNearPlayer(Unit* target);
 
         virtual bool ExecuteReach(Event& event)
         {
@@ -313,8 +322,8 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
-                if (!isFriend && PlayerCasterChaseHeld(ai, bot, target))
-                    return WaitForPlayerCaster(target);
+                if (!isFriend && PlayerChaseHeld(ai, bot, target))
+                    return WaitNearPlayer(target);
                 // A player's dungeon group: no walk to an enemy through a shut door.
                 if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_SHUT_DOOR);
@@ -1885,7 +1894,7 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
-            if (PlayerCasterChaseHeld(ai, bot, GetTarget()))
+            if (PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
                 return false;
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell"))
                 return false;

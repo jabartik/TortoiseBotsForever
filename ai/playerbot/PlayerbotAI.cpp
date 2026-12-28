@@ -2692,8 +2692,8 @@ void PlayerbotAI::StartFightStartHold()
 void PlayerbotAI::OnCombatEnded()
 {
     recoveringPets.clear();
-    playerCasterContacts.clear();
-    playerCasterPlayerAttack.Clear();
+    playerChaseHits.clear();
+    playerChaseRunners.clear();
     if (!IsStateActive(BotState::BOT_STATE_NON_COMBAT))
     {
         // The command-only priority is scoped to one combat engagement. The
@@ -2713,7 +2713,7 @@ void PlayerbotAI::OnCombatEnded()
 
         // Failure evidence belongs to this engagement only.
         LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-        movement.playerCasterWait = {};
+        movement.playerChaseWait = {};
         movement.fleeFailures.Clear();
         movement.spreadFailures.Clear();
 
@@ -3146,21 +3146,29 @@ static bool IdleRunBoss(Player* bot, Unit* unit)
     });
 }
 
-void PlayerbotAI::NotePlayerCasterContact(ObjectGuid target, bool playerAttacked)
+void PlayerbotAI::NotePlayerChaseHit(ObjectGuid target, ObjectGuid member)
 {
-    playerCasterContacts.insert(target);
-    if (playerAttacked)
-        playerCasterPlayerAttack = target;
+    playerChaseHits[target] = {member, WorldTimer::getMSTime()};
 }
 
-bool PlayerbotAI::PlayerCasterContact(Unit const* target) const
+Player* PlayerbotAI::RecentPlayerChaseVictim(Unit const* target)
 {
-    return playerCasterContacts.count(target->GetGUID()) != 0;
+    auto const hit = playerChaseHits.find(target->GetGUID());
+    if (hit == playerChaseHits.end() || WorldTimer::getMSTime() - hit->second.second > 2000)
+        return nullptr;
+    return ObjectAccessor::FindPlayer(hit->second.first);
 }
 
-Unit* PlayerbotAI::PlayerCasterPlayerAttack()
+bool PlayerbotAI::HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd)
 {
-    return playerCasterPlayerAttack.IsEmpty() ? nullptr : GetUnit(playerCasterPlayerAttack);
+    if (ai::PlayerChaseHoldsRunner(playerChaseRunners.count(target) != 0, fleeing, targetYd, endYd))
+    {
+        playerChaseRunners.insert(target);
+        return true;
+    }
+    if (targetYd <= ai::kPlayerRunnerReturnYd && bot->GetVictim() && bot->GetVictim()->GetGUID() == target)
+        playerChaseRunners.erase(target);
+    return false;
 }
 
 bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
