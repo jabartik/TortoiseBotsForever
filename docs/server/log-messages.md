@@ -120,10 +120,11 @@ Slow path search lines also show the endpoints, distance, and result.
 ## World Thread hangs
 
 `World Thread hangs ... forcing a crash!` is written by the core when the world thread stops answering for the
-core's 60-second freeze limit, and the core then stops the server. With the machine out of RAM and swapping, the
-world thread cannot finish its work in time. It is a memory shortage, not a module or bot engine fault.
+core's 60-second freeze limit, and the core then stops the server. When the machine is out
+of RAM and swaps, the world thread cannot finish its work in time; so check the memory and swap use first. With free
+memory left, the line has another cause: please report it with the lines before it.
 
-Check the machine's memory and swap use first. What helps, in this order:
+When memory is short, this helps, in this order:
 
 1. More RAM: at least 12 GB for the world server and database on one machine with the shipped settings,
    16 GB recommended.
