@@ -43206,6 +43206,12 @@ inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
     return surface == surface && u.z >= surface - kSurfaceBandYd && u.z <= surface + kSurfaceBandYd;
 }
 
+// Back at full health, or up by 5 %: the party often hits it again before the next read (86 % then 97 % in the traces).
+inline bool HealthReset(std::uint64_t low, std::uint64_t health, std::uint64_t maxHealth)
+{
+    return maxHealth && health > low && (health >= maxHealth || (health - low) * 20 >= maxHealth);
+}
+
 inline bool ResetWaterPlace(const Facts& f, const UnitFact& u)
 {
     if (!f.pointLiquidSurfaceZ)
@@ -43308,8 +43314,7 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
             continue;
         if (!resetEnemy)
             st.jumps = 0;
-        else if (canReset && st.jumps < 2 && !st.dropAtMs && st.hpRead && u.maxHealth &&
-            u.health == u.maxHealth && st.low < u.maxHealth)
+        else if (canReset && st.jumps < 2 && !st.dropAtMs && st.hpRead && HealthReset(st.low, u.health, u.maxHealth))
         {
             if (++st.jumps == 2 && !u.resetWaterPlanSpawn &&
                 !ai::OwnedByOtherStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team))

@@ -130181,6 +130181,14 @@ static void TestResetWaterEnemyBesideTheRowPack()
     CHECK(!AvoidResetWaterTarget(r, returned.guid) && !WalkPastHeldFight(r, f));
 }
 
+// Tries 1 and 2 of 28 December: the reads after a reset were 94, 95, 97 and 98 %, never 100.
+static void TestAHealthResetIsReadBelowFull()
+{
+    CHECK(HealthReset(88, 94, 100) && HealthReset(90, 95, 100) && HealthReset(86, 97, 100) && HealthReset(83, 98, 100));
+    CHECK(HealthReset(98, 100, 100));
+    CHECK(!HealthReset(90, 94, 100) && !HealthReset(94, 91, 100) && !HealthReset(100, 100, 100) && !HealthReset(0, 0, 0));
+}
+
 static void TestResetWaterPlaceAboveTheSurface()
 {
     Facts f = CalmFishFacts();
@@ -130348,7 +130356,7 @@ static void TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe()
                 f.players = {player};
             }
             Tick(r, f);
-            CHECK(!CalmWaterFish(r, f, fish));
+            CHECK(CalmWaterFish(r, f, fish) == (kind == 3 && i == 6));
             CHECK(!r.heldCombatDue && r.combatDrops.empty());
         }
         if (kind == 3)
@@ -132461,6 +132469,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestCalmWaterAfterTwoHealthJumps)
     RUN_CASE(TestResetWaterEnemyBesideTheRowPack)
     RUN_CASE(TestResetWaterPlaceAboveTheSurface)
+    RUN_CASE(TestAHealthResetIsReadBelowFull)
     RUN_CASE(TestCalmWaterBitesAndHarm)
     RUN_CASE(TestCalmWaterStartsFreshAfterPause)
     RUN_CASE(TestCalmWaterRemembersDamageFromACutRead)
