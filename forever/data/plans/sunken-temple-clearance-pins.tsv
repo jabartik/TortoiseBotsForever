@@ -1,0 +1,5 @@
+# The recorded detour crosses the leg 5 boss's patrol route. The 28 December trace records the kill before step 4038.
+leg	seq	kind	id	floor_yd	class	reason
+5	315	lane	803009970	0.0	cleared	The leg 5 boss (5721) was already dead when the tank crossed this patrol lane.
+5	316	lane	803009970	0.0	cleared	The leg 5 boss (5721) was already dead when the tank crossed this patrol lane.
+5	317	lane	803009970	0.3	cleared	The leg 5 boss (5721) was already dead when the tank passed this patrol lane.

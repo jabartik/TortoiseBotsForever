@@ -42,13 +42,13 @@ self-driven run finished all 4357 steps and all 101 pull groups, with every boss
 - **Time:** plan on about seven and a half hours: the run on 0.1.44 took 452 minutes, inside the default time cap of 720.
 - **Hunter:** the run on 0.1.44 had a marksmanship hunter and finished clean. In an earlier run on 0.1.43 a hunter's pet
   pulled an extra pack; if that happens, keep the pet passive or bring another damage dealer.
-- **Plan:** `sunken_temple` (8 legs, 4446 steps, 102 pull groups).
+- **Plan:** `sunken_temple` (8 legs, 4455 steps, 102 pull groups).
 - **Group 7 (leg 2).** The pack of 5259, 8318 and 5267 at -575.6 187.5 -69.4 stands on the middle floor at z -69.4.
   The route pulls it from leg 2 seq 97 (step 1389), where the party walks on the same floor at z -69.3.
 - **West stairs (leg 2).** After the west protectors the walk reaches the west stairs point -589.1 57.9 -67.3 on
   foot by the upper ring and west stairs; a pull at the stair point fights the one 8318 wanderer that waits there.
-- **Long floor moves (legs 3 to 5).** The route uses stair and ring waypoints. The leg 5 walk from step 4038 to 4039
-  failed in the 28 December run.
+- **West and south stairs (leg 5).** Nine points after step 4038 follow the first 426.5 yards of the tank's detour.
+  The rest of that walk still needs measurements.
 
 - **Potions:** the run hands them out itself. The priest drank about 90 mana potions, the mage and the hunter about
   70 to 80 each, and nobody needed a healing potion.
@@ -143,10 +143,11 @@ run. A pause is not a wipe: the proof runs had none.
 | :--- | :--- | :--- |
 | Full run, 2026-12-23, ForeverCore 0.1.44 | level 54 | 4357 of 4357 steps and 101 of 101 pulls in 452 minutes, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps, on the earlier route. |
 | Full run, 2026-12-18 (started 2026-12-17) | level 54 | Plan done end to end, 4357 of 4357 steps, every boss dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, the tank never died, 0 member deaths. |
+| Full run, 2026-12-28 | level 54 | Completed the 4446-step route with 0 deaths, 0 wipes and one skip at step 4039. |
 
-The 23 December run also pulled the leg 2 group 7 pack (101 pulls at the time). The current 4446-step route has 102
+The 23 December run also pulled the leg 2 group 7 pack (101 pulls at the time). The current route has 102
 pulls: it moves that pack's pull to its own floor at leg 2 seq 97 (step 1389) and adds a pull for the 8318 wanderer
-on the west stairs. Its stair and ring detours still need a full run that completes on foot.
+on the west stairs.
 
 ## The keys the proof used
 
@@ -163,12 +164,20 @@ command set and the [dungeon reference](../dungeon-reference.md) for the plan ta
 
 ## Known limits
 
-- **West and south stairs (leg 5).** The tank stopped at (-514.9, 39.5, -90.9), matching step 4038 to trace precision.
-  The next point, (-554.667, 26.933, -89.030), was 41.7 yards away in a straight line. The tank went east,
-  fought three enemies and continued down to z -131.2. The run teleported the party after eight attempts.
-  The trace confirms where the tank stopped. A door, wall, slope or gap in the walking mesh remains unverified.
-  The earlier 4357-step route linked (-515.467, 149.333, -90.830) directly to (-589.070, 57.870, -67.330).
-  Its full-run proof predates the added waypoints and does not cover the 4038 to 4039 walk.
+- **West and south stairs (leg 5).** The tank stopped at step 4038 to trace precision. Step 4039 was 41.7 yards away
+  in a straight line. On that line, a floor near the tank's height disappears and the floor 4 yards out is over
+  50 yards lower. The database has no door or other object within 15 yards. The core found a normal 928.7-yard walk
+  and a 926.7-yard walk back. The other measured pairs from steps 4036–4038 to 4039–4042 also took over 928 yards.
+  The run teleported the party after eight approach hops. The samples establish the drop along the line.
+  The precise floor edge and the presence of a wall remain unverified.
+- **Earlier routes.** The 4357-step route went directly from (-515.467, 149.333, -90.830) to
+  (-589.070, 57.870, -67.330). Its full-run proof predates the stair points. The 28 December run also took
+  a long route in the opposite direction at leg 3 step 2005 and reached the next point on foot.
+- **Remaining walk to measure.** New steps 4039–4047 use tank positions from the east ring and stairs. The
+  clearance check found the leg 5 boss's patrol lane there. The trace records that boss dying earlier in the run.
+  Measure the path from the last new point (-329.6, 50.1, -131.2) to old step 4039, now step 4048
+  (-554.667, 26.933, -89.030). Record points 40–60 yards apart by path length. Check each walk and clearance,
+  then run the old steps 4030–4046, now 4030–4055, three times with the new points in place.
 - **No member death.** Nobody died in either proof run, the tank included.
 - **The Shade's first pull is the hard step.** The sweep and the rest before it are what keep his pull safe; a run that
   skips the sweep can meet respawned dragonkin during his fight.
