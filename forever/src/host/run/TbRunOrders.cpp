@@ -51,6 +51,7 @@
 #include "Unit.h"
 
 #include "TbBotMgr.h"
+#include "TbBotSession.h"
 #include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -1958,7 +1959,13 @@ OrderAnswer DoPull(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         return refusal;
     OrderAnswer answer;
     if (Commit(ctx, order, nowMs, batch, answer))
+    {
+        if (ctx.fromRun && ctx.runRec && ctx.runRec->run.phase == DungeonRun::Phase::AwaitPull &&
+            p.handle && p.handle == ctx.runRec->run.pullGuid)
+            if (auto* session = dynamic_cast<BotSession*>(lead->GetSession()))
+                session->WatchPullSwing(guid);
         SetPersistentSkull(ctx, party, target);
+    }
     return Accept(answer, "bot:" + NameOf(lead), 1);
 }
 

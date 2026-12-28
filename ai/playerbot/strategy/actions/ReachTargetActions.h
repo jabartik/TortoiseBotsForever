@@ -2286,6 +2286,8 @@ namespace ai
                     return false;
                 if (deadZone == DeadZonePull::Cancel)
                     return true; // Execute drops the pull
+                if (deadZone == DeadZonePull::StepIn && TortoiseBots::run::CloseRunPull(bot, target))
+                    return true;
             }
             return ReachTargetAction::isUseful();
         }

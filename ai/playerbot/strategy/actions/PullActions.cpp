@@ -597,7 +597,8 @@ bool PullAction::Execute(Event& event)
             // this explicit branch covers the direct DoSpecificAction path used
             // by the .bot command, which bypasses prerequisites.
             const float distanceToTarget = target->GetDistance(bot);
-            if (distanceToTarget > strategy->GetRange())
+            if (distanceToTarget > strategy->GetRange() || (TortoiseBots::run::CloseRunPull(bot, target) &&
+                strategy->GetDeadZonePull(target) != DeadZonePull::Here))
             {
                 // The approach is still running: sample headway so a
                 // progressing cross-room walk (issue #910) keeps its target
@@ -657,6 +658,8 @@ bool PullAction::Execute(Event& event)
                 // to leave the tank muted at the mob until the pull timeout.
                 if (bot->IsMounted())
                     ai->Unmount();
+                if (TortoiseBots::run::ActiveRunPull(ai))
+                    bot->SetInFront(target);
                 bot->Attack(target, true);
                 bot->SetSelection(target->GetGUID());
                 strategy->OnPullActionCompleted();

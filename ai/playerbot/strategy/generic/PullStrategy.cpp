@@ -295,17 +295,21 @@ std::string PullStrategy::GetSpellName() const
 DeadZonePull PullStrategy::GetDeadZonePull(Unit* target, DeadZoneCancellation* cancellation) const
 {
     Player* const bot = ai->GetBot();
-    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() || pullActionName != "shoot" ||
-        !PlayerbotAI::IsTank(bot, true) || !TortoiseBots::run::BotInLiveRun(bot))
+    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+        return DeadZonePull::None;
+    bool const closeRetry = TortoiseBots::run::CloseRunPull(bot, target);
+    if (!closeRetry && (pullActionName != "shoot" || !PlayerbotAI::IsTank(bot, true) ||
+        !TortoiseBots::run::BotInLiveRun(bot)))
         return DeadZonePull::None;
     DeadZonePullFacts facts;
     facts.inRun = true;
     facts.tank = true;
-    facts.tooClose = GetRangedBlocker(bot->GetDistance(target)) == PullRangedBlocker::TooClose;
+    facts.tooClose = closeRetry || GetRangedBlocker(bot->GetDistance(target)) == PullRangedBlocker::TooClose;
     if (!facts.tooClose)
         return DeadZonePull::None;
     facts.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
-    facts.inMelee = bot->IsWithinMeleeRange(target);
+    facts.inMelee = bot->IsWithinMeleeRange(target) &&
+        (!closeRetry || bot->GetExactDist2d(target) <= kDeadZoneStepShortYd + 0.5f);
     if (facts.inMelee && facts.inSight)
         return DecideDeadZonePull(facts);
     float stepX = 0.0f, stepY = 0.0f;
@@ -325,7 +329,7 @@ DeadZonePull PullStrategy::GetDeadZonePull(Unit* target, DeadZoneCancellation* c
     if (verdict == DeadZonePull::Cancel && cancellation)
     {
         std::ostringstream why;
-        why << std::fixed << std::setprecision(1) << "inside weapon minimum range";
+        why << std::fixed << std::setprecision(1) << (closeRetry ? "closer pull" : "inside weapon minimum range");
         why << (facts.inSight ? ", in sight" : ", out of sight")
             << (facts.inMelee ? ", in melee reach" : ", out of melee reach");
         if (facts.holdsPoint && facts.stepFromPointYd > kDeadZoneStepMaxYd)

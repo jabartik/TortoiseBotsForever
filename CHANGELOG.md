@@ -5,6 +5,9 @@ All notable changes to TortoiseBotsForever are documented here.
 ## After 1.0
 
 - Logging out clears cooldowns for notices about followers falling behind in dungeons.
+- A bot-led run keeps attacking its current pull target unless it is deep underwater.
+- The tank steps closer and tries again when a pull within eight yards starts no fight on the first try.
+- An unanswered pull reports a swing or shot only when the game recorded one.
 - Bots count the walk to your first recorded step before replacing a long follow route.
 - Bots check for harmful ground clouds before switching to a shorter follow route.
 - Bots check for harmful ground clouds where they step back onto the walking mesh.

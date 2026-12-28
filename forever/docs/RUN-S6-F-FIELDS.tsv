@@ -420,7 +420,7 @@ pullCastLosFailed	3164	A	filled	1	the lead bot's failed pull cast read from its 
 pullDeadZoneCancelled	3585	A	filled	1	the lead bot's PullStrategy note of a dropped dead-zone pull, taken once while AwaitPull; the policy ends the pull
 pullDeadZoneCanWait	3810	A	filled	1	the dropped dead-zone pull's target can wander back (ReadCreatureRandomMoves and a home position, TbRunFacts.cpp); the policy may wait up to 30 seconds and retry the pull
 pullDeadZoneWhy	3811	A	filled	2	the lead bot's PullStrategy note of why the dead-zone pull was dropped (TbRunFacts.cpp); the policy names it in its pause or skip text
-pullSwung	3591	A	filled	1	the lead bot's swing at the unit of its pull while AwaitPull: in melee reach and sight, its victim, or a unit the core does not let it attack; the policy passes a unit no fight answers
+pullSwung	3591	A	filled	1	the lead bot's recorded melee or ranged attack outcome against the accepted pull target, including a miss
 bodyPullReach	3051	A	filled	2	the body pull's way scan around the step-off point (Run::bodyScanX/Y/Z, claimed by Run::bodyScanGuid): live hostiles neither inert nor evading (ReadRunnerPacksImpl in TbRunFacts.cpp ReadFacts), read only on a body-pull step; the policy's way scan reads each entry's place and reach
 bodyPullReachFor	3052	A	filled	2	the unit handle (Facts::bodyPullReach) the body-pull way scan answered for (Run::bodyScanGuid), 0 until read or when the read gave up
 standPullOwnBodies	2698	no	filled	1	a living body of each own formation (StandPullOwnObs bodyGuid/entry/x/y/z/attackable/bodyStealthed/evading/health/maxHealth, the row's own read in TbRunFacts.cpp StandPullOwn), filled by FillStandPullOwn (forever/src/host/run/TbRunFactsPure.h); the off-lap locate pulls it where it stands

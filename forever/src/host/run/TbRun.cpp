@@ -115,6 +115,7 @@
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
 #include "PlayerbotAIStorage.h"
+#include "TbBotSession.h"
 #include "runtime/BotManager.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "runtime/PlayerLedPolicy.h"
@@ -1445,6 +1446,9 @@ bool PartyAttacked(RunRec const& rec)
 void CancelRunWork(RunRec& rec, bool endPulls)
 {
     rec.waterTargets.clear();
+    if (Player* lead = InWorld(rec.leader))
+        if (auto* session = dynamic_cast<BotSession*>(lead->GetSession()); session && session->WatchingPullSwing())
+            session->WatchPullSwing(ObjectGuid());
     // Review fix 2: the executor's list of orders still waiting for their result goes with the queued orders. CancelRunOrders leaves the bot's result at
     // `fail:cancelled`; a pending entry left behind would be settled by the first tick after `.tb run resume` (TakeLateFailures) as a refusal of an order
     // the pause itself cancelled, and the policy would pause the run again for it.
@@ -6707,6 +6711,13 @@ bool ActiveRunPull(PlayerbotAI* ai)
     Unit* const target = pull ? pull->GetTarget() : nullptr;
     return target && target->IsAlive() && target->IsInWorld() && target->FindMap() == bot->FindMap() &&
         FindHandle(rec->leader, target->GetGUID()) == rec->run.pullGuid && !AvoidHeldTarget(*rec, *target);
+}
+
+bool CloseRunPull(Player* bot, Unit const* target)
+{
+    RunRec const* rec = target ? RunOfBot(bot) : nullptr;
+    return rec && bot->GetGUID() == rec->leader && rec->run.closePullRetry &&
+        DungeonRun::ActiveRowPull(rec->run, FindHandle(rec->leader, target->GetGUID()));
 }
 
 bool ResetWaterDropBlocked(Player* bot)

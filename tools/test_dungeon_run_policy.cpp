@@ -75522,6 +75522,53 @@ static void AwaitPullFor(Run& r, Facts const& f, std::uint32_t ms)
     }
 }
 
+static void TestBlackfathom57ClosePullRetriesBeforeItCanSkip()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0;
+    plan.steps[1].entry = 4822;
+    plan.steps[1].entries = {4822};
+    Facts f = Party(0);
+    f.leadX = -570.8f;
+    f.leadY = 234.6f;
+    f.leadZ = -55.8f;
+    UnitFact crab = Unit(9, 4822, 4.2f);
+    crab.hostile = crab.attackable = true;
+    crab.spawnId = 20026132;
+    crab.x = -569.8f;
+    crab.y = 238.65f;
+    crab.z = -55.6f;
+    f.units = {crab};
+
+    for (bool swung : {false, true})
+    {
+        Run r = UnansweredPull(plan);
+        std::string order;
+        r.phaseMs = 9000;
+        r.pullSwung = swung;
+        r.pullSwungMs = swung ? 4000 : 0;
+        CHECK(PullNoAnswerTick(r, f, &order) == swung);
+        CHECK(r.step == 1 && r.notCleared.empty() && r.runEvents.empty());
+        if (!swung)
+        {
+            r.phaseMs = kPullNoFightMs;
+            CHECK(PullNoAnswerTick(r, f, &order));
+        }
+        CHECK(order == "pull 9 body" && r.closePullRetry && r.pullGuid == 9 && r.pullTries[9] == 2);
+        CHECK(r.phaseMs == 0 && !r.pullSwung && !r.passed.count(9));
+
+        order.clear();
+        r.phaseMs = kPullNoFightMs;
+        CHECK(!PullNoAnswerTick(r, f, &order) && order.empty());
+        AwaitPull(r, f);
+        CHECK(r.passed.count(9) && r.phase == Phase::Begin);
+        CHECK(r.runEvents.size() == 1 && r.runEvents.front().name == "pull-no-answer");
+        std::string const& why = r.runEvents.front().why;
+        CHECK(Has(why, "spawn 20026132") && Has(why, "no swing or shot was recorded"));
+        CHECK(!Has(why, "cannot be hit"));
+    }
+}
+
 // A pull target that cannot be hit or never fights back is passed after one try: kPullNoAnswerMs after the first swing.
 static void TestAPullThatNeverAnswersIsPassedAfterOneTry()
 {
@@ -75636,7 +75683,7 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
     {
         DungeonPlan p = plan();
         Run r = Start(&p);
-        Facts f = factsWith({unit(7, 10.0f)});
+        Facts f = factsWith({unit(7, 10.0f, 10.0f)});
         r.runEvents.clear();
         int pulls = 0;
         for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0 && r.state == State::Running; ms += kTickMs)
@@ -75667,7 +75714,7 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
         r.runEvents.clear();
         CHECK(Tick(r, f) == "pullback 7");
         f.pullSwung = true;
-        for (std::uint32_t ms = 0; ms < kPullNoAnswerMs + 3 * kTickMs && !r.passed.count(7); ms += kTickMs)
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoAnswerMs + 3 * kTickMs && !r.passed.count(7); ms += kTickMs)
             Tick(r, f, kTickMs);
         CHECK(r.passed.count(7) && r.step == 0);
         f.pullSwung = false;
@@ -130336,6 +130383,26 @@ static void TestWaterTargetsRequireCompleteTrashRead()
     CHECK(WaterTargetsToAvoid(r, f).count(enemies.front().guid) == 1);
 }
 
+static void TestBlackfathom57PullIgnoresAnEarlierWaterRelease()
+{
+    DungeonPlan plan = CalmFishPlan({4822});
+    Run r = Start(&plan);
+    Facts f = CalmFishFacts(4822, -34.0f);
+    UnitFact& crab = f.engagedUnits.front();
+    crab.spawnId = 20026132;
+    crab.guid = 9;
+    r.calmWater[9].resetCalm = true;
+    r.waterReleased[9] = Run::WaterRelease{};
+    CHECK(AvoidResetWaterTarget(r, 9) && WaterTargetsToAvoid(r, f).count(9));
+    CHECK(WaterReleasedUnit(r, f, crab));
+    r.pullGuid = 9;
+    EnterPhase(r, Phase::AwaitPull);
+    CHECK(!AvoidResetWaterTarget(r, 9) && !WaterTargetsToAvoid(r, f).count(9));
+    CHECK(!WaterReleasedUnit(r, f, crab));
+    crab.z = -38.0f;
+    CHECK(WaterTargetsToAvoid(r, f).count(9));
+}
+
 static void TestBlackfathom346StandingPackAfterFailedPull()
 {
     TuningGuard guard;
@@ -132703,6 +132770,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestAHealthResetIsReadBelowFull)
     RUN_CASE(TestWaterTargetsBetweenBlackfathomPulls)
     RUN_CASE(TestWaterTargetsRequireCompleteTrashRead)
+    RUN_CASE(TestBlackfathom57PullIgnoresAnEarlierWaterRelease)
     RUN_CASE(TestBlackfathom346StandingPackAfterFailedPull)
     RUN_CASE(TestCalmWaterBitesAndHarm)
     RUN_CASE(TestCalmWaterStartsFreshAfterPause)
@@ -135416,6 +135484,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestDeadZonePullCancelledSkipsATrashRowAfterTwo)
     RUN_CASE(TestUldamanScorpidDeadZoneRetries)
     RUN_CASE(TestAPullThatNeverAnswersIsPassedAfterOneTry)
+    RUN_CASE(TestBlackfathom57ClosePullRetriesBeforeItCanSkip)
     RUN_CASE(TestAPassedLivingUnitIsASkippedRowNotACleared)
     RUN_CASE(TestAPackPassedForNoAnswerPlaysTheNextRowOnce)
     RUN_CASE(TestPullNoDeferRowPausesForNoAnswer)
