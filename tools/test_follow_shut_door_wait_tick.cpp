@@ -1705,6 +1705,60 @@ void TestClickGateWaitTimeoutAndPlayerControl()
     CHECK(Tick(player, f) == Tick(control, clear) && player.state == control.state && !player.clickGateHeld);
 }
 
+void TestRouteKeyGateYieldsToRecovery()
+{
+    ++cases;
+    DungeonPlan plan;
+    PlanStep move;
+    move.kind = PlanStepKind::Move;
+    move.y = 30.0f;
+    ai::NormalizePlanStep(move);
+    plan.steps.push_back(move);
+    move.y = 60.0f;
+    plan.steps.push_back(move);
+    for (bool const resume : {false, true})
+    {
+        Run run = Start(&plan);
+        run.step = 1;
+        NoteCheckpoint(run, 0);
+        Facts door = FactsFor({0.0f, 48.0f, 0.0f}, {}, 0);
+        door.clickGateName = "Locked door";
+        door.clickGateRoute = true;
+        CHECK(Tick(run, door) == "stay");
+        if (resume)
+        {
+            Facts expired = door;
+            expired.clickGateExpired = true;
+            Tick(run, expired);
+            CHECK(run.state == State::Paused);
+            CHECK(Resume(run));
+        }
+        else
+        {
+            Facts wiped = door;
+            wiped.dead = wiped.total;
+            wiped.alive = 0;
+            wiped.leadAlive = false;
+            wiped.walkBackRescue = false;
+            wiped.members.clear();
+            Tick(run, wiped);
+            CHECK(run.regroup);
+        }
+        Facts entrance = FactsFor({0.0f, 0.0f, 0.0f}, {}, 0);
+        entrance.walkBackRescue = false;
+        entrance.clickGateName = door.clickGateName;
+        entrance.clickGateRoute = entrance.clickGateExpired = true;
+        for (int i = 0; i < 6 && !run.walkBack && run.state == State::Running; ++i)
+            Tick(run, entrance);
+        CHECK(run.state == State::Running && run.walkBack && !run.clickGateHeld);
+        Facts back = FactsFor({0.0f, 30.0f, 0.0f}, {}, 0);
+        for (int i = 0; i < 6 && run.walkBack && run.state == State::Running; ++i)
+            Tick(run, back);
+        CHECK(run.state == State::Running && !run.walkBack && run.step == 1);
+        CHECK(Tick(run, door) == "stay");
+    }
+}
+
 void TestGateStaysOpenKeepsEveryOrder()
 {
     ++cases;
@@ -1724,6 +1778,7 @@ int main()
     TestClickedGateExclusions();
     TestClickGateFallbackAndFight();
     TestClickGateWaitTimeoutAndPlayerControl();
+    TestRouteKeyGateYieldsToRecovery();
     TestGateStaysOpenKeepsEveryOrder();
     TestRefusedReturnRetriesTheTrail();
     TestOpenDoorEndsARefusedReturnWithoutATrail();

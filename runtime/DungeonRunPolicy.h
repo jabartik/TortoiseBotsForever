@@ -62991,9 +62991,16 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32
     return true;
 }
 
+TB_RUN_FN bool ClickGateRecoveryDue(const Run& r, const Facts& f)
+{
+    return !f.leadAlive || f.dead > f.absentNames.size() || SpiritsUp(f) ||
+        r.regroup || r.walkBack || r.walkBackDue || WipeReturnInFlight(r);
+}
+
 inline bool ClickGateHoldTick(Run& r, const Facts& f, std::string& order)
 {
-    if (r.state != State::Running || r.playerLed || !f.players.empty() || !f.leadAlive || f.clickGateName.empty())
+    if (r.state != State::Running || r.playerLed || !f.players.empty() || f.clickGateName.empty() ||
+        ClickGateRecoveryDue(r, f))
     {
         if (r.clickGateHeld)
         {

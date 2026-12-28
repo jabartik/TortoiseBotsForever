@@ -2798,7 +2798,9 @@ void NoteRunRouteDoorVeto(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor cons
     NoteOwnStepDoorVeto(bot, movement, spot.entry, action, yd, nowMs);
     if (recover)
     {
-        TortoiseBots::run::NoteClickGateVeto(bot, spot);
+        std::string_view const walk(action);
+        bool const routeWalk = ai->RunHoldActive() && (walk == "return to stay position" || walk == "come");
+        TortoiseBots::run::NoteClickGateVeto(bot, spot, routeWalk);
         NoteRunWalkWait(ai, bot, spot, action, nowMs);
     }
 }
