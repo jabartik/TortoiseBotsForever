@@ -136,6 +136,8 @@ Raid routes remain experimental and are off by default.
   low ceilings and can bring a bot stuck fighting alone on a retry after one minute, subject to combat rules.
 - Use `.bot dungeon <dungeon>` to bring an eligible party to the entrance. It uses your talents if you have no role set
   and reports who could not come.
+- Dungeon travel enforces the same party permissions as a direct summon.
+- The server clears old dungeon teleport cooldown records after they can no longer affect a teleport.
 - Use `.bot tactics` or the addon to set your party's boss tactics, including kill order and tank positions.
 - If the game addon loses its message channel, it can ask for your roster, bags, items, professions, loot history, boss
   plans and guild orders over chat.
