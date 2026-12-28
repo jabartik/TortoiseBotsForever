@@ -234,9 +234,13 @@ An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
 Player-led ground stops look for the nearest floor at or up to one yard above the feet and use it as the anchor.
 A lift under 0.05 yards sends no packet. The restore result is true only when the bot returns to its previous anchor.
-Without an upward floor, support within half a yard below or nearby mesh, the bot can return to its last supported
-spot within three yards. The mesh fallback records the bot's current position as the stop. A restore checks at most two
-mesh points, one at the bot's feet and one at the last supported spot.
+The stop and anchor checks use the mesh only if the height read finds no floor within two yards above or below
+the same point.
+A mesh-only stop keeps the bot in place and preserves a known floor anchor within three yards.
+An unsupported stop can return to its last supported spot within three yards after checking it again.
+A spline stop reads height once per candidate and at most twice more at the spline start and twice after stopping.
+After the upward search, a restore reads height at most twice at each of the feet and the old anchor,
+with one mesh read per point.
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).

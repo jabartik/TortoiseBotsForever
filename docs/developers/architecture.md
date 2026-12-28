@@ -107,15 +107,16 @@ Its shut-door fallback adds near-edge candidates to the current scan and shares 
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
 Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
-If the height check misses, ground walks, landings and stops can use a walkable mesh polygon within half a yard
+If the height check misses, ground walks and landings can use a walkable mesh polygon within half a yard
 horizontally and two yards vertically.
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
 A walk following the player can use the player's latest recorded drop after the player walks on from the landing.
 In a player-led group, follow, fight, heal and raise walks can take a short drop to a checked landing.
 Blocked sight still requires a connected mesh corridor at the height of the sampled line.
 A ground stop first checks for a floor up to one yard above the bot at its current position.
-A gap under 0.05 yards or support from the mesh fallback counts as standing without sending a correction.
-The last supported spot within three yards is the fallback when the bot has no nearby floor.
+A lift under 0.05 yards sends no correction. A stop can use a nearby mesh polygon only when the height check finds
+no floor at the same horizontal position within two yards above or below the bot.
+A mesh-only stop keeps a known floor within three yards as the fallback for a later unsupported stop.
 A refused native follow or chase waits at least two seconds before retrying the same unit.
 A refused raise walk and its cast share a two-second retry. A two-yard move by the healer or body wakes it earlier.
 Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.

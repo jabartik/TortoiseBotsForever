@@ -46,7 +46,6 @@ def limit(source, name):
 class PlayerFollowLedgeTest(unittest.TestCase):
     def test_ground_checks_share_height_first_mesh_support(self):
         for signature in ("inline bool GroundFollowFloor(", "inline std::optional<float> GroundFootFloor(",
-                          "inline bool GroundStopFloor(", "inline std::optional<float> GroundAnchorFloor(",
                           "inline bool GroundDropLine("):
             with self.subTest(signature=signature):
                 self.assertIn("GroundFloorSupport(", body(GROUND, signature))
@@ -57,16 +56,33 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for check in ("GroundFootFloor(mesh,", "GroundFollowFloor(mesh,"):
             self.assertIn(check, walk)
         self.assertIn("GroundWalkBlockedAt(", body(GROUND, "inline int32 GroundSplineBlockedAt("))
-        restore = body(GROUND, "inline bool RestoreGroundStop(")
-        self.assertEqual(restore.count("GroundMeshProbe mesh"), 1)
-        self.assertIn("GroundAnchorFloor(mesh, feet)", restore)
-        anchor = body(GROUND, "inline std::optional<float> GroundAnchorFloor(")
-        self.assertIn("mesh.AtFeet(point)", anchor)
-        stop = body(GROUND, "bool StopGroundWalk(")
-        self.assertIn("mesh.AtFeet(p)", stop[stop.index("stop();"):])
         flt = body(GROUND, "inline dtQueryFilter GroundMeshFilter(")
         self.assertIn("setIncludeFlags(NAV_GROUND | NAV_ROAD | NAV_GROUND_STEEP)", flt)
         self.assertIn("setExcludeFlags(NAV_MAGMA_SLIME | NAV_WATER)", flt)
+
+    def test_stops_and_anchors_require_a_height_miss_before_using_mesh(self):
+        support = body(POLICY, "bool GroundStopMeshSupport(")
+        self.assertLess(support.index("height(point)"), support.index("mesh(point)"))
+        self.assertIn("GroundStopHeightInReach(point.z, *floor)", support)
+        nearby = body(GROUND, "inline std::optional<float> GroundStopHeight(")
+        self.assertIn("mesh.Height(point.x, point.y, point.z + kGroundMeshVerticalYd,", nearby)
+        sample = body(GROUND, "inline bool GroundStopFloor(")
+        self.assertIn("GroundStopHeight(mesh, point)", sample)
+        self.assertIn("GroundStopMeshSupport(point,", sample)
+        self.assertEqual(sample.count("GroundStopHeight("), 1)
+        anchor = body(GROUND, "inline GroundAnchorSupport GroundAnchorFloor(")
+        self.assertLess(anchor.index("GroundStopFloorNear("), anchor.index("GroundStopMeshSupport(mesh, feet)"))
+        remember = body(GROUND, "inline void RememberGroundStop(")
+        self.assertIn("anchor.Remember(feet, GroundAnchorFloor(mesh, feet))", remember)
+        restore = body(GROUND, "inline bool RestoreGroundStop(")
+        self.assertEqual(restore.count("GroundMeshProbe mesh"), 1)
+        self.assertIn("anchor.Remember(feet, support)", restore)
+        self.assertIn("anchor.Correction(feet, bool(support))", restore)
+        stop = body(GROUND, "bool StopGroundWalk(")
+        stopped = stop.index("stop();")
+        self.assertIn("GroundStopMeshSupport(mesh, start)", stop[:stopped])
+        self.assertLess(stop.index("GroundFootHeight(", stopped), stop.index("GroundStopMeshSupport(mesh, now)", stopped))
+        self.assertIn("(!floor || !GroundStopHeightInReach(now.z, *floor)) && GroundStopMeshSupport(mesh, now)", stop)
 
     def test_blocked_drop_sight_requires_a_connected_mesh_line(self):
         drop = body(GROUND, "inline bool GroundDropLine(")
@@ -474,7 +490,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         brake = body(GROUND, "uint32 BrakeGroundFollow(")
         floor_check = "GroundStopFloor" if "GroundStopFloor(" in brake else "GroundFollowFloor"
         floor = body(GROUND, f"inline bool {floor_check}(")
-        tolerance = float(re.search(r"(?:height <= z \+ |std::fabs\(height - z\) <= )([\d.]+)f", floor)[1])
+        tolerance = float(re.search(r"(?:\*?height <= z \+ |std::fabs\(height - z\) <= )([\d.]+)f", floor)[1])
         deck = z = 26.8
         for _ in range(20):
             previous = z
