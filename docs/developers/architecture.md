@@ -317,6 +317,7 @@ For a forced combat drop, it checks a 60-second delay from the read that classif
 Pausing clears the water-enemy history and disables the host's water target and drop gates. The first tick after a resume checks the live fight again.
 The gate blocks the per-member drops for held, far, return, wedged and leftover combat, the whole-party sweep, and the walk order's unattackable drop. It also covers stop and finish cleanup, stale combat cleanup, and the AI reset timeout.
 Rest rows wait for the real combat flags to clear for up to 60 seconds before carrying the rest to a later stop.
+An ordinary bot-led pull's second attempt can reuse the body-pull approach and pullback return after a single route check.
 
 ## Run rituals
 

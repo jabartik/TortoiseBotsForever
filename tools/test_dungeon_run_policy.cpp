@@ -75627,6 +75627,68 @@ static void TestBlackfathom57ClosePullRetriesBeforeItCanSkip()
     }
 }
 
+static void TestBlackfathom56BodyRetryRequiresAClearWay()
+{
+    Facts f = Party(-555.3f);
+    f.leadY = 224.4f;
+    f.leadZ = -55.0f;
+    UnitFact crab = Unit(9, 4822, 14.3f);
+    crab.hostile = crab.attackable = crab.losLead = true;
+    crab.x = -571.8f;
+    crab.y = 219.9f;
+    crab.z = -52.9f;
+    f.units = {crab};
+    DungeonPlan plan = PatrolPullPlan();
+    PlanStep& step = plan.steps[1];
+    step = PullStep(crab.x, {4822}, ai::kPlanFlagSwimOk);
+    step.y = crab.y;
+    step.z = crab.z;
+
+    f.farBodyRetryClear = true;
+    Run first = Start(&plan, 1);
+    std::string order;
+    FightStep(first, f, step, {}, kTickMs, order);
+    CHECK(order == "pullback 9" && first.pullTries[9] == 1);
+
+    Run clear = first;
+    clear.phaseMs = kPullNoFightMs - 1;
+    order.clear();
+    CHECK(!PullNoAnswerTick(clear, f, &order) && order.empty());
+    ++clear.phaseMs;
+    CHECK(PullNoAnswerTick(clear, f, &order) && order == "pull 9 body");
+    CHECK(clear.farBodyRetry && !clear.closePullRetry && clear.bodyPullOrder == order && clear.pullTries[9] == 2);
+    CHECK(clear.phase == Phase::AwaitPull && clear.phaseMs == 0 && !clear.passed.count(9));
+    for (char const* answer : {"invalid-target", "unreachable", "fail:pullback"})
+    {
+        Run refused = clear;
+        OrderRefused(refused, order, answer);
+        CHECK(refused.state == State::Running && refused.phaseMs == kPullNoFightMs);
+        AwaitPull(refused, f);
+        CHECK(refused.passed.count(9) && refused.pullTries[9] == 2);
+    }
+
+    Facts farther = f;
+    farther.units.front().distLead = 20.1f;
+    farther.units.front().x -= 6.0f;
+    Run outOfRange = first;
+    outOfRange.phaseMs = kPullNoFightMs;
+    order.clear();
+    CHECK(!PullNoAnswerTick(outOfRange, farther, &order) && order.empty());
+
+    UnitFact other = Unit(10, 4807, 9.0f);
+    other.x = -563.5f;
+    other.y = 223.2f;
+    other.z = -54.0f;
+    float const gap = ai::StandPullSegmentDistanceYd({f.leadX, f.leadY, f.leadZ}, {crab.x, crab.y, crab.z},
+        {other.x, other.y, other.z});
+    f.farBodyRetryClear = gap > 8.0f + kLiveHostileMarginYd;
+    Run blocked = first;
+    blocked.phaseMs = kPullNoFightMs;
+    order.clear();
+    FightStep(blocked, f, step, {}, kTickMs, order);
+    CHECK(!f.farBodyRetryClear && order == "pullback 9" && blocked.pullTries[9] == 2);
+}
+
 // A pull target that cannot be hit or never fights back is passed after one try: kPullNoAnswerMs after the first swing.
 static void TestAPullThatNeverAnswersIsPassedAfterOneTry()
 {
@@ -135544,6 +135606,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestUldamanScorpidDeadZoneRetries)
     RUN_CASE(TestAPullThatNeverAnswersIsPassedAfterOneTry)
     RUN_CASE(TestBlackfathom57ClosePullRetriesBeforeItCanSkip)
+    RUN_CASE(TestBlackfathom56BodyRetryRequiresAClearWay)
     RUN_CASE(TestAPassedLivingUnitIsASkippedRowNotACleared)
     RUN_CASE(TestAPackPassedForNoAnswerPlaysTheNextRowOnce)
     RUN_CASE(TestPullNoDeferRowPausesForNoAnswer)

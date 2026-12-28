@@ -359,6 +359,7 @@ constexpr std::uint32_t kPullNoFightMs = 25000;   // a pull that started no figh
 // A resolved swing or shot starts a shorter wait for combat.
 constexpr std::uint32_t kPullNoAnswerMs = 5000;
 constexpr float kClosePullRetryYd = 8.0f;
+constexpr float kFarBodyRetryYd = 20.0f;
 // A pull's joiners: hostiles engaged with the party in this window after its pullback that are not in
 // the pulled pack (turtle-agent counts its own from the frames over the same 10 s).
 constexpr std::uint32_t kJoinerWindowMs = 10000;
@@ -3812,6 +3813,7 @@ struct Facts
     // TortoiseBots.Run.StandPullShotLosAhead: the lead bot's pull cast failed with SPELL_FAILED_LINE_OF_SIGHT since its
     // pullback order went out (the glue's read of its session's failed casts; AwaitPull ends the pull at once).
     bool pullCastLosFailed = false;
+    bool farBodyRetryClear = false;
     // The lead bot dropped its dead-zone pull (PullStrategy::CancelDeadZonePull), read once.
     bool pullDeadZoneCancelled = false;
     bool pullDeadZoneCanWait = false;
@@ -4664,6 +4666,8 @@ struct Run
     bool pullSwung = false;        // this pull's first swing was seen (Facts::pullSwung), at pullSwungMs of its wait
     std::uint32_t pullSwungMs = 0;
     bool closePullRetry = false;
+    bool farBodyRetryRead = false;
+    bool farBodyRetry = false;
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
@@ -8138,6 +8142,8 @@ TB_RUN_FN void EnterPhase(Run& r, Phase p)
     r.pullSwung = false; // a pull's swing is its own: every pull enters AwaitPull anew
     r.pullSwungMs = 0;
     r.closePullRetry = false;
+    r.farBodyRetryRead = false;
+    r.farBodyRetry = false;
 }
 
 // A rest starts: the rest cap extension's window begins at the party's readings now (RestCapExtend).
@@ -19927,6 +19933,11 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // unavailable) pause as before.
     bool const rangedPullOrder = order.compare(0, 9, "pullback ") == 0;
     bool const bodyPullOrder = !r.bodyPullOrder.empty() && order == r.bodyPullOrder;
+    if (bodyPullOrder && r.farBodyRetry && r.phase == Phase::AwaitPull)
+    {
+        r.phaseMs = kPullNoFightMs;
+        return;
+    }
     // The wait's walker pull (`pullback <guid> stand`) refused as an invalid target: the walker may only have unloaded,
     // moved out of the tank's vet or gained a neighbor between the facts read and the dispatch, so a living guard is never
     // left out for the run. The tank re-vets the walker before its opener, so this means no shot went out: the pull is
@@ -30146,13 +30157,27 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     return true;
 }
 
-inline bool RetryClosePull(Run& r, const Facts& f, UnitFact const* unit, std::string& order)
+TB_RUN_FN bool FarBodyRetryDue(const Run& r, const Facts& f, std::uint32_t phaseMs)
+{
+    const PlanStep* const s = Current(r);
+    if (phaseMs < kPullNoFightMs || !ActiveRowPull(r, r.pullGuid) || !s || s->kind != PlanStepKind::Pull ||
+        (s->flags & (ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk)) || r.pullGuid == r.waitWalkerOutGuid ||
+        r.pullGuid == r.residuePullGuid || !r.bodyPullOrder.empty() || InEvent(r) || f.raid.on || !f.leadAlive ||
+        f.anyInCombat || f.leadInCombat || f.dead || GateBlocksPull(f))
+        return false;
+    auto const tried = r.pullTries.find(r.pullGuid);
+    return tried != r.pullTries.end() && tried->second == 1;
+}
+
+inline bool RetryBodyPull(Run& r, const Facts& f, UnitFact const* unit, std::string& order)
 {
     if (!unit || !unit->attackable || r.closePullRetry || !ActiveRowPull(r, unit->guid) || GateBlocksPull(f) ||
-        (f.dead && !InEvent(r)) ||
-        UnitDeepUnderWater(f, *unit) ||
-        unit->distLead > kClosePullRetryYd ||
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z) > kClosePullRetryYd)
+        (f.dead && !InEvent(r)) || UnitDeepUnderWater(f, *unit))
+        return false;
+    float const exactYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z);
+    bool const far = unit->distLead > kClosePullRetryYd || exactYd > kClosePullRetryYd;
+    if (far && (!f.farBodyRetryClear || !FarBodyRetryDue(r, f, r.phaseMs) ||
+        unit->distLead <= kClosePullRetryYd || unit->distLead > kFarBodyRetryYd))
         return false;
     auto const tried = r.pullTries.find(unit->guid);
     if (tried == r.pullTries.end() || tried->second >= kPullTriesPerUnit)
@@ -30163,7 +30188,8 @@ inline bool RetryClosePull(Run& r, const Facts& f, UnitFact const* unit, std::st
     ClearStandLeash(r);
     r.pullLosFailedGuid = 0;
     EnterPhase(r, Phase::AwaitPull);
-    r.closePullRetry = true;
+    r.closePullRetry = !far;
+    r.farBodyRetry = far;
     order = "pull " + std::to_string(r.pullGuid) + " body";
     r.bodyPullOrder = order; // a refusal of it leaves the unit out or looks for a stand, it does not pause the run
     r.note = "stepping closer to retry the pull at " + PulledUnitText(f, r.pullGuid);
@@ -30209,7 +30235,7 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f, std::string* order = nullpt
     bool const timedOut = r.phaseMs >= kPullNoFightMs;
     if (!swungAndWaited && !timedOut)
         return false;
-    if (order && RetryClosePull(r, f, unit, *order))
+    if (order && RetryBodyPull(r, f, unit, *order))
         return true;
     if (!swungAndWaited)
         return false;
@@ -30310,7 +30336,7 @@ inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)
         bool const pause = r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull &&
             FailedPullPauses(*pending);
         std::string answer;
-        if (pause || r.closePullRetry)
+        if (pause || r.closePullRetry || r.farBodyRetry)
         {
             answer = PulledUnitText(f, r.pullGuid) + " drew no answer in " +
                 std::to_string(kPullNoFightMs / 1000) + " s";

@@ -505,3 +505,5 @@ The host checks the lead bot's breath hold again before any off-floor rescue tel
 For a partial revive in a bot-led dungeon, the host checks the actual navmesh path for shut doors, live packs and liquid before sending either walk.
 
 The host `attack`/`assist` order cancels queued movement and ends stay before dispatching its mark-based attack. Run-owned attacks on registered run leaders also remove restored follow from the non-combat and reaction engines (other members retain follow): a brief out-of-combat gap between event waves must not re-park the tank before it reaches the next awake unit. Autonomous attacks retain their existing movement rules. The compiled host-seam regression is `forever/tools/test_run_attack_release.py`; it covers repeated Keeper deaths and out-of-reach replacements, including the next leader-parking tick.
+
+For a plain pull due for its second attempt, the host checks the path once for sight, nearby living packs, deep water and shut doors.

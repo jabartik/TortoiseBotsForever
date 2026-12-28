@@ -1950,8 +1950,11 @@ OrderAnswer DoPull(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     Unit* target = ResolveUnit(ctx, party, p.handle, p.targetToken, guid, judged);
     if (!target)
         return Refuse(judged.ok ? od::Refused("invalid-target", "No unit with that GUID is on the group's map and instance.") : judged);
+    // The run's longer body retry keeps the original pullback's return to the party.
+    bool const pullback = p.verb == od::Verb::Pullback || (ctx.fromRun && ctx.runRec &&
+        ctx.runRec->run.farBodyRetry && ctx.runRec->run.bodyPullOrder == order);
     Batch batch(ctx.fromRun);
-    batch.Add(lead, p.verb == od::Verb::Pullback ? "pullback" : "pull", true, true);
+    batch.Add(lead, pullback ? "pullback" : "pull", true, true);
     batch.Back().unit = guid;
     batch.Back().arg = p.pullOption;
     OrderAnswer refusal;

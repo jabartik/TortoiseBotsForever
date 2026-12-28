@@ -344,6 +344,8 @@ PullHoldSpot PullHoldHealer(bool keyOn, float ydToTank, bool sightToTank, float 
 
 bool PullHoldHealerKeep(float ydToTank, bool sightToTank, bool pullLanded);
 
+bool FarBodyRetryDue(const Run& r, const Facts& f, std::uint32_t phaseMs);
+
 float ApproachStandMinRing(const PlanStep& s);
 
 std::vector<std::string> TakeSkipRefusals(Run& r);

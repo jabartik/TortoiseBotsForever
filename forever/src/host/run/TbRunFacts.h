@@ -66,6 +66,7 @@ struct FactsReport
 // Reads the facts of `rec`'s run into `out` (reset first). `nowMs` is the run tick's clock (GameTime::GetGameTimeMS). Returns false when the leader is
 // not a player in the world: `out` is then `Facts()` with leadAlive=false and the caller pauses the run (spec: "Lead off map").
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& out, FactsReport* report = nullptr);
+void ReadBodyRetryRoute(RunRec& rec, Player* lead, DungeonRun::Facts& f, std::uint32_t dt);
 
 // The live, not evading hostile packs around the run's leg door (Facts::doorReach/doorReachRead), read from the lead
 // within kRescueScanYd of the door when the door is found closed near it. Maps to run handles (HandleFor).

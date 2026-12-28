@@ -48,6 +48,7 @@ put("absentNames", F, "members out of the world (teleporting, loading): RollUpPa
 put("standPullLosPause standPullLeash", C, "PlayerbotAIConfig (DungeonRunStandPullLosPause default 0 / DungeonRunStandPullLeash default 1), copied once per read (#1016)")
 put("standPullShotAbortYd", C, "TortoiseBots.Run.StandPullShotAbortYd (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that bounds a no-walk stand-pull row's shot walk before the abort")
 put("pullCastLosFailed", F, "the lead bot's failed pull cast read from its BotSession (TortoiseBots.Run.StandPullShotLosAhead): a newer SPELL_FAILED_LINE_OF_SIGHT failure while AwaitPull; the policy ends the pull at once")
+put("farBodyRetryClear", F, "ReadBodyRetryRoute checks the path, sight, packs, water and doors when a plain pull is due for its second attempt")
 put("pullDeadZoneCancelled", F, "the lead bot's PullStrategy note of a dropped dead-zone pull, taken once while AwaitPull; the policy ends the pull")
 put("pullDeadZoneCanWait", F, "the dropped dead-zone pull's target can wander back (ReadCreatureRandomMoves and a home position, TbRunFacts.cpp); the policy may wait up to 30 seconds and retry the pull")
 put("pullDeadZoneWhy", F, "the lead bot's PullStrategy note of why the dead-zone pull was dropped (TbRunFacts.cpp); the policy names it in its pause or skip text")

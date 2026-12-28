@@ -225,6 +225,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- When an ordinary pull draws no fight for 25 seconds, the tank can walk up on the retry and return to the party if the target is over eight and at most twenty yards away and the way is clear.
 - Bots with a combat healing strategy pause mana-costing damage spells against five or more attackers when a player
   in their group is in the same dungeon instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and
   player attack orders keep their usual rules.

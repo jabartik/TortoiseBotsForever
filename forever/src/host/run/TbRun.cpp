@@ -4453,6 +4453,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
     if (!playerLed)
     {
+        ReadBodyRetryRoute(rec, lead, facts, dt);
         perfguard::ScopedWork perfCaptureBefore("pass", "run", "capture-before");
         DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
     }
