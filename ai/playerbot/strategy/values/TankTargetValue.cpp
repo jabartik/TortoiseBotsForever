@@ -488,6 +488,7 @@ bool TankTargetValue::ReachWalkRefused(Unit* target)
     return ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) ||
         ai::StandPullLeashHoldsTarget(ai, bot, target, reachYd, standLeash, leash, tankFighting, tankTarget) ||
         ai::LedgeHoldBeyondFor(ai, bot, target) || ai::FightTetherHoldsTarget(ai, bot, target, reachYd) ||
+        ai::PlayerCasterChaseHeld(ai, bot, target) ||
         ai::IdleClearReachHeld(ai, bot, target, reachYd) ||
         ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
             "reach melee");
@@ -768,7 +769,8 @@ Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)
             AttackersValue::IsKeepoutSetAside(unit, bot) || IsRangedOnlyHeld(ai, bot, unit) ||
             ::ai::RunnerNotPicked(ai, bot, unit) || !HeldBossLetsTankTake(ai, bot, heldBoss, unit))
             continue;
-        if (!TankPlayerRescueInRange(distance) || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
+        if (!TankPlayerRescueInRange(distance) || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) ||
+            PlayerCasterChaseHeld(ai, bot, unit))
             continue;
         if (!bot->IsWithinMeleeRange(unit))
         {
@@ -801,7 +803,10 @@ Unit* TankTargetValue::Calculate()
     refusedRescues.clear();
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
     {
-        if (Unit* const standIn = ReachStandIn(unit))
+        Unit* standIn = PlayerCasterChaseStandIn(ai, bot, unit);
+        if (!standIn)
+            standIn = ReachStandIn(unit);
+        if (standIn)
         {
             unit = standIn;
             rule = targetchange::TargetPick::TankPick;
@@ -860,6 +865,9 @@ Unit* TankTargetValue::Calculate()
     // add as soon as the skull is on the tank (Cannon Master Willey's riflemen).
     if (Unit* boss = BoundKillFirstBoss(ai, bot))
         return pick(boss, targetchange::TargetPick::TankBoss);
+
+    if (Unit* const caster = PlayerCasterPlayerTarget(ai, bot))
+        return pick(caster, targetchange::TargetPick::TankPick);
 
     // mod-playerbots conditional tank RTI (LD-5, TankTargetValue.cpp:110-131):
     // take the marked target only when its victim is a non-tank (peel for

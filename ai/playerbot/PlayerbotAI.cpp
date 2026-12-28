@@ -2537,6 +2537,8 @@ void PlayerbotAI::StartFightStartHold()
 void PlayerbotAI::OnCombatEnded()
 {
     recoveringPets.clear();
+    playerCasterContacts.clear();
+    playerCasterPlayerAttack.Clear();
     if (!IsStateActive(BotState::BOT_STATE_NON_COMBAT))
     {
         // The command-only priority is scoped to one combat engagement. The
@@ -2556,6 +2558,7 @@ void PlayerbotAI::OnCombatEnded()
 
         // Failure evidence belongs to this engagement only.
         LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+        movement.playerCasterWait = {};
         movement.fleeFailures.Clear();
         movement.spreadFailures.Clear();
 
@@ -2986,6 +2989,23 @@ static bool IdleRunBoss(Player* bot, Unit* unit)
     {
         return s.kind == ai::PlanStepKind::Boss && s.entry == entry;
     });
+}
+
+void PlayerbotAI::NotePlayerCasterContact(ObjectGuid target, bool playerAttacked)
+{
+    playerCasterContacts.insert(target);
+    if (playerAttacked)
+        playerCasterPlayerAttack = target;
+}
+
+bool PlayerbotAI::PlayerCasterContact(Unit const* target) const
+{
+    return playerCasterContacts.count(target->GetGUID()) != 0;
+}
+
+Unit* PlayerbotAI::PlayerCasterPlayerAttack()
+{
+    return playerCasterPlayerAttack.IsEmpty() ? nullptr : GetUnit(playerCasterPlayerAttack);
 }
 
 bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)

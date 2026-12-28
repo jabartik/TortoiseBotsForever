@@ -6935,6 +6935,12 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
     // not the stand-pull leash's (the party's own chases keep it).
     Unit* const orderedUnit = obj ? obj->ToUnit() : nullptr;
+    if (ai::PlayerCasterChaseHeld(ai, bot, orderedUnit))
+    {
+        if (sServerFacade.GetChaseTarget(bot) == orderedUnit)
+            ai->StopMoving();
+        return false;
+    }
     if (TortoiseBots::run::AvoidHeldTarget(bot, orderedUnit))
         return false;
     ObjectGuid const orderedTarget = orderedUnit && ai::StandPullPlayerOrdered(ai, orderedUnit->GetGUID()) ?

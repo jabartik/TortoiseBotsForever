@@ -266,6 +266,8 @@ namespace ai
         }
 
     protected:
+        bool WaitForPlayerCaster(Unit* target);
+
         virtual bool ExecuteReach(Event& event)
         {
             Unit* target = GetTarget();
@@ -311,6 +313,8 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+                if (!isFriend && PlayerCasterChaseHeld(ai, bot, target))
+                    return WaitForPlayerCaster(target);
                 // A player's dungeon group: no walk to an enemy through a shut door.
                 if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_SHUT_DOOR);
@@ -1876,6 +1880,8 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
+            if (PlayerCasterChaseHeld(ai, bot, GetTarget()))
+                return false;
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell"))
                 return false;
             // TortoiseBots.Run.RestChaseClear: at rest or gather, no gap closer lands inside a seen sleeping pack's range.

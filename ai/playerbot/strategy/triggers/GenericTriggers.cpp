@@ -21,6 +21,7 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/LoseAggroPolicy.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
@@ -1700,6 +1701,8 @@ bool TankAssistTrigger::IsActive()
             return true;
     if (!tankTarget || currentTarget == tankTarget)
         return false;
+    if (PlayerCasterChaseHeld(ai, bot, currentTarget) || PlayerCasterPlayerTarget(ai, bot) == tankTarget)
+        return true;
 
     // mod-playerbots TankAssistTrigger semantics: switch only while the tank
     // still holds its current target. A loose add is picked up while the

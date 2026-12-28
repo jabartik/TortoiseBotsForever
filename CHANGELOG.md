@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- When enabled, tank and melee bots in player-led dungeons avoid long chases to casters that would wake idle enemies and fight nearby instead.
+- Ranged bots shoot and interrupt the held caster in reach, and the tank can shoot the last caster or move out of its sight.
+- Bosses, enemies that hurt the party and the player's attacks and orders take priority.
 - During a paused run, bots can defend themselves against enemies they were leaving alone in water and accept orders to attack them. The run checks again after a resume.
 - Bots resume treating a calm enemy in water as a threat when they see it hurt the party, even if the enemy list is incomplete.
 - A forced combat drop for a resetting enemy in water also waits until each other calm enemy has been calm for 60 seconds and is more than 40 yards from the party.
