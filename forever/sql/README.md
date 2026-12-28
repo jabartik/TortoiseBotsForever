@@ -5,6 +5,8 @@ The build and install leave SQL application to the server operator.
 
 1. With worldserver stopped, copy all three folders from `forever/sql/` into
    `<SourceDirectory>/sql/tortoisebots/`. Use the `SourceDirectory` from worldserver's configuration.
+   If your world database has another name, remove the `world` schema prefix from the three copied files
+   listed in the [install guide](../../docs/server/install.md#applying-a-file-by-hand). Repeat after every copy.
 2. Add one row to each database's `updates_include` table if the row is missing. In the path, `$` is `SourceDirectory`.
 
    | Database | Path | State |
@@ -416,7 +418,7 @@ docker exec -i forever-db mysql -utrinity -p"$(cat $HOME/forever-run/.db_pass)" 
 
 (Run on the build VM, from the module folder. The user `trinity` and the password in `$HOME/forever-run/.db_pass` are the ones `$HOME/forever-run/setup.sh` writes into `WorldDatabaseInfo` (`forever-db;3306;trinity;<password>;world`): use the file, never type or print the password. The command above names the Ragefire Chasm plan; any file of the table goes the same way.)
 Then restart the worldserver where the table is read at start (the trainer table, the plan loader) and check the rows (`.tb plan ragefire_chasm check <bot>`, `.tb train <bot>`).
-No file here names its database (no `` `world`. `` prefix): the updater connects to the database of the folder it reads, and a file can be piped into a client already connected to the server's MySQL.
+Most files use the selected database. The three files noted above name `world` directly. The updater connects to the database of the folder it reads, and a file can be piped into a client already connected to the server's MySQL.
 
 `world/2026_11_21_30_tortoisebots_boss_tactics_rfc.sql` creates the guarded
 boss-stand table and seeds six verified RFC tactic rows plus one tank stand.

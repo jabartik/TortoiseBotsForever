@@ -24,16 +24,16 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion by chat with `AiPlayerbot.HireAnywhere = 1`. Otherwise use the recruiter’s menu. |
 | [`.bot summon`](#summon) | owner, hirer, guild bot controller or GM; a party member for a world bot nobody owns | Brings a bot to your side. |
-| [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Your own bot, or a guild bot you control, joins your party. |
+| [`.bot invite`](#guild-bots) | owner, hirer, guild bot controller or GM | Invites a bot you own, hired or control into your party. |
 | [`.bot uninvite`](#uninvite) | owner, guild bot controller or GM | Removes a bot from your party and keeps it online. |
 | [`.bot revive`](#revive) | owner, hirer, guild bot controller or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot dungeon`](#dungeon) | any player with a full group; GM for the rest | Teleports you to a dungeon's meeting stone, then summons the party bots. |
-| [`.bot maintenance`](#maintenance) | owner | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
+| [`.bot maintenance`](#maintenance) | owner or GM (pool bots refused) | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
 | [`.bot role`](#roles-and-specs) | owner, hirer, guild bot controller or self | Sets the combat role or a class spec; the kit and gear follow. |
 | [`.bot talents`](#roles-and-specs) | owner, hirer or guild bot controller | Spends free talent points, or resets and re-spends the build. |
-| [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
-| [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
+| [`.bot autogear`](#gearing) | owner or GM (pool bots refused) | Equips better gear up to a quality or item-level cap. |
+| [`.bot regear`](#gearing) | hirer, owner or GM (pool bots refused) | Re-rolls a companion's gear within the same strength. |
 | [`.autogear`](#gearing) | GM, or self | Gears a real player for a spec. |
 | [`.tb login`](#gamemaster-roster-commands) | GM | Logs a character in, with a master or as a free bot. |
 | [`.tb gear`](#gearing) | GM | Runs an upgrade pass or a generated gear set on bots. |
@@ -54,7 +54,8 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 
 The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets the claimed-guild list: the guild bots you control, and your own alts in your guild that are playing on their own.
 
-The addon's `alts` request answers one away-summary line per alt of yours that is playing on its own, plus the `ALTBOTS` name list the Roster window reads.
+The addon's `roster` reply includes `TBM:ALTBOTS`, the list of names shown in the Roster window. The `alts` request
+sends one `TBM:ALTSUM` line per alt playing on its own, then `TBM:ALTSUM_END` with the count.
 
 ## Logging In and Out
 
@@ -65,7 +66,7 @@ The addon's `alts` request answers one away-summary line per alt of yours that i
 ```
 
 - `.bot add` logs one of your own characters (same Battle.net account; a GameMaster may add any character) in as a bot and joins it to your party. You must lead your group if you are grouped, the character must be offline and not already a bot, the group must have room, and `TortoiseBots.Player.MaxBots` (default 4) caps how many of your characters are in the world. A party holds five with you; with `TortoiseBots.Player.MaxBots` above 4 and `TortoiseBots.Raid.Enable = 1`, the bot that would be the sixth member turns the party into a raid, which fills up to 40 (you and 39 bots), as long as nobody in the party is inside a five-player instance (a raid group gets no credit for a five-player instance's quests). With raids off, or inside a five-player instance, that bot is refused (`login-refused`). A character who is already a member of your saved party needs no free place: `.bot add` brings it back into its own saved place under the usual ownership check.
-- After a normal server stop inside a dungeon your party is gone and `.bot add` can bring a bot into its own copy of the same dungeon. `.bot summon <Name>` is refused (`already-on-map`) while it stands in another copy of the same map; about 30 to 55 seconds after `.bot add` the bot leaves the old copy by itself and stands outside in the nearest town. `.bot summon <Name>` then brings it to you. After a crash the party is kept (see [Known Limitations & Quirks](../known-limitations.md#timers-and-behaviour-you-will-notice)).
+- After a normal server stop inside a dungeon your party is gone and `.bot add` can bring a bot into its own copy of the same dungeon. `.bot summon <Name>` is refused (`already-on-map`) while it stands in another copy of the same map; the bot must leave that copy before `.bot summon <Name>` can bring it to you. After a crash the party is kept (see [Known Limitations & Quirks](../known-limitations.md#timers-and-behaviour-you-will-notice)).
 - Refusals: `not-found`, `already-online`, `not-leader`, `too-many`, `not-yours`, `login-refused`.
 - `.bot add` on an alt that is already playing on its own takes it back into your party without a relog (see below). A stranger's `.bot add` of it is refused with `takeback-refused`. If it is in another party, the answer says so: `.bot logout <name>` takes it out of that party, then `.bot add <name>` brings it to you. A bot who holds a place in the saved party of another player's group is never pulled out of it: the add is refused until it leaves that party. A hire is not told this: logging it out, or taking it out of a party, dismisses it and deletes its character. For the same reason `.bot invite` of a hire that is in another group is refused; join that group to have it with you.
 - `.bot logout` and its alias `.bot remove` log an owned bot out; the character keeps all progress. On a hire (also one that has not joined your group yet) they dismiss it and delete its character, and no fee is returned; if the server cannot record the dismissal the hire stays and you are told to try again. A hire the server has no record of is logged out like any bot, and its character is kept. `not-found` means no such online bot. `.bot remove` also works on an offline member of your party, taking it out of the saved party with the usual ownership check; `.bot uninvite` reaches an offline member of your party the same way.
@@ -81,7 +82,9 @@ With `AiPlayerbot.AltBots = 1`, one of your own characters that you brought in w
 
 The character stays yours. It keeps your gear and bags, spends gold only on trainer spells, repairs and flight paths, never buys mounts, bags or respecs, never spends talent points, never uses the auction house, mail or the guild bank, and does not touch its guild or PvP flag. It sells only grey items and white items it does not need (never soulbound, equipped or better-than-white, and never trade goods such as cloth, ore or crafted parts), and only stock it may sell counts when it decides to walk to a vendor. An upgrade it finds is equipped only when the piece it replaces fits in the bags (a full-bag warning appears when the session starts). It abandons only quests it took itself, keeping 10 free quest-log slots for you. Strangers may give it combat orders (follow, attack, tank, ...) but only you may change anything else.
 
-- `.bot alts` lists each of your alts that plays on its own with what it did since your last logout: level, gold, quests, deaths, newly equipped items, and where it is now.
+- `.bot alts` lists each of your alts that plays on its own with its changes in level, gold, quests, deaths and equipped items, plus its current location. Progress starts
+when the alt begins playing on its own. If the alt keeps playing after you log out, progress is measured from the
+snapshot taken when you logged out. Reading the report leaves that snapshot in place.
 - The session ends with a summary when you `.bot logout` it, when you `.bot add` it again, when a `.bot summon` into a dungeon brings it into your party (see [Summon](#summon)), or when you log in on the character yourself. `.bot alts` and the login message show the same progress.
 - `AiPlayerbot.AltBotsLogoutWithOwner = 1` logs your alts out when you log out; with the default `0` they keep playing. They do not come back after a server restart.
 - While an alt plays, it takes one slot of the random-bot pool (`TortoiseBots.Pool.TargetOnline`).

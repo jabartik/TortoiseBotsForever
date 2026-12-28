@@ -102,8 +102,10 @@ The plan is 15 legs, and the run plays them in order. Steps and pulls are the pl
 
 ## The bosses
 
-The plan carries six boss steps. Cookie has no boss step. The shipped boss-tactic SQL carries tactics or seats for Sneed's
-Shredder, Gilnid, Mr. Smite, Captain Greenskin, Edwin VanCleef and Cookie.
+The plan carries six boss steps. Cookie has no boss step. The dungeon has tactics or standing positions for Rhahk'Zor (standing positions),
+Sneed's Shredder (interrupt Terrify), Sneed (interrupt Disarm), Gilnid (interrupt Molten Metal), Mr. Smite (standing
+positions), Captain Greenskin (interrupt Poisoned Harpoon), Edwin VanCleef (kill Defias Blackguards first) and
+Cookie (interrupt Cookie's Cooking).
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |

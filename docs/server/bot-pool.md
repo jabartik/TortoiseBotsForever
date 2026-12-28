@@ -183,7 +183,7 @@ TortoiseBots.Pool.Reset = "once:fresh-01"   # once, while the token differs from
 TortoiseBots.Pool.Reset = "always"           # every startup: development only
 ```
 
-- A token is 1-128 printable, non-space characters. After a successful reset, leaving the same token in place prevents another reset. `always` never overwrites a stored one-shot token.
+- A token is 1-128 printable, non-space ASCII characters (0x21 through 0x7E). Spaces and tabs around the token are trimmed. Spaces inside it are refused. After a successful reset, leaving the same token in place prevents another reset. `always` never overwrites a stored one-shot token.
 - Needs `TortoiseBots.Pool.Enable = 1` and `TortoiseBots.Pool.CreatePerMinute > 0`, otherwise the reset refuses.
 - The reset moves through planning, deleting, verifying and rebuilding. It records the generation in `tb_pool_state` only after the characters table proves every target gone; a crash mid-reset leaves it unrecorded, so the next start plans again from the remaining rows.
 - A reset can shrink a pool that is larger than `MaxCharacters`.

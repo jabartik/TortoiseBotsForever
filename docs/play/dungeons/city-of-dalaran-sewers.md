@@ -117,7 +117,7 @@ Eight boss steps ship, one per plan boss.
 | Atrexis the Grave Knight (247126) | 0 / seq 15 | Stand pull from the dry stand west of the pit; `kill_first` 269134. |
 | Lyn the Ignored (247032) | 1 / seq 27 | Summoned by burning the Tome at the cleared circle (seq 26); wait for the Tome use before the boss row. |
 | Unstable Sentinel (246017) | 2 / seq 40 | Boss step after the city-gate packs and the door wait. |
-| Arcanic Enigma (246016) | 3 / seq 16 | Boss step after the southern-square packs; `kill_first` 269475. |
+| Arcanic Enigma (246016) | 3 / seq 16 | Boss step after the southern-square packs; the boss step lists Mana Phantom (269475) as its first unit. |
 | Arcane Anomaly (245999) | 4 / seq 23 | Boss step after the remaining square packs. |
 | Mana Devourer (246008) | 5 / seq 18 | Boss step after the northern packs. |
 | Fel Ancient (246003) | 6 / seq 9 | Boss step after the three-square Prismatic Door wait (seq 6). |

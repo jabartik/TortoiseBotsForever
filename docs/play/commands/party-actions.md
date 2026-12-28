@@ -17,7 +17,7 @@ You do not micromanage abilities: you give an order and the bots carry it out wi
 
 | Surface | Who | What it covers |
 | :--- | :--- | :--- |
-| `.bot <verb> <bot>` chat | a player who owns, masters or commands the bot, or leads its party as a real player | `follow`, `stay`, `attack`, `flee`, `guard`, `free`, `interrupt`, plus the scope-wide `pullback`, `repair`, `sell`, `rest`, `formation`, `strategy`, `use` and `trade` |
+| `.bot <verb> <bot>` chat | a player who owns, masters or commands the bot, or leads its party as a real player | `follow`, `stay`, `attack`, `flee`, `guard`, `free`, `interrupt`, plus the scope-wide `pullback`, `repair`, `sell`, `rest`, `formation`, `strategy`, `use`, `trade` and `downtime` (owned alts, when enabled) |
 | `.bot action <intent>` chat and the addon buttons (`action <intent>` over the addon channel) | the same players | TB's party orders: the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels, and the same intents typed in chat |
 | `.tb cmd ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | Party orders, crowd control, strategies and object tasks. Party leaders, masters and commanders can give tactical `.tb order` commands, including repair. They can also give other orders to unowned bots. Other orders to owned bots require the owner, hirer, guild controller or a GameMaster. |
 
@@ -114,7 +114,9 @@ The party and actions panels send `action <intent>` to the server over the addon
 
 The scope is your selected bot when it is a live bot you may order, otherwise the bots of your party you may order, or, when you are ungrouped, the bots you master. Refusals come back as `TBM:ACTION_ERR|<intent>|<code>|<message>`; success as `TBM:ACTION_ACK|<intent>|<scope>|<count>|<detail>`.
 
-The server advertises one token per intent in its list (`action:<intent>`), plus the `pull-seconds`, `flee` and `engage` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
+The server advertises `action:<intent>` for each available intent and `action:cc <mark>` for each crowd-control
+mark (star, circle, diamond, triangle, moon, square and cross). It also advertises the `pull-seconds`, `flee`,
+`engage` and `use-object` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
 
 ## Campfire
 

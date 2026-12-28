@@ -170,6 +170,8 @@ The module ships idempotent SQL in three source folders. Deliver it through the 
 ### Delivering it through the core updater
 
 1. Copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
+   If your world database has another name, remove the `world` schema prefix from the three copied files
+   listed under [Applying a file by hand](#applying-a-file-by-hand). Repeat after each copy, before starting the server.
 2. Once per database, add the include row:
    ```sql
    INSERT IGNORE INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
