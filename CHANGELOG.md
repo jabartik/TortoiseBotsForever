@@ -131,7 +131,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - If the walk to the edge would wake idle enemies, followers wait out the first five seconds, then try ordinary follow.
  - Enemy attacks on nearby party members count for five seconds, including attacks that deal no damage.
  - Each bot checks which nearby enemies are idle once per update and reuses that list for its chase checks.
- - The Shaper's Terrace scout report uses the new step numbers after the two entrance moves were added.
+ - The Shaper's Terrace uses its original entrance route after the two added moves stalled the party above the pool.
  - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
  - For routes over 2.5 times the straight distance that add more than 20 yards, bots try a clear straight walk, then a spot beside you on your floor.
  - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.
