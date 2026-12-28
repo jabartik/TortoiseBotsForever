@@ -410,6 +410,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 | `world/2026_12_25_04_tortoisebots_plan_gnomeregan_doors.sql` | Gnomeregan (TBF #1265): the click rows for The Final Chamber 142207 before the leg 4 crossing (before old row 179). Guarded on the old rows and counts, idempotent | 180 -> 182 steps, 79 pull groups, 168 unit rows |
 | `world/2026_12_25_05_tortoisebots_plan_dire_maul_west_doors.sql` | Dire Maul West (TBF #1265): a stand move before Door 177211 and its open and wait rows right before the crossing; the door closes by itself. Guarded on the old rows and counts, idempotent | 464 -> 467 steps, 89 pull groups, 238 unit rows |
 | `world/2026_12_28_01_tortoisebots_plan_the_drowned_city_lower_stand.sql` | The Drowned City (TBF #1319): leg 2 gets a stand on the party's floor before the pull of 259987, because the tank had no shot from the ramp and followed a partial path up to the deck; the later rows of the leg move by one. The same enemies are killed. Guarded on the old row and the row counts. |
+| `world/2026_12_28_02_tortoisebots_plan_the_shapers_terrace_first_drop.sql` | The Shaper's Terrace splits the entrance descent into shorter walks along the lead bot's route to the pool. | 197 to 199 steps, 172 pull groups, 341 unit rows |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 

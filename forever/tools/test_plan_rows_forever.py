@@ -457,6 +457,7 @@ def blackmaw_exit_clearance(steps):
 SHAPERS_EXIT = (-5800.0, -1280.0, -6.7)
 SHAPERS_EXIT_RADIUS_YD = 4.0
 SHAPERS_LANDING = (-5894.650, -1006.330, 9.600)
+SHAPERS_POOL_EXIT = (-5837.515, -1043.370, 12.990)
 SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
 SHAPERS_SLIME_STAND_KEY = (1, 22)
 SHAPERS_SLIME_PULL_KEY = (1, 23)
@@ -468,7 +469,7 @@ SHAPERS_SLIME_SHOT_YD = 29.0  # a 30 yd ranged opener less the stand-pull margin
 SHAPERS_PINS = os.path.join(ROOT, 'data', 'plans', 'the-shapers-terrace-clearance-pins.tsv')
 SHAPERS_APPROACH_YD = 20.0
 SHAPERS_APPROACHES = {
-    (0, 2): (-5837.515, -1043.370, 12.990),
+    (0, 4): SHAPERS_POOL_EXIT,
     (1, 0): (-5670.428, -1092.918, 10.800),
     (2, 0): (-5868.880, -1254.800, -6.200),
     (3, 0): (-6005.333, -1440.000, 4.908),   # on 3001_43_34's floor, reachable and 28.7 yd from the first live pack
@@ -476,7 +477,7 @@ SHAPERS_APPROACHES = {
     (5, 0): (-5847.170, -1763.147, 20.500),
 }
 SHAPERS_SWIM_FLAG = 524288
-SHAPERS_BOSS_KEY = (0, 77)
+SHAPERS_BOSS_KEY = (0, 79)
 
 
 def shapers_exit_clearance(steps):
@@ -504,13 +505,13 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
     def xyz(r):
         return float(r['x']), float(r['y']), float(r['z'])
 
-    ledge, landing = steps.get((0, 0)), steps.get((0, 1))
+    ledge, landing = steps.get((0, 0)), steps.get((0, 3))
     if (not ledge or ledge['kind'] != 'move' or xyz(ledge) != (-5914.010, -977.200, 63.380)
             or not landing or landing['kind'] != 'move' or int(landing['entry']) != 0
             or int(landing['flags']) != 0 or float(landing['radius']) != 0.0
             or str(landing['comment']) != 'via' or xyz(landing) != SHAPERS_LANDING):
-        problems.append('the entrance drop is not the walkable ledge move then the original via move at the pool')
-    exit_move = steps.get((0, 2))
+        problems.append('the entrance drop must keep the original ledge and pool moves')
+    exit_move = steps.get((0, 4))
     if not exit_move or exit_move['kind'] != 'move' or (int(exit_move['flags']) & SHAPERS_SWIM_FLAG) == 0:
         problems.append('the move out of the landing pool does not carry kPlanFlagSwimOk (524288) for the deep water')
     if any(int(u['entry']) == 262000 for u in units) or any(
@@ -626,8 +627,8 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
                                  ('second hop', SHAPERS_TAR_HOP)):
                 if min(math.dist(point, xyz(u)) for u in g12_units) < 22.0:
                     problems.append(f'the tar pit {label} is within 22 yd of a pull group 12 unit')
-    if len(steps) != 197 or len(units) != 341:
-        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 197 and 341')
+    if len(steps) != 199 or len(units) != 341:
+        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 199 and 341')
     boss_entries = {int(r['entry']) for r in boss_rows if int(r['map']) == 3001}
     if not {253218, 261811, 261813, 261812, 261993, 262127, 261809} <= boss_entries:
         problems.append("ai_dungeon_boss for map 3001 does not register Izha'Rel 253218 with the six bosses")
@@ -36231,6 +36232,46 @@ def test_the_shapers_terrace_review():
     return problems
 
 
+def test_the_shapers_terrace_first_drop():
+    plan = 'the_shapers_terrace'
+    name = '2026_12_28_02_tortoisebots_plan_the_shapers_terrace_first_drop.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    base, base_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+    for seq, point in ((1, (-5912.46, -979.51, 59.21)), (2, (-5901.19, -996.42, 28.67))):
+        row = rows.get((0, seq))
+        if not row or row['kind'] != 'move' or row['flags'] != 0 or tuple(row[c] for c in 'xyz') != point:
+            problems.append(f'leg 0 seq {seq} is missing the descent walk to {point}')
+
+    def shifted(row):
+        return dict(row, seq=row['seq'] + 2) if row['leg'] == 0 and row['seq'] >= 1 else row
+
+    want_steps = {(r['leg'], r['seq']): r for r in map(shifted, base.values())}
+    if {key: row for key, row in rows.items() if key not in ((0, 1), (0, 2))} != want_steps:
+        problems.append('the old rows must keep their order and contents after the two descent walks')
+
+    def unit_key(row):
+        return row['leg'], row['seq'], row['idx']
+
+    if sorted(units, key=unit_key) != sorted(map(shifted, base_units), key=unit_key):
+        problems.append('the same enemies must stay attached to the same fights')
+    if not os.path.exists(path):
+        return problems + [f'{name} is missing']
+    if header_counts(path, plan) != (6, 199, 172, 341):
+        problems.append('the migration header must report 199 steps, 172 pulls and 341 units')
+    with open(path, encoding='utf-8') as handle:
+        sql = handle.read()
+    again, again_units = apply_migration(rows, units, sql, plan, source=name)
+    if again != rows or sorted(again_units, key=unit_key) != sorted(units, key=unit_key):
+        problems.append('applying the descent migration a second time changes the plan')
+    base[(0, 1)]['x'] += 1
+    guarded, guarded_units = apply_migration(base, base_units, sql, plan, source=name)
+    if guarded != base or guarded_units != base_units:
+        problems.append('the guard must leave an edited pool landing and its route alone')
+    return problems
+
+
 def test_the_shapers_terrace_tarpit_dry_points():
     """The Shaper's Terrace tar-pit dry points proven live on 2026-12-19: leg 1 seq 9 hops to the dry
     -5709.2 -1255.6 -6.4 point, seq 5's liquid-approach pull of 261779 becomes a move there with its 2
@@ -36459,8 +36500,8 @@ def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
     if (landing.get('kind') != 'move' or float(landing.get('radius', 0)) != 0.0
             or int(landing.get('flags', 0)) != 0 or str(landing.get('comment')) != 'via'):
         problems.append('the landing move is not kept as the original via move')
-    if (float(by[(0, 2)]['x']), float(by[(0, 2)]['y']), float(by[(0, 2)]['z'])) != SHAPERS_APPROACHES[(0, 2)] \
-            or not int(by[(0, 2)]['flags']) & SHAPERS_SWIM_FLAG:
+    exit_move = by[(0, 2)]
+    if tuple(float(exit_move[c]) for c in 'xyz') != SHAPERS_POOL_EXIT or not int(exit_move['flags']) & SHAPERS_SWIM_FLAG:
         problems.append('the leg 0 exit move is not the checked approach with the swim flag')
     if (float(by[(3, 0)]['x']), float(by[(3, 0)]['y']), float(by[(3, 0)]['z'])) != SHAPERS_APPROACHES[(3, 0)]:
         problems.append('King Op opening approach is not the walkable mesh point')
@@ -40276,6 +40317,11 @@ def main():
     bad += bool(problems)
     problems = test_the_shapers_terrace_review()
     print("the_shapers_terrace review round 1:", 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_shapers_terrace_first_drop()
+    print('the_shapers_terrace first drop:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
