@@ -8,6 +8,7 @@
 
 #include "../ai/playerbot/RouteReplayPolicy.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
@@ -51,6 +52,27 @@ static void TestDetourHoldsTheStoredLine()
     CHECK(!RouteReplayAcceptsProbe(Reached(3.0f * 100.0f + 1.0f, 100.0f, true)));
     // Exactly the ratio still walks: a player walks around.
     CHECK(RouteReplayAcceptsProbe(Reached(3.0f * 100.0f, 100.0f, true)));
+}
+
+static void TestRazorfenKraulFollowDetour()
+{
+    using Point = std::array<float, 3>;
+    Point const start{2135, 1721, 51}, spot{2130, 1732, 52};
+    Point const lowerStart{2134, 1761, 46}, lowerEnd{2133, 1782, 46};
+    auto const distance = [](Point const& a, Point const& b)
+    {
+        return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    };
+    CHECK(IsFollowDetour(distance(start, spot), distance(start, lowerStart) + distance(lowerStart, lowerEnd)));
+    CHECK(!IsFollowDetour(distance(start, spot), distance(start, spot)));
+    CHECK(!IsFollowDetour(20.0f, 50.0f));
+    CHECK(!IsFollowDetour(10.0f, 30.0f));
+    CHECK(IsFollowDetour(25.0f, 63.0f));
+    CHECK(!IsFollowDetour(25.1f, 63.0f));
+    CHECK(FollowDetourHoldNear(8.0f, true));
+    CHECK(FollowDetourHoldNear(15.0f, true));
+    CHECK(!FollowDetourHoldNear(15.1f, true));
+    CHECK(!FollowDetourHoldNear(8.0f, false));
 }
 
 static void TestStoredLegAirVerdict()
@@ -154,6 +176,7 @@ static void TestReplaySkipsWaterAndRewrites()
 
 int main()
 {
+    TestRazorfenKraulFollowDetour();
     auto const noFloor = [](float, float, float) { return false; };
     auto const floor = [](float, float, float) { return true; };
     CHECK(!GroundWalkLegSupported(14.8f, -588.9f, 27.1f, 17.4f, -585.5f, -17.8f, noFloor));

@@ -102,6 +102,22 @@ namespace ai
     inline constexpr float kGroundWalkCheckDz = 6.0f;
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
 
+    inline constexpr float kFollowDetourSpotYd = 25.0f;
+    inline constexpr float kFollowDetourRatio = 2.5f;
+    inline constexpr float kFollowDetourExtraYd = 20.0f;
+    inline constexpr float kFollowDetourHoldYd = 15.0f;
+
+    inline bool IsFollowDetour(float straight, float walked)
+    {
+        return straight <= kFollowDetourSpotYd && walked > kFollowDetourRatio * straight &&
+            walked - straight > kFollowDetourExtraYd;
+    }
+
+    inline bool FollowDetourHoldNear(float playerDistance, bool seesPlayer)
+    {
+        return playerDistance <= kFollowDetourHoldYd && seesPlayer;
+    }
+
     struct GroundFollowRead
     {
         uint32_t splineId = 0, checkedMs = 0;
