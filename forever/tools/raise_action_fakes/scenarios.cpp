@@ -20,6 +20,7 @@
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
+#include "playerbot/SwimPathPolicy.h"
 
 using uint32 = std::uint32_t;
 using uint64 = std::uint64_t;
@@ -92,6 +93,7 @@ using WorldObject = Unit;
 class PlayerbotAI;
 
 struct PathGenerator { explicit PathGenerator(Unit const*) {} };
+constexpr auto PATHFIND_NORMAL = ai::kPathTypeNormal;
 
 struct WorldPosition
 {
@@ -281,7 +283,7 @@ std::vector<WorldPosition> WorldPosition::Search(WorldPosition end, bool refused
     }
     if (byBody && g_world.partialEndX > 0.0f && x < g_world.nextPartFromX)
         reach = std::clamp((g_world.partialEndX - x) / (end.x - x), 0.0f, 1.0f);
-    LastPathStepType() = reach == 1.0f ? 1 : 4;
+    LastPathStepType() = reach == 1.0f ? PATHFIND_NORMAL : ai::kPathTypeIncomplete;
     std::vector<WorldPosition> path;
     int const steps = 8;
     for (int i = 0; i <= steps; ++i)

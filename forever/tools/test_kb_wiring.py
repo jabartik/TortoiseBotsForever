@@ -22,6 +22,7 @@ BRAIN = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
 BRAIN_H = (ROOT / "forever/src/host/TbEngineBrain.h").read_text()
 RUN_TASKS = (ROOT / "forever/src/host/run/TbRunTasks.cpp").read_text()
 MGR = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+GROUND_FOLLOW = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 PARTY_STATE = (ROOT / "forever/src/host/TbPartyState.cpp").read_text()
 AI_H = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
@@ -395,7 +396,7 @@ def check_engine(brain, ai_h, brain_h):
         raise AssertionError("BindMaster stops a bot in flight")
 
 
-def check_wiring(mgr, scripts, party_state, unported_compat, run_tasks):
+def check_wiring(mgr, scripts, party_state, unported_compat, run_tasks, ground_follow=GROUND_FOLLOW):
     if WATCHER_CALL not in mgr:
         raise AssertionError("BotMgr::Update does not run the watcher for every bot")
     # #1062: the watcher is skipped while a bot is teleporting, so the session's ack hook is where a teleport is seen.
@@ -409,8 +410,24 @@ def check_wiring(mgr, scripts, party_state, unported_compat, run_tasks):
     away_at = mgr.find(MASTER_AWAY_GATE)
     if watcher_at < 0 or away_at < 0 or watcher_at > away_at:
         raise AssertionError("the watcher runs only after the master-away gate")
+    start = mgr.index("void BotMgr::CheckBasicFollowWalk(")
+    end = mgr.index("\n}\n", start)
+    ground = mgr[start:end]
+    gate = re.search(r"if \(!ai::GroundFollowOnFoot\(me\) \|\| !ai::GroundFollowMoving\(me\) \|\| "
+                     r"!guard\.read\.Due\([^\n]+\)\)\s*return;", ground)
+    stop = re.search(r"ai::BrakeGroundFollow\(me, first, blocked, wasFollowing, \[&\] \{"
+                     r"\s*me->StopMoving\(\);", ground)
+    if not gate or not stop or gate.end() >= stop.start() or ground.count("StopMoving();") != 1:
+        raise AssertionError("BotMgr brakes a basic follow without checking for ground movement")
+    foot = ground_follow.split("inline bool GroundFollowOnFoot(", 1)[1].split("\n}", 1)[0]
+    moving = ground_follow.split("inline bool GroundFollowMoving(", 1)[1].split("\n}", 1)[0]
+    if "!player->IsFlying() && !player->IsInFlight()" not in foot or not all(term in moving for term in (
+        "!move->isFalling()", "!bot->IsFalling()", "!bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING)",
+        "!= EFFECT_MOTION_TYPE",
+    )):
+        raise AssertionError("BotMgr's ground check allows a flight")
     # Every host stop holds for a flight: Unit::StopMoving and MotionMaster::Clear cut the spline.
-    lines = mgr.splitlines()
+    lines = (mgr[:start] + mgr[end:]).splitlines()
     for index, line in enumerate(lines):
         if "StopMoving();" not in line:
             continue
@@ -635,6 +652,11 @@ def mutation_proofs():
         ("watch before master-away", lambda: check_wiring(moved, SCRIPTS, PARTY_STATE, UNPORTED_COMPAT, RUN_TASKS)),
         ("host stop in flight", lambda: check_wiring(
             MGR.replace("engine::InFlight(bot.brain.get())", "true"), SCRIPTS, PARTY_STATE, UNPORTED_COMPAT, RUN_TASKS)),
+        ("basic follow brake in flight", lambda: check_wiring(
+            MGR.replace("!ai::GroundFollowMoving(me) || ", "", 1), SCRIPTS, PARTY_STATE, UNPORTED_COMPAT, RUN_TASKS)),
+        ("basic follow allows a falling spline", lambda: check_wiring(
+            MGR, SCRIPTS, PARTY_STATE, UNPORTED_COMPAT, RUN_TASKS,
+            GROUND_FOLLOW.replace("!move->isFalling()", "true"))),
         ("act hold in flight", lambda: check_wiring(
             MGR, SCRIPTS, PARTY_STATE, UNPORTED_COMPAT, RUN_TASKS.replace("if (moving && !ai->IsJumping())", "if (moving)"))),
     ]

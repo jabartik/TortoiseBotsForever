@@ -26,9 +26,11 @@ def replan_path():
 
 class RunReplanDoc(unittest.TestCase):
     def test_the_two_paragraphs_agree_the_old_until_stays(self):
-        keeping = "run's `until` limit stays"
-        self.assertIn(keeping, bullet(PAGE, "- `from step <N>`").lower())
-        self.assertIn(keeping, bullet(PAGE, "- `.tb run replan").lower())
+        for prefix in ("- `from step <N>`", "- `.tb run replan"):
+            with self.subTest(prefix=prefix):
+                section = bullet(PAGE, prefix).lower()
+                self.assertIn("replan finds the saved stop row by leg and sequence in the new plan.", section)
+                self.assertRegex(section, r"a new `until \.\.\.` replaces (that stop|it)\.")
 
     def test_the_wrong_sentence_is_gone(self):
         self.assertNotIn("is not carried over", PAGE)

@@ -169,8 +169,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - If the route is over 2.5 times the straight distance and adds more than 20 yards, they try a clear straight walk, then a spot beside you on your floor.
 - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.
 - A bot that stops because of a detour waits two seconds before trying the same follow again.
-- Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
-  dungeons led by a player.
+- Follow and formation check the route they will walk for [shut doors](../dungeons-and-raids.md#closed-doors) in five-player
+  dungeons you lead, including when a follower switches to your trail or a shorter walk.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
 - Followers try copying your steps across gaps of up to 15 yards on the same level first. If that fails, they look for a short ledge step with a route onward before telling you they will wait. Catch-up can still run if enabled.
 - Followers can copy your latest drop after you continue uphill or downhill from the landing.
@@ -224,7 +224,7 @@ shut doors; after a blocked route it prefers a direction at least 60 degrees fro
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 Follow and melee chase keep tracking their targets when the route is clear.
 A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
-The final safety check uses the shorter route that stops at the door.
+The shorter route to the door still respects the stand boundary, ledge, side room, clouds, idle packs and dungeon exit.
 At a shut key door on the walk without a rule on that leg, nearby bots can open it and cross while an absent member gets up to 60 seconds to return.
 The bot that opens a shut door stops before the leaf on its own side, also when it comes from a slant, when that stand is within the object's reach; a leaf standing off the object's middle or thicker than the reach gives no stand inside or across the leaf.
 The bot walking to open a gate is not held by the shut-door check of that gate only on its own side of the gate's plane; a way with a point across the plane, a follow, a running spline and other walks are checked as before, and the others wait on the near side until it reads open.

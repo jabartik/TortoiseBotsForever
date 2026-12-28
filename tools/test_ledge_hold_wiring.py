@@ -255,12 +255,25 @@ class ChaseOnlyWiring(unittest.TestCase):
             body_text = text(rel)
             for symbol in ("LedgeHold", "ledgeExempt", "ledge-hold", "MOVE_FAIL_LEDGE_HOLD"):
                 self.assertNotIn(symbol, body_text, f"{rel}: {symbol}")
-        # Ledge hold v3 B.1 (lead decision 2026-12-22, second live try): DispatchMovement now carries the ONE route test, so
-        # MovementActions.cpp may name the glue; the v1 per-source hooks and fail code stay out of it.
+        # Check ordinary dispatch and the replacement route used by the direct player-follow launch.
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         for symbol in ("ledgeExempt", "MOVE_FAIL_LEDGE_HOLD", "LedgeHoldPointAllowed", "LedgeHoldRouteAllowed", "LedgeHoldDestinationHeld"):
             self.assertNotIn(symbol, moves, f"MovementActions.cpp: {symbol}")
-        self.assertEqual(moves.count("LedgeHoldRouteRefused("), 1)
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(")
+        detour = body(moves, r"static std::optional<Movement::PointsArray> FollowDetourReplacement\(")
+        final_line = dispatch[dispatch.index("pointPath.swap(doorPrefix);"):dispatch.index("init.MovebyPath(pointPath);")]
+        self.assertRegex(final_line, r"ledgeGate == ai::LedgeHoldGate::Route &&\s*"
+                                     r"ai::LedgeHoldRouteRefused\(ai, bot, pointPath\)")
+        land = body(moves, r"bool MovementAction::LaunchLandWalk\(")
+        final_land = land[land.index("points = std::move(*replacement);"):land.index("init.MovebyPath(points);")]
+        self.assertIn("if (LandWalkRouteRefused(botAi, bot, points, ledgeGate, checkCloud))", final_land)
+        land_rules = body(moves, r"static bool LandWalkRouteRefused\(")
+        self.assertIn("ai::LedgeHoldRouteRefused(botAi, bot, points)", land_rules)
+        self.assertIn("ai::LedgeHoldStepOutRefused(botAi, bot, points, true)", land_rules)
+        self.assertIn("ai::SideRoomRouteRefused(botAi, bot, points)", land_rules)
+        self.assertIn("!ai::LedgeHoldRouteRefused(ai, bot, line)", detour)
+        self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
+        self.assertIn("return routeClear(line);", detour)
 
     def test_cpp_tests_and_generated_headers(self):
         tests = text("tools/test_dungeon_run_policy.cpp")
@@ -308,8 +321,10 @@ class HazardStepOut(unittest.TestCase):
         self.assertLess(wide.index("routeOverLedge(route)"), wide.index("rememberMineExit(route, cand, exitYd)"))
         for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
-        self.assertLess(wide.index("landings.push_back("),
-                        wide.index("ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch)"))
+        ring_search = re.search(r"AoeRingSearch\(damagingHazards, current, corpseCloud \? corpseSteps : steps,\s*"
+                                r"ledgeLeftOut, collect, dispatch\)", wide)
+        self.assertIsNotNone(ring_search)
+        self.assertLess(wide.index("landings.push_back("), ring_search.start())
         self.assertIn("if (refusedOverLedge(out.x, out.y, out.z))", wide)
         self.assertIn("return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;", wide)
         self.assertIn("AoeStepOutcome::LedgeHeld", wide)

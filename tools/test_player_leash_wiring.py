@@ -20,9 +20,15 @@ class PlayerLeashWiringTest(unittest.TestCase):
                       "!StandPullPlayerOrdered(ai, target)"):
             self.assertIn(guard, scope)
         config = (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text()
+        defaults = (ROOT / "forever/src/host/TbLiveKeys.h").read_text()
         template = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
-        self.assertIn(f'flag("{KEY}", false)', config)
-        self.assertIn(f"\n{KEY} = 0\n", template)
+        self.assertIn(f'k.playerKeepClearOfIdle = flag("{KEY}", true);', config)
+        self.assertIn("bool playerKeepClearOfIdle = true;", defaults)
+        section = template.split(f"\n#    {KEY}\n", 1)[1].split(f"\n{KEY} =", 1)[0]
+        self.assertRegex(section, r"(?m)^#\s+Default:\s+1$")
+        self.assertIn(f"\n{KEY} = 1\n", template)
+        switches = (ROOT / "forever/data/player-switches.tsv").read_text()
+        self.assertIn(f"\n{KEY}\tgroup\t1.0\t1\t", switches)
         ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
         party = body(ai, "PlayerbotAI::PlayerPartyRaiseScope() const")
         self.assertIn("bot->GetGroup()->IsMember(master->GetGUID())", party)

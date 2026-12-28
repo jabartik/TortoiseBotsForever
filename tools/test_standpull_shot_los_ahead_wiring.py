@@ -161,12 +161,15 @@ class PolicyUsesIt(unittest.TestCase):
         self.assertIn("StandPullPatrollerWaits(r, &s, u) || !StandPullLosAheadOk(u)", self.policy)
 
     def test_await_pull_ends_on_lost_sight(self):
-        at = self.policy.index("inline void AwaitPull(Run& r, const Facts& f)")
-        body = self.policy[at:self.policy.index("// Forwarded for StandPullShotWalkBound", at)]
-        self.assertIn("Tuning().standPullShotLosAhead && f.pullCastLosFailed && !f.anyInCombat && !f.leadInCombat", body)
-        self.assertIn("--tried->second;", body)
-        self.assertIn("--r.pulls;", body)
-        self.assertIn("EnterPhase(r, Phase::Begin);", body)
+        at = self.policy.index("inline void AwaitPull(")
+        body = self.policy[at:self.policy.index("\n}\n", at)]
+        guard = ("if (Tuning().standPullShotLosAhead && f.pullCastLosFailed && "
+                 "!f.anyInCombat && !f.leadInCombat && r.pullGuid != 0)")
+        branch = body[body.index(guard):body.index("if (r.phaseMs < kPullNoFightMs)")]
+        self.assertIn("--tried->second;", branch)
+        self.assertIn("--r.pulls;", branch)
+        self.assertIn("r.pullGuid = 0;", branch)
+        self.assertRegex(branch, r"EnterPhase\(r, Phase::Begin\);\s*return;")
 
     def test_lost_sight_is_latched_and_ends_before_stand_pull_away(self):
         self.assertIn("std::uint64_t pullLosFailedGuid = 0;", self.policy)

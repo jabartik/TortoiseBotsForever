@@ -45,12 +45,14 @@ class StoredLegAirGuard(unittest.TestCase):
     def test_multi_point_guard_runs_after_replay_for_all_branches(self):
         start = MOVE.index("if (ReplayStoredLeg(bot, botPos, path, replayedGoal, replayPath))")
         section = MOVE[start:MOVE.index("route replay kept the stored leg", start)]
-        self.assertIn("ai::FirstAirborneIndex(path.size(),", section)
-        self.assertIn("DispatchPointAirborne(bot, path[i], surface)", section)
-        self.assertIn("path.resize(airAt);", section)
-        self.assertIn("if (path.size() < 2)", section)
-        self.assertIn("replayLog.moveFailReason = MOVE_FAIL_INVALID_DEST;", section)
-        self.assertIn("return false;", section)
+        replay_end = section.index("bool const liveNavmeshType =")
+        after_replay = section[replay_end:]
+        self.assertIn("\n    std::size_t const airAt = ai::FirstAirborneIndex(path.size(),", after_replay)
+        self.assertIn("!swimLeg && DispatchPointAirborne(bot, path[i], surface)", after_replay)
+        air = after_replay[after_replay.index("\n    if (airAt < path.size())"):]
+        self.assertRegex(air, r"path\.resize\(airAt\);\s*if \(path\.size\(\) < 2\)\s*\{\s*"
+                         r"replayLog\.moveFailReason = groundLeader \? MOVE_FAIL_NO_LAND_PATH : MOVE_FAIL_INVALID_DEST;\s*"
+                         r"dispatchMove\.setPath\(TravelPath\(\)\);\s*return false;")
 
     def test_stair_restore_never_restores_airborne_z(self):
         start = MOVE.index("bool const stairAirborne =")

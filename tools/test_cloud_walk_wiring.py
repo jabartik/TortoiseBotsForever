@@ -15,13 +15,15 @@ def body(signature, source=MOVE):
 
 class CloudWalkWiringTest(unittest.TestCase):
     def test_turn_cache_and_existing_switches(self):
-        clouds = body("MovementAction::CloudsForWalk(")
+        walk = body("MovementAction::CloudsForWalk(")
+        self.assertIn("return GroundWalkClouds(ai, bot);", walk)
+        clouds = body("static std::vector<AoeHazardCircle> const* GroundWalkClouds(")
         self.assertIn("hazardWalkOutFirm", clouds)
         self.assertIn("KeepLandingOn(bot)", clouds)
-        self.assertIn("StandLeashSource::Hazard", clouds)
-        self.assertIn("IsReaction()", clouds)
-        self.assertIn('ai->RunHoldActive() && getName() == "return to stay position"', clouds)
-        self.assertIn('!AI_VALUE(LastMovement&, "last movement").stayWalk.reached', clouds)
+        self.assertIn("StandLeashSource::Hazard", walk)
+        self.assertIn("IsReaction()", walk)
+        self.assertIn('ai->RunHoldActive() && getName() == "return to stay position"', walk)
+        self.assertIn('!AI_VALUE(LastMovement&, "last movement").stayWalk.reached', walk)
         self.assertIn("CreatureGroundCloudsThisTurn(ai, bot, !firmClouds)", clouds)
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
         cache = body("::CreatureGroundCloudsThisTurn(", near)
@@ -74,7 +76,7 @@ class CloudWalkWiringTest(unittest.TestCase):
 
     def test_healers_use_corpse_cloud_checks_only(self):
         gate = "CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true))"
-        clouds = body("MovementAction::CloudsForWalk(")
+        clouds = body("static std::vector<AoeHazardCircle> const* GroundWalkClouds(")
         self.assertIn(gate, clouds)
         self.assertLess(clouds.index(gate), clouds.index("CreatureGroundCloudsThisTurn("))
         verdict = body("CloudWalk MovementAction::CloudWalkVerdict(")

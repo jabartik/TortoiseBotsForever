@@ -112,7 +112,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
- - Checked walks use the path that stops at a shut door when judging where the bot can safely go.
+ - Walks up to a shut door check the shorter route for the stand boundary, ledge, side room, clouds, idle packs and exit.
+ - Followers check the route they will use when switching to your trail or taking a shorter walk.
+ - A follower waits for a fresh route if stopping its old walk moves it from the checked starting point.
+ - A tank holding the boss can only pick up a returning runner if the boss's rules allow it.
  - The settings template wraps the description of the chase limit so it is easier to read.
  - The code that follows a player's path avoids a name conflict with Windows headers.
 
