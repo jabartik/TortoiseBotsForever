@@ -45,7 +45,7 @@ namespace G3D { struct Vector3 { float x, y, z; }; }
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 enum { LINEOFSIGHT_ALL_CHECKS = 1 };
 
-struct Pack { float x, y, radius; uint64 id; };
+struct Pack { float x, y, radius; uint64 id; bool otherFloor = false; };
 
 struct World
 {
@@ -319,7 +319,7 @@ static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI*, Player*, std::vecto
 {
     std::vector<ObjectGuid> packs;
     for (Pack const& pack : g_world.packs)
-        if (Crosses(route, pack))
+        if (!pack.otherFloor && Crosses(route, pack))
             packs.push_back(ObjectGuid{pack.id});
     return packs;
 }
@@ -2268,8 +2268,8 @@ static void TheEntranceWaitsReadKeepsTheFarWay()
     CHECK(g_world.farSearches == 1);
 }
 
-// The long search is for a living bot and the dead player alone.
-static void OnlyTheDeadPlayerGetsTheLongSearch()
+// The long search is for the living player of the dungeon he leads, and for the dead player alone.
+static void OnlyTheLivingPlayerAndTheDeadPlayerGetTheLongSearch()
 {
     Stage s(0.0f);
     LieFarFromTheEntrance(s); // the player lives: the body far off is somebody else's
@@ -2282,19 +2282,57 @@ static void OnlyTheDeadPlayerGetsTheLongSearch()
         NewTick(s.ai.partyWays_, 0);
         ai::PartyWayWakes(&s.ai, &s.bot, goal);
     };
-    ask(&s.player); // a living goal
-    CHECK(g_world.farSearches == 0);
+    ask(&s.player); // the living player of the dungeon he leads
+    CHECK(g_world.farSearches == 1);
+    int far = g_world.farSearches;
     s.player.alive = false;
     s.player.guid.id = 3;
     CHECK(s.ai.PartyRaiseCompanyPlayer() == &s.player);
     ask(&s.body); // another dead one, while the player lies dead too
-    CHECK(g_world.farSearches == 0);
+    CHECK(g_world.farSearches == far);
     s.bot.alive = false;
     ask(&s.player); // a dead bot
-    CHECK(g_world.farSearches == 0);
+    CHECK(g_world.farSearches == far);
     s.bot.alive = true;
     ask(&s.player);
-    CHECK(g_world.farSearches == 1);
+    CHECK(g_world.farSearches == far + 1);
+}
+
+// Zul'Farrak live round: the player waits at the entrance 367 yd from the group; the long way stops part of the way
+// short, so the bot walks checked legs; an idle pack or a shut door on it stops the walk before it starts.
+static void LivingPlayerFarAwayWalksCheckedLegs()
+{
+    Stage s(0.0f);
+    s.player.alive = true;
+    s.player.released = false;
+    s.player.guid.id = 3;
+    s.bot.x = 1212.67f;
+    s.bot.y = 842.04f;
+    s.player.x = s.body.x = g_world.bodyX = 1579.6f;
+    s.player.y = s.body.y = g_world.bodyY = 846.4f;
+    CHECK(s.bot.GetDistance(&s.player) > 300.0f && s.bot.GetDistance(&s.player) < 400.0f);
+    g_world.partialEndX = 1350.0f;
+    g_world.nextPartFromX = 1300.0f;
+    ai::RaiseWalkLeg leg = ai::RaiseWalkLegFor(&s.ai, &s.bot, &s.player, 4.0f, nullptr);
+    CHECK(leg.hasLeg);
+    CHECK(leg.partial);
+    CHECK(leg.x > s.bot.x && leg.x < g_world.partialEndX);
+    g_world.partialEndX = 0.0f;
+    g_world.nextPartFromX = 0.0f;
+    g_world.packs.push_back(Pack{ 1230.0f, 843.0f, 3.0f, 7 });
+    leg = ai::RaiseWalkLegFor(&s.ai, &s.bot, &s.player, 4.0f, nullptr);
+    CHECK(!leg.hasLeg && leg.blocked && !leg.shutDoor);
+    g_world.packs.clear();
+    g_world.packs.push_back(Pack{ 1230.0f, 843.0f, 30.0f, 8, true }); // an enemy on another floor, not on the way
+    leg = ai::RaiseWalkLegFor(&s.ai, &s.bot, &s.player, 4.0f, nullptr);
+    CHECK(leg.hasLeg);
+    g_world.packs.clear();
+    g_world.door = true;
+    g_world.doorShut = true;
+    g_world.doorX = 1230.0f;
+    g_world.doorHalf = 1000.0f;
+    leg = ai::RaiseWalkLegFor(&s.ai, &s.bot, &s.player, 4.0f, nullptr);
+    CHECK(!leg.hasLeg && leg.blocked && leg.shutDoor);
 }
 
 static void NoLongSearchOutsideAPlayerLedDungeon()
@@ -2375,7 +2413,8 @@ int main()
     AFarDeadPlayerIsWalkedTo();
     AFarShortWayContinuesFromItsEnd();
     TheEntranceWaitsReadKeepsTheFarWay();
-    OnlyTheDeadPlayerGetsTheLongSearch();
+    OnlyTheLivingPlayerAndTheDeadPlayerGetTheLongSearch();
+    LivingPlayerFarAwayWalksCheckedLegs();
     NoLongSearchOutsideAPlayerLedDungeon();
     ADeadPlayerPastTheRaiseLimitIsNotSearched();
     AnIdlePackOnTheFarWayStopsHer();

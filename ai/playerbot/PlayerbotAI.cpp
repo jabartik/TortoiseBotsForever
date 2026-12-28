@@ -756,6 +756,15 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
     }
 
+    // A bound master whose player is between maps is still connected but out of
+    // the world, so the check above dropped the pointer; put it back for every
+    // bot once the player is in the world again. Never keep an out-of-world
+    // pointer.
+    Player* const boundMaster = masterGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(masterGuid);
+    bool const boundMasterBetweenMaps = boundMaster && !boundMaster->IsInWorld();
+    if (!master && boundMaster && !boundMasterBetweenMaps)
+        master = boundMaster;
+
     // Issue #846: after the master check, so the gate sees the live master.
     PublishChatGate();
     // Player-led drink hold (FollowDrinkHoldPolicy.h): a healer (below 60 %
@@ -4987,24 +4996,21 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     bool const commanded = TortoiseBots::BotCommands::IsInCommandedGroup(bot);
 
     // Issue #1014: a hire keeps its hirer. While the hirer changes maps it is out
-    // of the world (FindPlayer misses it, so UpdateAI dropped the pointer) but
-    // still exists (the not-in-world lookup finds it); the binding stays and the
-    // pointer comes back once the hirer is in the world again. Non-hires skip it.
+    // of the world; UpdateAI restores the master pointer once it is in the world
+    // again, for any bot. The hire rule below still refuses adoption while the
+    // hirer or a bound master is between maps.
     bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     ObjectGuid const hirerGuid = hired ? TortoiseBots::HireLifecycle::Instance().GetMaster(bot->GetGUID()) : ObjectGuid();
     Player* const hirer = hirerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(hirerGuid);
     bool const hirerBetweenMaps = hirer && !hirer->IsInWorld();
-    if (hired && !dungeonCrew)
-    {
-        TortoiseBots::BotRecord const* record = TortoiseBots::BotManager::Instance().FindBot(bot->GetGUID());
-        bool const boundToHirer = !hirerGuid.IsEmpty() && masterGuid == hirerGuid &&
-            record && record->masterGuid == hirerGuid;
-        if (TortoiseBots::HireRestoresHirer(hired, boundToHirer, master != nullptr, hirer && hirer->IsInWorld()))
-            master = hirer;
-    }
+    // A bound master between maps is still connected but out of the world: the
+    // bot keeps that master, with no strip and no adoption to another player.
+    Player* const boundMaster = masterGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(masterGuid);
+    bool const boundMasterBetweenMaps = boundMaster && !boundMaster->IsInWorld();
 
     //Remove bot masters not in our group.
-    if (!dungeonCrew && !commanded && master && master != bot && !HasActivePlayerMaster() && (!group || group->GetLeaderGUID() != master->GetGUID()))
+    if (!dungeonCrew && !commanded && !boundMasterBetweenMaps && master && master != bot && !HasActivePlayerMaster() &&
+        (!group || group->GetLeaderGUID() != master->GetGUID()))
     {
         Player* replacementMaster = IsRealPlayer() ? bot : nullptr;
         if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
@@ -5090,44 +5096,55 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                 }
 
         // Issue #1014: never hand a hire to a bot, nor to anyone while its hirer
-        // is only between maps.
+        // is only between maps. A bot whose bound master is between maps keeps
+        // that master and adopts nobody.
         // A commanded bot never takes a real player of its group as master (see `commanded`).
         if (newMaster && (!master || master != newMaster) && bot != newMaster &&
             !(commanded && IsRealPlayer(newMaster)) && !commanded &&
-            TortoiseBots::HireAllowsMasterAdoption(hired, hirerBetweenMaps, IsRealPlayer(newMaster)))
+            TortoiseBots::BoundMasterAllowsAdoption(boundMasterBetweenMaps, hired, hirerBetweenMaps,
+                IsRealPlayer(newMaster)))
         {
-            bool masterChanged = true;
-            if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
-            {
-                masterChanged = TortoiseBots::BotManager::Instance().BindBotMaster(
-                    bot->GetGUID(), newMaster->GetGUID());
-                if (!masterChanged)
-                    sLog.outError("TortoiseBots: durable master adoption failed for bot %s; leaving its current master unchanged",
-                        bot->GetName().c_str());
-            }
-            else
+            bool const restored = !masterGuid.IsEmpty() && masterGuid == newMaster->GetGUID();
+            if (restored)
                 SetMaster(newMaster);
+            bool masterChanged = true;
+            if (!restored)
+            {
+                if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
+                {
+                    masterChanged = TortoiseBots::BotManager::Instance().BindBotMaster(
+                        bot->GetGUID(), newMaster->GetGUID());
+                    if (!masterChanged)
+                        sLog.outError("TortoiseBots: durable master adoption failed for bot %s; "
+                            "leaving its current master unchanged", bot->GetName().c_str());
+                }
+                else
+                    SetMaster(newMaster);
+            }
 
             if (masterChanged)
             {
                 master = newMaster;
-                // Bot members were skipped above, so a changed master here is a
-                // real player taking ownership: halt autonomous loops now. Full
-                // reset purges travel/grind targets; StopMoving cancels the
-                // current path so the bot tethers to its owner immediately.
-                Reset(true);
-                bot->StopMoving();
-                ResetStrategies();
-
-                if (sRandomBotFacade.IsFreeBot(bot))
+                if (!restored)
                 {
-                    std::string defaultMovementStrategy = GetDefaultMovementStrategy();
-                    ChangeStrategy("+" + defaultMovementStrategy, BotState::BOT_STATE_NON_COMBAT);
-                }
+                    // Bot members were skipped above, so a changed master here is a
+                    // real player taking ownership: halt autonomous loops now. Full
+                    // reset purges travel/grind targets; StopMoving cancels the
+                    // current path so the bot tethers to its owner immediately.
+                    Reset(true);
+                    bot->StopMoving();
+                    ResetStrategies();
 
-                if (GetMaster() != GetGroupMaster())
-                    if (std::string const text = BOT_TEXT("hello"); !text.empty())
-                        TellPlayer(master, text);
+                    if (sRandomBotFacade.IsFreeBot(bot))
+                    {
+                        std::string defaultMovementStrategy = GetDefaultMovementStrategy();
+                        ChangeStrategy("+" + defaultMovementStrategy, BotState::BOT_STATE_NON_COMBAT);
+                    }
+
+                    if (GetMaster() != GetGroupMaster())
+                        if (std::string const text = BOT_TEXT("hello"); !text.empty())
+                            TellPlayer(master, text);
+                }
             }
         }
     }
@@ -5177,10 +5194,13 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         // Bring it in like the summon on leaving a dungeon brings it out.
         bool const exitHeld = bot->GetMap()->IsDungeon() && bot->GetMap() != master->GetMap() &&
             TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot);
+        // A bot the player just added and has not placed yet is brought in by BotMgr::Think once per login (with its own
+        // refusal line and party-fight/bench checks): the engine's 20 s retry stays out of it.
         if (!runLeadHeld && !exitHeld && group && group == master->GetGroup() && master->GetMap()->IsDungeon() &&
             bot->GetMapId() != master->GetMapId() && HasActivePlayerMaster() &&
             HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
-            time(nullptr) >= m_dungeonCatchUpAt && TortoiseBots::BotMgr::AutomaticCatchUp(bot).allowCatchUp)
+            time(nullptr) >= m_dungeonCatchUpAt && TortoiseBots::BotMgr::AutomaticCatchUp(bot).allowCatchUp &&
+            !TortoiseBots::BotMgr::Instance().AddedBotNotPlaced(bot->GetGUID()))
         {
             m_dungeonCatchUpAt = time(nullptr) + 20;
             if (TortoiseBots::PlayerConvenience::Instance().RequestSummon(master, bot))
@@ -8968,7 +8988,7 @@ bool PlayerbotAI::PartyRaiserOnWay()
             member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId();
         PlayerbotAI* const other = candidate ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
         if (!other || (!other->InPlayerLedDungeon() && !other->InPlayerLedOutdoors()) ||
-            !other->PartyRaiseCanRaise() || !other->GetAiObjectContext())
+            !other->PartyRaiseCanRaise() || !other->GetAiObjectContext() || other->PartyReturnWaitMarked())
         {
             raiserApproachYd_.erase(memberKey);
             continue;

@@ -73,7 +73,7 @@ After a death, clear the fight. A bot that can resurrect tries to reach the body
 block the way and can tell you it needs mana or cannot reach the body.
 After a wipe, the bots wait up to 60 seconds for you to release. They revive at the dungeon entrance.
 When you release, any surviving bots stay in your copy and defend themselves. They wait while you're a ghost and for up to
-60 seconds after you revive outside. Return to the same copy and they follow again. Bots at the entrance wait until you're
+ten minutes after you revive outside. Return to the same copy and they follow again. Bots at the entrance wait until you're
 alive inside and the way to you is clear.
 
 ## Before you start
@@ -154,7 +154,10 @@ pool's edge, where an earlier try of that day had paused.
   altar leg clears the packs and waives the boss.
 - **The tactic rows name four bosses.** Antu'sul carries two interrupts and a kill-first, Sezz'ziz two
   interrupts, Ukorz a stay-behind; Gahz'rilla's two interrupt rows never fire because he is not summoned. Theka and
-  Velratha have stand seats. Zum'rah, the Executioner and the crew are class-AI fights.
+  Velratha have stand seats. Zum'rah, the Executioner and the crew are class-AI fights. These are the four bosses
+  that have tactic rows; not every tactic row is a boss row: a ninth row keys the Greater Healing Ward (8179) as a
+  `kill_first` subject, so damage dealers switch to a visible Greater Healing Ward while it fights (the row has no
+  boss step; it joins the fight the ward appears in).
 - **Automatic crowd control is off in a five-man run** (the default now). The run places no automatic mark.
 - **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect, so its
   proof value (`0`) changes nothing.

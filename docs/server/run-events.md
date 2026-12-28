@@ -55,7 +55,7 @@ relates_to:
 | --- | --- | --- | --- | --- | --- |
 | `pull` | The executor accepted a pull or pullback order. | Empty. | Current | Plan entry | Normal |
 | `repull` | A pull row with no direct spawn match was allowed to pull shared spawns. | Spawn count and the earlier owner rows. | Pull row | Plan entry | Normal |
-| `pull-cancelled` | The run cancelled a pending pull. | Row and the condition that cancelled it. | Current | Plan entry | Look at it |
+| `pull-cancelled` | The tank cancelled a pull inside the weapon's minimum range. | Row, target, sight and melee checks, and the limit that blocked the approach. A pack blocker includes its entry, spawn, distance and guard range. | Current | Plan entry | Look at it |
 | `pull-no-answer` | A pull drew no answer before its wait ran out. | Row, target or pull location, and the wait result. | Current | Plan entry | Look at it |
 | `pull-skipped` | A unit passed over after pull attempts still looked alive at clear time. | Enemy entry, cleared row, and distance. | Current | Plan entry | Look at it |
 | `pull-step-cap` | The pull row reached its time limit and paused. | Pull row, seconds since the first pull, kills, and units still open. | Current | Plan entry | Look at it |

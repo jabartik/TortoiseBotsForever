@@ -21,6 +21,44 @@ These settings control how the bot engine schedules its work, how much CPU time 
 
 The bot population is the main driver of CPU and memory use. When hosting hundreds or thousands of bots, the per-tick budgets below keep the world tick smooth.
 
+## Memory and swapping
+
+Measured on our test servers with nobody logged in. World server memory is RAM and swap together. The database
+(MySQL) needs 1.0 to 3.1 GB more, most right after the first import.
+
+| Run | At `ready` | After 10 minutes |
+| :--- | :---: | :---: |
+| Last release, 12 free bots | 5971 MB | 6251 MB |
+| New version, 12 free bots | 6020 MB | not measured |
+| New version, no free bots | 5884 to 6002 MB | 5332 to 5361 MB |
+| New version, 10 free bots | 6104 MB | 6394 MB |
+| New version, 20 free bots (shipped) | 5762 to 5808 MB | 7139 to 7302 MB |
+
+- A server with 6.4 GB of RAM and 4 GB of swap ran the last release at its limit; with the new version it swapped
+  so much that the world stopped itself (`World Thread hangs ... forcing a crash!`) a few minutes after the start.
+- A server with 9 GB of RAM and the shipped 20 free bots stopped answering soon after its first start, while the
+  database still held 3.1 GB from the import. After a restart of the database (1.5 to 1.6 GB) the same server came
+  through two more first starts, with 0.7 to 0.9 GB left and its swap full.
+- The world itself takes most of the memory. Free bots add to it once they have spread over the world: about 1 GB for
+  10 and about 1.8 GB for 20 after 10 minutes.
+
+What helps, in this order:
+
+1. More RAM: at least 12 GB for the world server and database on one machine with the shipped settings,
+   16 GB recommended.
+2. Move the database to another machine.
+3. Restart the database after the first import.
+4. Fewer free bots: lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0`
+   to stop the pool. That saves up to about 1.8 GB; the world without free bots still needs about 6 GB.
+
+`World Thread hangs ... forcing a crash!` with the machine swapping means the world thread did not finish within
+the core's 60-second freeze limit because RAM was exhausted, and the core stopped the server.
+
+The core's low-memory defaults are [`GridUnload = 1`](#gridunload--basemaploadallgrids) and
+[`BaseMapLoadAllGrids = 0`](#gridunload--basemaploadallgrids): unused grids are unloaded. Setting `GridUnload = 0`
+with `BaseMapLoadAllGrids = 1` keeps every base map loaded and costs about 5 GB more memory (the core's own
+comment), so it does not help a server short of memory. No module setting lowers that map memory.
+
 ## Summary
 
 | Setting | Default | What it does |

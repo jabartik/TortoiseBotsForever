@@ -23,6 +23,7 @@ NEW_SQL = SQL_DIR / "2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql"
 EVENT_STANDS = SQL_DIR / "2026_12_05_91_tortoisebots_stratholme_event_stands.sql"
 GANDLING_SQL = SQL_DIR / "2026_12_25_00_tortoisebots_boss_tactics_gandling.sql"
 ZF_WARD_SQL = SQL_DIR / "2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql"
+ZF_GUIDE = ROOT / "docs/play/dungeons/zulfarrak.md"
 ARCHAEDAS_SQL = SQL_DIR / "2026_12_10_00_tortoisebots_uldaman_archaedas.sql"
 SPELLS = ROOT / "forever/data/waterys/tactic-spells.csv"
 
@@ -135,6 +136,20 @@ def values_bodies(text, table):
     return out
 
 
+def ward_row_documented(sql_text, page_text):
+    """The Known limits bullet naming the Greater Healing Ward 8179 kill_first row, or '' when either side is missing."""
+    rows = named_rows(sql_text, "ai_boss_tactic")
+    if not any((r.get("map"), r.get("boss_entry"), r.get("kind"), r.get("target_entry")) ==
+               ("209", "8179", "kill_first", "0") for r in rows):
+        return ""
+    limits = page_text.split("## Known limits", 1)[-1].split("\n## ", 1)[0]
+    for bullet in limits.split("\n- ")[1:]:
+        if ("The tactic rows name four bosses" in bullet and "Greater Healing Ward" in bullet
+                and "8179" in bullet and "kill_first" in bullet and "visible" in bullet):
+            return bullet
+    return ""
+
+
 def strip_line_comments(text):
     """The text without its `--` comments: a comment's apostrophe or comma must not read as a value or a quote."""
     out, quote, i = [], False, 0
@@ -189,6 +204,87 @@ def deleted_maps(text, table):
                              text, re.I):
         out |= {int(v) for v in re.findall(r"\d+", match.group(1))}
     return out
+
+
+def sql_statements(text):
+    """The SQL statements of a file, split on `;` outside single-quoted strings, line comments removed."""
+    text = strip_line_comments(text)
+    out, cur, quote, i = [], [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            cur.append(ch)
+            if ch == "'":
+                if i + 1 < len(text) and text[i + 1] == "'":
+                    cur.append(text[i + 1])
+                    i += 1
+                else:
+                    quote = False
+        elif ch == "'":
+            quote = True
+            cur.append(ch)
+        elif ch == ";":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    if "".join(cur).strip():
+        out.append("".join(cur))
+    return out
+
+
+TACTIC_DDL = (
+    "CREATE TABLE ai_boss_tactic (map INTEGER NOT NULL, boss_entry INTEGER NOT NULL, kind TEXT NOT NULL, "
+    "target_entry INTEGER NOT NULL DEFAULT 0, spell_id INTEGER NOT NULL DEFAULT 0, "
+    "priority INTEGER NOT NULL DEFAULT 0, param REAL NOT NULL DEFAULT 0, "
+    "burn_order TEXT NOT NULL DEFAULT '', hp_min INTEGER NOT NULL DEFAULT 0, "
+    "hp_max INTEGER NOT NULL DEFAULT 100, bot_aura INTEGER NOT NULL DEFAULT 0, "
+    "tactic_mode TEXT NOT NULL DEFAULT '', window_s INTEGER NOT NULL DEFAULT 7, "
+    "cycle_spell INTEGER NOT NULL DEFAULT 0, cycle_s INTEGER NOT NULL DEFAULT 0, "
+    "spot_x REAL NOT NULL DEFAULT 0, spot_y REAL NOT NULL DEFAULT 0, spot_z REAL NOT NULL DEFAULT 0, "
+    "healers INTEGER NOT NULL DEFAULT 0, comment TEXT NOT NULL DEFAULT '', "
+    "PRIMARY KEY (map, boss_entry, kind, target_entry, spell_id, hp_min, hp_max))")
+BOSS_TACTICS_DOC = ROOT / "docs/play/boss-tactics.md"
+
+
+def replay_tactic_counts(maps):
+    """Row counts per map after replaying every shipped `ai_boss_tactic` INSERT/DELETE in file-name order."""
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute(TACTIC_DDL)
+        for path in sorted(SQL_DIR.glob("*.sql")):
+            for statement in sql_statements(path.read_text()):
+                sql = statement.strip()
+                if not re.match(r"(?is)^(?:INSERT(?:\s+IGNORE)?\s+INTO|DELETE\s+FROM)\s+"
+                                r"`ai_boss_tactic`(?:\s|\()", sql):
+                    continue
+                if "@" in sql or re.search(r"\bFROM\s+DUAL\b", sql, re.I):
+                    continue
+                sql = re.sub(r"(?i)\bINSERT\s+IGNORE\s+INTO\b", "INSERT OR IGNORE INTO", sql)
+                db.execute(sql)
+        return {map_id: db.execute("SELECT count(*) FROM ai_boss_tactic WHERE map = ?",
+                                   (map_id,)).fetchone()[0] for map_id in maps}
+    finally:
+        db.close()
+
+
+def boss_tactics_table():
+    """{map: (dungeon, map cell, tactic cell, stand cell)} of the docs table of maps with rows."""
+    out = {}
+    for line in BOSS_TACTICS_DOC.read_text().splitlines():
+        match = re.match(r"^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$", line)
+        if match:
+            out[int(match.group(2))] = match.groups()
+    return out
+
+
+def policy_maps(name):
+    """The map ids of a `BossTacticsFiveManPolicy.h` switch, e.g. `FiveManMap` or `RaidTacticsMap`."""
+    policy = (ROOT / "ai/playerbot/BossTacticsFiveManPolicy.h").read_text()
+    source = policy[policy.index("inline bool %s(uint32_t map)" % name):]
+    source = source[:source.index("\n}\n")]
+    return {int(v) for v in re.findall(r"case\s+(\d+)\s*:", source)}
 
 
 def plan_bosses():
@@ -444,6 +540,17 @@ class FiveManRows(unittest.TestCase):
             db.executescript(sql.replace("INSERT IGNORE", "INSERT OR IGNORE"))
             self.assertEqual(sorted(db.execute("SELECT %s FROM ai_boss_tactic" % ", ".join(columns))), expected)
 
+    def test_zulfarrak_ward_row_is_named_in_the_known_limits(self):
+        sql = ZF_WARD_SQL.read_text()
+        page = ZF_GUIDE.read_text()
+        self.assertTrue(ward_row_documented(sql, page),
+                        "Known limits must name the Greater Healing Ward (8179) kill_first row")
+        self.assertEqual(ward_row_documented(sql.replace("8179", "8178"), page), "",
+                         "removing the SQL row must fail the check")
+        self.assertEqual(
+            ward_row_documented(sql, page.replace("Greater Healing Ward (8179)", "")), "",
+            "removing the guide sentence must fail the check")
+
     def test_zulfarrak_ward_can_be_scanned_attacked_and_kept_as_target(self):
         tactics = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
         scan = tactics[tactics.index("BossTacticsFight ScanBossTactics("):]
@@ -507,6 +614,31 @@ class FiveManRows(unittest.TestCase):
             keys.add(key)
             have = anchors.setdefault((map_id, boss, anchor), (ax, ay, ar))
             self.assertEqual(have, (ax, ay, ar), "anchor %s disagrees with its first row" % (key,))
+
+
+class BossTacticsTableDocs(unittest.TestCase):
+    def test_tactic_row_counts_match_the_sql_replay(self):
+        counts = replay_tactic_counts((36, 70, 429))
+        table = boss_tactics_table()
+        self.assertEqual({map_id: table[map_id][2] for map_id in counts},
+                         {map_id: str(count) for map_id, count in counts.items()})
+        self.assertEqual(counts, {36: 6, 70: 18, 429: 6})
+
+    def test_hall_of_thanes_rows_are_marked_not_run_and_map_3065_is_not_armed(self):
+        cell = boss_tactics_table()[3065][2]
+        self.assertIn("not run", cell)
+        self.assertIn("4", cell)
+        self.assertNotIn(3065, policy_maps("FiveManMap"))
+        self.assertNotIn(3065, policy_maps("RaidTacticsMap"))
+
+    def test_kind_row_is_qualified_as_five_man_and_raid_kinds_stay_listed(self):
+        text = BOSS_TACTICS_DOC.read_text()
+        kind_row = next(line for line in text.splitlines() if line.startswith("| `kind` |"))
+        for kind in ("interrupt", "kill_first", "behind", "avoid_cast", "dispel_priority"):
+            self.assertIn("`%s`" % kind, kind_row)
+        self.assertIn("five-man", kind_row.lower())
+        self.assertIn("RaidKind", kind_row)
+        self.assertIn("The shared raid kinds read the same table:", text)
 
 
 class ArchaedasRows1163(unittest.TestCase):
@@ -669,6 +801,52 @@ class ArchaedasRows1163(unittest.TestCase):
         self.assertGreaterEqual(len(uldaman), len(ARCHAEDAS_SEATS), "the lint does not find the shipped seats")
         self.assertTrue(any((hit[1], hit[2]) == ARCHAEDAS_HOLD_KEY and hit[3] == ARCHAEDAS_GUARDIAN
                             for hit in uldaman), "the lint does not find a seat on a Guardian statue")
+
+
+class HallOfThanesTacticRows1227(unittest.TestCase):
+    """Map 3065 ships four boss tactic rows, but the map is in neither boss-tactics map list, so they never run.
+
+    The guide must say so and must not claim the rows interrupt or put the Summoner first."""
+
+    GUIDE = ROOT / "docs/play/dungeons/hall-of-thanes.md"
+
+    def _maps(self, function):
+        policy = (ROOT / "ai/playerbot/BossTacticsFiveManPolicy.h").read_text()
+        source = policy[policy.index("inline bool %s(uint32_t map)" % function):]
+        source = source[:source.index("\n}\n")]
+        return {int(v) for v in re.findall(r"case\s+(\d+)\s*:", source)}
+
+    def test_map_3065_is_in_neither_tactic_map_list(self):
+        five_man = self._maps("FiveManMap")
+        raids = self._maps("RaidTacticsMap")
+        self.assertIn(289, five_man)
+        self.assertIn(70, five_man)
+        self.assertIn(531, raids)
+        self.assertIn(533, raids)
+        self.assertNotIn(3065, five_man)
+        self.assertNotIn(3065, raids)
+
+    def test_the_four_map_3065_sql_rows_still_ship(self):
+        rows = [(int(r["map"]), int(r["boss_entry"]), r["kind"], int(r["target_entry"]), int(r["spell_id"]))
+                for path in sorted(SQL_DIR.glob("*.sql"))
+                for r in named_rows(path.read_text(), "ai_boss_tactic") if int(r["map"]) == 3065]
+        self.assertEqual(rows, [
+            (3065, 261316, "kill_first", 263438, 0),
+            (3065, 261316, "interrupt", 0, 1293228),
+            (3065, 263438, "interrupt", 0, 1291218),
+            (3065, 263438, "interrupt", 0, 20793),
+        ])
+
+    def test_guide_says_the_map_3065_rows_never_run(self):
+        text = " ".join(self.GUIDE.read_text().split())
+        self.assertIn("do not run on map 3065 (the map is not in the boss-tactics map lists)", text)
+        self.assertIn("the map 3065 tactic rows never run", text)
+        self.assertIn("none runs, because map 3065 is absent from", text)
+        self.assertNotIn("tactic rows interrupt", text)
+        self.assertNotIn("They interrupt", text)
+        self.assertNotIn("first on the kill-first list", text)
+        self.assertNotIn("has tactic rows only for", text)
+        self.assertNotIn("Only Magmatus has boss tactic rows", text)
 
 
 if __name__ == "__main__":

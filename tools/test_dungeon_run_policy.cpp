@@ -75434,6 +75434,75 @@ static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
     }
 }
 
+static void TestUldamanScorpidDeadZoneRetries()
+{
+    RunTuning tuning = BeforeOnePointOh();
+    tuning.standPullWanderWaitMs = 60000;
+    SetTuning(tuning);
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1] = PullStep(-21.17f, {7405});
+    plan.steps[1].y = 332.25f;
+    plan.steps[1].z = -46.64f;
+    plan.steps[1].radius = 16.2f;
+    Facts f = Party(0);
+    f.leadX = -20.0f;
+    f.leadY = 321.0f;
+    f.leadZ = -39.9f;
+    f.seen = true;
+    UnitFact scorpid = Unit(9, 7405, 9.2f);
+    scorpid.spawnId = 20027477;
+    scorpid.x = -18.0f;
+    scorpid.y = 327.0f;
+    scorpid.z = -46.6f;
+    f.units = {scorpid};
+    f.pullDeadZoneCancelled = true;
+    f.pullDeadZoneCanWait = true;
+    f.pullDeadZoneWhy = "inside weapon minimum range, out of melee reach; step point would wake entry 4855 spawn 20027510";
+    Run r = Start(&plan, 1);
+    r.runMs = 1610000;
+    auto const cancel = [&]
+    {
+        r.pullGuid = scorpid.guid;
+        r.pullTries[scorpid.guid] = 1;
+        r.pulls = 1;
+        EnterPhase(r, Phase::AwaitPull);
+        CHECK(DeadZonePullCancelTick(r, f));
+    };
+    cancel();
+    CHECK(Has(r.note, "spawn 20027477, 9.2 yd"));
+    CHECK(Has(r.note, "would wake entry 4855 spawn 20027510"));
+    CHECK(r.step == 1 && r.deadZoneRetryAt == 1613000 && r.deadZoneRetryUntil == 1640000);
+    CHECK(r.pulls == 0 && r.pullTries[scorpid.guid] == 0 && r.pullCancels == 0);
+    r.runMs = 1612000;
+    f.pullDeadZoneCancelled = false;
+    std::string order;
+    FightStep(r, f, plan.steps[1], {}, kTickMs, order);
+    CHECK(order.empty() && r.step == 1 && r.pullGuid == 0);
+
+    Run recovered = r;
+    recovered.runMs = 1613000;
+    Facts inShot = f;
+    inShot.units[0].y = 331.0f;
+    inShot.units[0].distLead = 12.2f;
+    inShot.units[0].losLead = true;
+    FightStep(recovered, inShot, plan.steps[1], {}, kTickMs, order);
+    CHECK(order == "pullback 9" && recovered.phase == Phase::AwaitPull && recovered.pulls == 1);
+
+    f.pullDeadZoneCancelled = true;
+    f.leadX = -15.9f;
+    f.leadY = 321.8f;
+    f.leadZ = -39.2f;
+    f.units[0].distLead = 9.3f;
+    for (r.runMs = 1613000; r.runMs < 1637000; r.runMs += 3000)
+    {
+        cancel();
+        CHECK(r.step == 1 && r.deadZoneRetryAt == r.runMs + 3000 && !r.notCleared.count(1));
+        CHECK(Has(r.note, "spawn 20027477, 9.3 yd"));
+    }
+    cancel();
+    CHECK(r.step == 2 && r.notCleared.count(1) && Has(r.note, "pack skipped, not cleared"));
+}
+
 // A trash row's pull at unit 9 under way, the tank not yet at it.
 static Run UnansweredPull(DungeonPlan const& plan)
 {
@@ -129572,6 +129641,256 @@ static void TestIdleFishReadViewKeepsAWetLandingAndADeepWalker()
     CHECK(left(false, 45.0f, 0.0f, true, -1.0f, true) == 1);    // it bites
 }
 
+// Blackfathom Deeps step 346 (bfd-full 28 December): after the pack 4813/4814 died, a Deep Pool Threshfin 4827 at
+// z -31.4 (lead -24.7, surface -31.8, attackable at 93 %/100 %) stayed in the fight while nobody hurt it; the fight
+// ceiling paused at 180 s twice. Fail-before: no rule made a calm fish in water hold nothing while in combat (the
+// water release needs 60 s with no hp change, and the health read resets every few seconds), so step 346 stayed 0.
+static DungeonPlan CalmFishPlan(std::vector<std::uint32_t> entries = {4813, 4814}, bool boss = false)
+{
+    DungeonPlan plan;
+    if (boss)
+    {
+        PlanStep b = Step(PlanStepKind::Boss, -816.0f, -86.0f, -25.64f);
+        b.entry = 4827;
+        plan.steps = {b, Step(PlanStepKind::Move, -800.0f, -86.0f, -24.7f)};
+        return plan;
+    }
+    PlanStep pull = Step(PlanStepKind::Pull, -816.0f, -86.0f, -25.64f);
+    pull.entries = entries;
+    pull.radius = 8.0f;
+    ai::NormalizePlanStep(pull);
+    plan.steps = {pull, Step(PlanStepKind::Move, -800.0f, -86.0f, -24.7f)};
+    return plan;
+}
+
+static Facts CalmFishFacts(std::uint32_t entry = 4827, float z = -31.4f)
+{
+    Facts f = Party(-816.0f);
+    f.leadY = -86.0f;
+    f.leadZ = -24.7f;
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.pointLiquidSurfaceZ = [](float x, float y, float)
+    { return (x > -818.0f && x < -813.0f && y > -90.0f && y < -83.0f) ? -31.8f : std::numeric_limits<float>::quiet_NaN(); };
+    UnitFact fish = Unit(7, entry, 5.9f);
+    fish.x = -815.4f;
+    fish.y = -86.6f;
+    fish.z = z;
+    fish.hostile = true;
+    fish.attackable = true;
+    fish.engaged = true;
+    fish.hitsParty = true; // targets a bot from the water, out of its reach
+    fish.aquatic = true;
+    fish.maxHealth = 100;
+    fish.health = 93;
+    f.engagedUnits = {fish};
+    f.stepFightRead = true;
+    OwnUnitFact rec;
+    rec.guid = 7;
+    rec.state = OwnUnitState::Alive;
+    rec.entry = entry;
+    rec.x = fish.x;
+    rec.y = fish.y;
+    rec.z = fish.z;
+    rec.hostile = true;
+    rec.attackable = true;
+    rec.health = 93;
+    f.stepFightUnits = {rec};
+    return f;
+}
+
+static void TestCalmWaterFishIsNoFightAfter20s()
+{
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        for (int i = 0; i < 19; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0 && !r.unattackableFight);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && r.unattackableFight);
+        CHECK(Has(r.note, "pack cleared") && Has(r.note, "4827") && Has(r.note, "a fish in the water that hurts nobody"));
+        for (int i = 0; i < 4; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && !r.ceilingPaused);
+    }
+    // Never for a listed unit of the present pack, a boss, one that hurts, a player-led run, a member in the water or
+    // an enemy outside the water band.
+    for (int kind = 0; kind < 7; ++kind)
+    {
+        std::vector<std::uint32_t> const entries = kind == 0 ? std::vector<std::uint32_t>{4813, 4827}
+                                                             : std::vector<std::uint32_t>{4813, 4814};
+        DungeonPlan plan = CalmFishPlan(entries, kind == 1);
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        if (kind == 2)
+            f.engagedUnits[0].coreBoss = true;
+        else if (kind == 3)
+            f.engagedUnits[0].reachesTarget = true;
+        else if (kind == 4)
+            r.playerLed = true;
+        else if (kind == 5)
+        {
+            MemberFact wet = MemberAt("Wet", -815.0f, -86.0f, -31.5f, 3.0f);
+            wet.inWater = true;
+            f.members.push_back(wet);
+        }
+        else if (kind == 6)
+        {
+            f.engagedUnits[0].z = -35.0f;
+            f.stepFightUnits[0].z = -35.0f;
+        }
+        for (int i = 0; i < 24; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0 && !r.unattackableFight);
+        CHECK(StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+    }
+    // A hit while the party can hurt it resets the 20 s; damage while it evades home does not.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Run ev = Start(&plan);
+        Facts fe = CalmFishFacts();
+        for (int i = 0; i < 15; ++i)
+            Tick(ev, fe);
+        fe.engagedUnits[0].health = 86;
+        fe.engagedUnits[0].evading = true; // the trace resets to 100 % from about 86-93 %
+        Tick(ev, fe);
+        fe.engagedUnits[0].evading = false;
+        fe.engagedUnits[0].health = 100;
+        for (int i = 0; i < 3; ++i)
+            Tick(ev, fe);
+        CHECK(ev.state == State::Running && ev.step == 0 && StepFightRecordHolds(ev, fe, fe.stepFightUnits[0]));
+        Tick(ev, fe);
+        CHECK(ev.state == State::Running && ev.step == 1);
+        Run hit = Start(&plan);
+        Facts fh = CalmFishFacts();
+        for (int i = 0; i < 15; ++i)
+            Tick(hit, fh);
+        fh.engagedUnits[0].health = 86;
+        Tick(hit, fh);
+        for (int i = 0; i < 19; ++i)
+            Tick(hit, fh);
+        CHECK(hit.state == State::Running && hit.step == 0 && StepFightRecordHolds(hit, fh, fh.stepFightUnits[0]));
+        Tick(hit, fh);
+        CHECK(hit.state == State::Running && hit.step == 1);
+    }
+    // After the health jumped back up, a smaller hit than the last reading starts the 20 s again.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Run reset = Start(&plan);
+        Facts fr = CalmFishFacts();
+        for (int i = 0; i < 15; ++i)
+            Tick(reset, fr);
+        fr.engagedUnits[0].health = 100; // the fish resets to full health: a new reading, not a hit
+        Tick(reset, fr);
+        fr.engagedUnits[0].health = 96; // below 100: a hit, though above the earlier 93
+        Tick(reset, fr);
+        for (int i = 0; i < 19; ++i)
+            Tick(reset, fr);
+        CHECK(reset.state == State::Running && reset.step == 0 && StepFightRecordHolds(reset, fr, fr.stepFightUnits[0]));
+        Tick(reset, fr);
+        CHECK(reset.state == State::Running && reset.step == 1);
+    }
+    // The one calm fish is what the let-go read and the per-bot drops hold on.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        MemberFact tank = Mem("Tanky", 0);
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = f.engagedUnits;
+        f.members = {tank};
+        Run r = Start(&plan);
+        for (int i = 0; i < 20; ++i)
+            Tick(r, f);
+        CHECK(UnattackableOnlyFightOrHeld(r, f) && UnattackableFightLetGo(r, f));
+        CHECK(HeldByNoKill(r, tank, f) && HeldByUnattackable(tank, &f, &r));
+    }
+}
+
+// A living player in a fight is a fight of his own: the calm 20 s clock starts again and the calm state is not used.
+static void TestCalmWaterStopsForALivingPlayerInCombat()
+{
+    // Starts to fight just before the 20 s: the clock starts over and the fish needs 20 s again.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        for (int i = 0; i < 19; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0 && r.calmWater.count(7) == 1);
+        PlayerFact player;
+        player.alive = true;
+        player.inCombat = true;
+        f.players = {player};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0 && r.calmWater.empty() && !r.unattackableFight);
+        f.players.clear();
+        for (int i = 0; i < 19; ++i)
+        {
+            Tick(r, f);
+            CHECK(r.state == State::Running && r.step == 0);
+        }
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && r.unattackableFight);
+    }
+    // Starts to fight just after the 20 s: the calm fish no longer counts for the fight or the per-bot drops.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        MemberFact tank = Mem("Tanky", 0);
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = f.engagedUnits;
+        f.members = {tank};
+        Run r = Start(&plan);
+        for (int i = 0; i < 20; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && r.unattackableFight);
+        CHECK(CalmWaterFish(r, f, f.engagedUnits[0]) && CalmWaterOnlyFight(r, f));
+        PlayerFact player;
+        player.alive = true;
+        player.inCombat = true;
+        f.players = {player};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && !r.unattackableFight);
+        CHECK(!CalmWaterFish(r, f, f.engagedUnits[0]) && !CalmWaterOnlyFight(r, f));
+        CHECK(!HeldByNoKill(r, tank, f) && !HeldByUnattackable(tank, &f, &r));
+    }
+}
+
+// A calm fish with a new unattackable enemy is a mixed group: no instant let-go, the usual grace decides.
+static void TestCalmWaterMixedGroupWaitsTheGrace()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    for (int i = 0; i < 19; ++i)
+        Tick(r, f);
+    UnitFact other = Unit(8, 7897, 5.0f);
+    other.x = -830.0f;
+    other.y = -86.0f;
+    other.z = -24.5f;
+    other.hostile = true;
+    other.attackable = false;
+    other.engaged = true;
+    other.maxHealth = 100;
+    other.health = 100;
+    f.engagedUnits.push_back(other);
+    Tick(r, f);
+    CHECK(r.state == State::Running && !r.unattackableFight);
+    CHECK(!CalmWaterOnlyFight(r, f) && CalmWaterFish(r, f, f.engagedUnits[0]));
+    for (int i = 0; i < kUnattackableGraceMs / kTickMs - 2; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && !r.unattackableFight);
+    }
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.unattackableFight);
+}
+
 // The values 1.0 ships, tried together: the rest of this suite runs on BeforeOnePointOh(). Each scenario here runs a whole
 // flow with RunTuning{} and no key set by hand (#1244).
 static void TestShippedTuningRestWaitsForTheBuffs()
@@ -131550,6 +131869,9 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestFishBiteOnAnyReadHoldsTheRow)
     RUN_CASE(TestMemberDeepInThePoolLeavesAnIdleFishIdle)
     RUN_CASE(TestIdleFishReadViewKeepsAWetLandingAndADeepWalker)
+    RUN_CASE(TestCalmWaterFishIsNoFightAfter20s)
+    RUN_CASE(TestCalmWaterStopsForALivingPlayerInCombat)
+    RUN_CASE(TestCalmWaterMixedGroupWaitsTheGrace)
     RUN_CASE(TestFinalBossWithFallenMember)
     RUN_CASE(TestBossReadingNotTakenFromTheLeftRow)
     RUN_CASE(TestSelfAdjustW1PolicyTags)
@@ -134250,6 +134572,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestKillOrderSheepInTheFight)
     RUN_CASE(TestHoldStandsTakeTheirOwnFloor)
     RUN_CASE(TestDeadZonePullCancelledSkipsATrashRowAfterTwo)
+    RUN_CASE(TestUldamanScorpidDeadZoneRetries)
     RUN_CASE(TestAPullThatNeverAnswersIsPassedAfterOneTry)
     RUN_CASE(TestAPassedLivingUnitIsASkippedRowNotACleared)
     RUN_CASE(TestAPackPassedForNoAnswerPlaysTheNextRowOnce)

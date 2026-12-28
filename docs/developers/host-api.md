@@ -189,7 +189,7 @@ creatures stay in the world when their spawn records are removed.
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
 | `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Preserves the wait when the leader releases outside a five-player dungeon and can still be linked to its copy. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap-ping packet for a pending commander placement; a real player's `use` of a summoning object for the ritual fill and the summon routes; the core's handlers still run. |
-| `tortoisebots_server` | `OnPacketReceive` | Records the real dungeon leader's release request and copy. The world tick waits up to 15 minutes for a wipe or recovery, releases the bots at the entrance after confirmation, and uses checked portal entry for bots already alive outside. |
+| `tortoisebots_server` | `OnPacketReceive` | Records the real dungeon leader's release request and copy. The world tick waits up to 15 minutes; a healer released at the entrance is not a raiser, a leader already back inside alive still gets the release, and a surviving raiser at the bodies holds it. It releases the bots at the entrance after confirmation and uses checked portal entry for bots already alive outside. |
 | `tortoisebots_commands` | `CommandScript` table | The `.tb` GM/console commands. |
 | Player command script | `PlayerScript::OnCommand` | Claims `.bot` before the core's lookup; without the engine or with the module off it declines and the core answers. |
 | Addon script | `PlayerScript::OnAddonMessageSent` | TBM addon channel; queues requester key + text for a separate world `OnUpdate` drain, and records that the character's client has the add-on (which stops the one-time add-on hint). |
@@ -331,8 +331,10 @@ The watch reads combat targets only at a shut gate during combat in a bot-led ru
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
+`BotRunOpenGateTarget` names the game object an active open order of a bot targets, so the shut-door check leaves that gate to the opener.
 `TbRunPlan` reads the live boss from the spawn index so a bot can release its pet as soon as the boss engages.
 On the approach step it also reads the upcoming boss's encounter record or dead spawn.
+The dead-zone approach reads the active pull row's bound spawns, and the lead's next facts read takes its cancellation once.
 
 `host/TbHostRaidTactics.cpp` is one-shot world-thread code with no engine key and no new registry entry: `raid status` reads each bot's own strategy graph and the boss-tactic map tables, `raid tankface` refuses a tank that is feared, charmed, confused, stunned, possessed or rooted (the step would replace the core's own control movement at equal top priority), then picks a landing point from the live group's centroid, checks the route to it and walks that checked route once (no second pathing at launch or after an interrupt), and `raid douse` casts the table item's on-use spell on the nearest rune the owning instance script does not record as doused, counting only that record's move to done. It reads no database: the douse rows are checked against the object manager's item and game-object stores at startup, and a row the core does not know is logged and dropped; the rune record ids are only read in the instance script that owns them. The pure half (`host/TbRaidTacticsPure.h`) holds the geometry, the path rule, the pick, the rune-record test, the refusal text and the answer caps, and is tested standalone.
 

@@ -22,6 +22,11 @@ Raid routes remain experimental and are off by default.
 ## Before you update
 
 - The last release was 0.4.1. Follow the [update steps](install.md#updating) to update the module, core and core database files together.
+- With the world server and its database on one machine and the shipped settings, the server needs at least 12 GB
+  of RAM (16 GB recommended; measured on our test servers). The server reaches `ready` in 7 to 8 minutes, and the
+  first database import takes about 50 minutes on a small machine. Less memory makes the server swap heavily and it
+  may stop with `World Thread hangs ... forcing a crash!`; see
+  [Memory and swapping](settings/performance.md#memory-and-swapping).
 - Stop the server. Back up all four databases, configuration, programs and SQL, and save the ship link counts.
 - To go back, [restore your backup](install.md#going-back). You will lose all play since the backup.
 - Compare both installed configuration files with the new templates using the read-only [`tools/conf_compare.py`](../../tools/conf_compare.py).
@@ -109,6 +114,10 @@ Raid routes remain experimental and are off by default.
 - A healer who updates on another map or dungeon copy gives up her claim, so the second healer can keep raising.
 - After a wipe in a dungeon you lead, a healer can walk part of a long way to a dead player and check again from there.
   She says once that she is still looking if the search takes long, and tells you when she cannot get there.
+- A dead bot inside a dungeon you lead accepts a party member's resurrection at once while you are a ghost or on your way back;
+  releasing does not interrupt a cast that raises another party member.
+- In your own cleared dungeon copy, bots far behind you walk back in short checked legs; they do not start if an enemy pack
+  would wake or a shut door lies on the way.
 - In five-player dungeons with you, outside bot-led runs, bots do not hurt a group member that an enemy has mind-controlled.
   A mind control that damage is meant to break is the exception.
 - Bots that release in a dungeon with several entrances return to their own wing and tell you if enemies block the way back.

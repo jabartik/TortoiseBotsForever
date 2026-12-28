@@ -261,20 +261,44 @@ inline Spot GatePoint(DoorBox const& box, Spot const& at, float offset, float la
     return point;
 }
 
-// Where a bot stands to open a door: before the middle of the leaf, on the side it is on, this far off the leaf's face
-// and never nearer the door's position than `minYd`. False: the box does not tell the face or the side.
-constexpr float kDoorOpenGapYd = 0.5f;
+// This far off the leaf's face the open stand stands.
+inline constexpr float kDoorOpenGapYd = 0.5f;
 
-inline bool DoorOpenStand(DoorBox const& box, Spot const& bot, float minYd, Spot& stand)
+// A box that can place an open stand: a standing leaf with a clear thin side. Unlike PlaneUsable it has no
+// thickness limit, since the open walk needs only the face and the bot's side, never the crossing plane test.
+inline bool OpenStandBoxUsable(DoorBox const& box)
 {
-    if (!PlaneUsable(box))
+    if (!box.known)
+        return false;
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    float const thick = box.high[thin] - box.low[thin];
+    float const width = box.high[wide] - box.low[wide];
+    float const height = box.high[2] - box.low[2];
+    return thick > 0.0f && width >= kPlaneMinWidePerThick * thick && height >= thick &&
+        box.toLocal[8] >= kPlaneMinUpright;
+}
+
+// Where a bot stands to open a door: before the near face of the leaf, on the side it is on, this far off the leaf's
+// face and never nearer the door's position than `minYd`. With `maxYd` above 0 the stand is never farther from the
+// door's position than `maxYd`: when the stand before the leaf on the bot's side cannot be kept there, there is no
+// stand (false), never one inside or across the leaf.
+inline bool DoorOpenStand(DoorBox const& box, Spot const& bot, float minYd, Spot& stand, float maxYd = 0.0f)
+{
+    if (!OpenStandBoxUsable(box))
         return false;
     int const thin = ThinAxis(box);
     float const side = DoorPlaneOffset(box, bot.x, bot.y, bot.z);
     if (side == 0.0f)
         return false;
-    float const along = side < 0.0f ? std::min(box.low[thin] - kDoorOpenGapYd, -minYd)
-                                    : std::max(box.high[thin] + kDoorOpenGapYd, minYd);
+    float along = side < 0.0f ? box.low[thin] - kDoorOpenGapYd : box.high[thin] + kDoorOpenGapYd;
+    if (std::fabs(along) < minYd)
+        along = side < 0.0f ? -minYd : minYd;
+    if (maxYd > 0.0f)
+    {
+        along = along < 0.0f ? std::max(along, -maxYd) : std::min(along, maxYd);
+        if (side < 0.0f ? along > box.low[thin] - kDoorOpenGapYd : along < box.high[thin] + kDoorOpenGapYd)
+            return false;
+    }
     stand = bot;
     stand.x = box.x + box.toLocal[thin * 3] * along;
     stand.y = box.y + box.toLocal[thin * 3 + 1] * along;

@@ -9,6 +9,8 @@
 #include <vector>
 
 using TortoiseBots::EngineKeptOnOtherMap;
+using TortoiseBots::DeadEngineKeptOnOtherMap;
+using TortoiseBots::AloneInOldCopyKeepsController;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
@@ -126,6 +128,9 @@ void TestThePlayersMovementOrder()
             { "follow", " +stay", "follow" },           // a space is no sign either
             { "stay", ",,+food,", "stay" },
             { "follow", "", "follow" },
+            { "", "-follow", "" },                      // switching follow off is no follow order
+            { "", "+a,-follow", "" },                   // judged entry by entry
+            { "stay", "-follow", "stay" },              // another hold stays
         };
         for (Row const& row : rows)
         {
@@ -146,6 +151,14 @@ void TestThePlayersMovementOrder()
             order.Given(EditedMovement(row.list, [&mode](std::string const& name) { return name == mode; }), 0, 1.0f, 2.0f, 3.0f);
             Check(order.word == row.after, row.list);
         }
+        Check(EditedMovement("-follow", [](std::string const&) { return false; }).empty(),
+            "switching follow off is no order to follow");
+        Check(EditedMovement("~follow", [](std::string const&) { return false; }).empty(),
+            "a follow toggle switched off is no order to follow");
+        Check(EditedMovement("+a,-follow", [](std::string const&) { return false; }).empty(),
+            "a list is judged entry by entry: +a then -follow is no order to follow");
+        Check(EditedMovement("~follow", [](std::string const& name) { return name == "follow"; }) == "follow",
+            "a follow toggle switched on is an order to follow");
     }
     {   // Review 1: giving a role back undid a newer stay; it ends on the one value.
         Host h;
@@ -278,6 +291,33 @@ int main()
     Check(!EngineKeptOnOtherMap(false, false, false, false, true), "dead and still flagged in combat: not this rule");
     // A body has its own dead-engine rule; this one never keeps an engine for a dead bot.
     Check(!EngineKeptOnOtherMap(false, true, true), "dead, in an instance with its party: not this rule");
+
+    // A dead bot of a party in its dungeon keeps its dead engine while its master is on another map (a released ghost, or
+    // the walk back in): the dead kit answers a party member's resurrection offered to the body while the player is away.
+    Check(DeadEngineKeptOnOtherMap(true, true, true, false), "dead, in its party's instance: the dead engine stays");
+    Check(DeadEngineKeptOnOtherMap(true, true, true, true),
+        "dead, in its party's instance, real master in group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, true, false, false),
+        "dead, alone in the instance: no party to raise it, the engine goes");
+    Check(DeadEngineKeptOnOtherMap(true, true, false, true),
+        "dead, alone in another copy, real master in its group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, false, true, false), "dead, open world with the party there: not this rule");
+    // A dead bot of a real player's own party keeps its dead engine outdoors too, when the player is on another map:
+    // the dead kit releases it by the normal rule and accepts the party's resurrection.
+    Check(DeadEngineKeptOnOtherMap(true, false, false, true),
+        "dead, open world, master a real player in its group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, false, false, false),
+        "dead, open world, no real master in its group (or a bot master / outside commander passed as false): goes");
+    Check(!DeadEngineKeptOnOtherMap(false, true, true, true), "alive, instance, real master: not the dead-engine rule");
+    Check(!DeadEngineKeptOnOtherMap(false, false, false, true), "alive, open world, real master: not the dead-engine rule");
+    Check(!DeadEngineKeptOnOtherMap(false, true, true, false), "alive: not the dead-engine rule");
+
+    // An alive bot left alone in an old instance copy while its player already stands outside keeps its controller there.
+    Check(AloneInOldCopyKeepsController(true, true, false, false), "alive, alone in the old copy, player outside: keeps it");
+    Check(!AloneInOldCopyKeepsController(true, true, false, true), "player in another instance: not this rule");
+    Check(!AloneInOldCopyKeepsController(true, true, true, false), "party on the bot's map: EngineKeptOnOtherMap's case");
+    Check(!AloneInOldCopyKeepsController(false, true, false, false), "dead: not this rule");
+    Check(!AloneInOldCopyKeepsController(true, false, false, false), "open world: not this rule");
 
     // A ride order holds the bot's movement across the map flip: the engine stays so the ride's own dock end runs
     // (the ride is ticked by the bot pass, but the brain must not be dropped while the bot is still aboard).

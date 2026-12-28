@@ -20,21 +20,105 @@ THINK = body(MGR, "void BotMgr::Think(", "void BotMgr::FreeThink(")
 AI = read("ai/playerbot/PlayerbotAI.cpp")
 
 
+def check_wipe_stop_guard(mgr):
+    start = mgr.index("void BotMgr::UpdateEntry(")
+    end = mgr.index("BotMgr::EntryInfo BotMgr::GetEntryInfo(", start)
+    update = mgr[start:end]
+    combat = update[update.index("if (me->IsInCombat())"):]
+    wipe = combat[combat.index("if (e.wipeInsideSince)"):combat.index("if (e.portal && e.leader == bot.master)")]
+    guard = wipe[:wipe.index("me->StopMoving();")]
+    for needle in ("me->IsFalling()", "me->IsInFlight()", "EFFECT_MOTION_TYPE"):
+        if needle not in guard:
+            raise AssertionError("the post-wipe stop asks the brain for a knockback or fall: " + needle)
+
+
 class DungeonReleaseWait(unittest.TestCase):
-    def test_pending_wipe_survives_a_long_fight_and_ends_on_recovery_or_timeout(self):
+    def test_pending_wipe_survives_a_long_fight_and_ends_on_timeout(self):
         release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
         policy = read("forever/src/host/TbDungeonReleaseWaitPolicy.h")
         self.assertIn("kWipeRequestMs = 15 * 60 * 1000", policy)
         self.assertRegex(release, r"if \(release.window.Expired\(now\)\)\s*\{\s*"
                          r"it = _dungeonWipeReleases.erase\(it\);")
-        self.assertRegex(release, r"if \(leaderInside && leader->IsAlive\(\)\)\s*\{\s*"
-                         r"it = _dungeonWipeReleases.erase\(it\);")
-        self.assertRegex(release, r"if \(here && !member->IsInCombat\(\) && partychat::MemberKnowsRaiseSpell\(member\)\)"
-                         r"\s*\{\s*recovered = true;")
-        self.assertRegex(release, r"if \(recovered\)\s*\{\s*it = _dungeonWipeReleases.erase\(it\);")
         self.assertRegex(release, r"if \(!WipeRelease\([^\n]+\)\)\s*\{\s*\+\+it;\s*continue;\s*\}"
                          r"\s*release.window.confirmedAt = now;")
         self.assertIn("release.window.CanRetry(now)", release)
+
+    def test_the_entrance_mark_exists_from_the_release_not_the_release_entry(self):
+        # (a): a healer who released before the player died and before the release entry was made
+        # still carries the entrance mark, because the release revive sets it by itself.
+        source = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
+        reloc = body(source, "static void RelocateDungeonRevive(", "\n        }")
+        self.assertRegex(reloc, r"if \(ai && ai->InPlayerLedDungeon\(\) && bot->IsAlive\(\)\)\s*"
+                                r"(?:\{\s*)?ai->SetPartyReturnWait\(\);")
+        self.assertNotIn("DungeonWipeLeader", reloc)
+        self.assertNotIn("_dungeonWipeReleases", reloc)
+
+    def test_a_released_entrance_healer_is_not_a_raiser_in_auto_release_or_party_raise(self):
+        # (b): the marked entrance healer does not count as somebody who can raise in the
+        # auto release, the wipe latch or PartyRaise, and the bot waits for the host wipe window.
+        src = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
+        auto = body(src, "class AutoReleaseSpiritAction", "class CorpseRunAction")
+        self.assertIn("static bool MarkedAtEntrance(Player* member)", auto)
+        living = body(auto, "bool DungeonCrewHasLivingResurrecter() const", "bool DungeonCrewHasManaResurrecter() const")
+        self.assertIn("MarkedAtEntrance(member)", living)
+        mana = body(auto, "bool DungeonCrewHasManaResurrecter() const", "bool DungeonCrewInCombat() const")
+        self.assertIn("MarkedAtEntrance(member)", mana)
+        useful = body(auto, "virtual bool isUseful() override", "bool ShouldHoldFreeDeathRelease() const")
+        dead = body(useful, "bool allGroupDead = false;", "if (leader && wipeClock_.Complete()")
+        self.assertIn("MarkedAtEntrance(member)", dead)
+        self.assertRegex(useful, r"bool const playerReleased = playerLed && player && \(player->IsAlive\(\) \|\|\s*\n\s*"
+                                 r"player->HasPlayerFlag\(PLAYER_FLAGS_GHOST\)\);")
+        self.assertIn("DungeonWipeReleasePending(bot)", useful)
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        raiser = body(ai, "bool PlayerbotAI::PartyRaiserOnWay()", "bool PlayerbotAI::PartyHoldFollow")
+        self.assertIn("other->PartyReturnWaitMarked()", raiser)
+        self.assertIn("bool DungeonWipeReleasePending(Player* bot) const;", read("forever/src/TbBotMgr.h"))
+        self.assertIn("bool BotMgr::DungeonWipeReleasePending(Player* bot) const", MGR)
+
+    def test_the_release_starts_when_the_player_is_already_inside_again(self):
+        # (c): returning alive inside does not drop the pending release; only a living member
+        # that still holds the bodies does (the marked entrance healer does not).
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        self.assertNotRegex(release, r"if \(leaderInside && leader->IsAlive\(\)\)\s*\{\s*"
+                                     r"it = _dungeonWipeReleases\.erase\(it\);")
+        self.assertIn("livingHolds = true;", release)
+        self.assertRegex(release, r"if \(leaderInside && leader->IsAlive\(\) && livingHolds && !encounter\)")
+        self.assertLess(release.index("WipeScanLivingHolds("), release.index("livingHolds = true;"))
+        self.assertIn("WipeRelease(true, leader->IsAlive(), ghost, memberHolds, encounter)", release)
+
+    def test_the_recorded_case_with_the_healer_released_first(self):
+        policy = read("forever/src/host/TbDungeonReleaseWaitPolicy.h")
+        self.assertIn("inline bool WipeSelfRaiseHolds(bool ready, std::uint32_t elapsed)", policy)
+        self.assertIn("kWipeSelfRaiseMs = 30 * 1000", policy)
+        tests = read("tools/test_dungeon_release_wait.cpp")
+        self.assertIn("TestWipeReleaseWithTheHealerReleasedFirst", tests)
+        hold_tests = read("tools/test_run_release_hold_policy.cpp")
+        self.assertIn("TestRecordedWipeReleasesWhenThePlayerReturns", hold_tests)
+        scan = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        self.assertIn("WipeSelfRaiseHolds(SelfResurrectPossibleCompat(member), elapsed)", scan)
+
+    def test_a_marked_healer_does_not_count_as_a_raiser_in_the_wipe_scan(self):
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        scan = release[release.index("bool memberHolds = false;"):release.index("if (!WipeRelease(true")]
+        self.assertNotIn("MemberKnowsRaiseSpell", release)
+        self.assertNotIn("recovered", release)
+        self.assertNotIn("break;", scan)
+        marked = scan.index("WipeScanLivingHolds(")
+        self.assertLess(marked, scan.index("memberHolds = true;"))
+        self.assertIn("ai && ai->PartyReturnWaitMarked()", scan[marked:scan.index("continue;", marked)])
+
+    def test_a_living_healer_only_delays_and_a_fall_lets_the_joint_release_go(self):
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        scan = release[release.index("bool memberHolds = false;"):release.index("if (!WipeRelease(true")]
+        self.assertIn("if (!WipeScanLivingHolds(", scan)
+        self.assertIn("memberHolds = true;", scan)
+        self.assertRegex(release, r"if \(!WipeRelease\(true, leader->IsAlive\(\), ghost, memberHolds, encounter\)\)")
+        policy = read("forever/src/host/TbDungeonReleaseWaitPolicy.h")
+        self.assertIn("inline bool WipeScanLivingHolds(bool isBot, bool here, bool inCombat, bool entranceMarked)", policy)
+        self.assertIn("return !(isBot && here && !inCombat && entranceMarked);", policy)
+        tests = read("tools/test_dungeon_release_wait.cpp")
+        self.assertIn("TestMarkedHealerInTheWipeScan", tests)
+        self.assertIn("TestHealerWhoFallsLaterReleases", tests)
 
     def test_a_living_owner_can_lead_their_bot_inside_and_follow_ends_the_exit_hold(self):
         hold = body(AI, "bool PlayerbotAI::PartyHoldFollow(", "bool PlayerbotAI::PartyReturnMarkActive(")
@@ -86,6 +170,18 @@ class DungeonReleaseWait(unittest.TestCase):
         leave = body(MGR, "void BotMgr::NoteTeleportStarted(", "void BotMgr::MarkPractice(")
         self.assertIn('std::string_view(how) == "order"', leave)
         self.assertIn("dungeonWait.Override()", leave)
+
+    def test_post_wipe_stop_checks_the_units_own_flight_without_a_brain(self):
+        check_wipe_stop_guard(MGR)
+        start = body(MGR, "BotMgr::EntryStart BotMgr::StartEntry(", "BotMgr::EntryStart BotMgr::StartObjectEntries(")
+        self.assertIn("DropBrain(bot);", start)   # the portal walk has already dropped the brain
+        needs_brain = MGR.replace(
+            "!me->IsFalling() && !me->IsInFlight() &&\n"
+            "                me->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE &&\n"
+            "                ", "")
+        self.assertNotEqual(needs_brain, MGR)
+        with self.assertRaises(AssertionError):
+            check_wipe_stop_guard(needs_brain)
 
     def test_confirmed_wipe_releases_on_the_world_tick(self):
         release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")

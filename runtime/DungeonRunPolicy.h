@@ -3807,6 +3807,8 @@ struct Facts
     bool pullCastLosFailed = false;
     // The lead bot dropped its dead-zone pull (PullStrategy::CancelDeadZonePull), read once.
     bool pullDeadZoneCancelled = false;
+    bool pullDeadZoneCanWait = false;
+    std::string pullDeadZoneWhy;
     // The lead bot swings at the unit of its pull: in melee reach and sight, that unit is its victim, or one the core
     // does not let it attack.
     bool pullSwung = false;
@@ -4651,6 +4653,8 @@ struct Run
     // the pull ends, so a tick where another stand-pull sub-rule runs first still ends it). 0: none.
     std::uint64_t pullLosFailedGuid = 0;
     std::uint32_t pullCancels = 0; // dead-zone pulls dropped on this step (DeadZonePullCancelTick)
+    std::uint64_t deadZoneRetryAt = 0;
+    std::uint64_t deadZoneRetryUntil = 0;
     bool pullSwung = false;        // this pull's first swing was seen (Facts::pullSwung), at pullSwungMs of its wait
     std::uint32_t pullSwungMs = 0;
     std::uint32_t pullEntry = 0;
@@ -6908,6 +6912,10 @@ struct Run
         bool byReach = false;           // it passed by the stalled path of no reach (UnitStalledOutOfReach), not out of reach in the liquid
     };
     std::unordered_map<std::uint64_t, WaterRelease> waterReleased;
+    // An enemy in water the current pull row does not list: how long it has stood without hurting anybody or being hit
+    // while the party can hit it, and its last hp read. The 20 s calm rule lets the group walk on instead of pausing.
+    struct CalmWater { std::uint32_t ms = 0; std::uint32_t low = 0; bool hpRead = false; }; // low: last hp reading
+    std::unordered_map<std::uint64_t, CalmWater> calmWater;
     // The units a water release let go on this step: a released survivor stays out of the row's pulls through the
     // combat drop and rest after the release record ends, until it returns to the party's reach, genuinely
     // re-engages, or the step changes.
@@ -9013,6 +9021,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullEntry = 0;
     r.pulls = 0;
     r.pullCancels = 0;
+    r.deadZoneRetryAt = 0;
+    r.deadZoneRetryUntil = 0;
     r.pullCapStartMs = 0;
     r.pullTries.clear();
     r.pullOwed.clear();
@@ -29967,24 +29977,21 @@ inline std::string PulledUnitText(Facts const& f, std::uint64_t guid)
     return "unit " + GuidArg(guid);
 }
 
-// A dead-zone pull the tank dropped (no way to hit the unit without leaving its point or waking another pack), said as
-// such. A pull row's first one counts as a try; its second pauses a row no failed pull may skip (FailedPullPauses), else
-// ends it as skipped, never as cleared, and leaves the unit in no list, so the next steps' idle-pack reads still know it.
-// A hop pull is left out of the hop picks as any that drew no fight; every other row kind waits as for any pull without
-// a fight.
+// A cancelled approach spends one of the row's two attempts unless a wanderer can move back into reach.
 inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
     if (!f.pullDeadZoneCancelled || f.anyInCombat || f.leadInCombat || r.phase != Phase::AwaitPull || r.pullGuid == 0 ||
         !s || (s->kind != PlanStepKind::Pull && !r.pullHop) || r.pullGuid == r.waitWalkerOutGuid)
         return false;
-    std::string const why = "the pull at " + PulledUnitText(f, r.pullGuid) +
-        " was cancelled: no way to hit it without leaving the stand or waking another pack";
+    std::string const why = "the pull at " + PulledUnitText(f, r.pullGuid) + " was cancelled: " +
+        (f.pullDeadZoneWhy.empty() ? "no safe approach inside the weapon's minimum range" : f.pullDeadZoneWhy);
     Run::EventNote event;
     event.name = "pull-cancelled";
     event.why = "step " + std::to_string(r.step) + ": " + why;
     r.runEvents.push_back(event);
     bool const hop = r.pullHop;
+    std::uint64_t const pulled = r.pullGuid;
     if (hop)
         r.neverCame.insert(r.pullGuid);
     ClearStandTankHold(r);
@@ -29997,7 +30004,24 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     r.bodyPullOrder.clear();
     r.standPullShotGuid = 0;
     r.standStepOffGuid = 0;
-    if (!hop && ++r.pullCancels >= kPullTriesPerUnit)
+    std::uint32_t const waitMs = std::min<std::uint32_t>(Tuning().standPullWanderWaitMs, 30000);
+    bool const canWait = !hop && !r.walkBack && f.pullDeadZoneCanWait && waitMs > 0;
+    if (canWait && r.deadZoneRetryUntil == 0)
+        r.deadZoneRetryUntil = r.runMs + waitMs;
+    std::uint64_t const retryAt = r.runMs + std::min<std::uint32_t>(3000, waitMs / 2);
+    if (canWait && retryAt < r.deadZoneRetryUntil)
+    {
+        auto const tried = r.pullTries.find(pulled);
+        if (tried != r.pullTries.end() && tried->second > 0)
+            --tried->second;
+        if (r.pulls > 0)
+            --r.pulls;
+        r.deadZoneRetryAt = retryAt;
+        r.note = "waiting for the target to wander into reach; " + why;
+        EnterPhase(r, Phase::Begin);
+        return true;
+    }
+    if (!hop && (++r.pullCancels >= kPullTriesPerUnit || canWait))
     {
         // A row no failed pull may skip pauses here too; only ordinary trash is passed.
         if (FailedPullPauses(*s))
@@ -43010,6 +43034,71 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     return false;
 }
 
+// An engaged enemy in water (the surface band under a dry party) that the current pull row does not list and that is
+// not a boss or hold unit: its 20 s calm clock runs while it hurts nobody and is not hit while the party can hit it.
+// It uses the water release guard (WaterReleaseAllowed and EngagedPlanBossOrHold): a living player in a fight starts
+// the clock again and wins his own fight. Blackfathom Deeps step 346: Threshfin 4827 at z -31.4 under the party's
+// ledge (lead -24.7, surface -31.8) held two 180 s pauses while its health reset every few seconds; the group walks on
+// and it evades when the party is far enough.
+constexpr std::uint32_t kCalmWaterMs = 20000;
+inline bool PlanBossOrHoldEntry(const Run& r, std::uint32_t entry);
+inline bool WaterReleaseAllowed(const Run& r, const Facts& f);
+inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
+{
+    const PlanStep* const s = Current(r);
+    if (r.playerLed || PartyInTheWater(f) || !u.guid || !u.hostile || u.reachesTarget || !f.leadAlive || !s ||
+        s->kind == PlanStepKind::Boss || InEvent(r) || EscortEventOn(r))
+        return false;
+    if (u.coreBoss || u.engagedCoreBoss || PlanBossOrHoldEntry(r, u.entry) || IsStepTarget(*s, u.entry) ||
+        !f.pointLiquidSurfaceZ || !(u.z < f.leadZ - Tuning().deepUnitYd))
+        return false;
+    float const surface = f.pointLiquidSurfaceZ(u.x, u.y, u.z);
+    return surface == surface && u.z >= surface - kSurfaceBandYd && u.z <= surface + kSurfaceBandYd;
+}
+
+inline bool CalmWaterFish(const Run& r, const Facts& f, const UnitFact& u)
+{
+    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
+        return false;
+    auto const it = r.calmWater.find(u.guid);
+    return it != r.calmWater.end() && it->second.ms >= kCalmWaterMs && CalmWaterPlace(r, f, u);
+}
+
+inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
+{
+    const UnitFact* const e = EngagedHostile(f, u.guid);
+    return e && CalmWaterFish(r, f, *e);
+}
+
+// Each tick: eligible engaged units accumulate their calm time; a lower hp than the last reading while the party can
+// hit it (!evading and attackable or a party victim) starts it over. A jump up only sets the new reading. A unit
+// hurting someone (CalmWaterPlace false) is dropped. Cleared out of combat.
+inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (!f.anyInCombat) { r.calmWater.clear(); return; }
+    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f)) { r.calmWater.clear(); return; }
+    if (!f.engagedRead)
+        return;
+    bool const pullRow = Current(r) && Current(r)->kind == PlanStepKind::Pull;
+    std::unordered_map<std::uint64_t, Run::CalmWater> next;
+    for (const UnitFact& u : f.engagedUnits)
+    {
+        auto const had = r.calmWater.find(u.guid);
+        bool const wasCalm = had != r.calmWater.end() && had->second.ms >= kCalmWaterMs;
+        if (!CalmWaterPlace(r, f, u) || !(pullRow || wasCalm))
+            continue;
+        bool const canHit = !u.evading && (u.attackable || u.partyHits);
+        bool const hit = had != r.calmWater.end() && had->second.hpRead && u.maxHealth && canHit &&
+            u.health < had->second.low;
+        Run::CalmWater st;
+        st.ms = hit ? 0 : (had == r.calmWater.end() ? dt : had->second.ms + dt);
+        st.low = u.health;
+        st.hpRead = u.maxHealth != 0;
+        next[u.guid] = st;
+    }
+    r.calmWater = std::move(next);
+}
+
 // Whether a record unit holds the row: read alive and still the row's, or out of the lookup after it ran. A unit whose
 // water release still stands holds nothing while the release does (the active record in combat, or a survivor let go
 // this step through a combat drop and rest); a joined fish under the shallow margin also holds nothing out of combat.
@@ -43020,6 +43109,8 @@ inline bool StepFightRecordHolds(Run const& r, Facts const& f, OwnUnitFact const
     if (StepFightUnitForeign(r, f, u))
         return false;
     if (StepFightReleasedForeign(r, f, u))
+        return false;
+    if (CalmWaterFish(r, f, u))
         return false;
     if (!f.anyInCombat && IdleFish(r, f, u))
         return false;
@@ -43573,6 +43664,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
+            : CalmWaterFish(r, f, u) ? "a fish in the water that hurts nobody"
             : IdleFish(r, f, u) ? "a fish in the water that hurts nobody"
             : "left for the step";
         if (list.size() < 200)
@@ -43971,7 +44063,8 @@ inline OwnUnitFact const* StepFightHoldPick(Run const& r, Facts const& f)
         // A joined unit out of reach under the water is no re-pull's target (#1265): the pull would send the tank
         // swimming at a fish nobody can hit. A unit whose water release still stands (or a survivor let go this step
         // through a rest) is the same: pulling it again is the fight the release just ended.
-        if (WaterReleasedOutOfReach(r, f, u) || JoinedUnitUnderWater(r, f, u) || IdleFish(r, f, u))
+        if (WaterReleasedOutOfReach(r, f, u) || JoinedUnitUnderWater(r, f, u) || IdleFish(r, f, u) ||
+            CalmWaterFish(r, f, u))
             continue;
         float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
         if (!pick || yd < best)
@@ -45275,6 +45368,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     }
     if (DeadZonePullCancelTick(r, f) || PullNoAnswerTick(r, f) || StandPullShotLosFailedTick(r, f, s))
         return;
+    if (Tuning().standPullWanderWaitMs && r.runMs < r.deadZoneRetryAt && !f.anyInCombat && !f.leadInCombat)
+    {
+        r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+        return;
+    }
+    r.deadZoneRetryAt = 0;
     if (StandPullAwayPullTick(r, f, dt, order))
         return;
     if (StandPullShotWalkBound(r, f, s, dt, order))
@@ -57839,7 +57938,22 @@ inline bool UnattackableOnlyFightOrHeld(const Run& r, const Facts& f)
     if (!f.anyInCombat || !f.engagedRead || f.engagedUnits.empty())
         return false;
     for (const UnitFact& u : f.engagedUnits)
-        if (!KeepsNoFightOn(r, u) && !UnitDeepUnderWater(f, u))
+        if (!KeepsNoFightOn(r, u) && !UnitDeepUnderWater(f, u) && !CalmWaterFish(r, f, u))
+            return false;
+    return true;
+}
+
+// A fight kept on only by calm enemies in the water (CalmWaterFish), on a step that lets it go: what the quiet view
+// notes and what the grace lets go at once (the 20 s clock is the proof already). Every engaged enemy must be calm by
+// its own 20 s: a mixed group keeps the usual grace time.
+inline bool CalmWaterOnlyFight(const Run& r, const Facts& f)
+{
+    if (!f.anyInCombat || !f.engagedRead || f.engagedUnits.empty())
+        return false;
+    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
+        return false;
+    for (const UnitFact& u : f.engagedUnits)
+        if (!CalmWaterFish(r, f, u))
             return false;
     return true;
 }
@@ -58275,7 +58389,8 @@ inline void WaterReleaseTick(Run& r, const Facts& f)
 // decision (WaterReleaseWhyNot) must still see it.
 inline bool UnitLetGoOrReleased(const Run& r, const Facts& f, const UnitFact& u, const WaterReleaseGuard& gate)
 {
-    return KeepsNoFightOn(r, u) || UnitDeepUnderWater(f, u) || WaterReleasedUnit(r, f, u, gate);
+    return KeepsNoFightOn(r, u) || UnitDeepUnderWater(f, u) || WaterReleasedUnit(r, f, u, gate) ||
+        CalmWaterFish(r, f, u);
 }
 
 inline bool UnitLetGoOrReleased(const Run& r, const Facts& f, const UnitFact& u)
@@ -58580,6 +58695,8 @@ inline bool UnattackableGraceTick(Run& r, const Facts& f, std::uint32_t dt)
     }
     else
         r.unattackableMs += dt;
+    if (CalmWaterOnlyFight(r, f))
+        return true;
     return r.unattackableMs >= kUnattackableGraceMs;
 }
 
@@ -59162,7 +59279,8 @@ inline bool HeldByUnattackable(const MemberFact& m, const Facts* f = nullptr, co
         return releasedFight && WaterReleasedUnit(*r, *f, u, gate);
     };
     for (const UnitFact& u : m.engaged)
-        if (u.attackable && !HpHeldLow(u) && !(f && UnitDeepUnderWater(*f, u)) && !releasedInFight(u))
+        if (u.attackable && !HpHeldLow(u) && !(f && UnitDeepUnderWater(*f, u)) && !releasedInFight(u) &&
+            !(f && r && CalmWaterFish(*r, *f, u)))
             return false;
     return true;
 }
@@ -59187,7 +59305,7 @@ inline bool HeldByNoKill(const Run& r, const MemberFact& m, const Facts& f)
         return releasedFight && WaterReleasedUnit(r, f, u, gate);
     };
     for (const UnitFact& u : m.engaged)
-        if (!KeepsNoFightOn(r, u) && !UnitDeepUnderWater(f, u) && !releasedInFight(u))
+        if (!KeepsNoFightOn(r, u) && !UnitDeepUnderWater(f, u) && !releasedInFight(u) && !CalmWaterFish(r, f, u))
             return false;
     return true;
 }
@@ -60239,9 +60357,9 @@ inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
 {
     auto const avoid = [&](const UnitFact& u)
     {
-        return AvoidHeldTargetFact(r, u) || CannotDieNow(r, u.guid);
+        return AvoidHeldTargetFact(r, u) || CannotDieNow(r, u.guid) || CalmWaterFish(r, f, u);
     };
-    if (r.hpWatch.empty() && !HasHeldBystander(r, f))
+    if (r.hpWatch.empty() && !HasHeldBystander(r, f) && r.calmWater.empty())
         return false;
     if (!std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), avoid))
         return false;
@@ -62922,6 +63040,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // The water releases (#1248) are kept true to this read first, and a fight at the ceiling kept on by units out of
     // reach in the water alone is released: a release revoked on this read counts the fight again on this tick.
     WaterReleaseTick(r, in);
+    CalmWaterTick(r, in, dt);
     WaterReleaseBegin(r, in);
     WaterReleaseStepTick(r, in);
     bool const walkPastHeld = WalkPastHeldFight(r, in);
@@ -63023,7 +63142,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         if (!held.empty())
             combatNote = std::string("in combat with units that cannot die now only (") + held +
                 "): not counted as a fight";
-        else if (WaterReleasedFight(r, in))
+        else if (WaterReleasedFight(r, in) || CalmWaterOnlyFight(r, in))
             combatNote = std::string("in combat with units out of the party's reach in the water only (") +
                 EngagedUnitsNote(in) + "): not counted as a fight";
         else

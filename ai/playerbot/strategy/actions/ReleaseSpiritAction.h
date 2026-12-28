@@ -23,6 +23,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "host/TbH3.h"
+#include "host/TbRaiseCast.h"
 #include "host/TbHostPartyChat.h"
 #include "host/TbGraveyardGuard.h"
 #include "host/TbDungeonReleaseWaitPolicy.h"
@@ -269,6 +270,14 @@ namespace ai
     class AutoReleaseSpiritAction : public ReleaseSpiritAction
     {
     public:
+        // A bot revived at the dungeon entrance by a release waits there; it is not a raiser for the
+        // bodies it left and does not hold the wipe release.
+        static bool MarkedAtEntrance(Player* member)
+        {
+            PlayerbotAI* const other = member ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
+            return other && other->PartyReturnWaitMarked();
+        }
+
         // Any living group member on the bot's map whose class can resurrect (spell book only: a healer
         // who must drink first still counts as a raiser; mana is asked only by the wipe clock)?
         bool DungeonCrewHasLivingResurrecter() const
@@ -279,6 +288,8 @@ namespace ai
             for (Player* member : LiveGroupMembers(group))
             {
                 if (member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+                    continue;
+                if (MarkedAtEntrance(member))
                     continue;
                 switch (member->GetClass())
                 {
@@ -302,6 +313,8 @@ namespace ai
             for (Player* member : LiveGroupMembers(group))
             {
                 if (member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+                    continue;
+                if (MarkedAtEntrance(member))
                     continue;
                 switch (member->GetClass())
                 {
@@ -382,6 +395,7 @@ namespace ai
             {
                 deathClock_.Reset();
                 wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -389,8 +403,13 @@ namespace ai
             if (deathClock_.Observe(nowMs, ai->DeathSerial()))
             {
                 wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
             }
+            auto const castHolds = [&]()
+            {
+                return raiseCast_.Hold(GroupMemberCastingRaiseOn(bot), nowMs);
+            };
 
             bool const comingToRaise = ai->PartyPlayerComingToRaise();
             bool const playerLed = ai->InPlayerLedDungeon();
@@ -408,7 +427,8 @@ namespace ai
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 // A dead body with a stale corpse on its own map can release after the bones (BuildPlayerRepop refuses otherwise).
                 return !bot->IsAlive() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && bot->HasCorpse() &&
-                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId() && !TortoiseBots::RunReleaseHold::HeldByRun(bot);
+                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId() &&
+                    !TortoiseBots::RunReleaseHold::HeldByRun(bot) && !castHolds();
             }
 
 
@@ -419,6 +439,7 @@ namespace ai
             {
                 deathClock_.Reset();
                 wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -426,6 +447,12 @@ namespace ai
             // graveyard OUTSIDE (Player::RepopAtGraveyard); until the host has set the entrance the bot waits at its body.
             if (!InstanceEntranceKnown())
                 return false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // The host's wipe release owns the dead bots of a released leader's group for its window,
+            // including a fallen member's 30 s self-raise grace: the bot waits for it.
+            if (playerLed && TortoiseBots::BotMgr::Instance().DungeonWipeReleasePending(bot))
+                return false;
+#endif
             // A dungeon crew (another module holds the Dungeon activity lease) waits for
             // its own resurrection while a living group member of a resurrecting class is
             // on its map; only a wipe releases. Stock bots without a player master release
@@ -442,8 +469,8 @@ namespace ai
             Player* const player = leader ? leader : master;
             bool const playerIsBody = playerLed && player && !player->IsAlive() &&
                 !player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
-            bool const playerReleased = playerLed && !leader && master &&
-                (master->IsAlive() || master->HasPlayerFlag(PLAYER_FLAGS_GHOST));
+            bool const playerReleased = playerLed && player && (player->IsAlive() ||
+                player->HasPlayerFlag(PLAYER_FLAGS_GHOST));
             bool const crewCanCastNow = playerIsBody && livingRezzer && DungeonCrewHasManaResurrecter();
             // A dead player's body with no living member able to cast a raise now runs the
             // same 60 s clock (a healer who knows the spell but has no mana still counts as a
@@ -457,6 +484,9 @@ namespace ai
                 {
                     if (!member)
                         continue;
+                    // A bot revived at the entrance after a release is not a body left to raise.
+                    if (member->IsAlive() && MarkedAtEntrance(member))
+                        continue;
                     ++seen;
                     if (member->IsAlive())
                     {
@@ -467,7 +497,7 @@ namespace ai
                 if (!seen)
                     allGroupDead = false;
             }
-            if (leader && wipeClock_.Complete() && !allGroupDead && (!playerIsBody || livingRezzer || crewCombat))
+            if (leader && wipeClock_.Complete() && !allGroupDead && (livingRezzer || crewCombat))
                 wipeClock_.Reset();
             uint32 const wipeMs = wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat);
             bool const wipeComplete = wipeClock_.Complete();
@@ -480,33 +510,34 @@ namespace ai
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)
                 return false;
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)
-                return true;
+                return !castHolds();
             if (leader && (livingRezzer || crewCombat))
                 return false;
             if (DeadAtGraveyardBesidePlayer())
-                return true;
+                return !castHolds();
 
             if (!bot->GetGroup())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (!ai->GetGroupMaster())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (ai->GetGroupMaster() == bot)
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (!ai->HasActivePlayerMaster())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
-            if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() && (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
+            if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() &&
+                (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
                 return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing) ==
-                    TortoiseBots::RunReleaseHold::AutoRelease::Release;
+                    TortoiseBots::RunReleaseHold::AutoRelease::Release && !castHolds();
 
             if(sServerFacade.UnitIsDead(ai->GetGroupMaster()))
-                return true;
+                return !castHolds();
 
             if (sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "master target"), sPlayerbotAIConfig.sightDistance))
-                return true;
+                return !castHolds();
 
             return false;
         }
@@ -544,6 +575,7 @@ namespace ai
         mutable TortoiseBots::DeathReleasePauseState deathPause_;
         TortoiseBots::RunReleaseHold::DeathClock deathClock_;
         TortoiseBots::RunReleaseHold::WipeClock wipeClock_;
+        TortoiseBots::RunReleaseHold::RaiseCastHold raiseCast_;
     };
 
     // "corpse run" chat command: set the "corpse run" flag so FindCorpseAction ignores the

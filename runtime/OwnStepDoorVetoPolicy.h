@@ -64,6 +64,30 @@ inline bool RouteVetoed(Gate const& gate, std::vector<Sighting> const& sightings
     return false;
 }
 
+// The bot with the order to open a gate is not held by the veto of that same gate. The open task names the
+// gate's guid; any other shut gate, or a bot without such an order, still vetoes.
+inline bool OpenGateExempt(bool hasOpenGate, std::uint64_t openHi, std::uint64_t openLo,
+    std::uint64_t doorHi, std::uint64_t doorLo)
+{
+    return hasOpenGate && openHi == doorHi && openLo == doorLo;
+}
+
+// The open task's own walk may approach its shut gate only on the side the bot starts on: a way with a point on or
+// across the gate's plane is a way through the shut leaf, not the approach, and is checked as any other walk.
+inline bool OpenGateWayOnBotSide(DoorWatch::DoorBox const& box, DoorWatch::Spot const& bot,
+    std::vector<DoorWatch::Spot> const& way)
+{
+    if (!box.known || way.empty())
+        return false;
+    float const side = DoorWatch::DoorPlaneOffset(box, bot.x, bot.y, bot.z);
+    if (side == 0.0f)
+        return false;
+    for (DoorWatch::Spot const& point : way)
+        if (DoorWatch::DoorPlaneOffset(box, point.x, point.y, point.z) * side <= 0.0f)
+            return false;
+    return true;
+}
+
 enum class FollowWalk { Keep, TakeTrack, Refuse };
 
 // The path has already been shortened. The spline starts at the bot, and ends at the last path point,

@@ -12,6 +12,7 @@ using tbhost::dungeonwait::Wait;
 using tbhost::dungeonwait::WipeRelease;
 using tbhost::dungeonwait::WipeReleaseScope;
 using tbhost::dungeonwait::WipeMemberHolds;
+using tbhost::dungeonwait::WipeScanLivingHolds;
 
 static void TestUnclearMemberHoldExpires()
 {
@@ -21,6 +22,46 @@ static void TestUnclearMemberHoldExpires()
     assert(!WipeMemberHolds(false, true, 1000));
     assert(!WipeMemberHolds(false, false, 0));
     assert(WipeMemberHolds(true, false, 30000));
+}
+
+static void TestMarkedHealerInTheWipeScan()
+{
+    // A bot marked at the entrance does not count as somebody who can raise; any other living healer only delays.
+    assert(!WipeScanLivingHolds(true, true, false, true));
+    assert(WipeScanLivingHolds(true, true, false, false));
+    assert(WipeScanLivingHolds(true, true, true, true));
+    assert(WipeScanLivingHolds(false, true, false, true));
+}
+
+static void TestHealerWhoFallsLaterReleases()
+{
+    bool holds = WipeScanLivingHolds(true, true, false, false);
+    assert(holds && !WipeRelease(true, false, true, holds, false));
+    // The healer fell later: a dead member is no living hold, so the joint release goes ahead.
+    holds = false;
+    assert(WipeRelease(true, false, true, holds, false));
+    // The 15 minute limit stays.
+    tbhost::dungeonwait::WipeReleaseWindow window{1000, {}};
+    assert(!window.Expired(1000 + tbhost::dungeonwait::kWipeRequestMs - 1));
+    assert(window.Expired(1000 + tbhost::dungeonwait::kWipeRequestMs));
+}
+
+// Recorded Zul'Farrak wipe: the healer released first and stands alive at the entrance (marked),
+// the player dies 9 s after the bots, releases at 29 s and is back inside at 81 s. A healer marked
+// at the entrance is no living hold; another raiser (druid, paladin, shaman) still lying dead at
+// the bodies with an own raise ready holds the joint release for 30 s from the player's release,
+// then falls in.
+static void TestWipeReleaseWithTheHealerReleasedFirst()
+{
+    using tbhost::dungeonwait::WipeSelfRaiseHolds;
+    bool const healerHolds = WipeScanLivingHolds(true, true, false, true);
+    assert(!healerHolds);
+    assert(WipeRelease(true, false, true, healerHolds, false));     // at 29 s, the player a ghost
+    assert(WipeRelease(true, true, false, healerHolds, false));     // at 81 s, the player alive inside
+    bool const selfRaiseHolds = WipeSelfRaiseHolds(true, 29999);
+    assert(!WipeRelease(true, true, false, healerHolds || selfRaiseHolds, false));
+    bool const selfRaiseDone = WipeSelfRaiseHolds(true, 30000);
+    assert(!selfRaiseDone && WipeRelease(true, true, false, healerHolds || selfRaiseDone, false));
 }
 
 static void TestWipeEntrances()
@@ -212,6 +253,9 @@ static void TestSummonEndsWaitThroughLaterOutdoorMapChange()
 int main()
 {
     TestUnclearMemberHoldExpires();
+    TestMarkedHealerInTheWipeScan();
+    TestHealerWhoFallsLaterReleases();
+    TestWipeReleaseWithTheHealerReleasedFirst();
     TestWipeEntrances();
     TestReleasedLeaderReturnsToTheOriginalCopy();
     TestLivingPlayerStillOffersARaise();

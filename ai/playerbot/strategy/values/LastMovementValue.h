@@ -472,6 +472,8 @@ namespace ai
         // TortoiseBots.Run.HoldUnreachableLead: the walk to the run lead refused last (LeadRoutePolicy.h). clear() leaves it alone:
         // the refusal's own StopMoving must not forget it.
         LeadRouteRefusal leadRoute;
+        // Bot-led run long-way refusal (LeadRoutePolicy.h); clear() leaves it alone: a move's clear must not end it.
+        LeadWayRefusal leadWay;
         // The destination refused at a shaft (RouteReplayPolicy.h): MoveTo2
         // backs off from the same origin->destination cell for kShaftRefusalMs.
         // clear() leaves it alone so StopMoving cannot erase the back-off.

@@ -117,6 +117,26 @@ Slow path search lines also show the endpoints, distance, and result.
 | `TortoiseBots: BOTPASS ms=<n> top=<summary>` | info | A full bot pass finished over the slow-step threshold. `top` lists up to six phase and step pairs by total time, each with a count. | Include it with nearby slow-step lines if the server keeps stalling. |
 | `TortoiseBots: BOTHANG ms=<n> bot=<name> guid=<n> map=<n> phase=<phase> step=<step> detail=<detail> queue=<n> checks=<n>` | warning | The watchdog saw a bot pass that was still running past the watchdog threshold. | Report it, with the lines around it. |
 
+## World Thread hangs
+
+`World Thread hangs ... forcing a crash!` is written by the core when the world thread stops answering for the
+core's 60-second freeze limit, and the core then stops the server. When the machine is out
+of RAM and swaps, the world thread cannot finish its work in time; so check the memory and swap use first. With free
+memory left, the line has another cause: please report it with the lines before it.
+
+When memory is short, this helps, in this order:
+
+1. More RAM: at least 12 GB for the world server and database on one machine with the shipped settings,
+   16 GB recommended.
+2. Move the database to another machine.
+3. Restart the database after the first import.
+4. Lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0` to stop the pool.
+
+The world itself takes about 6 GB. The shipped 20 free bots add up to about 1.8 GB (measured on our test servers), so
+`TortoiseBots.Pool.Enable = 0` helps, but alone does not make a small server large enough. Keep the core's low-memory defaults `GridUnload = 1` and
+`BaseMapLoadAllGrids = 0`; keeping all base maps loaded (`GridUnload = 0` with `BaseMapLoadAllGrids = 1`) costs
+more memory, not less. See [Memory and swapping](settings/performance.md#memory-and-swapping).
+
 ## Database
 
 See [Database installation](install.md#database) for how to apply the module's SQL.

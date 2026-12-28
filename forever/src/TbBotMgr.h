@@ -31,6 +31,7 @@
 #include <vector>
 
 class Corpse;
+class Group;
 class Map;
 class Player;
 
@@ -205,6 +206,13 @@ public:
     // BindBotMaster/ClearBotMaster set it too).
     bool SetMaster(ObjectGuid characterGuid, ObjectGuid master);
     bool IsBot(ObjectGuid characterGuid) const { return _bots.count(characterGuid) != 0; }
+    // A member slot of the party by guid, online or offline: the saved-party check of `.bot add`/`.bot remove`.
+    static bool GroupHolds(Group const* group, ObjectGuid characterGuid);
+    // Whether the character is a member slot of a group other than `exceptGroup` (meanwhile joined another party).
+    bool InOtherGroup(ObjectGuid characterGuid, Group const* exceptGroup) const;
+    // A bot the player just added (owned) and that is not placed next to its master yet: BotMgr::Think owns its one
+    // dungeon bring-in (host/TbAddedDungeonJoinPure.h); the engine's automatic dungeon summon stays out of it.
+    bool AddedBotNotPlaced(ObjectGuid characterGuid) const;
     // The addon roster's `starting`/`removing` states: the entry exists from Login on, so a
     // session still loading is starting and one whose logout was asked for is removing until
     // the session is dropped. False for a guid with no live entry.
@@ -316,6 +324,8 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     static Player* DungeonWipeLeader(Player* member);
     void NoteDungeonWipeRelease(Player* leader);
+    // True while the wipe release of the bot's group in its copy is still watched: the bot waits for it.
+    bool DungeonWipeReleasePending(Player* bot) const;
 #endif
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
@@ -484,6 +494,10 @@ private:
         bool runBack = false;
         bool practice = false;
         bool practiceSawCombat = false;
+        // `.bot add`: the one dungeon bring-in of a just-added bot this login, and the bot that could not enter keeps its
+        // controller where it stands (host/TbAddedDungeonJoinPure.h).
+        bool addedDungeonDecided = false;
+        bool addedDungeonRefused = false;
     };
 
     // The player went through a dungeon portal the bot stands by: start its entry job there. True when it started.
@@ -493,6 +507,9 @@ private:
     bool PortalStaysOutside(Bot const& bot, Player* me) const;
     void TellPortalOutside();
     bool FollowThroughPortal(Bot& bot, Player* me, Player* master, std::optional<uint32> wipeInsideSince = {});
+    // A party bot of a real player that was just added and waits for its placement: when the player stands in a dungeon,
+    // bring it into the player's copy once per login by the existing summon, or say why not (host/TbAddedDungeonJoinPure.h).
+    void TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool sameMap);
     void Think(Bot& bot, Player* me);
     void UpdateDungeonLeaderDeaths();
 public:

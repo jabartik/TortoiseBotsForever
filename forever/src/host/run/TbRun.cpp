@@ -4273,6 +4273,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
     runnerWatch.Read(facts);
     rec.factStep = DungeonRun::FactStepIndex(run);   // the row those facts are of, before the tick moves the run
+    rec.deadZoneRowSpawns.clear();
+    if (rec.factStep == run.step)
+        for (DungeonRun::PackSpawnFact const& unit : facts.stepPackSpawns)
+            rec.deadZoneRowSpawns.push_back(unit.spawnId);
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
     {
@@ -6623,6 +6627,11 @@ float BotRunDoorOpeningYd(Player* lead, uint32 door)
     return rec ? DungeonRun::LeadDoorOpeningYd(rec->run, door) : DungeonRun::kDoorNearYd;
 }
 
+ObjectGuid BotRunOpenGateTarget(Player* bot)
+{
+    return tasks::OpenGateTarget(bot);
+}
+
 bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path)
 {
     RunRec const* const rec = RunOfBot(lead);
@@ -7278,6 +7287,20 @@ bool StandChaseVetoOfMember(Player* member, Unit* target, ai::StandChaseVeto& ou
         return true;
     }
     return false;
+}
+
+std::vector<std::uint32_t> const& DeadZonePullRowSpawns(Player* tank)
+{
+    static std::vector<std::uint32_t> const empty;
+    RunRec const* const rec = Find(tank->GetGUID());
+    if (!rec || Ended(*rec) || rec->run.state != DungeonRun::State::Running ||
+        rec->run.phase != DungeonRun::Phase::AwaitPull || rec->run.pullHop || rec->factStep != rec->run.step ||
+        rec->instanceId != tank->GetInstanceId())
+        return empty;
+    ai::PlanStep const* const step = DungeonRun::Current(rec->run);
+    if (!step || step->kind != ai::PlanStepKind::Pull || !rec->run.plan || rec->run.plan->map != tank->GetMapId())
+        return empty;
+    return rec->deadZoneRowSpawns;
 }
 
 bool HoldLeashOfTank(Player* tank, ai::HoldTankLeash& out)

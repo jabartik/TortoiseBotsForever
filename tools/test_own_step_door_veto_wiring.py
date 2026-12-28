@@ -193,7 +193,7 @@ class QuestionAndHost(unittest.TestCase):
         self.assertLess(reach.index("bool ai::StandLeashRouteVetoed("), reach.index("bool ai::OwnStepShutDoorVetoed("))
         body = function_body(reach, r"static bool RunRouteDoorVetoed\(")
         path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(")
-        self.assertIn("FirstShutDoorOnRoute(bot, gates, route, nullptr, except)", body)
+        self.assertIn("FirstShutDoorOnRoute(bot, gates, route, nullptr, except, openWalk)", body)
         collision = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
                                          r"std::vector<DoorWatch::NearDoor> const\* gates,")
         self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", collision)
@@ -439,6 +439,43 @@ class OwnStepsAsk(unittest.TestCase):
         execute = function_body(raise_action, r"bool ExecuteReach\(")
         self.assertIn('body->GetPositionZ(), "raise walk"))\n                return false;', execute)
         self.assertLess(execute.index("OwnStepShutDoorPathVetoed("), execute.index("ReachTargetAction::ExecuteReach(event)"))
+
+
+class OpenGateVeto(unittest.TestCase):
+    def test_the_openers_own_gate_is_not_vetoed_for_him_only(self):
+        reach = read(REACH)
+        first = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot,")
+        self.assertIn("openWalk", first)
+        self.assertIn("TortoiseBots::run::BotRunOpenGateTarget(bot)", first)
+        self.assertIn("DoorVeto::OpenGateExempt(", first)
+        self.assertLess(first.index("OpenGateExempt("), first.index("FollowDoorObject("))
+        self.assertIn("OpenGateWayOnBotSide(", first)
+        self.assertIn("except.IsEmpty() || door->GetGUID() != except", first)
+        world = function_body(reach, r"struct FollowDoorWorld")
+        cross = function_body(world, r"bool Crosses\(")
+        self.assertNotIn("BotRunOpenGateTarget", cross)
+        self.assertNotIn("OpenGateExempt", cross)
+        walk = function_body(reach, r"bool ai::RunWalkDoorVetoed\(")
+        self.assertIn('std::string_view(action) == "return to stay position"', walk)
+        self.assertIn("openWalk", walk)
+        net = function_body(reach, r"void ai::RunWalkDoorNet\(")
+        self.assertNotIn("openWalk", net)
+        policy = read(POLICY)
+        self.assertRegex(policy, r"inline bool OpenGateExempt\(")
+        self.assertRegex(policy, r"inline bool OpenGateWayOnBotSide\(")
+        test = read("tools/test_own_step_door_veto_policy.cpp")
+        self.assertIn("TestOpenGateExemptTable", test)
+        self.assertIn("TestOpenGateWayTable", test)
+        tasks = read("forever/src/host/run/TbRunTasks.cpp")
+        fn = function_body(tasks, r"ObjectGuid OpenGateTarget\(Player\* bot\)")
+        self.assertIn("Verb::Open", fn)
+        self.assertIn("entry.first == self", fn)
+        self.assertIn("entry.second.target", fn)
+        self.assertIn("OpenGateTarget(Player* bot);", read("forever/src/host/run/TbRunTasks.h"))
+        self.assertIn("BotRunOpenGateTarget(Player* bot);", read("forever/src/host/run/TbRunHooks.h"))
+        run = read(RUN)
+        self.assertIn("tasks::OpenGateTarget(bot)",
+                      function_body(run, r"ObjectGuid BotRunOpenGateTarget\(Player\* bot\)"))
 
 
 if __name__ == "__main__":

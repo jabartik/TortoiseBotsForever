@@ -57,7 +57,7 @@ After a death, clear the fight. A bot that can resurrect tries to reach the body
 block the way and can tell you it needs mana or cannot reach the body.
 After a wipe, the bots wait up to 60 seconds for you to release. They revive at the dungeon entrance.
 When you release, any surviving bots stay in your copy and defend themselves. They wait while you're a ghost and for up to
-60 seconds after you revive outside. Return to the same copy and they follow again. Bots at the entrance wait until you're
+ten minutes after you revive outside. Return to the same copy and they follow again. Bots at the entrance wait until you're
 alive inside and the way to you is clear.
 
 ## Before you start

@@ -4,7 +4,30 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
+- A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
+- The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
+- A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
+- A bot-led pull no longer starts or uses the 20-second calm-water clock while a living player of the party is in combat: the clock starts again, and a calm enemy in the water counts for nothing in that fight.
+- A fight ends at once in calm water only when every engaged enemy has itself stood calm for 20 seconds: a calm fish beside a newly engaged unattackable enemy keeps the usual grace time.
+- The shut-door exemption for a bot opening a gate covers only the open task's walk on the bot's side of the gate: a way with a point across the gate's plane, a follow, a running spline and other walks are checked as before; the open stand stays before the leaf on the bot's side and is not given when it cannot be within the object's reach.
+- A single companion hire into a party now requires the party leader, and a companion that is still mustering holds its party seat; other characters receive `not-leader` or `group-full`.
+- A bot told to stay outside is not summoned into the dungeon when it comes back after a lost connection: it keeps its controller outside and the player gets one chat line.
+- Four saved bots of a party come back together after a reconnect instead of only the first; a fifth bot without a saved place is still refused.
+- A bot far behind its player in a player-led dungeon is no longer held by an enemy on another floor: packs along the route are read with the floor and sight rules.
+- A bot alone in an old dungeon copy while its player already stands outside keeps its controller there, and takes the usual way out after the known wait.
+- A bot-led run member does not search a path when the tank is 100 yards or more away, where the long-way rule cannot apply.
+- A dead party bot left on another map than its real player master keeps its brain and releases by the normal rule.
+- In a bot-led dungeon run, a member outside a fight does not start a long way to a near tank: he stands, tries again every 2 seconds, and walks as before after 20 seconds without a change.
+- The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
+- The Uldaman route updates keep a party's own changes to those route rows and skip themselves instead.
+- A cancelled pull can wait briefly for a wandering enemy and try again, with up to 30 seconds to find a safe opening.
+- Cancelled pulls identify a nearby pack that blocks the approach and use the route's listed enemies to tell packs apart.
+- The Wailing Caverns route adds one walk point on the way back out, so the party walks round the cave on foot instead of being teleported.
 - Dungeon wipe recovery waits for the fight to end and gives bots two seconds to release once the wipe is confirmed.
+- A bot keeps its master while the owner changes maps, even when the party has another player.
+- A healer who already released at the entrance does not count as a raiser for the dead bots left at their bodies.
+- After you release in a five-player dungeon you lead, the wipe release still starts when you are already back inside alive.
 - Bots still follow their own living player inside the dungeon, and a follow order ends the wait before leaving.
 - A second player with a self-resurrection ready gets up to 30 seconds before the bots release together.
 - Bots skip automatic dungeon summons during battlegrounds, arenas and test fights.
@@ -61,10 +84,13 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - The install and update guides state the memory needed for one machine and how long startup and the first database import take.
+ - The performance and log message guides explain a world stop after heavy swapping and what helps, in order.
+ - The README lists the server memory requirement.
  - Party bots resume playing when they arrive in a battleground, arena or test fight.
  - Bots in those fights stop any dungeon portal walk and skip automatic dungeon entry and catch-up teleports.
  - Living bots stay inside a five-player dungeon after their leader dies, for up to ten minutes once the leader is alive outside.
- - A healer can offer to raise the released leader at their body in the dungeon when the spell allows it.
+ - After you release in a five-player dungeon you lead, walk back into the dungeon while the healer raises fallen bots inside.
  - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
  - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
  - The SQL catalog lists every shipped characters database update.
@@ -132,7 +158,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A run can guide you as the tank: you pull, the bots follow and heal. It is off by default.
 - When you die, a healer walks back to raise you and tells you if the way is blocked.
 - In dungeons you lead, a healer keeps walking to the same fallen party member between legs of a safe route.
-- In a five-player dungeon you lead, dead bots can still wait for a raise while you are alive. After a wipe they release within two seconds of your release, subject to your wait orders.
+ - In a five-player dungeon you lead, dead bots can still wait for a raise while you are alive. After you release, bots get two seconds to release once the wipe is confirmed; they wait while a member is still fighting and give a fallen member up to 30 seconds from your release to use their own resurrection. If the group recovers or 15 minutes pass, the usual individual waits apply.
 - Bots that release after a wipe revive at the entrance inside your dungeon copy, including dungeons with an outdoor graveyard.
 - Bots already alive at the graveyard follow you into the same copy within 60 seconds of your return. If entry fails, each bot tells you why once. Use `.bot summon` to bring it in.
 - Bots wait for you after a death or a wipe, and stay in your dungeon copy for a short time while you are a ghost.
@@ -837,6 +863,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- In a bot-led dungeon pull, an enemy in the water that the row does not list and that hurts nobody stops counting as a fight after 20 seconds without a hit from the party or damage to the party: the group walks on with the route and the enemy evades when the party is far enough.
 - A guild charter you offer one of your own alt-bots is no longer lost when another player offers that bot a different charter first: the bot keeps each offer on its own, so it still signs yours and refuses the other instead of dropping both.
 - A bot-led dungeon run no longer stalls on a harmless critter: a rat or another one-hp ambient creature that happens to be in combat with the party is never counted as a fight, so a finished pull ends the fight instead of being paused at the fight time limit.
 - A pool bot no longer lets a trainer it walks past start a primary profession outside the pair it is given at level 5: the nearby-service trainer visit keeps to the bot's own two primaries, so a passing skinning or herbalism trainer can no longer use the slot the pair was meant for. A bot nobody owns still learns any profession a trainer offers, as before. The nearby-service, trainer-trip and trainer-visit checks now share that rule, so a bot does not walk to a trainer that will refuse it.

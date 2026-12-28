@@ -259,7 +259,7 @@ static void TestPlayerPartyBackstop()
     CHECK(no([](th::PartyBackstopFacts& g) { g.deadMs = 179999; }));
     CHECK(no([](th::PartyBackstopFacts& g) { g.masterIsBot = true; }));   // a bot-only run: the lead bot is the master
     CHECK(no([](th::PartyBackstopFacts& g) { g.masterInGroup = false; })); // a parked commander: IsCommandedHere's case
-    CHECK(no([](th::PartyBackstopFacts& g) { g.sameInstance = false; }));
+    CHECK(!no([](th::PartyBackstopFacts& g) { g.sameInstance = false; })); // the master left the copy: the battle is over
     CHECK(no([](th::PartyBackstopFacts& g) { g.encounter = true; }));
     CHECK(no([](th::PartyBackstopFacts& g) { g.quietMs = 0; }));           // no release while a member fights
     CHECK(no([](th::PartyBackstopFacts& g) { g.raid = true; }));            // a raid release leaves a ghost outside

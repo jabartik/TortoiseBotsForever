@@ -84,6 +84,21 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("HighestUnlockedTier(hirer)", self.provision)
         self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
+    def test_single_hire_requires_leader_and_counts_mustering_seats(self):
+        self.assertIn(
+            "facts.hirerLeadsGroup = selection.raidSlot || !group || group->IsLeader(hirer->GetGUID());",
+            self.provision)
+        self.assertIn("uint32_t const partyMembers = group ? group->GetMembersCount() : 1;", self.provision)
+        self.assertIn("uint32_t const mustering = MusteringNotInGroup(hirer, group);", self.provision)
+        self.assertIn(
+            "facts.groupMembers = HireRoomMembers(selection.raidSlot, group != nullptr, partyMembers, mustering);",
+            self.provision)
+        room = self.pure.split("inline uint32_t HireRoomMembers(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (raidSlot)", room)
+        self.assertIn("return 0;", room)
+        self.assertLess(room.index("if (raidSlot)"), room.index("+ musteringNotInGroup"))
+        self.assertIn('case hire::Status::NotLeader: return "not-leader";', self.cmd)
+
     def test_provision_gives_the_bags_first(self):
         i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
         provision = self.provision[i:self.provision.index("void SendParty", i)]

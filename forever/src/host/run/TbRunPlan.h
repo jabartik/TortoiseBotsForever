@@ -76,6 +76,7 @@ bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 // run table with no lock: the table is written only by the world thread while every map is idle (see the top of this file).
 bool TankFetchHoldsMember(Player* member);
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFighting, uint64_t& tankTarget);
+std::vector<std::uint32_t> const& DeadZonePullRowSpawns(Player* tank);
 
 bool BossDoorGatherHoldsMember(Player* member);
 

@@ -22,6 +22,17 @@ The pinned core commit is in `forever/PINNED_CORE`. The module does not patch th
 
 For what the settings mean, see [How configuration works](configuration.md).
 
+## Requirements
+
+Measured on our test servers with the shipped settings:
+
+- **Memory:** at least 12 GB of RAM for the world server and its database on one machine, 16 GB recommended.
+  The world server takes 6 to 7.5 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
+  **restart the database once after the first import**, before the bots spread over the world. On less memory the machine swaps
+  heavily and the world server can stop; see [Memory and swapping](settings/performance.md#memory-and-swapping).
+- **Time:** the server reaches `ready` in 7 to 8 minutes; the first database import takes about 50 minutes
+  on a small machine.
+
 When reusing a deleted character's number, restart to clear its saved rows before assigning the number,
 then restart after the import or copy before the character plays with bots.
 
@@ -226,6 +237,8 @@ See [Your first hour with TortoiseBots](first-hour.md) for the steps from an ins
 ## Updating
 
 Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux.
+The first database import takes about 50 minutes on a small machine, and the server reaches `ready` 7 to 8 minutes
+after starting; see [Requirements](#requirements).
 
 Set these names to your own paths and database names first, and set them again in every new terminal:
 
@@ -375,7 +388,7 @@ The database commands read the user, password and host from your MySQL option fi
    See [How configuration works](configuration.md#install-and-update).
 
    At startup, if a checked dungeon setting has an explicit value that differs from the tested one, the module logs
-   `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`.
+   `TortoiseBots: N dungeon settings in your file differ from the tested defaults: <key>, your <value>, tested <tested value>`, with `; ` between settings, in order of the lower-cased key.
 
    ### Defaults that changed since the last release
 

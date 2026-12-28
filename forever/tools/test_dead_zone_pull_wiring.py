@@ -18,21 +18,42 @@ def body(text, start, end="\n}"):
 
 
 class DeadZonePullWiringTest(unittest.TestCase):
+    def test_a_cancelled_pull_reports_what_blocked_it(self):
+        fn = body(STRATEGY, "DeadZonePull PullStrategy::GetDeadZonePull(")
+        for text in ("would wake entry", "step point", "out of sight", "wander radius"):
+            self.assertIn(text, fn)
+
+    def test_a_wandering_target_can_be_retried_without_spending_a_pull(self):
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        cancel = body(policy, "inline bool DeadZonePullCancelTick(")
+        self.assertIn("f.pullDeadZoneCanWait", cancel)
+        self.assertIn("--tried->second;", cancel)
+        self.assertIn("30000", cancel)
+        fight = body(policy, "inline void FightStep(")
+        self.assertIn("r.runMs < r.deadZoneRetryAt", fight)
+
     def test_only_a_sleeping_pack_blocks_the_step(self):
         # The stand pull's own filter: a critter, a neutral or a sheeped unit is no pack.
         reach_cpp = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
-        fn = body(reach_cpp, "bool ai::DeadZoneStepClear(")
+        fn = body(reach_cpp, "ai::DeadZoneBlocker ai::DeadZoneStepBlocker(")
         self.assertIn("StandPullIdlePackRadius(ai, bot, guid)", fn)
-        self.assertIn("DeadZoneStepClear(ai, bot, target, stepX, stepY)", STRATEGY)
+        self.assertIn("DeadZoneStepBlocker(ai, bot, target, stepX, stepY, !IsPullPlayerOrdered())", STRATEGY)
+        self.assertIn("DeadZonePullRowSpawns(bot)", fn)
+        self.assertIn("std::find(own.begin(), own.end(), unit->ToCreature()->GetSpawnId())", fn)
+        run = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+        self.assertIn("rec.deadZoneRowSpawns.push_back(unit.spawnId);", run)
+        lookup = body(run, "const& DeadZonePullRowSpawns(Player* tank)")
+        self.assertIn("rec->factStep != rec->run.step", lookup)
+        self.assertIn("return rec->deadZoneRowSpawns;", lookup)
 
     def test_the_run_hears_of_a_cancelled_pull(self):
         facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
         self.assertIn("f.pullDeadZoneCancelled = true;", facts)
         reach = body(REACH, "class ReachPullAction", "\n    };")
-        self.assertIn("strategy->CancelDeadZonePull();", reach)
+        self.assertIn("strategy->CancelDeadZonePull(std::move(cancellation));", reach)
 
     def test_the_facts_come_from_the_run_and_the_weapon(self):
-        fn = body(STRATEGY, "DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const")
+        fn = body(STRATEGY, "DeadZonePull PullStrategy::GetDeadZonePull(")
         self.assertIn('pullActionName != "shoot"', fn)
         self.assertIn("!PlayerbotAI::IsTank(bot, true)", fn)
         self.assertIn("!TortoiseBots::run::BotInLiveRun(bot)", fn)
@@ -40,7 +61,7 @@ class DeadZonePullWiringTest(unittest.TestCase):
         self.assertIn("TortoiseBots::run::StandLeashOfMember(bot, leash,", fn)
         self.assertIn("TortoiseBots::run::HoldLeashOfTank(bot, hold)", fn)
         self.assertIn("facts.inMelee = bot->IsWithinMeleeRange(target);", fn)
-        self.assertIn("return DecideDeadZonePull(facts);", fn)
+        self.assertIn("DeadZonePull const verdict = DecideDeadZonePull(facts);", fn)
 
     def test_a_pull_taken_here_is_in_range_of_the_pull_action(self):
         fn = body(STRATEGY, "float PullStrategy::GetRange() const")
@@ -65,7 +86,8 @@ class DeadZonePullWiringTest(unittest.TestCase):
         reach = body(REACH, "class ReachPullAction", "\n    };")
         execute = body(reach, "bool ExecuteReach(Event& event) override", "return ReachTargetAction::ExecuteReach(event);")
         self.assertIn("if (deadZone == DeadZonePull::Cancel)", execute)
-        self.assertIn("strategy->CancelDeadZonePull();", execute[execute.index("DeadZonePull::Cancel"):])
+        cancel = execute[execute.index("DeadZonePull::Cancel"):]
+        self.assertIn("strategy->CancelDeadZonePull(std::move(cancellation));", cancel)
         self.assertIn("return 0.0f;", body(STRATEGY, "float PullStrategy::GetRange() const"))
 
 

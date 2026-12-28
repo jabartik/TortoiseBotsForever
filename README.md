@@ -82,6 +82,9 @@ See [Known limitations](docs/play/known-limitations.md).
 
 ## 🛠️ Quick Build
 
+With the shipped settings, the server and its database on one machine need at least 12 GB of RAM
+(16 GB recommended; measured on our test servers). See [Requirements](docs/server/install.md#requirements).
+
 Use the tested ForeverCore commit in [`forever/PINNED_CORE`](forever/PINNED_CORE) on branch `forever`.
 From the root of that checkout, clone the module into `src/modules/TortoiseBots`.
 Build from the core root. The core’s `forever-bots` branch adds PlayerbotV2.

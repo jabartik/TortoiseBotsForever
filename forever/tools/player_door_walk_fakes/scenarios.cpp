@@ -187,6 +187,7 @@ namespace TortoiseBots { namespace run
 {
     static ai::OwnerRunRole RunRoleOf(Player*) { return g_world.botLed ? ai::OwnerRunRole::BotLed : ai::OwnerRunRole::None; }
     static bool BotInRunningRun(Player*) { return g_world.botLed && !g_world.paused; }
+    static ObjectGuid BotRunOpenGateTarget(Player*) { return {}; }
     static std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool allowPaused)
     {
         static std::vector<DoorWatch::NearDoor> const gates(1);
@@ -275,7 +276,8 @@ static bool FollowDoorShut(GameObject* go) { return go && g_world.shut; }
 static GameObject* FollowDoorObject(Player*, DoorWatch::NearDoor const&) { return g_world.door ? &g_door : nullptr; }
 
 static DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player*, std::vector<DoorWatch::NearDoor> const* gates,
-    std::vector<WorldPosition> const& route, WorldPosition const* = nullptr, ObjectGuid except = ObjectGuid())
+    std::vector<WorldPosition> const& route, WorldPosition const* = nullptr, ObjectGuid except = ObjectGuid(),
+    bool = false)
 {
     if (gates && g_world.door && g_world.shut && g_door.guid != except)
         for (DoorWatch::NearDoor const& spot : *gates)

@@ -3,12 +3,24 @@
 #include "playerbot/strategy/Multiplier.h"
 #include "playerbot/PullOpeningPolicy.h"
 #include "playerbot/policy/pull/DeadZonePullPolicy.h"
+#include <utility>
 
 namespace ai
 {
-    // Whether the step to (x, y) comes no nearer to another sleeping pack than its waking range and the margin
-    // (DeadZonePullPolicy.h; ReachTargetActions.cpp).
-    bool DeadZoneStepClear(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y);
+    struct DeadZoneBlocker
+    {
+        Unit* unit = nullptr;
+        float distance = 0.0f;
+        float limit = 0.0f;
+    };
+
+    DeadZoneBlocker DeadZoneStepBlocker(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y, bool runOrder);
+
+    struct DeadZoneCancellation
+    {
+        ObjectGuid target;
+        std::string why;
+    };
 
     class PullStrategy : public Strategy
     {
@@ -34,7 +46,7 @@ namespace ai
         std::string GetSpellName() const;
         float GetRange() const;
         // A run's tank whose pull target stands inside the shot's dead zone (DeadZonePullPolicy.h).
-        DeadZonePull GetDeadZonePull(Unit* target) const;
+        DeadZonePull GetDeadZonePull(Unit* target, DeadZoneCancellation* cancellation = nullptr) const;
         // The range of the ranged opening this bot would fire on a pull that opens from range (a pullback or a
         // `ranged` order), whatever command is active now: its pull spell, or for a "shoot" pull the equipped ranged
         // weapon's shot (bow/gun/crossbow/wand) when GetRangedBlocker passes. Read as GetRange reads it (the spell's
@@ -107,13 +119,17 @@ namespace ai
         // Ends the pull in place: the armed opener (an auto-repeat shot) is dropped too, so it cannot fire after the pull is gone.
         void CancelStationaryPull();
         // A dead-zone pull dropped (DeadZonePull::Cancel): as above, and its target noted for the run, which takes it once.
-        void CancelDeadZonePull()
+        void CancelDeadZonePull(DeadZoneCancellation cancellation)
         {
-            if (Unit* const target = GetTarget())
-                deadZoneCancelled = target->GetGUID();
+            deadZoneCancelled = std::move(cancellation);
             CancelStationaryPull();
         }
-        ObjectGuid TakeDeadZoneCancel() { ObjectGuid const was = deadZoneCancelled; deadZoneCancelled = ObjectGuid(); return was; }
+        DeadZoneCancellation TakeDeadZoneCancel()
+        {
+            DeadZoneCancellation was = std::move(deadZoneCancelled);
+            deadZoneCancelled = {};
+            return was;
+        }
         // How the commanded pull opens (decided on the first RequestPull):
         // wanted from range or not, and why. What the tank can actually do
         // about it is GetRangedBlocker / GetPullActionName.
@@ -184,7 +200,7 @@ namespace ai
     private:
         std::string pullActionName; //shoot
         std::string preActionName;
-        ObjectGuid deadZoneCancelled;
+        DeadZoneCancellation deadZoneCancelled;
         bool pendingToStart;
         bool pullActionCompleted;
         bool reachPullAttempted;
