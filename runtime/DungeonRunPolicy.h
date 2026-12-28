@@ -6922,6 +6922,12 @@ struct Run
     // how long that same set has stood so without a break.
     std::vector<std::uint64_t> unattackableSet;
     std::uint32_t unattackableMs = 0;
+    struct CombatHome
+    {
+        float yd = -1.0f;
+        bool returning = false;
+    };
+    std::unordered_map<std::uint64_t, CombatHome> combatHome;
     // The units a fight out of the party's reach in the water was let go for (#1248, WaterReleaseBegin), by guid. A
     // released unit is ignored by the fight rules only while WaterReleaseRevoked finds it still out of reach, in the
     // liquid, below the lead and losing no hp, and neither it nor the party has moved on (it cannot hurt a party member from
@@ -59406,6 +59412,36 @@ inline bool UnengagedFightTick(Run& r, const Facts& f)
     return true;
 }
 
+// A creature can walk home without the core's evade bit. Read its progress even while the party fights another unit.
+inline bool ReturningCombatTick(Run& r, const Facts& f)
+{
+    // The early drop's grace applies only to bot-led five-player dungeons.
+    if (r.state != State::Running || r.playerLed || !f.players.empty() || f.raid.on || f.total > 5 ||
+        !f.anyInCombat || !f.engagedRead || f.engagedUnits.empty())
+    {
+        r.combatHome.clear();
+        return false;
+    }
+    std::unordered_map<std::uint64_t, Run::CombatHome> next;
+    bool allReturning = true;
+    for (const UnitFact& u : f.engagedUnits)
+    {
+        if (!u.guid || u.attackable || u.heldFromStart || u.hitsParty || u.partyHits || u.polymorphed ||
+            u.hitting || u.reachesTarget || u.hurtPartyRecently)
+        {
+            allReturning = false;
+            continue;
+        }
+        auto const previous = r.combatHome.find(u.guid);
+        bool const returning = u.evading || (previous != r.combatHome.end() &&
+            (previous->second.returning || (u.spawnId && u.homeYd >= 0.0f && previous->second.yd - u.homeYd >= 0.5f)));
+        next.emplace(u.guid, Run::CombatHome{u.homeYd, returning});
+        allReturning = allReturning && returning;
+    }
+    r.combatHome = std::move(next);
+    return allReturning && r.unattackableMs != 0;
+}
+
 // The distance the glue gives a bot (MemberFact::yd) or a unit (UnitFact::distLead) off the lead bot's map.
 constexpr float kOtherMapYd = 1000.0f;
 
@@ -60178,7 +60214,7 @@ inline void QueueWalkUnattackableDrops(Run& r, const Facts& f)
     }
 }
 
-inline void WalkUnattackableDropTick(Run& r, const Facts& f, const std::string& order)
+inline void WalkUnattackableDropTick(Run& r, const Facts& f, const std::string& order, bool waitForReturning = false)
 {
     if (!Tuning().ignoreUnattackable)
     {
@@ -60190,7 +60226,8 @@ inline void WalkUnattackableDropTick(Run& r, const Facts& f, const std::string& 
     if (r.playerLed)
         return;
     UpdateWalkCover(r, order);
-    QueueWalkUnattackableDrops(r, f);
+    if (!waitForReturning)
+        QueueWalkUnattackableDrops(r, f);
 }
 
 // A player-led driver finalizes the coverage against the order it really sends after dropping the bot-led walks.
@@ -60354,9 +60391,9 @@ inline void DeadFightTick(Run& r, const Facts& f, std::uint32_t dt)
 // engaged, the pack that killed the party still on the corpse spot) at once, its set empty: the host refuses every
 // teleport that names a member in combat, and that flag is the post-wipe state, not a fight.
 // And a bot the whole party's combat is held for with no member engaged with it (UnengagedOnlyFight's latch: the
-// pull's no-fight retry passed and its units stand at full health with no victim), drops at once: nothing fights
-// that flag, and it otherwise stays on the bot into the next step's rest.
-inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
+// pull's no-fight retry passed and its units stand at full health with no victim), drops unless the creatures are
+// still within their return grace. The flag would otherwise stay on the bot into the next step's rest.
+inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt, bool waitForReturning = false)
 {
     // The names the glue's CombatStopWithPets was told to drop after the last tick, re-read now: a bot still in
     // combat was not cleared (the live step-274 wipe return left Wkpri and Wkmag flagged, and the host then refused
@@ -60487,7 +60524,7 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
         bool const leftOver = rescueComing && m.inCombat && m.engagedRead && m.engaged.empty();
         // The whole party's flag is held by units no member is engaged with (the latch): every bot in combat with an
         // empty, fully read engaged list carries a flag nothing fights.
-        bool const unfought = unengaged && m.inCombat && m.engagedRead && m.engaged.empty();
+        bool const unfought = unengaged && !waitForReturning && m.inCombat && m.engagedRead && m.engaged.empty();
         if (!unattackable && !farHeld && !wedged && !leftOver && !unfought)
             continue;
         std::vector<std::uint64_t> set;
@@ -60524,7 +60561,7 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
             : unfought        ? true
             : kind == Run::CombatDropKind::FarReturn ? st.ms >= kFarReturnStillMs
                               : st.ms >= (farHeld ? kFarHoldGraceMs : kUnattackableGraceMs);
-        if (due && spaced)
+        if (due && spaced && (!unattackable || !waitForReturning))
         {
             r.combatDrops.push_back(m.name);
             if (leftOver)
@@ -63642,6 +63679,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         r.unattackableMs = 0;
     }
     bool const unattackable = r.walkPastHeld || (!ownFight && UnattackableGraceTick(r, in, dt));
+    bool const waitForReturning = ReturningCombatTick(r, in) && r.unattackableMs < kUnattackableGraceMs;
     Facts quiet;
     // A combat only a respawn nest holds is no fight, at once: the step runs on the same quiet view (NestOnlyCombat),
     // so a bot left fighting the pit's trolls does not hold the regroup ("13 dead: fighting on") or a walk.
@@ -63676,7 +63714,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // covers a member no per-bot drop can name (a flag a unit only holds on its threat list).
     r.ghostRescues.clear(); // this tick's revive+teleports only (the glue carries them out after Tick)
     r.ghostRescueAt = RaiseSpot();
-    std::string const dropNote = CombatDropTick(r, in, dt);
+    std::string const dropNote = CombatDropTick(r, in, dt, waitForReturning);
     HeldCombatDropTick(r, in, walkPastStarted ? 0 : dt);
     const Facts& beforeRelease = quietFlags ? quiet : src;
     Facts releaseView;
@@ -63855,7 +63893,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         }
     }
     ForgetLosMoveOnOrdinarySend(r, order); // #1130: an ordinary order equal to the sight pull's old move is not its late refusal
-    WalkUnattackableDropTick(r, raw, order);
+    WalkUnattackableDropTick(r, raw, order, waitForReturning);
     HazardNoteOrder(r, f, order, dt);
     return HopStayFollow(r, raw, std::move(order));
 }

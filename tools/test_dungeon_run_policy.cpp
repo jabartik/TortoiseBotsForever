@@ -62665,6 +62665,114 @@ static void TestUnengagedFightDropsTheBotsCombat()
     CHECK(q.fighting && !q.unengagedFight && q.combatDrops.empty());
 }
 
+static void TestReturningSpectreCombatDrop()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(-86.787f, {11483});
+    pull.y = 430.229f;
+    pull.z = 28.686f;
+    pull.radius = 5.0f;
+    plan.steps = {pull, Step(PlanStepKind::Rest, -104.5f, 446.5f, 28.6f)};
+    plan.steps.back().flags = ai::kPlanFlagRestFull;
+    Facts f = Party(-96.72f);
+    f.leadY = 437.42f;
+    f.leadZ = 29.48f;
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.minHealthPct = 90;
+    f.minHealerManaPct = 80;
+    f.minManaPct = 67;
+    f.members = {
+        MemberAt("Tank", -96.72f, 437.42f, 29.48f, 0.0f),
+        MemberAt("Healer", -106.88f, 439.74f, 28.60f, 7.46f),
+        MemberAt("Melee", -98.84f, 442.36f, 29.48f, 2.37f),
+        MemberAt("Ranged", -100.13f, 445.04f, 29.48f, 5.35f),
+        MemberAt("Hunter", -99.82f, 443.39f, 29.48f, 3.73f),
+    };
+    f.carrier = f.members.front().name;
+    f.maxMemberYd = 7.46f;
+    f.members[0].tank = true;
+    f.members[1].healer = true;
+    f.members.back().inCombat = true;
+    f.members.back().engagedRead = true;
+    UnitFact spectre = Engaged(Unit(180, 11473, 35.81f));
+    spectre.spawnId = 20084320;
+    spectre.attackable = false;
+    spectre.health = spectre.maxHealth = 11265;
+    f.engagedUnits = {spectre};
+    struct Sample
+    {
+        float x, y, z, distance, home;
+        std::uint32_t dt;
+    };
+    Sample const samples[] = {
+        {-90.48f, 398.73f, 29.56f, 35.81f, 20.60f, 1001},
+        {-90.25f, 395.95f, 29.59f, 38.60f, 19.21f, 1000},
+        {-88.66f, 394.16f, 29.58f, 40.63f, 17.11f, 1000},
+        {-86.11f, 393.02f, 29.55f, 42.27f, 14.34f, 1001},
+        {-83.57f, 391.90f, 29.58f, 44.01f, 11.59f, 1000},
+        {-80.87f, 391.31f, 29.60f, 45.38f, 8.83f, 1000},
+    };
+    Run r = Start(&plan);
+    r.phase = Phase::AwaitPull;
+    r.fighting = true;
+    r.fightMs = 20007;
+    for (Sample const& s : samples)
+    {
+        UnitFact& u = f.engagedUnits.front();
+        u.x = s.x;
+        u.y = s.y;
+        u.z = s.z;
+        u.distLead = s.distance;
+        u.homeYd = s.home;
+        Tick(r, f, s.dt);
+        CHECK(r.state == State::Running && r.combatDrops.empty() && !r.heldCombatDue);
+    }
+    CHECK(r.unengagedFight && r.unattackableMs == 6002);
+
+    Run resolved = r;
+    Facts clear = f;
+    clear.anyInCombat = false;
+    clear.engagedUnits.clear();
+    clear.members.back().inCombat = false;
+    Tick(resolved, f, 3000);
+    CHECK(resolved.state == State::Running && resolved.combatDrops.empty());
+    Tick(resolved, clear);
+    CHECK(resolved.state == State::Running && resolved.combatDrops.empty() && !resolved.fighting);
+
+    Tick(r, f, 3997);
+    CHECK(r.state == State::Running && r.combatDrops.empty());
+    Tick(r, f, 1);
+    CHECK(r.state == State::Running && DropCombatNames(r, f) == std::vector<std::string>{"Hunter"});
+    CHECK(DropKindOf(r, "Hunter") == Run::CombatDropKind::Unengaged);
+
+    Facts raid = f;
+    raid.total = raid.alive = 40;
+    raid.raid.on = true;
+    for (std::size_t i = raid.members.size(); i < raid.total; ++i)
+    {
+        MemberFact m = Mem("Bot" + std::to_string(i), 5);
+        m.tank = i < 8;
+        m.healer = i >= 8 && i < 17;
+        raid.members.push_back(m);
+    }
+    raid.engagedUnits.front().evading = true;
+    Run raidRun = Start(&plan);
+    raidRun.unattackableMs = 6002;
+    CHECK(!ReturningCombatTick(raidRun, raid));
+
+    UnitFact& scene = f.engagedUnits.front();
+    scene.entry = 10000;
+    scene.guid = 181;
+    scene.spawnId = 1;
+    scene.homeYd = 0.0f;
+    Run stationary = Start(&plan);
+    stationary.fighting = true;
+    stationary.fightMs = kPullNoFightMs;
+    Tick(stationary, f);
+    CHECK(stationary.state == State::Running && DropCombatNames(stationary, f) == std::vector<std::string>{"Hunter"});
+}
+
 // The guard of CombatDropTick: a bot held only by units the group cannot attack keeps its combat while one of
 // them is a plan boss (a later Boss step) or a hold entry (a Hold step's entries), however long the set stands.
 // The control is the same facts with that entry on another unit: the drop comes at the grace's last tick.
@@ -134558,6 +134666,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestUnattackableUnitIsNeverPulledOrPickedUp)
     RUN_CASE(TestBotHeldByUnattackableDropsCombat)
     RUN_CASE(TestUnengagedFightDropsTheBotsCombat)
+    RUN_CASE(TestReturningSpectreCombatDrop)
     RUN_CASE(TestEngageOnArrivalLeavesCcMarkToItsCcBot)
     RUN_CASE(TestEngageTakesCcMarkOfAGoneCcBot)
     RUN_CASE(TestCheckCcDropsAFearHoldThatLostItsRoom)

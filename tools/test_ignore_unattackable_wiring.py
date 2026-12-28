@@ -72,7 +72,7 @@ class PolicyWalkDrop(unittest.TestCase):
         self.assertNotIn("!Tuning().ignoreUnattackable || r.playerLed", drop)
         self.assertIn("ClearWalkCover(r);", drop)
         self.assertIn("UpdateWalkCover(r, order);", drop)
-        self.assertIn("QueueWalkUnattackableDrops(r, f);", drop)
+        self.assertIn("if (!waitForReturning)\n        QueueWalkUnattackableDrops(r, f);", drop)
         queue = function_body(self.policy, "inline void QueueWalkUnattackableDrops(")
         self.assertIn("!Tuning().ignoreUnattackable || r.state != State::Running || r.walkCover == Run::WalkCover::None", queue)
         self.assertIn("WalkUnattackableAllowed(r, f, m)", queue)
@@ -105,7 +105,7 @@ class PolicyWalkDrop(unittest.TestCase):
 
     def test_tick_names_members_and_recheck_carries_them(self):
         tick = function_body(self.policy, "TB_RUN_FN std::string Tick(Run& r, const Facts& raw,")
-        self.assertIn("WalkUnattackableDropTick(r, raw, order);", tick)
+        self.assertIn("WalkUnattackableDropTick(r, raw, order, waitForReturning);", tick)
         names = function_body(self.policy, "TB_RUN_FN std::vector<std::string> DropCombatNames(")
         self.assertIn("HeldByUnattackable(*member, &f, &r) || WalkUnattackableAllowed(r, f, *member);", names)
 
