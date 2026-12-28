@@ -4,6 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- During a paused run, bots can defend themselves against enemies they were leaving alone in water and accept orders to attack them. The run checks again after a resume.
+- Bots resume treating a calm enemy in water as a threat when they see it hurt the party, even if the enemy list is incomplete.
+- A forced combat drop for a resetting enemy in water also waits until each other calm enemy has been calm for 60 seconds and is more than 40 yards from the party.
+- Uneven run updates can no longer shorten the 60-second wait before a forced combat drop for a resetting enemy in water.
 - In a bot-led run, two health jumps of at least 5% mark an out-of-reach enemy in water calm if it has hurt nobody and belongs to no plan row.
 - Bots stop swinging, shooting and casting at that enemy and stop their pets from attacking it.
 - When only calm enemies in water remain, the group clears the row and walks on. A forced combat drop waits at least 60 seconds and until the party is more than 40 yards away.

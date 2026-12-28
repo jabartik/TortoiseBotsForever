@@ -143,7 +143,7 @@ bool AvoidHeldTarget(RunRec const& rec, Unit const& target, bool includeResetWat
         (rec.instanceId && target.GetInstanceId() != rec.instanceId))
         return false;
 
-    if (includeResetWater && !rec.run.calmWater.empty() &&
+    if (includeResetWater && rec.run.state == DungeonRun::State::Running && !rec.run.calmWater.empty() &&
         DungeonRun::AvoidResetWaterTarget(rec.run, FindHandle(rec.leader, target.GetGUID())))
         return true;
 
@@ -6688,7 +6688,7 @@ bool WalkingPastHeldFight(Player* bot)
 bool ResetWaterDropBlocked(Player* bot)
 {
     RunRec const* rec = RunOfBot(bot);
-    return rec && rec->run.resetWaterDropBlocked;
+    return rec && rec->run.state == State::Running && rec->run.resetWaterDropBlocked;
 }
 
 bool BotInLiveRun(Player* bot)

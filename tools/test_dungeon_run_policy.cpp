@@ -129911,6 +129911,53 @@ static void TestCalmWaterAfterTwoHealthJumps()
     }
 }
 
+static void TestCalmWaterStartsFreshAfterPause()
+{
+    DungeonPlan plan = CalmFishPlan();
+    plan.steps[1].x = -700.0f;
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        fish.health = f.stepFightUnits[0].health = hp;
+        Tick(r, f);
+    }
+    CHECK(AvoidResetWaterTarget(r, fish.guid) && r.resetWaterDropBlocked);
+
+    Pause(r, "player order");
+    fish.hurtPartyRecently = fish.reachesTarget = true;
+    CHECK(r.state == State::Paused && !AvoidResetWaterTarget(r, fish.guid) && !r.resetWaterDropBlocked);
+
+    CHECK(Resume(r));
+    CHECK(!AvoidResetWaterTarget(r, fish.guid) && !r.resetWaterDropBlocked);
+    Tick(r, f);
+    CHECK(r.calmWater.at(fish.guid).hurt && !AvoidResetWaterTarget(r, fish.guid) && !r.resetWaterDropBlocked);
+}
+
+static void TestCalmWaterRemembersDamageFromACutRead()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        fish.health = hp;
+        CalmWaterTick(r, f, kTickMs);
+    }
+    CHECK(AvoidResetWaterTarget(r, fish.guid));
+    f.engagedRead = false;
+    fish.hurtPartyRecently = fish.reachesTarget = true;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(r.calmWater.at(fish.guid).hurt && !AvoidResetWaterTarget(r, fish.guid));
+
+    f.engagedRead = true;
+    fish.hurtPartyRecently = fish.reachesTarget = false;
+    CalmWaterTick(r, f, kCalmWaterMs);
+    CHECK(!CalmWaterFish(r, f, fish));
+}
+
 static void TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe()
 {
     for (int kind = 0; kind < 5; ++kind)
@@ -129954,21 +130001,22 @@ static void TestCalmWaterResetDropWaitsForTimeAndDistance()
     tank.inCombat = tank.engagedRead = true;
     f.members = {tank};
     Run r = Start(&plan);
-    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    unsigned const health[] = {100, 86, 100, 83, 100};
+    for (std::size_t i = 0; i < std::size(health); ++i)
     {
-        f.engagedUnits[0].health = f.stepFightUnits[0].health = hp;
+        f.engagedUnits[0].health = f.stepFightUnits[0].health = health[i];
         f.members[0].engaged = f.engagedUnits;
-        Tick(r, f);
+        Tick(r, f, i == 4 ? 1750 : kTickMs);
     }
     CHECK(r.step == 1 && r.combatDrops.empty() && !r.heldCombatDue);
-    std::uint64_t const resetAt = r.runMs - kTickMs;
+    std::uint64_t const resetAt = r.runMs;
     UnitFact const& fish = f.engagedUnits[0];
     f.leadY = tank.y = fish.y;
     f.leadZ = tank.z = fish.z + 6.0f;
     f.leadX = tank.x = fish.x + 50.0f;
     f.members[0] = tank;
-    r.runMs = resetAt + 59000;
-    Tick(r, f);
+    r.runMs = resetAt + 59399;
+    Tick(r, f, 600);
     CHECK(r.combatDrops.empty() && !r.heldCombatDue && !Has(r.note, "dropped combat"));
 
     tank.x = fish.x + 40.0f;
@@ -129981,6 +130029,55 @@ static void TestCalmWaterResetDropWaitsForTimeAndDistance()
     f.members[0].x = f.leadX;
     Tick(r, f);
     CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"Tanky"});
+}
+
+static void TestCalmWaterResetDropWaitsForASecondCalmEnemy()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    f.pointLiquidSurfaceZ = [](float, float, float) { return -31.8f; };
+    Run r = Start(&plan);
+    auto const read = [&]
+    {
+        CalmWaterTick(r, f, kTickMs);
+        r.runMs += kTickMs;
+    };
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        f.engagedUnits[0].health = hp;
+        read();
+    }
+    CHECK(AvoidResetWaterTarget(r, 7));
+    std::uint64_t const resetAt = r.runMs;
+    UnitFact other = f.engagedUnits[0];
+    other.guid = 8;
+    other.x += 50.0f;
+    f.engagedUnits.push_back(other);
+    for (std::uint32_t ms = 0; ms < kCalmWaterMs; ms += kTickMs)
+        read();
+    CHECK(!AvoidResetWaterTarget(r, other.guid) && CalmWaterFish(r, f, other));
+    std::uint64_t const calmAt = r.runMs;
+
+    f.members = {MemberAt("tank", other.x + 50.0f, f.leadY, f.leadZ, 0.0f)};
+    MemberFact& tank = f.members[0];
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.leadX = tank.x;
+    r.runMs = resetAt + kResetWaterDropMs - kTickMs;
+    read();
+    CHECK(WalkPastHeldFight(r, f) && r.resetWaterDropBlocked);
+    CHECK(!HeldCombatDropTick(r, f, kTickMs));
+
+    r.runMs = calmAt + kResetWaterDropMs - kTickMs;
+    f.leadX = tank.x = other.x + 5.0f;
+    read();
+    CHECK(r.resetWaterDropBlocked && !HeldCombatDropTick(r, f, kTickMs));
+
+    f.leadX = tank.x = other.x + 50.0f;
+    read();
+    r.walkPastHeld = WalkPastHeldFight(r, f);
+    CHECK(!r.resetWaterDropBlocked && HeldCombatDropTick(r, f, kTickMs));
+    CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"tank"});
 }
 
 static void TestCalmWaterResetRestWaitsForPeace()
@@ -131988,8 +132085,11 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestCalmWaterStopsForALivingPlayerInCombat)
     RUN_CASE(TestCalmWaterMixedGroupWaitsTheGrace)
     RUN_CASE(TestCalmWaterAfterTwoHealthJumps)
+    RUN_CASE(TestCalmWaterStartsFreshAfterPause)
+    RUN_CASE(TestCalmWaterRemembersDamageFromACutRead)
     RUN_CASE(TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe)
     RUN_CASE(TestCalmWaterResetDropWaitsForTimeAndDistance)
+    RUN_CASE(TestCalmWaterResetDropWaitsForASecondCalmEnemy)
     RUN_CASE(TestCalmWaterResetRestWaitsForPeace)
     RUN_CASE(TestFinalBossWithFallenMember)
     RUN_CASE(TestBossReadingNotTakenFromTheLeftRow)

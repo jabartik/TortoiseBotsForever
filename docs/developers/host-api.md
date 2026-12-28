@@ -451,7 +451,7 @@ The host returns the path type for an accepted member walk so the run can detect
 ### Instance-data holds and combat
 
 The run avoids bystanders with permanent creature flags and the listed scripted prisoner while idle or at his health floor.
-The same target, spell and pet checks also leave calm enemies that repeatedly reset in water alone. The host stops attacks and clears queued targets while the core keeps the combat flags.
+While the run is running, the same target, spell and pet checks also leave calm enemies that repeatedly reset in water alone. The host stops attacks and clears queued targets while the core keeps the combat flags. A pause lifts these checks and the bot AI's water-specific combat reset gate.
 Dungeon combat references can survive a walk away, so the 75-second fallback gives the script time to evade first.
 
 The unit damage hook forwards the party leader's opening hit.

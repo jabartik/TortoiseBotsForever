@@ -6922,6 +6922,7 @@ struct Run
         bool hpRead = false, hurt = false, resetCalm = false;
         std::uint32_t jumps = 0;
         std::uint64_t dropAtMs = 0;
+        std::uint64_t calmDropAtMs = 0;
     };
     std::unordered_map<std::uint64_t, CalmWater> calmWater;
     bool resetWaterDropBlocked = false;
@@ -8624,6 +8625,8 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
         r.wipeReturnStandRow = false;
     r.exactProved = static_cast<std::size_t>(-1); // ... so an exact point is proved again after a resume
     r.tankFetch = {};
+    r.calmWater.clear();
+    r.resetWaterDropBlocked = false;
     r.state = State::Paused;
     r.standFightBackFollowOn = false;
     r.standReturnActive = false;
@@ -43102,6 +43105,8 @@ inline bool ResetWaterPartyClear(const Facts& f, const UnitFact& u)
 
 inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
 {
+    if (r.state != State::Running)
+        return;
     if (!f.anyInCombat || r.playerLed)
     {
         r.calmWater.clear();
@@ -43116,27 +43121,40 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
     });
     if (!f.engagedRead)
     {
+        auto const noteHits = [&](const std::vector<UnitFact>& units)
+        {
+            for (const UnitFact& u : units)
+                if (u.hurtPartyRecently)
+                    r.calmWater[u.guid].hurt = true;
+        };
+        noteHits(f.engagedUnits);
+        for (const MemberFact& m : f.members)
+            noteHits(m.engaged);
+        bool const keepReset = resetOpen && !PartyInTheWater(f);
         for (auto& item : r.calmWater)
         {
             Run::CalmWater& st = item.second;
-            st.resetCalm = st.resetCalm && resetOpen && !PartyInTheWater(f);
-            if (!open)
+            st.resetCalm = st.resetCalm && !st.hurt && keepReset;
+            if (!open || st.hurt)
+            {
                 st.ms = st.jumps = 0;
+                st.calmDropAtMs = 0;
+            }
             r.resetWaterDropBlocked = r.resetWaterDropBlocked || st.dropAtMs != 0;
         }
         return;
     }
     r.resetWaterDropBlocked = false;
+    // The current read arrives after dt. The run clock is advanced later in the tick.
+    std::uint64_t const readAtMs = r.runMs + dt;
     bool const pullRow = Current(r) && Current(r)->kind == PlanStepKind::Pull;
+    bool hasReset = false, calmDropBlocked = false;
     std::unordered_map<std::uint64_t, Run::CalmWater> next;
     for (const UnitFact& u : f.engagedUnits)
     {
         auto const had = r.calmWater.find(u.guid);
         Run::CalmWater st = had == r.calmWater.end() ? Run::CalmWater{} : had->second;
         st.hurt = st.hurt || u.hurtPartyRecently;
-        // Walking changes the lead's height. Losing the water band must not shorten an armed drop delay.
-        if (st.dropAtMs && (r.runMs < st.dropAtMs || !ResetWaterPartyClear(f, u)))
-            r.resetWaterDropBlocked = true;
         bool const place = open && CalmWaterPlace(r, f, u);
         if (!place && !st.hurt && !st.dropAtMs)
             continue;
@@ -43148,18 +43166,30 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
         {
             if (++st.jumps == 2 && !u.resetWaterPlanSpawn &&
                 !ai::OwnedByOtherStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team))
-            {
-                st.dropAtMs = r.runMs + kResetWaterDropMs;
-                r.resetWaterDropBlocked = true;
-            }
+                st.dropAtMs = readAtMs + kResetWaterDropMs;
         }
         st.resetCalm = canReset && st.dropAtMs;
         bool const hit = st.hpRead && u.maxHealth && !u.evading && (u.attackable || u.partyHits) && u.health < st.low;
         st.ms = !place || st.hurt || hit || !(pullRow || st.ms >= kCalmWaterMs) ? 0 : st.ms + dt;
+        // Walking changes the lead's height. Losing the water band must not shorten an armed drop delay.
+        if (st.dropAtMs)
+        {
+            hasReset = true;
+            r.resetWaterDropBlocked = r.resetWaterDropBlocked || readAtMs < st.dropAtMs || !ResetWaterPartyClear(f, u);
+        }
+        else if (st.ms >= kCalmWaterMs)
+        {
+            if (!st.calmDropAtMs)
+                st.calmDropAtMs = readAtMs + kResetWaterDropMs;
+            calmDropBlocked = calmDropBlocked || readAtMs < st.calmDropAtMs || !ResetWaterPartyClear(f, u);
+        }
+        else
+            st.calmDropAtMs = 0;
         st.low = u.health;
         st.hpRead = place && u.maxHealth;
         next[u.guid] = st;
     }
+    r.resetWaterDropBlocked = r.resetWaterDropBlocked || (hasReset && calmDropBlocked);
     r.calmWater = std::move(next);
 }
 

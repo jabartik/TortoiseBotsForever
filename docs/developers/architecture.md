@@ -284,7 +284,8 @@ A cancelled Dismiss Pet parks a pet again only for a hold of that pet.
 A stance order ends the holds, and a stance saved for another pet stays owed to that pet.
 When only held bystanders remain, the party can follow the route while the core still reports combat.
 The fallback gives scripted bystanders time to evade.
-The reset-water rule uses the same walk. The policy holds per-enemy health and reach history and keeps the drop gate until both the time and distance requirements are met.
+The reset-water rule uses the same walk. The policy records party damage even from an incomplete enemy list. For a forced combat drop, it checks a 60-second delay from the read that classified each enemy as calm and requires the party to be more than 40 yards from each of them.
+Pausing clears the water-enemy history and disables the host's water target and drop gates. The first tick after a resume checks the live fight again.
 The gate blocks the per-member drops for held, far, return, wedged and leftover combat, the whole-party sweep, and the walk order's unattackable drop. It also covers stop and finish cleanup, stale combat cleanup, and the AI reset timeout.
 Rest rows wait for the real combat flags to clear for up to 60 seconds before carrying the rest to a later stop.
 
