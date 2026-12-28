@@ -4084,6 +4084,28 @@ public:
             for (std::uint32_t member : FormationMembers(leaderSpawnId))
                 addSpawn(member);
         };
+        if (DungeonRun::StandPullMissingRouteRequested(_c.rec->run))
+        {
+            Creature* const target = ObjectAccessor::GetCreature(*_c.lead, body);
+            if (!target || !target->IsAlive())
+                return false;
+            routes.front().push_back({x, y, z});
+            for (auto const& points : routes)
+            {
+                if (liquid::PathRefused(points, points.size(), [this](float px, float py, float pz)
+                    { return liquid::WadePointOnMap(_c.map, px, py, pz) == liquid::WadeWay::Refused; }))
+                    return true;
+                std::vector<WorldPosition> route;
+                for (auto const& p : points)
+                    route.emplace_back(_c.lead->GetMapId(), p.x, p.y, p.z);
+                if (ai::RouteCrossesShutDoor(_c.lead, route, route.back()))
+                    return true;
+            }
+            if (CreatureGroup* const group = target->GetFormation())
+                addFormation(group->GetLeaderSpawnId());
+            own.insert(GuidKeyCompat(body));
+            return ScanPullRoutes(_c.lead, body, routes, own, out);
+        }
         for (std::uint32_t spawnId : _f.standPullOwnSpawns)
         {
             addSpawn(spawnId);
@@ -6946,6 +6968,15 @@ bool StandPullAwayOwnUnit(Player* member, Unit* unit)
     {
         if (!rec || Ended(*rec) || rec->run.state != DungeonRun::State::Running || rec->leader != guid)
             continue;
+        if (rec->run.standPullStill.missingRetry && DungeonRun::StandPullAwayPullActive(rec->run))
+        {
+            ObjectGuid targetGuid;
+            if (!ResolveHandle(guid, rec->run.standPullAwayPullGuid, targetGuid))
+                return false;
+            Creature* const target = ObjectAccessor::GetCreature(*member, targetGuid);
+            CreatureGroup* const formation = target ? target->GetFormation() : nullptr;
+            return creature == target || (formation && creature->GetFormation() == formation);
+        }
         std::uint32_t const spawnId = creature->GetSpawnId();
         CreatureGroup* const group = creature->GetFormation();
         std::uint32_t const formationSpawnId = group ? std::uint32_t(group->GetLeaderSpawnId()) : 0;

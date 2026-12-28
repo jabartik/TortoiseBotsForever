@@ -107,6 +107,26 @@ class PolicyUse(unittest.TestCase):
     def test_request_cleared_on_step_and_hold_reset(self):
         self.assertGreaterEqual(self.policy.count("r.standPullAwayLocateWanted = 0;"), 4)
 
+    def test_missing_stand_pull_uses_the_checked_body_pull(self):
+        wait = function_body(self.policy, "StandPullAwayWait")
+        self.assertIn("StandPullMissingRetryTick(r, f, away, dt, *order)", wait)
+        retry = function_body(self.policy, "StandPullMissingRetryTick")
+        for part in ("r.playerLed", "f.players.empty()", "f.raid.on", "standPullAwayLocateWanted = away",
+                     "StandPullAwayBodyEligible", "standPullAwayLocatePathOk", "standPullAwayLocateBlocked"):
+            self.assertIn(part, retry)
+        self.assertIn("StandPullAwayDispatch(r, f, *body, dt, order, true)", retry)
+        self.assertIn("kAwayPullRecheckMs", function_body(self.policy, "StandPullAwayPullTick"))
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("DungeonRun::Tuning().standPullAwayLocate || stillPull", pure)
+        self.assertIn("w.AwayRoute(run.standPullAwayLocateWanted, body->guid,", pure)
+        host = text("forever/src/host/run/TbRunFacts.cpp")
+        route = function_body(host, "AwayRoute")
+        strict = route[route.index("StandPullMissingRouteRequested"):route.index("_f.standPullOwnSpawns")]
+        for part in ("liquid::PathRefused", "RouteCrossesShutDoor", "target->GetFormation()", "ScanPullRoutes"):
+            self.assertIn(part, strict)
+        self.assertIn("creature->GetFormation() == formation", function_body(host, "StandPullAwayOwnUnit"))
+        self.assertIn("bool StandPullMissingRouteRequested(const Run& r);", text("runtime/DungeonRunApi.gen.h"))
+
     def test_standing_pack_uses_the_same_combat_rule_for_the_step_and_route(self):
         body = function_body(self.policy, "TickBody")
         self.assertIn("StandPullStillCombatQuiet(r, input)", body)

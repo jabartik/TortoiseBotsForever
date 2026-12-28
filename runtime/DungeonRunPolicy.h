@@ -1209,6 +1209,7 @@ constexpr std::uint32_t kAwayPullRecheckMs = 500;
 constexpr std::uint32_t kStandPullStillMs = 20000;
 constexpr float kStandPullStillYd = 3.0f;
 constexpr std::uint32_t kStandPullStillRouteRetryMs = 5000;
+constexpr std::uint32_t kStandPullMissingWaitMs = 60000;
 constexpr float kPackClearMarginMaxYd = kPatrolSeeYd; // the margin's ceiling (the key clamps to it)
 // A big pack's firing stand walk (BigPackWalkGate; Uldaman r10-19z29 step 79):
 // the lead walked to the stand of a 9-joiner scorpid pack with the healer and
@@ -5317,8 +5318,12 @@ struct Run
         float x = 0.0f, y = 0.0f, z = 0.0f;
         std::uint32_t ms = 0;
         std::uint64_t routeRetryMs = 0;
+        std::uint64_t missingFor = 0;
+        std::uint64_t missingTick = 0;
+        std::uint32_t missingMs = 0;
         bool failed = false;
         bool tried = false;
+        bool missingRetry = false;
     };
     StandPullStill standPullStill;
     std::string standPullAwayWhy;
@@ -27881,6 +27886,13 @@ TB_RUN_FN bool StandPullAwayPullActive(const Run& r)
         (Tuning().standPullAwayLocate || (r.standPullStill.tried && r.pullGuid == r.standPullStill.guid));
 }
 
+TB_RUN_FN bool StandPullMissingRouteRequested(const Run& r)
+{
+    auto const& attempt = r.standPullStill;
+    return r.standPullAwayLocateWanted && r.standPullAwayLocateWanted == attempt.missingFor &&
+        (attempt.missingTick == r.tickNo || (attempt.missingRetry && StandPullAwayPullActive(r)));
+}
+
 TB_RUN_FN bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId)
 {
     if (!StandPullAwayPullActive(r))
@@ -40432,9 +40444,62 @@ inline bool StandPullAwayDispatch(Run& r, const Facts& f, const StandPullOwnBody
     r.standPullAwayPullFor = body.formation;
     r.standPullAwayCheckMs = 0;
     r.standPullAwayCheckPending = false;
+    r.standPullStill.missingRetry = false;
     if (still)
         r.standPullStill.tried = true;
     return true;
+}
+
+inline bool StandPullMissingRetryTick(Run& r, const Facts& f, std::uint64_t away, std::uint32_t dt, std::string& order)
+{
+    auto& attempt = r.standPullStill;
+    if (!dt || !attempt.failed || attempt.tried || r.playerLed || !f.players.empty() || f.raid.on || !f.leadAlive)
+        return false;
+    for (const auto* units : {&f.units, &f.packResidue, &f.patrollers})
+        for (auto const& unit : *units)
+            if (unit.formation == away && unit.losLead)
+                return false;
+    if (attempt.missingFor != away || attempt.missingTick + 1 != r.tickNo)
+        attempt.missingMs = 0;
+    attempt.missingFor = away;
+    attempt.missingTick = r.tickNo;
+    attempt.missingMs = std::min(attempt.missingMs + dt, kStandPullMissingWaitMs);
+    if (attempt.missingMs < kStandPullMissingWaitMs || r.runMs < attempt.routeRetryMs)
+        return false;
+    const StandPullOwnBody* const body = StandPullAwayOwnBody(f, away);
+    const PlanStep& row = *Current(r);
+    if (!body || body->guid != attempt.guid || !body->attackable || body->evading || body->stealthed ||
+        PlanBossEntry(r, body->entry) || ai::PlanDistance(row.x, row.y, row.z, body->x, body->y, body->z) > kAwayLocateMaxYd)
+        return false;
+    if (!f.standPullAwayLocateRead || f.standPullAwayLocateFor != away)
+    {
+        r.standPullAwayLocateWanted = away;
+        return false;
+    }
+    if (!f.standPullAwayLocatePathOk || f.standPullAwayLocateBlocked)
+    {
+        attempt.routeRetryMs = r.runMs + kStandPullStillRouteRetryMs;
+        return false;
+    }
+
+    // The stand can use up its retries without ever reaching the target. A checked approach may spend the last try.
+    auto passed = r.passed.extract(body->guid);
+    auto gaveUp = passed.empty() ? decltype(r.patrolGaveUp)::node_type{} : r.patrolGaveUp.extract(body->guid);
+    bool const eligible = StandPullAwayBodyEligible(r, f, *body);
+    if (eligible && StandPullAwayDispatch(r, f, *body, dt, order, true))
+    {
+        attempt.missingRetry = true;
+        r.standPullAwayWhy = "pulling the missing formation after a failed stand pull";
+        r.note = "patrol pull: pulling " + std::to_string(body->entry) + " where it is after waiting at the stand";
+        return true;
+    }
+    r.passed.insert(std::move(passed));
+    r.patrolGaveUp.insert(std::move(gaveUp));
+    if (eligible && r.state == State::Running)
+        r.standPullAwayLocateWanted = away;
+    else
+        attempt.routeRetryMs = r.runMs + kStandPullStillRouteRetryMs;
+    return !order.empty() || r.state != State::Running;
 }
 
 // TortoiseBots.Run.StandPullAwayLocate: the off-lap pull in flight re-reads its way while the tank walks. The route the
@@ -40493,7 +40558,9 @@ inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std:
         if (still)
         {
             EnterPhase(r, Phase::Begin);
-            r.note = "standing pack: the pull stopped because " + whyPass;
+            r.note = (r.standPullStill.missingRetry ? "patrol pull: " : "standing pack: ") +
+                std::string("the pull stopped because ") + whyPass;
+            r.standPullStill.missingRetry = false;
             order = "stay";
             return true;
         }
@@ -40738,6 +40805,9 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     // one (a wait the ceiling ended before the target's own clock pulls at once, and so does a pause: the pause is this
     // tick's, never a later read's).
     bool const lastWaitTick = incremented && pullOut && d.verdict == StandPullVerdict::PlainPull && d.why == StandPullWhy::OwnWait;
+    if (d.verdict == StandPullVerdict::Wait && !locateStill && !boss && order && s &&
+        !StandPullNoWalk(*s) && !r.standPullNoWalkAsked && StandPullMissingRetryTick(r, f, away, dt, *order))
+        return StandPullAwayOutcome::Other;
     if (d.verdict == StandPullVerdict::Wait || lastWaitTick)
     {
         r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
