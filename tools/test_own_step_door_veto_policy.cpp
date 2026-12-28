@@ -64,6 +64,33 @@ void TestOpenGateExemptTable()
     }
 }
 
+void TestOpenGateWayTable()
+{
+    TortoiseBots::DoorWatch::DoorBox box;
+    box.known = true;
+    box.low[0] = -1.0f;
+    box.low[1] = -5.0f;
+    box.low[2] = -2.0f;
+    box.high[0] = 1.0f;
+    box.high[1] = 5.0f;
+    box.high[2] = 6.0f;
+    auto spot = [](float x)
+    {
+        TortoiseBots::DoorWatch::Spot s;
+        s.x = x;
+        s.y = 0.0f;
+        s.z = 0.0f;
+        s.valid = true;
+        return s;
+    };
+    TortoiseBots::DoorWatch::Spot const bot = spot(12.0f);
+    ++cases;
+    CHECK(OpenGateWayOnBotSide(box, bot, {bot, spot(2.0f)}));                // the way stays on the bot's side
+    CHECK(!OpenGateWayOnBotSide(box, bot, {bot, spot(2.0f), spot(-3.0f)})); // a way with a point on the far side
+    CHECK(!OpenGateWayOnBotSide(box, bot, {bot, spot(0.0f)}));               // a point on the gate's plane
+    CHECK(!OpenGateWayOnBotSide(box, spot(0.0f), {spot(0.0f)}));             // a bot on the plane has no side
+}
+
 void TestRouteTable()
 {
     Gate const on{true, true};
@@ -249,6 +276,7 @@ int main()
     TestEnemyWayTable();
     TestRouteTable();
     TestOpenGateExemptTable();
+    TestOpenGateWayTable();
     TestFollowWalkTable();
     TestRefusalTable();
     TestLogAndEventTable();

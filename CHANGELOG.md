@@ -8,7 +8,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
 - The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
 - A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
-- A bot with the order to open a gate is not held by the shut-door check of that gate: it walks up to the gate and opens it while the party waits on the near side.
+- A bot-led pull no longer starts or uses the 20-second calm-water clock while a living player of the party is in combat: the clock starts again, and a calm enemy in the water counts for nothing in that fight.
+- A fight ends at once in calm water only when every engaged enemy has itself stood calm for 20 seconds: a calm fish beside a newly engaged unattackable enemy keeps the usual grace time.
+- The shut-door exemption for a bot opening a gate covers only the open task's walk on the bot's side of the gate: a way with a point across the gate's plane, a follow, a running spline and other walks are checked as before; the open stand stays before the leaf on the bot's side and is not given when it cannot be within the object's reach.
 - A single companion hire into a party now requires the party leader, and a companion that is still mustering holds its party seat; other characters receive `not-leader` or `group-full`.
 - A bot told to stay outside is not summoned into the dungeon when it comes back after a lost connection: it keeps its controller outside and the player gets one chat line.
 - Four saved bots of a party come back together after a reconnect instead of only the first; a fifth bot without a saved place is still refused.

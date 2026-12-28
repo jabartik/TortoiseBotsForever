@@ -187,8 +187,8 @@ shut doors; after a blocked route it prefers a direction at least 60 degrees fro
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 Follow and melee chase keep tracking their targets when the route is clear.
 A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
-The bot that opens a shut door stops in front of it on its own side, also when it comes from a slant.
-A bot with the order to open a gate is not held by the shut-door check of that gate: it walks up to the object within reach, and the others wait on the near side until it reads open.
+The bot that opens a shut door stops before the leaf on its own side, also when it comes from a slant, when that stand is within the object's reach; a leaf standing off the object's middle or thicker than the reach gives no stand inside or across the leaf.
+The bot walking to open a gate is not held by the shut-door check of that gate only on its own side of the gate's plane; a way with a point across the plane, a follow, a running spline and other walks are checked as before, and the others wait on the near side until it reads open.
 At a lever beside a shut door, a bot in a bot-led run uses the plan's standing place when the nearer one is behind the door.
 In player-led five-player dungeons, the tank can respond to [emergencies during a pull](../dungeons-and-raids.md#pulling).
 

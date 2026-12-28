@@ -278,9 +278,10 @@ inline bool OpenStandBoxUsable(DoorBox const& box)
         box.toLocal[8] >= kPlaneMinUpright;
 }
 
-// Where a bot stands to open a door: before the middle of the leaf, on the side it is on, this far off the leaf's face
-// and never nearer the door's position than `minYd`. With `maxYd` above 0 the stand is never farther from the door's
-// position than `maxYd`: the reach of the object, inside the leaf for a gate thicker than that reach.
+// Where a bot stands to open a door: before the near face of the leaf, on the side it is on, this far off the leaf's
+// face and never nearer the door's position than `minYd`. With `maxYd` above 0 the stand is never farther from the
+// door's position than `maxYd`: when the stand before the leaf on the bot's side cannot be kept there, there is no
+// stand (false), never one inside or across the leaf.
 inline bool DoorOpenStand(DoorBox const& box, Spot const& bot, float minYd, Spot& stand, float maxYd = 0.0f)
 {
     if (!OpenStandBoxUsable(box))
@@ -289,10 +290,15 @@ inline bool DoorOpenStand(DoorBox const& box, Spot const& bot, float minYd, Spot
     float const side = DoorPlaneOffset(box, bot.x, bot.y, bot.z);
     if (side == 0.0f)
         return false;
-    float along = side < 0.0f ? std::min(box.low[thin] - kDoorOpenGapYd, -minYd)
-                              : std::max(box.high[thin] + kDoorOpenGapYd, minYd);
+    float along = side < 0.0f ? box.low[thin] - kDoorOpenGapYd : box.high[thin] + kDoorOpenGapYd;
+    if (std::fabs(along) < minYd)
+        along = side < 0.0f ? -minYd : minYd;
     if (maxYd > 0.0f)
-        along = side < 0.0f ? std::max(along, -maxYd) : std::min(along, maxYd);
+    {
+        along = along < 0.0f ? std::max(along, -maxYd) : std::min(along, maxYd);
+        if (side < 0.0f ? along > box.low[thin] - kDoorOpenGapYd : along < box.high[thin] + kDoorOpenGapYd)
+            return false;
+    }
     stand = bot;
     stand.x = box.x + box.toLocal[thin * 3] * along;
     stand.y = box.y + box.toLocal[thin * 3 + 1] * along;
