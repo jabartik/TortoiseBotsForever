@@ -151,6 +151,7 @@ Rules the manager enforces:
   out. A player's own companion alt leaves without grace when that player logs out, even if the alt has no master.
   Alts playing on their own follow `AiPlayerbot.AltBotsLogoutWithOwner`.
   A quest buddy returns to the pool without using master grace.
+  Logging out clears the cooldown for notices about followers falling behind in dungeons.
 - **Party removal.** A successful `.bot uninvite` clears the master in the bot manager and the AI.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
 - **Pool during shutdown.** The pool pauses account selection, account creation and new name claims.

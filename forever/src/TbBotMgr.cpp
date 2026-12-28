@@ -1179,6 +1179,7 @@ void BotMgr::OnPlayerLogout(Player* player)
             it != _dungeonWipeReleases.end() && it->second.leader == leaving)
             _dungeonWipeReleases.erase(it);
     _portalOutside.erase(leaving);
+    _behindTold.erase(leaving);
     // The owning player is leaving: no window it opened outlives it.
     if (session)
         tbhost::downtime::OnOwnerLogout(leavingBnet);

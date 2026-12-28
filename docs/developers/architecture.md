@@ -158,6 +158,8 @@ Long rest walks request route reads on the world thread before moving and after 
 
 A healer's party raise check clears her claim, refused mark and stall timer when the map or instance changes.
 
+The host keeps dungeon follower notice cooldowns only for the current login.
+
 Player-facing entry points:
 
 | Entry | Thread and handling |

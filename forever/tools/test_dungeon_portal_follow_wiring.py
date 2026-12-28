@@ -182,6 +182,10 @@ class PortalFollow(unittest.TestCase):
         for never in ("MovePoint", "GetMotionMaster", "SetStandState", "TeleportTo"):
             self.assertNotIn(never, body)
 
+    def test_follower_notice_cooldown_is_erased_on_player_logout(self):
+        logout = MGR[MGR.index("void BotMgr::OnPlayerLogout("):MGR.index("void RollAppearance(")]
+        self.assertIn("_behindTold.erase(leaving);", logout.split("_bots.find(leaving)", 1)[0])
+
     def test_a_new_engine_gets_the_players_word(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
         # Both places that build a commanded bot's engine: beside its player, and a dead bot whose player is away.
