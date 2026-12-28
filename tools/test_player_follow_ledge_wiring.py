@@ -94,7 +94,10 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         left = dispatch.index("WalkStartLeft(bot, pointPath.front())", stop)
         again = dispatch.index("GroundWalkSupported(bot, groundTrail", left)
         self.assertLess(again, dispatch.index("init.Launch()", stop))
-        self.assertNotRegex(MOVE, r"pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f")
+        # Only the lead's recorded descent, walked by a bot that stands still, keeps its exact start.
+        exact = re.findall(r"[^\n]*pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f", dispatch)
+        self.assertEqual(len(exact), 1)
+        self.assertIn("recordedRunFollow ?", exact[0])
 
     def test_a_mounted_bot_far_behind_still_gets_the_older_walk(self):
         self.assertIn("!bot->IsMounted()", body(MOVE, "static bool CanJudgeFollowDetour("))
