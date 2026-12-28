@@ -31,6 +31,13 @@ inline bool DeadEngineKeptOnOtherMap(bool dead, bool inInstance, bool partyHere)
     return dead && inInstance && partyHere;
 }
 
+// An ALIVE bot left alone in an instance copy while its player already stands outside (another, non-instance map) keeps its
+// controller there (defence, the dead kit's raise, a later summon); the usual exit wait and catch-up still take it out.
+inline bool AloneInOldCopyKeepsController(bool alive, bool inInstance, bool partyHere, bool masterInInstance)
+{
+    return alive && inInstance && !partyHere && !masterInInstance;
+}
+
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in
 // the world, not between maps, on the bot's exact map (the same Map object, so the same instance of it). The bot's own member row (a bot can lead its own
 // group: ObjectAccessor::FindPlayer answers the bot itself) never counts, so a lone leader has no party; who leads the group says nothing about it, and a

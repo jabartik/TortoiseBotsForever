@@ -35,6 +35,15 @@ class SavedPartyRejoinWiring(unittest.TestCase):
         self.assertIn("it must leave that party before it can join yours", login)
         self.assertLess(login.index(guard), login.index("BeginLogin(characterGuid)"))
 
+    def test_login_counts_each_saved_member_once_during_a_reconnect(self):
+        login = body(MGR, "std::string BotMgr::Login(", "bool BotMgr::Logout(")
+        self.assertIn("player::OnWayAddsMember(other.wantParty, other.master == master, GroupHolds(group, guid))",
+                      login)
+        self.assertLess(login.index("MembersCountingOwnPlace("), login.index("OnWayAddsMember("))
+        self.assertLess(login.index("OnWayAddsMember("), login.index("raidgroups::PlanJoin("))
+        self.assertIn("inline bool OnWayAddsMember(bool wantParty, bool sameMaster, bool groupHoldsPlace)", PURE)
+        self.assertIn("return wantParty && sameMaster && !groupHoldsPlace;", PURE)
+
     def test_join_party_counts_the_bots_own_saved_place_too(self):
         join = body(MGR, "std::string BotMgr::JoinParty(", "void BotMgr::BindMaster(")
         self.assertIn("player::MembersCountingOwnPlace(group->GetMembersCount(),", join)

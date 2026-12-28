@@ -48,6 +48,15 @@ class AddedDungeonJoinWiring(unittest.TestCase):
         self.assertIn("bot.addedDungeonRefused = true;", body(MGR, "void BotMgr::TryAddedDungeonJoin(",
                                                                      "void BotMgr::Think("))
 
+    def test_a_staying_bot_is_not_summoned_and_keeps_its_controller(self):
+        fn = body(MGR, "void BotMgr::TryAddedDungeonJoin(", "void BotMgr::Think(")
+        self.assertIn("facts.staysOutside = facts.ready && PortalStaysOutside(bot, me);", fn)
+        self.assertLess(fn.index("PortalStaysOutside(bot, me)"), fn.index("tbhost::addedjoin::Decide(facts)"))
+        self.assertLess(fn.index("tbhost::addedjoin::Decide(facts)"), fn.index("RequestSummon(master, me)"))
+        self.assertIn("bot.addedDungeonRefused = true;", fn)
+        self.assertIn("RefuseStay", PURE)
+        self.assertIn("a movement order keeps it outside", PURE)
+
     def test_the_engine_does_not_repeat_an_added_bots_dungeon_summon(self):
         self.assertIn("bool AddedBotNotPlaced(ObjectGuid characterGuid) const;", HDR)
         catch_up = body(AI, "bool const exitHeld", "UpdatePortalFollow(master, group);")

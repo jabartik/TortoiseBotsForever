@@ -2501,7 +2501,9 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
 
     bool anyIdle = false, crosses = false;
     std::vector<ObjectGuid> found;
-    if (checkedWay)
+    // A living owner's leg is checked like a raise route: packs along the route and only on its floor, not the plain
+    // stand-leash scan a player-led group keeps in 3D (an enemy on another floor must not hold it).
+    if (checkedWay || liveOwner)
         found = RaiseRoutePacks(ai, bot, prefix, packs);
     else
     {
@@ -4158,6 +4160,8 @@ bool ai::LeadWayWaitBeforeWalk(PlayerbotAI* ai, Player* bot)
     LeadRoutePoint const self{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
     LeadRoutePoint const tank{ lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() };
     float const straightYd = LeadRouteYd(self, tank);
+    if (straightYd >= kLeadWayNearYd)
+        return clear();
     uint32 const nowMs = WorldTimer::getMSTime();
     LeadWayStep const step = LeadWayBefore(wait, bot->GetMapId(), tank, self, straightYd, nowMs);
     if (step == LeadWayStep::Walk)

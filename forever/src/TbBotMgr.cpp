@@ -691,7 +691,7 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
             members = player::MembersCountingOwnPlace(group->GetMembersCount(), saved);
         }
         for (auto const& [guid, other] : _bots)
-            if (other.wantParty && other.master == master)
+            if (player::OnWayAddsMember(other.wantParty, other.master == master, GroupHolds(group, guid)))
                 ++members;
         raidgroups::JoinPlan const plan = raidgroups::PlanJoin(_raidsEnabled && allowRaid, isRaid, members, inInstance);
         if (plan.code == "raids-off")
@@ -4239,6 +4239,8 @@ void BotMgr::TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool same
     facts.battlegroundOrArena = pvp;
     facts.benchFight = TortoiseBots::arena::Holds(me->GetGUID());
     facts.partyFighting = PartyInFight(master);
+    // PortalStaysOutside asks the queued order, a placement at the door and the host's open stay or guard order.
+    facts.staysOutside = facts.ready && PortalStaysOutside(bot, me);
     tbhost::addedjoin::Action const action = tbhost::addedjoin::Decide(facts);
     if (action == tbhost::addedjoin::Action::None || action == tbhost::addedjoin::Action::Wait)
         return;
@@ -4644,6 +4646,10 @@ void BotMgr::Think(Bot& bot, Player* me)
                     // A bot that was just added and could not be brought into the player's dungeon keeps its controller
                     // where it stands (host/TbAddedDungeonJoinPure.h).
                     if (bot.owned && bot.addedDungeonRefused && !bot.placed)
+                        kept = true;
+                    // A bot left alone in an old copy while its player already stands outside keeps its controller there;
+                    // the usual wait and catch-up still take it out (host/TbEngineMapPure.h).
+                    if (AloneInOldCopyKeepsController(me->IsAlive(), inInstance, partyHere, masterInInstance))
                         kept = true;
                 }
                 if (!me->IsAlive() && (IsCommandedHere(bot, me) || DungeonCorpseForReturn(me, master) ||

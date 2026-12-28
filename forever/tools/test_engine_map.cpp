@@ -10,6 +10,7 @@
 
 using TortoiseBots::EngineKeptOnOtherMap;
 using TortoiseBots::DeadEngineKeptOnOtherMap;
+using TortoiseBots::AloneInOldCopyKeepsController;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
@@ -298,6 +299,13 @@ int main()
         "dead, alone in the instance: no party to raise it, the engine goes");
     Check(!DeadEngineKeptOnOtherMap(true, false, true), "dead, open world with the party there: not this rule");
     Check(!DeadEngineKeptOnOtherMap(false, true, true), "alive: not the dead-engine rule");
+
+    // An alive bot left alone in an old instance copy while its player already stands outside keeps its controller there.
+    Check(AloneInOldCopyKeepsController(true, true, false, false), "alive, alone in the old copy, player outside: keeps it");
+    Check(!AloneInOldCopyKeepsController(true, true, false, true), "player in another instance: not this rule");
+    Check(!AloneInOldCopyKeepsController(true, true, true, false), "party on the bot's map: EngineKeptOnOtherMap's case");
+    Check(!AloneInOldCopyKeepsController(false, true, false, false), "dead: not this rule");
+    Check(!AloneInOldCopyKeepsController(true, false, false, false), "open world: not this rule");
 
     // A ride order holds the bot's movement across the map flip: the engine stays so the ride's own dock end runs
     // (the ride is ticked by the bot pass, but the brain must not be dropped while the bot is still aboard).
