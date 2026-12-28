@@ -20,6 +20,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Cancelled pulls identify a nearby pack that blocks the approach and use the route's listed enemies to tell packs apart.
 - The Wailing Caverns route adds one walk point on the way back out, so the party walks round the cave on foot instead of being teleported.
 - Dungeon wipe recovery waits for the fight to end and gives bots two seconds to release once the wipe is confirmed.
+- A bot keeps its master while the owner changes maps, even when the party has another player.
 - A healer who already released at the entrance does not count as a raiser for the dead bots left at their bodies.
 - After you release in a five-player dungeon you lead, the wipe release still starts when you are already back inside alive.
 - Bots still follow their own living player inside the dungeon, and a follow order ends the wait before leaving.
