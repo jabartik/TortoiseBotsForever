@@ -63,7 +63,10 @@ class StoredLegAirGuard(unittest.TestCase):
         self.assertIn("bool leadTrackPath = recordedRunFollow && exactPath;", MOVE)
         start = MOVE.index("MovementAction::WalkStalledRunFollow(Unit* target)")
         stalled = MOVE[start:MOVE.index("\n}\n", start)]
-        self.assertLess(stalled.index("RunFollowFloorSupported(bot, pos)"), stalled.index("MoveTo2(route.back()"))
+        floor = stalled.index("return RunFollowFloorSupported(bot, position(p));")
+        route = stalled.index("safePoint, clearJoin, floor);")
+        self.assertLess(floor, route)
+        self.assertLess(route, stalled.index("MoveTo2(route.back()"))
         air = after_replay[air_trim:after_replay.index("\n    }", air_trim)]
         self.assertRegex(air, r"path\.resize\(airAt\);\s*if \(path\.size\(\) < 2\)\s*\{\s*"
                          r"replayLog\.moveFailReason = groundLeader \? MOVE_FAIL_NO_LAND_PATH : MOVE_FAIL_INVALID_DEST;\s*"
