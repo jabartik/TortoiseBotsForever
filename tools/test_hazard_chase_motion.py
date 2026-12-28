@@ -88,13 +88,17 @@ struct PlayerbotAI {};
 namespace ai {
 bool PlayerGroundRouteBlocked(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&) { return false; }
 bool RunWalkDoorVetoed(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&, const char*) { return false; }
+void RememberPlayerGroundWalk(PlayerbotAI*) {}
+bool RestorePlayerGroundWalk(PlayerbotAI*) { return false; }
 }
+bool GroundReachOnFoot(PlayerbotAI*, Unit*) { return true; }
 struct Log { template<class... T> void outDetail(const char*, T...) {} } sLog;
 struct MovementAction {
     Unit* bot;
     PlayerbotAI* ai;
     bool waited = false;
-    float distance = 0;
+    bool paced = false;
+    bool PacesGroundReach() const { return paced; }
     std::string getName() const { return "chase"; }
     CloudWalk CloudWalkVerdict(const std::vector<AoeHazardCircle>*, float, float, float, Unit*) {
         return CloudWalk::Allow;
@@ -113,28 +117,29 @@ struct MovementAction {
         harness += branch + r'''
     }
 };
+void CheckHazardChase(bool succeeds, bool idleOnly, bool paced) {
+    Unit bot, target;
+    bot.launchSucceeds = succeeds;
+    if (idleOnly) bot.motion.generators.clear();
+    PlayerbotAI ai;
+    MovementAction action{&bot, &ai};
+    action.paced = paced;
+    assert(action.ExecuteHazardBranch(&target) == (succeeds || !paced));
+    assert(action.waited == (succeeds || !paced));
+    assert(bot.moving == succeeds);
+    assert(bot.motion.generators.empty());
+    assert(bot.motion.defaultGenerator);
+    bot.motion.Update(50);
+    assert(bot.moving == succeeds);
+    assert(bot.motion.generators.empty());
+    assert(bot.motion.defaultGenerator);
+}
+
 int main() {
-    for (bool succeeds : {true, false}) {
-        for (bool idleOnly : {true, false}) {
-            Unit bot, target;
-            bot.launchSucceeds = succeeds;
-            if (idleOnly) bot.motion.generators.clear();  // idle only: no active chase generator
-            PlayerbotAI ai;
-            MovementAction action{&bot, &ai};
-            assert(action.ExecuteHazardBranch(&target));
-            assert(action.waited);
-            assert(bot.moving == succeeds);
-            // The previous chase generator is gone: the hazard branch replaced the move with a raw spline.
-            assert(bot.motion.generators.empty());
-            // MoveIdle restored the default generator, so the next core tick is not empty.
-            assert(bot.motion.defaultGenerator);
-            // This is the next core movement tick, after ChaseTo returned.
-            bot.motion.Update(50);
-            assert(bot.moving == succeeds);
-            assert(bot.motion.generators.empty());
-            assert(bot.motion.defaultGenerator);
-        }
-    }
+    for (bool succeeds : {true, false})
+        for (bool idleOnly : {true, false})
+            for (bool paced : {true, false})
+                CheckHazardChase(succeeds, idleOnly, paced);
 }
 '''
         with tempfile.TemporaryDirectory(prefix="hazard-chase-") as folder:

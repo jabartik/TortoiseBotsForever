@@ -258,16 +258,34 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
-            if (GroundFightApproachBlocked(ai, target))
+            bool const paced = PacesGroundReach();
+            if (paced && GroundReachHeld(ai, target))
                 return false;
+            if (GroundFightApproachBlocked(ai, target))
+            {
+                if (paced)
+                    NoteGroundReachRefused(ai, target);
+                return false;
+            }
             bool const water = InWaterForApproach(bot) || InWaterForApproach(target);
             if (water && SurfacingForBreath(ai))
                 return false;
+            if (!water)
+                RememberPlayerGroundWalk(ai);
             uint32 const splineBefore = bot->movespline->GetId();
             groundFightTarget = target;
             bool const moved = ExecuteReach(event);
             groundFightTarget = nullptr;
             uint32 const splineAfter = bot->movespline->GetId();
+            if (!water && !moved)
+            {
+                if (bot->movespline->Finalized())
+                    RestorePlayerGroundWalk(ai);
+                if (paced)
+                    NoteGroundReachRefused(ai, target);
+            }
+            else if (paced && moved && splineBefore != splineAfter && !bot->movespline->Finalized())
+                NoteGroundReachSpline(ai, target, splineAfter);
             if (target && splineBefore != splineAfter && bot->IsValidAttackTarget(target) &&
                 (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
             {
@@ -1772,6 +1790,9 @@ namespace ai
             // Do not move if stay strategy is set
             if (!ai->HasStrategy("stay", ai->GetState()))
             {
+            Unit* const target = GetTarget();
+            if (PacesGroundReach() && GroundReachHeld(ai, target))
+                return false;
             // A step-out owns a bot that stands inside a hostile ground ring:
             // reaching for a target would cancel the escape mid-step or walk
             // back into the fire. The walk resumes once the bot is clear.
@@ -1783,13 +1804,11 @@ namespace ai
                     return false;
                 // The target itself stands covered: walking in anyway is
                 // walking back in. The walk resumes when the ring is gone.
-                if (Unit* reachTarget = GetTarget())
-                    if (InsideAoeEffect(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),
-                        reachTarget->GetPositionZ()))
-                        return false;
+                if (target && InsideAoeEffect(ring, target->GetPositionX(), target->GetPositionY(),
+                        target->GetPositionZ()))
+                    return false;
             }
 
-                Unit* target = GetTarget();
                 if (target)
                 {
                     // A target that can never legally be attacked (friendly, wrong
@@ -2168,12 +2187,15 @@ namespace ai
             if (ai->HasStrategy("stay", ai->GetState()) ||
                 ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
                 return false;
+            Unit* const target = GetTarget();
+            if (!target || GroundReachHeld(ai, target))
+                return false;
             std::vector<AoeHazardCircle> rings;
             CollectDamagingDynObjHazards(ai, bot, rings, true);
             for (AoeHazardCircle const& ring : rings)
                 if (InsideAoeHazard(ring, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
                     return false; // the step out of the cloud goes first
-            return GetTarget() != nullptr;
+            return true;
         }
 
         bool ExecuteReach(Event& event) override

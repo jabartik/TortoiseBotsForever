@@ -41,6 +41,40 @@ inline bool GroundStopFloor(Player* bot, float x, float y, float z)
     return height > INVALID_HEIGHT && height <= z + 0.1f && height >= z - 0.5f;
 }
 
+inline bool GroundAnchorFloor(Player* bot, TrailStep const& feet)
+{
+    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), feet.x, feet.y, feet.z + 0.1f, true, 0.6f);
+    return height > INVALID_HEIGHT && GroundStopFloorNear(feet.z, height);
+}
+
+inline bool GroundStopOnFoot(Player* bot)
+{
+    return GroundFollowOnFoot(bot) && !bot->IsFalling() &&
+        !bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) &&
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE &&
+        (!bot->movespline || !bot->movespline->isFalling() || bot->movespline->Finalized());
+}
+
+inline void RememberGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
+{
+    auto const feet = GroundFollowPoint(bot);
+    anchor.Remember(feet, GroundAnchorFloor(bot, feet));
+}
+
+inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
+{
+    if (!GroundStopOnFoot(bot))
+        return false;
+    auto const feet = GroundFollowPoint(bot);
+    bool const hasFloor = GroundAnchorFloor(bot, feet);
+    anchor.Remember(feet, hasFloor);
+    auto const safe = anchor.Correction(feet, hasFloor);
+    if (!safe || !GroundAnchorFloor(bot, *safe))
+        return false;
+    bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
+    return true;
+}
+
 inline std::optional<float> GroundFootFloor(Player* bot, TrailStep const& point)
 {
     float const floor = bot->GetMap()->GetHeight(bot->GetPhaseShift(), point.x, point.y, point.z + 0.1f,
@@ -238,7 +272,8 @@ bool StopGroundWalk(Player* bot, Stop stop)
 }
 
 template <typename Stop>
-uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefix, Stop stop)
+uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefix, Stop stop,
+    GroundStopAnchor<TrailStep>* anchor = nullptr)
 {
     auto const& spline = bot->movespline->_Spline();
     auto const start = GroundFollowPoint(bot);
@@ -255,16 +290,29 @@ uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefi
             prefix.push_back(spline.getPoint(i));
     }
     bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
-    if (StopGroundWalk(bot, [&] { stop(); }))
-        return 0;
-    if (safe && !floor(GroundFollowPoint(bot)))
+    if (anchor)
     {
-        bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
-        return 0;
+        RememberGroundStop(bot, *anchor);
+        stop();
+        if (!GroundStopOnFoot(bot) || RestoreGroundStop(bot, *anchor) ||
+            !GroundAnchorFloor(bot, GroundFollowPoint(bot)))
+            return 0;
+    }
+    else
+    {
+        if (StopGroundWalk(bot, [&] { stop(); }))
+            return 0;
+        if (safe && !floor(GroundFollowPoint(bot)))
+        {
+            bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
+            return 0;
+        }
     }
     if (prefix.empty())
         return 0;
     bot->GetMotionMaster()->Update(0);
+    if (anchor && RestoreGroundStop(bot, *anchor))
+        return 0;
     if (GroundWalkBlockedAt(bot, nullptr, 1, prefix.size(), [&](int32 i) { return prefix[i]; }) != int32(prefix.size()))
         return 0;
     Movement::MoveSplineInit init(bot);

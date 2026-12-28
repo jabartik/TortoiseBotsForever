@@ -223,7 +223,7 @@ Bot scheduling and the per-tick budget are described in [Strategy Engine & Actio
 
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
-Stopping a ground walk restores supported footing if the stop moves the bot below the floor.
+Player-led ground stops restore the last supported spot within three yards if there is no floor within half a yard.
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).

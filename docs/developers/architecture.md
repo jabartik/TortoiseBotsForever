@@ -280,6 +280,7 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+Failed melee, spell and healing approaches in dungeons and raids share a per-target retry clock across action instances.
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
 Fight-back pulls with an authored kill order and `cc_always` entries use the existing pre-pull Sap wait and opening
 mark dispatch in bot-led five-player runs.

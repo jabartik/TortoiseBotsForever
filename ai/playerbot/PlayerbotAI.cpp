@@ -8948,6 +8948,8 @@ void PlayerbotAI::StopMoving(bool checkGround)
         bot->GetMotionMaster()->Clear();
         bot->GetMotionMaster()->Clear(MOTION_SLOT_DEFAULT);
         bot->GetMotionMaster()->MoveIdle();
+        if (checkGround)
+            ai::RestorePlayerGroundWalk(this);
     }
 }
 

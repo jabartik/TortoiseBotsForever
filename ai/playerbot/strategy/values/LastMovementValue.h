@@ -16,6 +16,7 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
+#include "playerbot/policy/move/OwnerTrailPolicy.h"
 #include "playerbot/policy/move/UnderwaterShorePolicy.h"
 #include "playerbot/policy/combat/PlayerLeashPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
@@ -451,6 +452,19 @@ namespace ai
         uint32 gapBlockedMs = 0;
         ObjectGuid gapWaitSaid;
         FollowRefusalRetry followRefusal;
+        struct GroundReach
+        {
+            uint32 mapId = 0, instanceId = 0;
+            std::map<ObjectGuid, GroundReachRetry<TrailStep>> refusals;
+            ObjectGuid launchedTarget;
+            std::optional<uint32> launchedSpline;
+        } groundReach;
+        struct GroundFooting
+        {
+            uint32 mapId = 0, instanceId = 0;
+            GroundStopAnchor<TrailStep> anchor;
+            std::optional<uint32> checkedStop;
+        } groundFooting;
 
         void ClearFollowRefusal()
         {
@@ -475,10 +489,10 @@ namespace ai
         {
             ObjectGuid target;
             uint32 instanceId = 0;
-            uint32 checkedMs = 0;
             bool pending = false;
             bool wakeAtRetry = false;
             std::optional<uint32> hopSpline;
+            GroundReachRetry<TrailStep> retry;
         } groundFight;
         // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
         // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.

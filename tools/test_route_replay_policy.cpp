@@ -180,6 +180,54 @@ struct GroundPoint
     float x, y, z;
 };
 
+static void TestGroundReachRefusalRetry()
+{
+    GroundReachRetry<GroundPoint> retry;
+    GroundPoint const bot{27.5f, -589.6f, 32.4f}, target{36.0f, -589.6f, 32.4f};
+    int tries = 0;
+    for (uint32_t ms = 0; ms < 1000; ms += 20)
+        if (retry.Due(ms, bot, target))
+        {
+            ++tries;
+            retry.Refused(ms, bot, target);
+        }
+    CHECK(tries == 1);
+    CHECK(!retry.Due(0, {bot.x + 2.0f, bot.y, bot.z}, target));
+    CHECK(!retry.Due(1999, bot, target));
+    CHECK(retry.Due(2000, bot, target));
+    CHECK(!retry.Due(500, {bot.x + 1.99f, bot.y, bot.z}, target));
+    CHECK(retry.Due(500, {bot.x + 2.0f, bot.y, bot.z}, target));
+    CHECK(retry.Due(500, bot, {target.x, target.y, target.z - 2.0f}));
+    retry.Refused(UINT32_MAX - 999, bot, target);
+    CHECK(!retry.Due(999, bot, target));
+    CHECK(retry.Due(1000, bot, target));
+}
+
+static void TestShortRefusedStopsKeepTheDeckHeight()
+{
+    GroundPoint const deck{27.5f, -589.6f, 32.4f};
+    GroundStopAnchor<GroundPoint> safe;
+    auto const floor = [&](GroundPoint const& point)
+    {
+        return GroundStopFloorNear(point.z, point.z >= deck.z ? deck.z : -18.6f);
+    };
+    GroundPoint position = deck;
+    for (int attempt = 0; attempt < 100; ++attempt)
+    {
+        safe.Remember(position, floor(position));
+        position.z -= 1.0f / (7.0f * 50.0f);
+        if (auto const restore = safe.Correction(position, floor(position)))
+            position = *restore;
+    }
+    CHECK(std::abs(position.z - deck.z) <= 0.1f);
+    CHECK(!safe.Correction({deck.x, deck.y, deck.z - 3.01f}, false));
+    CHECK(safe.Correction({deck.x, deck.y, deck.z - 3.0f}, false).has_value());
+    CHECK(!safe.Correction({deck.x - 1.0f, deck.y, deck.z - 1.0f}, true));
+    CHECK(GroundStopFloorNear(deck.z + 0.49f, deck.z));
+    CHECK(!GroundStopFloorNear(deck.z + 0.51f, deck.z));
+    CHECK(!GroundStopFloorNear(deck.z - 0.02f, deck.z));
+}
+
 static void TestCombatDeckDrop(GroundPoint const (&points)[4])
 {
     auto const at = [&](int32_t i) { return points[i]; };
@@ -330,6 +378,9 @@ int main()
     std::cout << "  [PASS] goals halve toward the head\n";
     TestReplaySkipsWaterAndRewrites();
     std::cout << "  [PASS] replay skips water and rewrites\n";
+
+    TestGroundReachRefusalRetry();
+    TestShortRefusedStopsKeepTheDeckHeight();
 
     {
         // The Undercity hub slide: ground, then a vertical stored stretch, then the floor below.

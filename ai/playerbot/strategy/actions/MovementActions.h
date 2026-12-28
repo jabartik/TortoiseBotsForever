@@ -38,9 +38,15 @@ namespace ai
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
     bool BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix);
     void StopPlayerGroundWalk(PlayerbotAI* ai);
+    void RememberPlayerGroundWalk(PlayerbotAI* ai);
+    bool RestorePlayerGroundWalk(PlayerbotAI* ai);
     bool PlayerGroundRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points);
     bool GroundFightHeld(PlayerbotAI* ai, Unit* target);
     bool GroundFightApproachBlocked(PlayerbotAI* ai, Unit* target);
+    bool GroundReachHeld(PlayerbotAI* ai, Unit* target);
+    void NoteGroundReachRefused(PlayerbotAI* ai, Unit* target);
+    void NoteGroundReachSpline(PlayerbotAI* ai, Unit* target, uint32 spline);
+    Unit* GroundReachSplineTarget(PlayerbotAI* ai, uint32 spline);
     class MovementAction;
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
@@ -493,6 +499,11 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
+        bool PacesGroundReach() const
+        {
+            return getName() == "reach melee" || getName() == "reach spell" ||
+                getName() == "reach party member to heal" || getName() == "ranged sight walk";
+        }
         Unit* groundFightTarget = nullptr;
         bool TryFollowFromOffMesh(Unit* target);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);

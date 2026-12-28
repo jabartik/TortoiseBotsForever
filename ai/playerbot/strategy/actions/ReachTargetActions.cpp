@@ -3705,6 +3705,7 @@ void ai::PlayerChaseSupervise(PlayerbotAI* ai, Player* bot)
     wait.refused = target->GetGUID();
     wait.refusedMs = WorldTimer::getMSTime();
     ai->StopMoving();
+    ai::NoteGroundReachRefused(ai, target);
     ai->ClearActionClock();
 }
 
@@ -5178,10 +5179,14 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         }
         if (held)
         {
+            RememberPlayerGroundWalk(ai);
             chaseMm.Clear();
             chaseMm.Clear(MOTION_SLOT_DEFAULT);
             chaseMm.MoveIdle();
             bot->StopMoving();
+            RestorePlayerGroundWalk(ai);
+            if (generator == CHASE_MOTION_TYPE)
+                NoteGroundReachRefused(ai, generated);
             // A follow or chase the bot re-issues every tick is ended (and would log) every tick: one line per member per 5 s, the
             // stand-chase veto's own cadence.
             static thread_local std::unordered_map<uint64, uint32> endsLogMs;
@@ -5263,11 +5268,15 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
             routes[botKey] = record;
             return;
         }
+        Unit* const target = GroundReachSplineTarget(ai, current);
+        RememberPlayerGroundWalk(ai);
         MotionMaster& mm = *bot->GetMotionMaster();
         mm.Clear();
         mm.Clear(MOTION_SLOT_DEFAULT);
         mm.MoveIdle();
         bot->StopMoving();
+        RestorePlayerGroundWalk(ai);
+        NoteGroundReachRefused(ai, target);
         sLog.outString("TortoiseBots: a point walk of %s already under way crosses an idle pack or stands past the leash during the stand pull: the walk is stopped",
             bot->GetName().c_str());
         return;
@@ -5317,11 +5326,15 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         it->second.checkedMs = WorldTimer::getMSTime();
         return;
     }
+    Unit* const target = GroundReachSplineTarget(ai, current);
+    RememberPlayerGroundWalk(ai);
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
     mm.MoveIdle();
     bot->StopMoving();
+    RestorePlayerGroundWalk(ai);
+    NoteGroundReachRefused(ai, target);
     routes.erase(it);
     sLog.outString("TortoiseBots: a replaced route of %s's walk crosses an idle pack during the stand pull: the walk is stopped",
         bot->GetName().c_str());
