@@ -261,6 +261,9 @@ inline Spot GatePoint(DoorBox const& box, Spot const& at, float offset, float la
     return point;
 }
 
+// This far off the leaf's face the open stand stands.
+inline constexpr float kDoorOpenGapYd = 0.5f;
+
 // A box that can place an open stand: a standing leaf with a clear thin side. Unlike PlaneUsable it has no
 // thickness limit, since the open walk needs only the face and the bot's side, never the crossing plane test.
 inline bool OpenStandBoxUsable(DoorBox const& box)
