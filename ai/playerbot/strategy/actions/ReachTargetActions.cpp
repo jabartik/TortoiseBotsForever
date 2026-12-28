@@ -1610,7 +1610,10 @@ void ai::FormationEndSlotMove(Player* bot, Unit* leader, ai::FormationStationMem
     }
     if (!follows && !walks)
         return;
-    bot->StopMoving();
+    if (botAi)
+        StopPlayerGroundWalk(botAi);
+    else
+        bot->StopMoving();
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
     mm.MoveIdle();
@@ -3164,11 +3167,11 @@ void FollowDoorStop(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot || !bot->GetMotionMaster())
         return;
+    ai::StopPlayerGroundWalk(ai);
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
     mm.MoveIdle();
-    bot->StopMoving();
     ai->StopMoving();
 }
 
@@ -3215,7 +3218,7 @@ void FollowDoorLaunchRound(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory&
     std::vector<G3D::Vector3> points;
     for (FollowDoorWait::Point const& p : door.round)
         points.push_back(G3D::Vector3(p.x, p.y, p.z));
-    if (ai::RunWalkDoorVetoed(ai, bot, points, "walk around gate"))
+    if (ai::PlayerGroundRouteBlocked(ai, bot, points) || ai::RunWalkDoorVetoed(ai, bot, points, "walk around gate"))
         return;
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
@@ -4246,6 +4249,8 @@ bool ai::WalkHeldGate(Player* bot, DoorWatch::Spot const& point, DoorWatch::Door
     if (FirstShutDoorOnRoute(bot, TortoiseBots::BotCommands::RunNearGates(bot), route, nullptr, except) ||
         FirstShutDoorOnRoute(bot, &memory->playerDungeonDoors.nearby, route, nullptr, except))
         return false;
+    if (PlayerGroundRouteBlocked(ai, bot, points))
+        return false;
     if (bot->IsSitState())
         bot->SetStandState(UNIT_STAND_STATE_STAND);
     Movement::MoveSplineInit init(bot);
@@ -4525,9 +4530,9 @@ bool ai::FollowShutDoorLeadBack(Player* bot, TortoiseBots::DoorWatch::NearDoor c
     return true;
 }
 
-static void StopLeadWayWalk(PlayerbotAI* ai, Player* bot)
+static void StopLeadWayWalk(PlayerbotAI* ai)
 {
-    bot->StopMoving();
+    ai::StopPlayerGroundWalk(ai);
     ai->StopMoving();
 }
 bool ai::LeadWayWaitBeforeWalk(PlayerbotAI* ai, Player* bot)
@@ -4561,7 +4566,7 @@ bool ai::LeadWayWaitBeforeWalk(PlayerbotAI* ai, Player* bot)
     }
     if (step == LeadWayStep::Stand)
     {
-        StopLeadWayWalk(ai, bot);
+        StopLeadWayWalk(ai);
         return true;
     }
     PathGenerator path(bot);
@@ -4575,7 +4580,7 @@ bool ai::LeadWayWaitBeforeWalk(PlayerbotAI* ai, Player* bot)
     if (FirstShutDoorOnRoute(bot, route) || !LeadWayWaitWanted(true, false, false, true, straightYd, wayYd))
         return clear();
     LeadWayRefuse(wait, bot->GetMapId(), tank, self, nowMs);
-    StopLeadWayWalk(ai, bot);
+    StopLeadWayWalk(ai);
     return true;
 }
 

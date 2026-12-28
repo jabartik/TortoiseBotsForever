@@ -59,7 +59,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertEqual(dispatch.count("!launchGuard(pointPath)"), 1)
         final_guard = dispatch.index("if (launchGuard && !launchGuard(pointPath))")
         self.assertLess(dispatch.index("pointPath.swap(doorPrefix)"), final_guard)
-        self.assertLess(final_guard, dispatch.index("if (fixedSpline || approachingDoor)"))
+        self.assertLess(final_guard, dispatch.index("if (fixedSpline || approachingDoor || groundLeader)"))
         self.assertRegex(dispatch, r"if \(launchGuard && !launchGuard\(pointPath\)\)[^{]*\{[^}]*return false;")
         land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
         land_guard = land.index("if (launchGuard && !(*launchGuard)(points))")
@@ -101,7 +101,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         exit_check = dispatch.index("if (ai::PathCrossesExit(bot, pointPath)")
         self.assertLess(dispatch.index("pointPath.swap(doorPrefix)"), exit_check)
         branch = dispatch[exit_check:dispatch.index("init.MovebyPath(pointPath);", exit_check)]
-        self.assertRegex(branch, r"if \(fixedSpline \|\| approachingDoor\)\s*\{[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
+        self.assertRegex(branch, r"if \(fixedSpline \|\| approachingDoor \|\| groundLeader\)\s*\{[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
                                  r"mm\.Add\(new DispatchedPathPointGenerator\(")
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):

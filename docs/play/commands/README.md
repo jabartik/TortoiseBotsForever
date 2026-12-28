@@ -45,8 +45,8 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
-Between fights in a dungeon or raid you lead, a bot stuck off the walking mesh first tries your recorded steps,
-then looks for a clear, dry walk of up to 15 yards back onto the mesh. It checks the landing for harmful clouds.
+In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward you in checked legs of up to 15 yards.
+It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
 When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
@@ -160,7 +160,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
-- In dungeons and raids you lead, bots on foot stay on the last supported ground when stopped on a steep, unsupported path.
+- In dungeons and raids you lead, bots check for unsupported drops before following or walking into range to fight or heal.
+- A bot that stops on a supported walkway stays on the floor.
 - Bots wait at least two seconds before trying the same refused follow or chase again.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.

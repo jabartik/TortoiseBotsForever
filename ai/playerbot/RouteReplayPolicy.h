@@ -10,6 +10,7 @@
 // Tested in tools/test_route_replay_policy.cpp.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -101,6 +102,7 @@ namespace ai
     }
 
     inline constexpr float kGroundWalkCheckDz = 6.0f;
+    inline constexpr float kGroundDepartureYd = 2.0f;
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
     inline constexpr uint32_t kGroundFightRetryMs = 2000u;
 
@@ -148,6 +150,61 @@ namespace ai
                 return point;
         }
         return std::nullopt;
+    }
+
+    inline bool GroundStopBelowFloor(float z, float floor)
+    {
+        return z < floor - 0.001f;
+    }
+
+    template <typename Point>
+    Point GroundCrossingEnd(Point from, Point goal, float range)
+    {
+        float const dx = goal.x - from.x, dy = goal.y - from.y, dz = goal.z - from.z;
+        float const distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance <= range)
+            return goal;
+        float const t = range / distance;
+        return {from.x + dx * t, from.y + dy * t, from.z + dz * t};
+    }
+
+    template <typename Point, typename At, typename Floor>
+    int32_t FirstGroundDeparture(Point from, int32_t first, int32_t end, At at, Floor floor)
+    {
+        auto support = floor(from);
+        int32_t unsupportedAt = end;
+        for (int32_t i = first; i < end; ++i)
+        {
+            Point const to = at(i);
+            if (to.z < from.z)
+            {
+                float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+                int const samples = static_cast<int>(std::ceil(std::sqrt(dx * dx + dy * dy + dz * dz) * 2.0f));
+                for (int j = 1; j <= samples; ++j)
+                {
+                    float const t = float(j) / float(samples);
+                    Point const point{from.x + dx * t, from.y + dy * t, from.z + dz * t};
+                    auto const nextFloor = floor(point);
+                    if (nextFloor && (!support || *support - *nextFloor <= kGroundDepartureYd))
+                    {
+                        support = nextFloor;
+                        unsupportedAt = end;
+                        continue;
+                    }
+                    if (unsupportedAt == end)
+                        unsupportedAt = i;
+                    if (support && *support - point.z > kGroundDepartureYd)
+                        return unsupportedAt;
+                }
+            }
+            else if (auto const nextFloor = floor(to))
+            {
+                support = nextFloor;
+                unsupportedAt = end;
+            }
+            from = to;
+        }
+        return end;
     }
 
     // Steeper than anybody can walk: more height than way.

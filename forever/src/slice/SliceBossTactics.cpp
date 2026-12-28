@@ -187,7 +187,7 @@ public:
                     IsHazardNearPosition(WorldPosition(bot->GetMapId(),p.x,p.y,p.z))) return false;
             }
         }
-        if (ai::RunWalkDoorVetoed(ai, bot, points, getName().c_str()))
+        if (ai::PlayerGroundRouteBlocked(ai, bot, points) || ai::RunWalkDoorVetoed(ai, bot, points, getName().c_str()))
             return false;
         Movement::MoveSplineInit move(bot);
         move.MovebyPath(points);move.SetWalk(false);

@@ -204,6 +204,50 @@ static void TestRepeatedDeckStops()
     }
 }
 
+static void TestLowerBlackrockSpireDeck()
+{
+    GroundPoint const starts[] = {{18.4f, -593.4f, 30.5f}, {14.7f, -592.2f, 30.0f}};
+    GroundPoint const ends[] = {{17.0f, -590.8f, 8.1f}, {13.7f, -589.5f, 5.9f}};
+    GroundPoint const player{-37.1f, -580.1f, 29.5f};
+    for (int i = 0; i < 2; ++i)
+    {
+        auto const deck = starts[i];
+        auto const lower = ends[i];
+        auto const floor = [&](GroundPoint const& point) -> std::optional<float>
+        {
+            if (std::abs(point.z - deck.z) <= 0.5f)
+                return deck.z;
+            if (std::abs(point.z - lower.z) <= 0.5f)
+                return lower.z;
+            return std::nullopt;
+        };
+        GroundPoint position = deck;
+        for (int attempt = 0; attempt < 100; ++attempt)
+        {
+            CHECK(FirstGroundDeparture(position, 0, 1, [&](int32_t) { return lower; }, floor) == 0);
+            // Simulate the stop advancing a spline that bypassed the launch check.
+            auto advanced = GroundCrossingEnd(position, lower, 0.06f);
+            position = GroundStopBelowFloor(advanced.z, deck.z) ? deck : advanced;
+        }
+        CHECK(std::abs(position.z - deck.z) <= 0.1f);
+        auto const part = GroundCrossingEnd(deck, player, 15.0f);
+        CHECK(std::hypot(part.x - deck.x, part.y - deck.y) <= 15.0f);
+        CHECK(part.x < deck.x && part.x > player.x);
+        CHECK(FirstGroundDeparture(deck, 0, 1, [&](int32_t) { return part; }, floor) == 1);
+        GroundPoint const divided[] = {GroundCrossingEnd(deck, lower, 1.5f), GroundCrossingEnd(deck, lower, 3.0f)};
+        CHECK(FirstGroundDeparture(deck, 0, 2, [&](int32_t n) { return divided[n]; }, floor) == 0);
+    }
+    GroundPoint const rampStart{0.0f, 0.0f, 10.0f}, rampEnd{12.0f, 0.0f, 5.0f};
+    auto const ramp = [](GroundPoint const& point) -> std::optional<float> { return 10.0f - point.x * 5.0f / 12.0f; };
+    CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return rampEnd; }, ramp) == 1);
+    GroundPoint const lowerFloor{0.0f, 0.0f, 7.0f};
+    auto const twoFloors = [](GroundPoint const& p) -> std::optional<float>
+    {
+        return p.z >= 9.9f ? 10.0f : 7.0f;
+    };
+    CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return lowerFloor; }, twoFloors) == 0);
+}
+
 int main()
 {
     TestRazorfenKraulFollowDetour();
@@ -214,6 +258,7 @@ int main()
     TestCombatDeckDrop(rogue);
     TestCombatDeckDrop(tank);
     TestRepeatedDeckStops();
+    TestLowerBlackrockSpireDeck();
     auto const noFloor = [](float, float, float) { return false; };
     auto const floor = [](float, float, float) { return true; };
     CHECK(!GroundWalkLegSupported(14.8f, -588.9f, 27.1f, 17.4f, -585.5f, -17.8f, noFloor));

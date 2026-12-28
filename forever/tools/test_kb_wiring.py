@@ -413,8 +413,13 @@ def check_wiring(mgr, scripts, party_state, unported_compat, run_tasks, ground_f
     start = mgr.index("void BotMgr::CheckBasicFollowWalk(")
     end = mgr.index("\n}\n", start)
     ground = mgr[start:end]
-    gate = re.search(r"if \(!ai::GroundFollowOnFoot\(me\) \|\| !ai::GroundFollowMoving\(me\) \|\| "
-                     r"!guard\.read\.Due\([^\n]+\)\)\s*return;", ground)
+    # On foot first, then the deck stop (it asks for falls, jumps and charges itself), then a walk that is under way.
+    gate = re.search(r"if \(!ai::GroundFollowOnFoot\(me\)\)\s*return;.*?ai::GroundCoreStartBlocked\(me\).*?"
+                     r"if \(!ai::GroundFollowMoving\(me\) \|\| !guard\.read\.Due\([^\n]+\)\)\s*return;", ground, re.S)
+    blocked = ground_follow.split("inline bool GroundCoreStartBlocked(", 1)[1].split("\n}", 1)[0]
+    if not all(term in blocked for term in ("!GroundFollowOnFoot(bot)", "bot->IsFalling()",
+                                            "UNIT_STATE_JUMPING | UNIT_STATE_CHARGING")):
+        raise AssertionError("the deck stop could cut a fall, a jump or a charge")
     stop = re.search(r"ai::BrakeGroundFollow\(me, first, blocked, wasFollowing, \[&\] \{"
                      r"\s*me->StopMoving\(\);", ground)
     if not gate or not stop or gate.end() >= stop.start() or ground.count("StopMoving();") != 1:
@@ -432,6 +437,11 @@ def check_wiring(mgr, scripts, party_state, unported_compat, run_tasks, ground_f
         if "StopMoving();" not in line:
             continue
         window = "\n".join(lines[max(0, index - 8):index + 1])
+        if "bool StopGroundMotion(Player* bot)" in window:
+            if not all(term in window for term in ("bot->IsFalling()", "UNIT_STATE_JUMPING | UNIT_STATE_CHARGING",
+                                                   "== EFFECT_MOTION_TYPE", "return false;")):
+                raise AssertionError("StopGroundMotion stops a bot in flight")
+            continue
         if "engine::InFlight(bot.brain.get())" not in window:
             raise AssertionError("BotMgr stops a bot in flight: " + line.strip())
     if "if (moving && !ai->IsJumping())" not in run_tasks:

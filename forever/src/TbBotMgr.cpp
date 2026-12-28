@@ -531,6 +531,53 @@ bool InFivePlayerInstance(Player* who)
     return who && who->GetMap() && who->GetMap()->IsDungeon() && !who->GetMap()->IsRaid();
 }
 
+Player* GroundPartyPlayer(Player* bot)
+{
+    Map const* const map = bot->FindMap();
+    Group const* const group = bot->GetGroup();
+    if (!map || !(map->IsDungeon() || map->IsRaid()) || !group || !ai::GroundFollowOnFoot(bot) ||
+        bot->IsFalling() || bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+        return nullptr;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+        return nullptr;
+#endif
+    Player* const player = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    return player && player->FindMap() == map && player->GetSession() &&
+        HasNetworkTransportCompat(player->GetSession()) ? player : nullptr;
+}
+
+// False, and nothing is stopped, for a bot in the air: a stop cuts the arc of a knock-back, a jump or a charge.
+bool StopGroundMotion(Player* bot)
+{
+    if (!ai::GroundFollowOnFoot(bot) || bot->IsFalling() || bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) ||
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        return false;
+    ai::StopGroundWalk(bot, [&] { bot->StopMoving(); });
+    auto& motion = *bot->GetMotionMaster();
+    motion.Clear();
+    motion.Clear(MOTION_SLOT_DEFAULT);
+    motion.MoveIdle();
+    return true;
+}
+
+bool LaunchGroundPoint(Player* bot, float x, float y, float z)
+{
+    if (!StopGroundMotion(bot))
+        return false;
+    bot->GetMotionMaster()->Update(0);
+    PathGenerator path(bot);
+    if (!path.CalculatePath(x, y, z) || path.GetPathType() != PATHFIND_NORMAL)
+        return false;
+    auto const& points = path.GetPath();
+    if (points.size() < 2 || ai::GroundWalkBlockedAt(bot, nullptr, 1, points.size(),
+            [&](int32 i) { return points[i]; }) != int32(points.size()))
+        return false;
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(points);
+    return init.Launch() > 0;
+}
+
 bool PlayerLeadsDungeonParty(Player* bot, Player const* master)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1503,6 +1550,8 @@ bool BotMgr::WalkBy(ObjectGuid characterGuid, float dx, float dy)
     float y = me->GetPositionY() + dy;
     float z = me->GetPositionZ();
     me->UpdateAllowedPositionZ(x, y, z);
+    if (GroundPartyPlayer(me))
+        return LaunchGroundPoint(me, x, y, z);
     me->GetMotionMaster()->MovePoint(0, x, y, z);
     return true;
 }
@@ -1584,7 +1633,10 @@ std::string BotMgr::AttackNearest(ObjectGuid characterGuid, float range)
 
     me->SetSelection(target->GetGUID());
     me->Attack(target, true);
-    me->GetMotionMaster()->MoveChase(target);
+    if (GroundPartyPlayer(me) && ai::GroundCoreStartBlocked(me))
+        StopGroundMotion(me);
+    else
+        me->GetMotionMaster()->MoveChase(target);
     return "attacking " + target->GetName();
 }
 
@@ -4304,14 +4356,23 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
         ai::TrimOwnerGapTrail(guard.trail, goal.x, goal.y, goal.z);
     if (me->GetDistance(leader) <= _followDistance)
         guard.waiting = false;
-    if (!ai::GroundFollowOnFoot(me) || !ai::GroundFollowMoving(me) || !guard.read.Due(me->movespline->GetId(), now))
+    MotionMaster& motion = *me->GetMotionMaster();
+    auto const type = motion.GetCurrentMovementGeneratorType();
+    bool const wasFollowing = type == FOLLOW_MOTION_TYPE;
+    if (!ai::GroundFollowOnFoot(me))
+        return;
+    if ((wasFollowing || type == CHASE_MOTION_TYPE) && ai::GroundCoreStartBlocked(me))
+    {
+        StopGroundMotion(me);
+        bot.following = false;
+        bot.chasing.Clear();
+        return;
+    }
+    if (!ai::GroundFollowMoving(me) || !guard.read.Due(me->movespline->GetId(), now))
         return;
     auto const& spline = me->movespline->_Spline();
     int32 const first = std::max(0, me->movespline->_currentSplineIdx()) + 1;
     int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
-    MotionMaster& motion = *me->GetMotionMaster();
-    auto const type = motion.GetCurrentMovementGeneratorType();
-    bool const wasFollowing = type == FOLLOW_MOTION_TYPE;
     int32 const blocked = ai::GroundSplineBlockedAt(me, wasFollowing ? &guard.trail : nullptr, first, end);
     if (blocked == end)
         return;
@@ -4343,7 +4404,7 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
         return ai::GroundFollowFloor(me, step.x, step.y, step.z) &&
             me->IsWithinLOS(step.x, step.y, step.z + 0.5f, LINEOFSIGHT_ALL_CHECKS);
     });
-    if (landing)
+    if (landing && ai::GroundWalkBlockedAt(me, nullptr, 0, 1, [&](int32) { return *landing; }) == 1)
     {
         motion.Update(0);
         Movement::MoveSplineInit init(me);
@@ -4819,6 +4880,12 @@ void BotMgr::Think(Bot& bot, Player* me)
         return;
 
     Unit* target = master->GetVictim();
+    if ((bot.basicFollowWalk || GroundPartyPlayer(me)) && ai::GroundCoreStartBlocked(me))
+    {
+        if (bot.basicFollowWalk && me->movespline->Finalized() && ai::GroundFollowOnFoot(master) && !master->IsFalling())
+            bot.basicFollowWalk->hopSpline = ai::WalkGroundCrossing(me, master, _followDistance);
+        return;
+    }
     if (bot.basicFollowWalk)
     {
         auto& guard = *bot.basicFollowWalk;
@@ -4887,7 +4954,10 @@ void BotMgr::Think(Bot& bot, Player* me)
         {
             ai::FollowTrailPoint const& point = bot.trail[std::size_t(index)];
             bot.following = false;
-            me->GetMotionMaster()->MovePoint(0, point.x, point.y, point.z);
+            if (bot.basicFollowWalk && ai::GroundFollowOnFoot(me) && !me->IsFalling())
+                LaunchGroundPoint(me, point.x, point.y, point.z);
+            else
+                me->GetMotionMaster()->MovePoint(0, point.x, point.y, point.z);
             return;
         }
     }

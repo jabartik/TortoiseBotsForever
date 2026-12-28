@@ -777,7 +777,7 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
     {
         sLog.outString("TortoiseBots: owner steps: %s dropped %s's way at %.0f %.0f %.0f; the catch-up applies if it stays far off",
             bot->GetName().c_str(), followTarget->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        bot->StopMoving();
+        ai::StopPlayerGroundWalk(ai);
         st.ResetWalk();
         st.probeMs = nowMs + ai::kOwnerStepsLostPauseMs;   // leave the way alone for a moment before the next probe can join it again
         return false;

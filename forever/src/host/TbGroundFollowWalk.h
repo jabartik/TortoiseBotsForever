@@ -2,6 +2,9 @@
 
 #include "ai/playerbot/RouteReplayPolicy.h"
 #include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
+#include "host/run/TbRunLiquid.h"
+#include "DetourNavMeshQuery.h"
+#include "MMapManager.h"
 #include "Map.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
@@ -38,6 +41,39 @@ inline bool GroundStopFloor(Player* bot, float x, float y, float z)
     return height > INVALID_HEIGHT && height <= z + 0.1f && height >= z - 0.5f;
 }
 
+inline std::optional<float> GroundFootFloor(Player* bot, TrailStep const& point)
+{
+    float const floor = bot->GetMap()->GetHeight(bot->GetPhaseShift(), point.x, point.y, point.z + 0.1f,
+        true, kGroundDepartureYd + 0.1f);
+    if (floor > INVALID_HEIGHT && floor <= point.z + 0.1f && point.z - floor <= kGroundDepartureYd)
+        return floor;
+    return std::nullopt;
+}
+
+inline bool GroundCoreStartBlocked(Player* bot)
+{
+    if (!GroundFollowOnFoot(bot) || bot->IsFalling() || bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+        return false;
+    TrailStep const start = GroundFollowPoint(bot);
+    auto const floor = GroundFootFloor(bot, start);
+    if (!floor)
+        return false;
+    MMAP::NavMeshReadLock lock;
+    auto* const mesh = MMAP::MMapManager::instance()->GetNavMesh(bot->GetMapId(), bot->GetInstanceId());
+    dtNavMeshQuery query;
+    if (!mesh || dtStatusFailed(query.init(mesh, 16)))
+        return true;
+    dtQueryFilter filter;
+    filter.setIncludeFlags(NAV_GROUND | NAV_ROAD | NAV_GROUND_STEEP);
+    filter.setExcludeFlags(NAV_MAGMA_SLIME | NAV_WATER);
+    float const center[] = {start.y, *floor, start.x};
+    float const extent[] = {1.0f, kGroundDepartureYd, 1.0f};
+    dtPolyRef poly = 0;
+    float nearest[3];
+    return dtStatusFailed(query.findNearestPoly(center, extent, &filter, &poly, nearest)) ||
+        !poly || std::fabs(nearest[1] - *floor) > kGroundDepartureYd;
+}
+
 inline bool GroundFightHopTarget(Player* bot, Unit* target)
 {
     return !target->IsFlying() && !target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) &&
@@ -50,12 +86,17 @@ template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
     TrailStep const* legStart = nullptr)
 {
-    return FirstUnsupportedGroundLeg(legStart ? *legStart : GroundFollowPoint(bot), first, end,
-        [&](int32 i)
-        {
-            auto const p = at(i);
-            return TrailStep{p.x, p.y, p.z};
-        },
+    TrailStep const start = legStart ? *legStart : GroundFollowPoint(bot);
+    auto const point = [&](int32 i)
+    {
+        auto const p = at(i);
+        return TrailStep{p.x, p.y, p.z};
+    };
+    int32 const departure = FirstGroundDeparture(start, first, end, point,
+        [bot](TrailStep const& p) { return GroundFootFloor(bot, p); });
+    if (departure != end && !(trail && OwnerTrailFollowsDrop(*trail, start, point(departure))))
+        return departure;
+    return FirstUnsupportedGroundLeg(start, first, end, point,
         [bot](float x, float y, float z) { return GroundFollowFloor(bot, x, y, z); },
         [&](TrailStep const& from, TrailStep const& to, int32)
         {
@@ -103,6 +144,99 @@ inline bool GroundFollowMoving(Player* bot)
         bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE;
 }
 
+inline float GroundCrossingFloor(Player* bot, float x, float y, float z)
+{
+    return bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 1.0f, true, 2.0f);
+}
+
+template <typename Hazard>
+bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, Hazard hazard)
+{
+    Map* const map = bot->GetMap();
+    auto const& phase = bot->GetPhaseShift();
+    auto const sees = [&](float height)
+    {
+        return map->isInLineOfSight(phase, from.x, from.y, from.z + height, to.x, to.y, to.z + height,
+            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
+    G3D::Vector3 door;
+    if (!sees(0.5f) || !sees(bot->GetCollisionHeight()) || map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
+        return false;
+    int const samples = std::max(1, static_cast<int>(std::ceil((to - from).length())));
+    for (int i = 0; i <= samples; ++i)
+    {
+        auto const p = from + (to - from) * (float(i) / samples);
+        float const floor = GroundCrossingFloor(bot, p.x, p.y, p.z);
+        if (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f)
+            return false;
+        float const z = std::min(floor, p.z);
+        LiquidData liquid{};
+        auto const status = map->GetLiquidStatus(phase, p.x, p.y, z, {}, &liquid);
+        if (TortoiseBots::run::liquid::PointRefused(static_cast<uint32>(status), liquid.level, z) || hazard(p))
+            return false;
+    }
+    return true;
+}
+
+inline uint32 WalkGroundCrossing(Player* bot, Player* leader, float followDistance)
+{
+    TrailStep const start = GroundFollowPoint(bot), goal = GroundFollowPoint(leader);
+    if (std::fabs(start.z - goal.z) > kGroundDepartureYd)
+        return 0;
+    for (float step = std::min(kOwnerGapHopYd, bot->GetExactDist(leader) - followDistance); step >= 1.0f; step *= 0.5f)
+    {
+        auto end = GroundCrossingEnd(start, goal, step);
+        end.z = GroundCrossingFloor(bot, end.x, end.y, end.z);
+        if (end.z <= INVALID_HEIGHT)
+            continue;
+        G3D::Vector3 const from(start.x, start.y, start.z), to(end.x, end.y, end.z);
+        if ((to - from).length() > kOwnerGapHopYd + 0.01f ||
+            !GroundCrossingLineClear(bot, from, to, [](auto const&) { return false; }) ||
+            GroundWalkBlockedAt(bot, nullptr, 0, 1, [&](int32) { return to; }) != 1)
+            continue;
+        Movement::MoveSplineInit init(bot);
+        init.MovebyPath(Movement::PointsArray{from, to});
+        if (init.Launch() > 0)
+            return bot->movespline->GetId();
+    }
+    return 0;
+}
+
+template <typename Stop>
+bool StopGroundWalk(Player* bot, Stop stop)
+{
+    std::optional<TrailStep> safe;
+    if (GroundFollowOnFoot(bot) && GroundFollowMoving(bot))
+    {
+        auto const& spline = bot->movespline->_Spline();
+        int32 const first = std::max<int32>(spline.first(), bot->movespline->_currentSplineIdx());
+        safe = LastGroundWalkPoint(GroundFollowPoint(bot), spline.first(), first + 1, [&](int32 i)
+        {
+            auto const& p = spline.getPoint(i);
+            return TrailStep{p.x, p.y, p.z};
+        }, [bot](TrailStep const& p) { return GroundStopFloor(bot, p.x, p.y, p.z); });
+        if (!safe)
+        {
+            auto const& start = spline.getPoint(spline.first());
+            if (auto const floor = GroundFootFloor(bot, {start.x, start.y, start.z}))
+                safe = TrailStep{start.x, start.y, *floor};
+        }
+    }
+    stop();
+    if (!safe)
+        return false;
+    auto const now = GroundFollowPoint(bot);
+    auto const floor = GroundFootFloor(bot, {now.x, now.y, std::max(now.z, safe->z)});
+    if (!GroundStopBelowFloor(now.z, floor.value_or(safe->z)))
+        return false;
+    if (floor)
+        bot->NearTeleportTo(now.x, now.y, *floor, bot->GetOrientation());
+    else
+        bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
+    return true;
+}
+
 template <typename Stop>
 uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefix, Stop stop)
 {
@@ -121,7 +255,8 @@ uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefi
             prefix.push_back(spline.getPoint(i));
     }
     bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
-    stop();
+    if (StopGroundWalk(bot, [&] { stop(); }))
+        return 0;
     if (safe && !floor(GroundFollowPoint(bot)))
     {
         bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
@@ -130,6 +265,8 @@ uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefi
     if (prefix.empty())
         return 0;
     bot->GetMotionMaster()->Update(0);
+    if (GroundWalkBlockedAt(bot, nullptr, 1, prefix.size(), [&](int32 i) { return prefix[i]; }) != int32(prefix.size()))
+        return 0;
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(prefix);
     init.SetWalk(walk);

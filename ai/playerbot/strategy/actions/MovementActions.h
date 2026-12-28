@@ -36,6 +36,8 @@ namespace ai
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
     bool BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix);
+    void StopPlayerGroundWalk(PlayerbotAI* ai);
+    bool PlayerGroundRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points);
     bool GroundFightHeld(PlayerbotAI* ai, Unit* target);
     bool GroundFightApproachBlocked(PlayerbotAI* ai, Unit* target);
     class MovementAction;
