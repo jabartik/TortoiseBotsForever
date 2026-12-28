@@ -67,6 +67,7 @@ comment), so it does not help a server short of memory. No module setting lowers
 | [`AiPlayerbot.DisableActivityPriorities`](#aiplayerbotdisableactivitypriorities) | `1` | Turns activity throttling off: every bot runs its AI fully. |
 | [`AiPlayerbot.botActiveAlone`](#aiplayerbotbotactivealone) | `10` | Percentage of lone bots kept fully active when throttling is on. |
 | [`AiPlayerbot.ForceActiveWhenNearPlayer`](#aiplayerbotforceactivewhennearplayer) | `0` | Keeps bots a human can see at full reaction rate. |
+| [`AiPlayerbot.PoolNearPlayerYd`](#aiplayerbotpoolnearplayeryd) | `0` | Pool bots near a real player get their turn first. |
 | [`AiPlayerbot.PoolTickBudgetUs`](#aiplayerbotpooltickbudgetus) | `22000` | Microseconds per world tick for pool bots. |
 | [`AiPlayerbot.CombatTickBudgetUs`](#aiplayerbotcombattickbudgetus) | `15000` | Microseconds per world tick added to the pool budget. |
 | [`AiPlayerbot.PoolBudgetWhenTickOverMs`](#aiplayerbotpoolbudgetwhentickoverms) | `0` | Only use the budgets when the previous tick was slower than this. |
@@ -149,6 +150,17 @@ Keeps bots a human can see at the full reaction rate.
 <summary>How it works in detail</summary>
 
 A bot a player can see already runs its main AI at full rate. This flag additionally lets its reaction engine run fully while visible with throttling on. It does nothing while `DisableActivityPriorities = 1` (the default).
+
+</details>
+
+### `AiPlayerbot.PoolNearPlayerYd`
+Bots within this distance of a real player run first, before the rest of the pool.
+**Default:** `0` · **Values:** distance in yards, `0` off (negative reads as `0`) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+On the same map and instance, pool bots within this distance of a real player run first as a group. The rest keep the same turn order and run after them; no bot is dropped. `0` turns the grouping off.
 
 </details>
 

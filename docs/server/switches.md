@@ -104,9 +104,9 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.Player.BossPlans` | `1` | You can set how your bots fight a boss. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | Undecided. The default for 1.0 is under review. | Set `0`. |
-| `TortoiseBots.Player.KeepClearOfIdle` | `1` | In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you. | Opt-in. | Set `0`. |
+| `TortoiseBots.Player.KeepClearOfIdle` | `1` | In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you. | Bots avoid starting extra fights by accident when they move with you. | Set `0`. |
 | `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | Undecided. The default for 1.0 is under review. | Set `0`. |
-| `TortoiseBots.RitualFill.Enable` | `1` | Bots click multi-user objects you use. | needed: Uldaman's altars with a player leading; owner 28 Dec 2026 | Set `0`. |
+| `TortoiseBots.RitualFill.Enable` | `1` | Bots help your party use multi-user altars and summoning rituals. | Helpers let your party finish altars and summoning rituals that need several players. | Set `0`. |
 | `TortoiseBots.Run.HazardWalkOutFirm` | `1` | Bots move promptly out of ground hazards. | Bots leave dangerous ground even when casting or resting would delay them. | Set `0`. |
 | `TortoiseBots.Run.MidBindResume` | `1` | A dungeon run can start at the first uncleared step. | The tested runs used this setting to resume without repeating cleared fights. | Set `0`. |
 | `TortoiseBots.Run.RogueShank` | `1` | Rogues add Shank to their attacks. | Rogues use their off-hand strike to recover energy in combat. | Set `0`. |

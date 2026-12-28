@@ -73,6 +73,11 @@ class ReleasePageCorrections(unittest.TestCase):
             ("server/settings/world-population.md", "keeps finished quests it can turn in"),
             ("world/living-world.md", "keeps finished quests it can turn in"),
             ("server/install.md", "remove the `world` schema prefix from the three copied files"),
+            ("server/install.md", "| `TortoiseBots.RitualFill.Enable` | `0` | `1` |"),
+            ("server/configuration.md",
+             "Changing this compatibility setting has no effect on the race and class pairs the pool creates"),
+            ("server/settings/performance.md", "Bots within this distance of a real player run first"),
+            ("server/settings/world-population.md", "at most once per this many seconds"),
             ("play/features.md", "An owned bot warns its party when it is low on arrows or bullets"),
         ))
 
