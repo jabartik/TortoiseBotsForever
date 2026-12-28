@@ -2849,6 +2849,7 @@ void PlayerbotAI::OnCombatStarted()
         if (!(HasStrategy("follow", BotState::BOT_STATE_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_COMBAT)) &&
             (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
                 HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
+            !(RunFollowSplineRunning() && !bot->IsInCombat()) &&
             !TrackedDiveFinishing() &&
             !(trackedShoreDiving && TrackedShoreRunning() &&
                 !TrackedDiveFighting(ObjectAccessor::FindPlayer(trackedShoreGuide))))
@@ -8926,6 +8927,13 @@ bool PlayerbotAI::StopForObjectCast()
         return false;
     StopMoving();
     return true;
+}
+
+bool PlayerbotAI::RunFollowSplineRunning() const
+{
+    return bot && aiObjectContext && bot->movespline && bot->movespline->Initialized() &&
+        !bot->movespline->Finalized() && bot->movespline->GetId() != 0 &&
+        aiObjectContext->GetValue<LastMovement&>("last movement")->Get().runFollowSplineId == bot->movespline->GetId();
 }
 
 void PlayerbotAI::StopMoving(bool checkGround)

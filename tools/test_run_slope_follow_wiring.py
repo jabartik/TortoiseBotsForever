@@ -12,6 +12,9 @@ HOST = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 FLOOR = (ROOT / "ai/playerbot/policy/move/FloorLevelPolicy.h").read_text()
 STALL = (ROOT / "ai/playerbot/DungeonFollowStallPolicy.h").read_text()
+TRAIL = (ROOT / "ai/playerbot/policy/move/RunFollowTrailPolicy.h").read_text()
+AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+MEAL = (ACTIONS / "UseItemAction.h").read_text()
 
 
 def body(source, signature):
@@ -73,26 +76,52 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertLess(rescue.index("if (!stalled)"), rescue.index("WalkStalledRunFollow("))
         self.assertLess(rescue.index("WalkStalledRunFollow("), rescue.index("StepDownOffLedge("))
         walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
-        for guard in ("BotRunStalledFollowTrail(bot)", "PATHFIND_INCOMPLETE", "6.0f", "IsWithinLOSInMap(",
-                      "kDirectMaxDropYd", "RunFollowSegmentAllowed(", "SpotInExitTrigger(", "LeaveLiquidNearAt("):
+        for guard in ("BotRunStalledFollowTrail(bot)", "PATHFIND_INCOMPLETE", "RunFollowGroundRoute(",
+                      "map->isInLineOfSight(", "SpotInExitTrigger(", "LeaveLiquidNearAt(", "CloudWalkVerdict("):
             self.assertIn(guard, walk)
-        self.assertNotIn("if (reaches(lead))", walk)
-        self.assertIn("sample.linked", walk)
-        self.assertIn("RunFollowSampleFresh(", walk)
-        self.assertIn("RunFollowFloorSupported(", walk)
-        self.assertIn("std::sort(", walk)
-        self.assertIn("MoveTo2(", walk)
+        self.assertIn("if (floor(startPoint) && reaches(lead))", walk)
+        self.assertNotIn("if (!safePoint(", walk)
+        self.assertIn("&route, true, false, target, true, false, true, true)", walk)
         self.assertNotIn("Teleport", walk)
-        self.assertRegex(walk, r"return std::nullopt;[^\n]*$")
 
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertIn("bool const recordedRunFollow = exactRoute && leadTrackPath;", dispatch)
-        self.assertIn("shaftCheck = !swimLeg && !recordedRunFollow", dispatch)
+        self.assertIn("shaftCheck = !drop && !swimLeg && !recordedRunFollow", dispatch)
+        self.assertIn("!swimLeg && !recordedRunFollow && DispatchPointAirborne(", dispatch)
         self.assertIn("recordedRunFollow && (pointPath.front() - botPos.getVector3()).squaredLength()", dispatch)
         self.assertIn("RunWalkDoorVetoed(ai, bot, pointPath,", dispatch)
+        self.assertIn("PathCrossesExit(bot, pointPath)", dispatch)
         self.assertIn("RunFollowTrailCrossesShutDoor(bot, route)", walk)
         door = body(REACH, "bool ai::RunFollowTrailCrossesShutDoor(")
         self.assertIn("BotRunNearShutDoors(bot)", door)
+
+    def test_link_proof_is_required_at_join_and_on_each_later_leg(self):
+        link = body(TRAIL, "inline bool RunFollowFootLink(")
+        for check in ("to.linked", "RunFollowSampleFresh(nowMs, from)", "RunFollowSampleFresh(nowMs, to)",
+                      "to.atMs - from.atMs", "kRunFollowMaxFootYds"):
+            self.assertIn(check, link)
+        join = body(TRAIL, "inline std::optional<RunFollowJoin> FindRunFollowJoin(")
+        for check in ("RunFollowProjection(", "kRunFollowJoinYd", "RunFollowFootLink("):
+            self.assertIn(check, join)
+        route = body(TRAIL, "std::vector<ApproachPoint> RunFollowGroundRoute(")
+        self.assertIn("FindRunFollowJoin(", route)
+        self.assertIn("RunFollowFootLink(", route)
+        self.assertIn("walked >= kRunFollowLandingYd && floor(next.point)", route)
+
+    def test_the_same_recovery_spline_runs_until_landing_or_a_safety_stop(self):
+        walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
+        self.assertIn("movement.directFollowerSplineId = movement.runFollowSplineId =", walk)
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(follow.index("lastMove.directFollowerSplineId"), follow.index("RescueStalledDungeonFollow("))
+        for meal in ("DrinkAction", "EatAction"):
+            guard = MEAL[MEAL.index(f"class {meal}"):].split("bool isPossible()", 1)[0]
+            self.assertIn("RunFollowDefersMeal(ai, bot)", guard)
+        meal = body(MOVE, "bool ai::RunFollowDefersMeal(")
+        for check in ("RunFollowSplineRunning()", "FindRunFollowJoin(", "RunFollowFloorSupported(",
+                      "kDungeonFollowWalkMaxIntervalMs", "HasStrategy(\"stay\""):
+            self.assertIn(check, meal)
+        combat = body(AI, "void PlayerbotAI::OnCombatStarted()")
+        self.assertIn("!(RunFollowSplineRunning() && !bot->IsInCombat())", combat)
 
     def test_magma_refusal_retries_the_leads_actual_position(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
@@ -123,6 +152,7 @@ class RunSlopeFollowTest(unittest.TestCase):
         for check in ("State::Running", "IsPlayerLed(rec)", "IsNonRaidDungeon()", "InRunInstance(",
                       "GroundFollowOnFoot(", "IsMounted()", "IsFalling()", "isRaidGroup()"):
             self.assertIn(check, record)
+        self.assertIn("stalledFollowTrail.NoteFoot(nowMs, point)", record)
         update = body(HOST, "void Update(uint32 diffMs)")
         self.assertRegex(update, r"NoteStalledFollowTrail\(rec, doorNowMs\);\n        if \(doorWatchTick\)")
         read = body(HOST, "ai::RunFollowTrail const* BotRunStalledFollowTrail(")

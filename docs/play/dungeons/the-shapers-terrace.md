@@ -93,7 +93,7 @@ The plan uses only `move`, `pull` and `boss` rows. The row that leaves the landi
 
 ### Entrance descent
 
-A stalled follower can now retrace the lead's recent on-foot descent to the pool while the slope stays clear and supported.
+A stalled follower within four yards of the lead's recent descent can retrace it to the pool even where the height check misses the slope.
 Two added walking points were withdrawn after the second point stalled the entire party above the pool.
 The 28 December trace of the original route sampled positions every half second.
 
@@ -109,8 +109,8 @@ The 28 December trace of the original route sampled positions every half second.
 The tank and rogue kept descending after the trace stopped marking them as moving at 7.5 s and 19.5 s. The trace
 records no fall flag, fall refusal, movement hold or water depth. Both stopped bots were more than 35 yards above the
 tank's pool landing. Direct run drops allow 14 yards, and automatic ledge recovery allows 8.
-Live verification needs five bot-led runs through steps 0 to 3, with every follower reaching the pool and gathering
-for the first pull without being brought.
+Live verification needs ten bot-led runs through steps 0 to 4, with every stalled follower starting recovery within eight seconds
+and reaching the pool within twenty seconds without being brought.
 
 ## The bosses
 

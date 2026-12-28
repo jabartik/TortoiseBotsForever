@@ -296,9 +296,11 @@ The run policy recalls a fetching tank when the waiting party is attacked or a m
 An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Each retry checks the approach again.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 Bot-led followers keep the core's usual follow and use the lead's feet for a goal that falls over three yards below the lead on foot.
-After two seconds without progress, a follower can use the lead's recent on-foot trail when the lead is out of sight
-or more than six yards above or below. A checked descent can exceed the usual slope limit if the route has floor support
-throughout and clears the fall, door, damaging liquid and exit checks.
+After the existing two-second stall watch, a follower in a bot-led five-player run can join a fresh on-foot segment within four yards in 3D.
+A follower on confirmed floor with a complete path to the lead still uses ordinary follow.
+The checked route keeps the recorded heights in one spline to the first supported sample at least eight yards along the trail or a sample at the lead's level.
+The short join still checks sight and height change. Doors, exits, damaging liquids, clouds and run holds still guard the crossing.
+On an unsupported segment above the lead, automatic meals give the stall watch up to eight seconds to start a recovery and wait while its spline runs.
 In runs with a player in the party, the watch keeps sampling during pauses and the run moves any blocked stay or return point to that bot's current position.
 During a pause, the live run door check uses the current walk's action, and the player's dungeon door checks cover walks to enemies.
 The run keeps successful plain gate clicks by object and leg, gathers held members on their side, and holds the lead until they cross or the wait expires.
