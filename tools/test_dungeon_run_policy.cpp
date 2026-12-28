@@ -127275,6 +127275,14 @@ static void TestHazardRestRouteSlackAndShortWalks()
     }
 }
 
+static void TestRunFollowJoinSight()
+{
+    CHECK(RunFollowJoinSightAllows(true, false));
+    CHECK(RunFollowJoinSightAllows(true, true));
+    CHECK(RunFollowJoinSightAllows(false, true));
+    CHECK(!RunFollowJoinSightAllows(false, false));
+}
+
 static void TestHazardRestShortestOutAndFallbackStayOutsideTheFlagDistance()
 {
     std::vector<HazardRestCandidate> c = {HazardPoint(2.9f, 30.0f), HazardPoint(3.0f, 30.0f)};
@@ -135826,6 +135834,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHazardRestCapCountsPerStepAndAClearDoesNotResetIt)
     RUN_CASE(TestHazardRestPendingReadHoldsTheRestWithoutAWalk)
     RUN_CASE(TestHazardRestShortestOutAndFallbackStayOutsideTheFlagDistance)
+    RUN_CASE(TestRunFollowJoinSight)
     RUN_CASE(TestHazardRestNoHoldDuringAHopOrAWalkBackAndTheClockRuns)
     RUN_CASE(TestHazardRestMemberInsideWalksOnTheFirstTick)
     RUN_CASE(TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds)

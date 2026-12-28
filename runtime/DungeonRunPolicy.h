@@ -10588,6 +10588,11 @@ TB_RUN_FN bool DirectJoinWanted(const Run& r)
     return DirectJoinWanted(r, x, y, z);
 }
 
+TB_RUN_FN bool RunFollowJoinSightAllows(bool lowClear, bool highClear)
+{
+    return lowClear || highClear;
+}
+
 // The farthest living bot the glue's direct-step test finds not with the lead bot (only with
 // Facts::directJoinRead), or none.
 inline const MemberFact* NotWithLead(const Facts& f)

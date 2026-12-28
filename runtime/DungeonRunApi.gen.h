@@ -66,6 +66,8 @@ bool DirectJoinWanted(const Run& r, float& x, float& y, float& z);
 
 bool DirectJoinWanted(const Run& r);
 
+bool RunFollowJoinSightAllows(bool lowClear, bool highClear);
+
 float PlanNearestYd(const Run& r, float x, float y, float z);
 
 float LeadFloorZ(float mapFloorZ, bool probeFound, float probeZ);

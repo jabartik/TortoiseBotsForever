@@ -84,6 +84,7 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
 `follow-run-track` marks a launched walk on the bot lead's recorded path.
 `run-track-refused` reports the first refusal of a fresh track in `s2` as `check <reason>`.
+`join-wall` means static geometry blocked both sight lines, one and three yards above each end of the step onto the track.
 Each bot can write one refusal every five seconds.
 `follow-run-swim-track` marks a stalled swimmer taking its lead's recorded route or rising to the surface to join it.
 

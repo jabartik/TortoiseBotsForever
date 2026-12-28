@@ -107,9 +107,17 @@ class RunSlopeFollowTest(unittest.TestCase):
     def test_short_same_level_join_uses_the_track_and_keeps_the_door_check(self):
         walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
         self.assertNotIn("LINEOFSIGHT_ALL_CHECKS", walk)
-        self.assertNotIn("LINEOFSIGHT_CHECK_VMAP", walk)
-        self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", walk)
-        self.assertIn("std::fabs(from.z - to.z) <= 2.5f", walk)
+        join = walk[walk.index("auto const clearJoin ="):walk.index("auto const points =")]
+        self.assertIn("std::fabs(from.z - to.z) <= 2.5f", join)
+        self.assertIn("LINEOFSIGHT_CHECK_VMAP", join)
+        self.assertLess(join.index("LINEOFSIGHT_CHECK_GOBJECT"), join.index('blocked = "join-object"'))
+        self.assertLess(join.index('blocked = "join-object"'), join.index("LINEOFSIGHT_CHECK_VMAP"))
+        self.assertIn("from.z + height, to.x, to.y, to.z + height", join)
+        self.assertIn("bool const lowClear = staticSight(1.0f);", join)
+        self.assertIn("bool const highClear = !lowClear && staticSight(3.0f);", join)
+        self.assertRegex(join, r'if \(TortoiseBots::DungeonRun::RunFollowJoinSightAllows\(lowClear, highClear\)\)'
+                               r'\s+return true;\s+blocked = "join-wall";')
+        self.assertLess(join.index("LINEOFSIGHT_CHECK_VMAP"), join.index("return true;"))
         self.assertLess(walk.index("RunFollowTrailCrossesShutDoor(bot, route)"), walk.index("MoveTo2("))
 
     def test_damaging_liquid_is_read_at_track_height_through_launch(self):
