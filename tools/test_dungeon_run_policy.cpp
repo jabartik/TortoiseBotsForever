@@ -113569,6 +113569,94 @@ static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
     CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
+static void TestStandPullStillPack()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    for (int variant = 0; variant < 6; ++variant)
+    {
+        bool const moves = variant == 1;
+        bool const blocked = variant == 2;
+        bool const noWalk = variant == 3;
+        bool const incomplete = variant == 4;
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[0].x = -816.0f;
+        plan.steps[0].y = -86.0f;
+        plan.steps[0].z = -26.3f;
+        PlanStep& row = plan.steps[1];
+        row.x = -815.87f;
+        row.y = -103.77f;
+        row.z = -25.73f;
+        row.radius = 8.0f;
+        row.entries = {4813, 4814};
+        if (noWalk)
+            row.flags |= ai::kPlanFlagStandPullNoWalk;
+
+        Facts f = PatrolPullFacts(22.0f);
+        f.leadX = plan.steps[0].x;
+        f.leadY = plan.steps[0].y;
+        f.leadZ = plan.steps[0].z;
+        f.pullStand = false;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.standPullOwnRead = f.standPullOwnAlive = {0x20};
+        StandPullOwnBody body;
+        body.formation = 0x20;
+        body.guid = 99;
+        body.entry = 4814;
+        body.x = -818.654f;
+        body.y = -108.217f;
+        body.z = -25.787f;
+        body.attackable = true;
+        f.standPullOwnBodies = {body};
+        if (!moves && !noWalk)
+        {
+            UnitFact u = PatrolUnit(body.guid, body.entry, 22.0f, body.formation, false);
+            u.x = body.x;
+            u.y = body.y;
+            u.z = body.z;
+            f.units = {u};
+        }
+
+        Run r = Start(&plan, 1);
+        r.phase = Phase::AwaitPull;
+        r.standHoldStep = r.step;
+        r.pullGuid = body.guid;
+        r.pullEntry = body.entry;
+        r.pullTries[body.guid] = variant == 5 ? 2 : 1;
+        r.pulls = 1 + r.pullTries[body.guid];
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kPullNoFightMs + 8 * kTickMs && order.empty(); ms += kTickMs)
+        {
+            if (moves)
+                f.standPullOwnBodies.front().x += 1.0f;
+            f.standPullAwayLocateFor = r.standPullAwayLocateWanted;
+            f.standPullAwayLocateRead = f.standPullAwayLocateFor != 0;
+            f.standPullAwayLocatePathOk = !incomplete;
+            f.standPullAwayLocateBlocked = blocked;
+            order = Tick(r, f);
+            if (ms + kTickMs < kPullNoFightMs)
+                CHECK(order.empty() && r.standPullAwayLocateWanted == 0);
+            if (moves || noWalk)
+                CHECK(r.standPullAwayLocateWanted == 0);
+        }
+        if (variant == 0 || variant == 5)
+        {
+            CHECK(order == "pull 99 body");
+            CHECK(r.pullGuid == body.guid && r.pullTries.at(body.guid) == (variant == 5 ? 3u : 2u));
+            CHECK(Tick(r, f).empty() && r.standPullAwayLocateWanted == body.formation);
+            f.standPullAwayLocateBlocked = true;
+            CHECK(Tick(r, f) == "stay");
+            CHECK(r.state == State::Running && r.step == 1);
+            continue;
+        }
+        CHECK(order.empty() && r.state == State::Running);
+        r.standPullMs = kStandPullWaitMs - kTickMs;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.step == 1);
+    }
+}
+
 // TortoiseBots.Run.StandPullAwayLocate: an own formation alive out of sight at its wait's end is located by its body
 // and pulled where it is when the way is safe; otherwise the row is passed (skipped, not cleared), never paused. Key off
 // keeps today's pause, and a NoWalk row follows the key.
@@ -132392,6 +132480,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestRunTuningRescueArrivalCancel)
     RUN_CASE(TestRunTuningReplanWalkToStand)
     RUN_CASE(TestRunTuningReviveStandRead)
+    RUN_CASE(TestStandPullStillPack)
     RUN_CASE(TestStandPullAwayLocate)
     RUN_CASE(TestStandPullAwayLocateFixes)
     RUN_CASE(TestStandPullAwayLocateReview)

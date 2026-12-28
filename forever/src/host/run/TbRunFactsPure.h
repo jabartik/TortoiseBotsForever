@@ -2739,6 +2739,9 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         {
             bool const pullable = o.attackable && !o.evading && !o.bodyStealthed;
             bool const eligible = DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o));
+            if (eligible && run.standPullStill.failed && run.standPullStill.ms >= DungeonRun::kStandPullStillMs &&
+                o.bodyGuid == run.standPullStill.guid)
+                return 5;
             float const yd = ai::PlanDistance(rowX, rowY, rowZ, o.x, o.y, o.z);
             bool const inWindow = yd >= DungeonRun::kAwayLocateMinYd && yd <= DungeonRun::kAwayLocateMaxYd;
             if (eligible && inWindow)
@@ -4733,7 +4736,10 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             f.restWalkBlockReachYd = route.blockReachYd;
         }
     }
-    if (run.standPullAwayLocateWanted && DungeonRun::Tuning().standPullAwayLocate && !f.anyInCombat)
+    bool const stillPull = run.standPullStill.failed &&
+        (!run.standPullStill.tried || run.standPullAwayPullGuid == run.standPullStill.guid);
+    if (run.standPullAwayLocateWanted && (DungeonRun::Tuning().standPullAwayLocate || stillPull) &&
+        (!f.anyInCombat || (stillPull && f.staleCombat)))
     {
         f.standPullAwayLocateRead = true;
         f.standPullAwayLocateFor = run.standPullAwayLocateWanted;

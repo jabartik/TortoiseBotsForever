@@ -65,7 +65,7 @@ class PolicyUse(unittest.TestCase):
         self.assertIn("Tuning().standPullAwayLocate", body)
         self.assertIn("formation ", body)
         self.assertIn('": passed"', body)
-        self.assertIn("PullUnit(r, f, u, *order, nullptr, false, dt);", body)
+        self.assertIn("StandPullAwayDispatch(r, f, *body, dt, *order)", body)
         self.assertIn("kAwayLocateMinYd", body)
         self.assertIn("kAwayLocateMaxYd", body)
 
@@ -83,14 +83,26 @@ class PolicyUse(unittest.TestCase):
         self.assertIn("DungeonRun::StandPullAwayOwnUnitFor(rec->run, spawnId, formationSpawnId)", own)
         self.assertIn("bool StandPullAwayOwnUnit(Player* member, Unit* unit);", text("forever/src/host/run/TbRunPlan.h"))
         match = function_body(text("runtime/DungeonRunPolicy.h"), "StandPullAwayOwnUnitFor")
-        for part in ("r.standPullAwayPullGuid", "r.pullGuid != r.standPullAwayPullGuid", "Tuning().standPullAwayLocate",
-                     "StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, false)"):
+        for part in ("StandPullAwayPullActive(r)", "StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, false)"):
             self.assertIn(part, match)
 
     def test_body_reader_prefers_a_pullable_body(self):
         body = function_body(self.policy, "StandPullAwayOwnBody")
         for part in ("f.standPullOwnBodies", "b.attackable", "b.evading", "b.stealthed"):
             self.assertIn(part, body)
+
+    def test_failed_stand_pull_can_locate_a_still_body_before_the_wait_ends(self):
+        wait = function_body(self.policy, "StandPullAwayWait")
+        self.assertLess(wait.index("if (locateStill)"), wait.index("if (d.verdict == StandPullVerdict::Wait"))
+        self.assertIn("f.standPullAwayLocatePathOk && !f.standPullAwayLocateBlocked", wait)
+        fight = function_body(self.policy, "FightStep")
+        self.assertIn("StandPullStillBody(r, f, dt)", fight)
+        self.assertLess(fight.index("StandPullStillBody(r, f, dt)"), fight.index("AwaitPull(r, f,"))
+        still = function_body(self.policy, "StandPullStillBody")
+        for part in ("StandPullNoWalk(*s)", "kStandPullStillMs", "kStandPullStillYd", "StandPullAwayBodyEligible"):
+            self.assertIn(part, still)
+        dispatch = function_body(self.policy, "StandPullAwayDispatch")
+        self.assertIn("PullUnit(r, f, u, order, nullptr, false, dt, false, false, still);", dispatch)
 
     def test_request_cleared_on_step_and_hold_reset(self):
         self.assertGreaterEqual(self.policy.count("r.standPullAwayLocateWanted = 0;"), 4)
@@ -100,7 +112,7 @@ class PolicyUse(unittest.TestCase):
         for part in ("r.residueOutOfReach.count(b.guid)", "r.spawnPatrolGaveUp.count(b.guid)", "Pullable(r, f, u)"):
             self.assertIn(part, offlap)
         wait = function_body(self.policy, "StandPullAwayWait")
-        self.assertIn("bool const locateAway = offLap && Tuning().standPullAwayLocate && order;", wait)
+        self.assertIn("bool const locateAway = !locateStill && offLap && Tuning().standPullAwayLocate && order;", wait)
         self.assertLess(wait.index("if (locateAway)"), wait.index("if (d.verdict == StandPullVerdict::Pause)"))
         tick = function_body(self.policy, "StandPullAwayPullTick")
         for part in ("kAwayPullRecheckMs", "StandPullAwayBodyEligible", "standPullAwayLocateBlocked", "order = \"stay\"",
@@ -116,7 +128,7 @@ class PolicyUse(unittest.TestCase):
         self.assertIn("if (isLead && leash.awayPull)", client)
         host = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertIn("bool StandPullAwayPullLead(Player* member)", host)
-        self.assertIn("rec->run.standPullAwayPullGuid != 0 && rec->run.pullGuid == rec->run.standPullAwayPullGuid", host)
+        self.assertIn("DungeonRun::StandPullAwayPullActive(rec->run)", host)
         self.assertIn("bool StandPullAwayPullLead(Player* member);", text("forever/src/host/run/TbRunPlan.h"))
         self.assertIn("bool const awayLead = TortoiseBots::run::StandPullAwayPullLead(bot);", client)
 
@@ -151,8 +163,9 @@ class HostGlue(unittest.TestCase):
         self.assertIn("o.maxHealth = body->GetMaxHealth();", glue)
         self.assertIn("body.health = pick->health;", pure)
         self.assertIn("body.maxHealth = pick->maxHealth;", pure)
-        self.assertIn("u.health = body->health;", text("runtime/DungeonRunPolicy.h"))
-        self.assertIn("u.maxHealth = body->maxHealth;", text("runtime/DungeonRunPolicy.h"))
+        dispatch = function_body(text("runtime/DungeonRunPolicy.h"), "StandPullAwayDispatch")
+        self.assertIn("u.health = body.health;", dispatch)
+        self.assertIn("u.maxHealth = body.maxHealth;", dispatch)
 
     def test_request_answers_with_route_read(self):
         pure = text("forever/src/host/run/TbRunFactsPure.h")

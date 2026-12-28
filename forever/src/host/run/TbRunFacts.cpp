@@ -6820,8 +6820,7 @@ bool StandPullAwayPullLead(Player* member)
     {
         if (!rec || Ended(*rec) || rec->run.state != DungeonRun::State::Running || rec->leader != guid)
             continue;
-        return rec->run.standPullAwayPullGuid != 0 && rec->run.pullGuid == rec->run.standPullAwayPullGuid &&
-            DungeonRun::Tuning().standPullAwayLocate;
+        return DungeonRun::StandPullAwayPullActive(rec->run);
     }
     return false;
 }
