@@ -47,6 +47,12 @@ class RaiseWhilePlayerOut(unittest.TestCase):
 
     def test_same_master_after_a_map_load_does_not_reset_or_interrupt(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = between(ai, "void PlayerbotAI::UpdateAI(", "bool PlayerbotAI::UpdateAIReaction(")
+        restoredMaster = update.index("master = boundMaster;")
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(masterGuid)", update[:restoredMaster])
+        self.assertIn("IsInWorld()", update[:restoredMaster])
+        restoreIf = update.index("if (!master", update.index("FindConnectedPlayer(masterGuid)"))
+        self.assertIn("!boundMasterBetweenMaps", update[restoreIf:restoredMaster])
         adopt = between(ai, "// Issue #1014: never hand a hire to a bot", "// fix bots in BG not having proper strategies")
         restored = adopt.index("bool const restored = ")
         self.assertIn("masterGuid == newMaster->GetGUID()", adopt[restored:restored + 200])
