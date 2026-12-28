@@ -42,15 +42,21 @@ def baseline_values():
 def changed_defaults_table():
     section = INSTALL.read_text(encoding="utf-8").split(
         "### Defaults that changed since the last release", 1)[1]
+    section = re.split(r"^\d+\. ", section, maxsplit=1, flags=re.M)[0]
     rows = {}
     for line in section.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("|"):
-            cells = [cell.strip().strip("`") for cell in stripped.strip("|").split("|")]
-            if len(cells) >= 4 and cells[0] != "Setting" and not set(cells[0]) <= set("-: "):
-                rows[cells[0].lower()] = (cells[0], cells[1], cells[2])
-        elif rows:
-            break
+        if not line.lstrip().startswith("| `"):
+            continue
+        label, before, after, _ = (cell.strip() for cell in line.strip().strip("|").split("|", 3))
+        names = NAME.findall(label)
+        old = [value.strip("`") for value in before.split(" / ")]
+        new = [value.strip("`") for value in after.split(" / ")]
+        if len(old) == 1:
+            old *= len(names)
+        if len(new) == 1:
+            new *= len(names)
+        for name, previous, current in zip(names, old, new, strict=True):
+            rows[name.lower()] = (name, previous, current)
     return rows
 
 

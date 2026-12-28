@@ -459,108 +459,117 @@ The database commands read the user, password and host from your MySQL option fi
 
    ### Defaults that changed since the last release
 
-   This table shows changes to values set in both releases, removed template values, and selected settings added in 1.0. “No line” means the template gives no value.
-   For a current setting, remove your old line to use the built-in default or set it to the new value.
+   “No line” means the template sets no value. The update keeps your explicit settings and uses 1.0's built-in defaults
+   for omitted settings, so `TortoiseBots.Player.KeepClearOfIdle` is on when your 0.4.1 file has no line for it.
+
+   #### What players notice
+
+   These changes affect player parties, bots in the world and battleground queues.
 
    | Setting | 0.4.1 | 1.0 | What changed |
    | :--- | :---: | :---: | :--- |
-   | `AiPlayerbot.AhMarketBatchSize` | `1` | `5` | More free bots can take part in each automatic market sweep. |
-   | `AiPlayerbot.AhMarketChanceBuy` | `10` | `100` | Free bots try to buy more often when eligible. |
-   | `AiPlayerbot.AhMarketInterval` | `120` | `60` | Free bots can check the market more often. |
-   | `AiPlayerbot.CampCooldownMin` | no line | `60` | Free bots wait 60 minutes before lighting another campfire. |
-   | `AiPlayerbot.CampGreetChancePct` | no line | `15` | Resting bots sometimes greet a nearby player (15% chance). |
-   | `AiPlayerbot.CampGreetCooldownSec` | no line | `120` | A resting bot greets at most once per 120 seconds. |
-   | `AiPlayerbot.CampJoinChancePct` | `10` | `30` | Free bots are more likely to join a campfire. |
-   | `AiPlayerbot.CampSitDurationSec` | `1200` | `900` | Campfire rests are shorter. |
-   | `AiPlayerbot.DungeonRunAmmoRefill` | no line | `1` | Hired and pool bots in your party get matching ammunition, and bots in a run refill it at rests. |
-   | `AiPlayerbot.DungeonRunAggroRingYd` | `20.0` | no line | Removed the unused setting for how far enemies call for help. |
-   | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots act on a boss's aura rules (five-man dungeons). |
-   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | An omitted line keeps automatic crowd control off in five-man runs. An explicit value still takes effect. |
-   | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | no line | Removed the unused raid tank assignment setting. |
-   | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots share out interrupts. |
+   | `AiPlayerbot.AhMarketBatchSize` / `AiPlayerbot.AhMarketBuyMaxItemLevelAboveLevel` / `AiPlayerbot.AhMarketChanceBuy` / `AiPlayerbot.AhMarketInterval` / `AiPlayerbot.AhMarketMaxSpendPercent` | `1` / no line / `10` / `120` / no line | `5` / `5` / `100` / `60` / `25` | More free bots can trade per sweep, sweeps are more frequent, and eligible buyers always look for an upgrade. A buyer can consider gear up to five item levels above its level, subject to the overall cap, and will consider offers priced up to 25% of its gold per item. Set `TortoiseBots.World.Auction = 0` to stop free-bot trading. |
+   | `AiPlayerbot.CampCooldownMin` / `AiPlayerbot.CampGreetChancePct` / `AiPlayerbot.CampGreetCooldownSec` / `AiPlayerbot.CampJoinChancePct` / `AiPlayerbot.CampSitDurationSec` | no line / no line / no line / `10` / `1200` | `60` / `15` / `120` / `30` / `900` | Bots wait an hour after a camp before lighting another. They wave or bow to nearby players at most once per two minutes per bot and per player, and speak in 15% of greetings. A bot is more likely to join an eligible fire. Bots that light their own fire rest for up to 15 minutes. Set `AiPlayerbot.CampEnabled = 0` to turn off bot camps. |
+   | `AiPlayerbot.DungeonRunAmmoRefill` | no line | `1` | Eligible hired and pool bots get matching ammunition under your control. Owned bots warn you when they run low. Bot-led runs can refill eligible bots at rests. Set `0` to turn this off. |
+   | `AiPlayerbot.HealerWandManaPct` | no line | `15` | Below 15% mana, eligible healers can use a wand to deal damage and save mana. Set `0` to remove this low-mana trigger. |
+   | `AiPlayerbot.HireBagsByLevel` | no line | `1` | New hired companions get bags sized for their starting level. Set `0` to turn this off. |
+   | `AiPlayerbot.PartyHealthstones` | no line | `1` | Out of combat, warlock bots give Healthstones to eligible party bots that have none. Set `0` to turn this off. |
+   | `AiPlayerbot.PoolStartingPurseCurve` / `AiPlayerbot.PoolStartingPurseSpreadPercent` | no line | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` / `50` | New pool bots get starting gold based on level, from 0 at level 1 to a base of 220 at level 60, with up to 50% variation either way. Set the curve to `1:0` for no starting gold or the spread to `0` for no variation. |
+   | `AiPlayerbot.TankTakesFromPetBelowPct` / `AiPlayerbot.TankTakesRaidElitesFromPet` | no line | `35` / `1` | Tanks can take an enemy off a pet below 35% health and take raid elites off pets. Set either to `0` to turn off that rule. |
+   | `TortoiseBots.Bg.MakeRoomForPlayers` | no line | `1` | Eligible free bots give up seats on a full battleground team to make room for a waiting player or group. Set `0` to turn this off. |
+   | `TortoiseBots.LoginsPerPass` | no line | `1` | At most one loaded bot enters the world per module update. Set `0` to remove this limit. |
+   | `TortoiseBots.Player.BossPlans` | no line | `1` | You can set the party's kill order, area spells, crowd control and tank position for a boss. Set `0` to turn boss plans off. |
+   | `TortoiseBots.Player.DungeonTeleport` | no line | `1` | Use `.bot dungeon` to travel to a meeting stone or entrance and summon eligible party bots. Set `0` to restrict it to game masters. |
+   | `TortoiseBots.Player.DungeonTeleportCooldown` | no line | `60` | Players wait 60 seconds between dungeon teleports. Set `0` to remove the wait. |
+   | `TortoiseBots.Player.DungeonTeleportMinGroup` / `TortoiseBots.Player.DungeonTeleportRequireRoles` | no line | `5` / `1` | Players need at least five online group members, with at least one tank, one healer and three damage dealers. Set either to `0` to remove that requirement. |
+   | `TortoiseBots.Player.KeepClearOfIdle` | no line | `1` | In five-player dungeons you lead, ranged bots and healers outside an active run avoid waking idle enemies when fleeing, blinking or moving to shoot. Tanks and melee bots limit risky non-boss chases and stop chasing runners past 20 yards from you, with exceptions for orders, marks and enemies attacking nearby allies. Set `0` to turn it off. |
+   | `TortoiseBots.Player.ReturnBotsMinutes` | no line | `10` | After a lost connection, your own bots can rejoin if you log back in within ten minutes. Set `0` to turn this off. |
+   | `TortoiseBots.Pool.RecoverMissingRegistry` / `TortoiseBots.Pool.ScatterMinLevel` | no line | `1` / `10` | On startup, verified free bots can return if both pool registry tables are empty. Set the recovery key to `0` and restart to skip this. New pool bots at level 10 or above can move to a suitable zone on first login. The same minimum applies when moving bots out of zones too far below their level. Set `AiPlayerbot.EnableRandomTeleports = 0` and restart to turn off both moves. |
+   | `TortoiseBots.RitualFill.Enable` | `0` | `1` | Bots help players use multi-user altars and summoning rituals. Set `0` to turn this off. |
+   | `TortoiseBots.World.DuelPercent` | no line | `25` | Each eligible free bot has a 25% chance per login to take part in bot-vs-bot duels. Set `0` to turn this off. |
+   | `TortoiseBots.World.GatherTrips` | `0` | `1` | Free bots can make trips to gather herbs and ore. Set `0` to turn this off. |
+
+   #### How bot-led runs behave
+
+   These settings affect how bots follow dungeon plans, with wider effects noted where they apply.
+
+   | Setting | 0.4.1 | 1.0 | What changed |
+   | :--- | :---: | :---: | :--- |
+   | `AiPlayerbot.AvoidAoeKeepLanding` | no line | no line | With no line, bots finish their escape move out of harmful ground in five-player runs. The rule is off elsewhere. An explicit value applies in both cases. |
+   | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots use boss-plan aura rules in dungeons. Raids have a separate switch. |
+   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | With no line, automatic crowd control stays off in five-player runs and is enabled where eligible elsewhere. A line with `0` still turns it off everywhere. |
+   | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots take turns interrupting spells listed in a dungeon plan. |
    | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
-   | `AiPlayerbot.DungeonRunLowKillFirstPct` | no line | `35` | Bots finish a priority enemy at 35% health or less. |
+   | `AiPlayerbot.DungeonRunLowKillFirstPct` | no line | `35` | In five-player runs, a plan's priority target goes first at 35% health or less if it is neither fleeing nor polymorphed. |
    | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | The run time limit rises from three hours to twelve. |
-   | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | no line | Removed the unused boss-tactic kill mark rule. |
-   | `AiPlayerbot.DungeonRunResumeLiveGate` | no line | `1` | The first move after a resume or wipe return pauses if it would enter a live pack. |
-   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | The run can pause and report a walk that repeatedly fails. |
-   | `AiPlayerbot.GenerateFishLocations` | `0` | no line | Removed the unused fish location generation setting. |
-   | `AiPlayerbot.HealerSightWalk` | no line | `1` | Healers in a run walk into sight of a hurt party member. |
-   | `AiPlayerbot.HealerWandManaPct` | no line | `15` | A healer below 15% mana uses a wand for damage instead of spending mana. |
-   | `AiPlayerbot.HireBagsByLevel` | no line | `1` | New hired companions get bags sized for their starting level. |
-   | `AiPlayerbot.JumpBackwardChance` | `0.10` | no line | Removed the unused chance to jump backward. |
-   | `AiPlayerbot.JumpInPlaceChance` | `0.50` | no line | Removed the unused chance to jump in place. |
-   | `AiPlayerbot.PartyHealthstones` | no line | `1` | Warlock bots hand their Healthstones to party bots that have none. |
-   | `AiPlayerbot.PoolStartingPurseCurve` | no line | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` | New pool bots start with gold for their level, from 0 at level 1 to 220 at level 60. |
-   | `AiPlayerbot.PoolStartingPurseSpreadPercent` | no line | `50` | The starting gold varies by up to 50% either way. |
-   | `AiPlayerbot.TankTakesFromPetBelowPct` | no line | `35` | A tank takes an enemy back from a pet when the pet is below 35% health. |
-   | `AiPlayerbot.TankTakesRaidElitesFromPet` | no line | `1` | Tanks take elite enemies off pets in raid instances. |
-   | `AiPlayerbot.TransportTeleportType` | `2` | no line | Removed the unused boat and zeppelin teleport setting. |
-   | `TortoiseBots.Bg.MakeRoomForPlayers` | no line | `1` | Free bots leave a full battleground to make room for a waiting player. |
-   | `TortoiseBots.LoginsPerPass` | no line | `1` | At most one loaded bot enters the world per tick. |
-   | `TortoiseBots.Player.BossPlans` | no line | `1` | You can set how the party fights a boss: kill order, area spells, fear, other crowd control and the tank's position. |
-   | `TortoiseBots.Player.DungeonTeleport` | no line | `1` | You can use `.bot dungeon` to reach a dungeon entrance and bring your eligible party bots. |
-   | `TortoiseBots.Player.DungeonTeleportCooldown` | no line | `60` | A character waits 60 seconds between dungeon teleports. |
-   | `TortoiseBots.Player.DungeonTeleportMinGroup` | no line | `5` | A dungeon teleport needs at least five group members. |
-   | `TortoiseBots.Player.DungeonTeleportRequireRoles` | no line | `1` | A dungeon teleport also needs a tank, a healer and three damage dealers. |
-   | `TortoiseBots.Player.KeepClearOfIdle` | no line | `1` | In five-player dungeons you lead, bots avoid waking idle enemies when they move or chase; tanks and melee bots stop chasing runners past 20 yards from you. Set `0` to turn it off. |
-   | `TortoiseBots.Player.ReturnBotsMinutes` | no line | `10` | After a lost connection, your own bots rejoin when you log back in within ten minutes. |
-   | `TortoiseBots.Pool.ScatterMinLevel` | no line | `10` | New pool bots at level 10 or above are placed in a zone that suits their level. |
-   | `TortoiseBots.RitualFill.Enable` | `0` | `1` | Bots help your party use multi-user altars and summoning rituals. |
-   | `TortoiseBots.Run.BlinkMindsLanding` | no line | `1` | In a bot-led run, a mage uses Blink only when its landing point is safe. |
-   | `TortoiseBots.Run.BodyPullFloorFilter` | no line | `1` | When pulling an enemy, enemies on another floor that cannot reach the tank do not stop the party. |
-   | `TortoiseBots.Run.DeepUnitYd` | no line | `5.0` | Units more than 5 yards under the water surface count as too deep for the party to fight. |
+   | `AiPlayerbot.DungeonRunResumeLiveGate` | no line | `1` | Outside raids, the first plain move after a resume or wipe return pauses if an unpulled pack is at its destination. |
+   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | The run reports repeated walks that never start moving and can pause after repeated partial routes fail to get closer. |
+   | `AiPlayerbot.HealerSightWalk` | no line | `1` | Run healers can move to regain sight of a party member who needs healing. |
+   | `TortoiseBots.Run.BlinkMindsLanding` | no line | `1` | Mages in bot-led runs check where Blink would land before using it. |
+   | `TortoiseBots.Run.BodyPullFloorFilter` | no line | `1` | A tank walking out for a body pull can ignore idle enemies on another floor when neither sight nor a walkable route connects them. |
+   | `TortoiseBots.Run.ChasePathCache` | no line | `1` | While bots hold near the party's fighting spot, they reuse routes for up to 250 milliseconds, check idle enemies each time, and avoid repeatedly chasing to an unreachable point. |
+   | `TortoiseBots.Run.CorruptAbort` | no line | `1` | If a dungeon run finds corrupt death records, the world server stops so it can capture a crash report. Set `0` to stop only the affected run. |
+   | `TortoiseBots.Run.DeepUnitYd` | no line | `5.0` | Enemies over 5 yards below both the liquid surface and the lead bot are treated as out of reach unless they attack a party bot or pet. |
    | `TortoiseBots.Run.DeferredOpenAnyStep` | no line | `1` | Bots can return to a skipped object from a later step once they have the item it needs. |
    | `TortoiseBots.Run.FightBackRangedFollow` | no line | `1` | Ranged bots and healers still move to the party's fighting spot after the tank is free to move. |
-   | `TortoiseBots.Run.FollowShutDoorWaitSec` | no line | `30` | Each bot waits up to 30 seconds at a shut door during a bot-led run. |
-   | `TortoiseBots.Run.HazardRest` | no line | `1` | Bots move out of harmful ground effects while resting or waiting. |
-   | `TortoiseBots.Run.HazardWalkOutFirm` | no line | `1` | Bots stop casting, drinking or eating at once to leave harmful ground, and keep escape walks out of it. |
-   | `TortoiseBots.Run.HoldClearOfIdle` | no line | `1` | During a fight, tanks and melee bots do not start a chase that would wake an idle pack. |
-   | `TortoiseBots.Run.IdlePackFloor` | no line | `1` | An idle pack on another floor does not hold the party from pulling. |
-   | `TortoiseBots.Run.IdleStallSec` | no line | `90` | A run pauses when a step makes no fight progress for 90 seconds after a fight ends. |
+   | `TortoiseBots.Run.FollowShutDoorWaitSec` | no line | `30` | In five-player runs, each follower waits up to 30 seconds at a shut door, with a possible pause in combat. |
+   | `TortoiseBots.Run.HazardRest` | no line | `1` | Bots out of combat move away from hostile ground effects, and rests can wait until affected bots are clear. |
+   | `TortoiseBots.Run.HazardWalkOutFirm` | no line | `1` | With HazardRest on, bots ordered out of a ground effect move at once. If still stuck, they can stop casting, eating or drinking to try another safe spot. |
+   | `TortoiseBots.Run.HoldClearOfIdle` | no line | `1` | When fighting from a marked hold point, the run can refuse chases or moves that would wake another pack. |
+   | `TortoiseBots.Run.IdlePackFloor` | no line | `1` | When checking a pull or walk, bots can ignore an idle pack on another floor. |
+   | `TortoiseBots.Run.IdleStallSec` | no line | `90` | An idle step can count as stalled after 90 seconds without a fight after combat ends. |
    | `TortoiseBots.Run.LedgeHold` | no line | `1` | Bots stay on their side of a marked ledge instead of chasing enemies past it. |
    | `TortoiseBots.Run.LightRestLines` | no line | `60 35 25 75 60 45` | Small-pull rests start at 60% health and 35% healer / 25% other mana and end at 75% / 60% / 45%. |
    | `TortoiseBots.Run.LootAheadInCombat` | no line | `1` | During a fight, one free damage dealer can loot a needed body about to disappear. |
-   | `TortoiseBots.Run.LootAheadOnDeath` | no line | `1` | Bots pick up items needed later as soon as a fight ends, before the body is gone. |
-   | `TortoiseBots.Run.MidBindResume` | no line | `1` | A bot-led run started inside the dungeon begins at the first uncleared step. |
-   | `TortoiseBots.Run.OwnStepsShutDoors` | no line | `1` | Bots do not walk through shut doors in bot-led runs; they wait or find another way. |
-   | `TortoiseBots.Run.PackMopUp` | no line | `1` | The tank pulls the last enemy of a pack before the run pauses. |
-   | `TortoiseBots.Run.PatrolGateDirection` | no line | `1` | The tank waits for a patrol just outside the usual clearance if it is heading toward the party. |
-   | `TortoiseBots.Run.PatrolGateEndPull` | no line | `1` | After waiting for a patrol, the tank pulls it with its pack instead of pausing. |
+   | `TortoiseBots.Run.LootAheadOnDeath` | no line | `1` | After combat, bots can loot a nearby body early if this leg still needs its item. |
+   | `TortoiseBots.Run.MidBindResume` | no line | `1` | A run started with `.bot run start` inside its dungeon looks for the first remaining fight or unopened object when no start or end step was set. |
+   | `TortoiseBots.Run.OwnStepsShutDoors` | no line | `1` | In five-player runs, shut doors block bot routes, including follow and formation moves. |
+   | `TortoiseBots.Run.PackMopUp` | no line | `1` | If the last pack enemy stays outside the pull radius after combat, the tank can try one more pull before the run pauses. |
+   | `TortoiseBots.Run.PatrolGateDirection` | no line | `1` | A patrol just outside the usual clearance can hold a pull from a fixed spot if it is coming closer or its route is unknown. |
+   | `TortoiseBots.Run.PatrolGateEndPull` | no line | `1` | After a patrol wait and a second check, the tank may pull the patrol with the pack if the group is small enough and contains no protected targets. |
    | `TortoiseBots.Run.PatrolLapSec` | no line | `90` | One patrol loop is taken as 90 seconds when its route cannot be read. |
-   | `TortoiseBots.Run.PatrolWaitCapSec` | no line | `1800` | A patrol wait never lasts more than 30 minutes. |
-   | `TortoiseBots.Run.PatrolWaitSec` | no line | `60` | A pull waits up to 60 seconds for a patrol outside its radius. |
-   | `TortoiseBots.Run.PostClearTetherYd` | no line | `12` | After a pull clears onto a rest, bots stay within 12 yards of the cleared spot if another fight starts. |
-   | `TortoiseBots.Run.PullStallSec` | no line | `180` | A pull that makes no progress for 180 seconds counts as stalled. |
-   | `TortoiseBots.Run.QuestSteps` | no line | `1` | Bot-led runs buy the quest item, accept the quest and turn it in for a quest step. |
-   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A bot called back to the fight point walks before starting another cast. |
-   | `TortoiseBots.Run.RepullSharedSpawns` | no line | `1` | The party can pull enemies that respawned where the route calls for another fight. |
-   | `TortoiseBots.Run.RestCapExtend` | no line | `1` | A rest-to-full step can go on past the cap, up to three times the cap, while the party still recovers. |
+   | `TortoiseBots.Run.PatrolWaitCapSec` | no line | `1800` | The run caps its patrol waits at 30 minutes. |
+   | `TortoiseBots.Run.PatrolWaitSec` | no line | `60` | The default wait for a patrol to come into pulling range is 60 seconds. The plan can specify a shorter wait. |
+   | `TortoiseBots.Run.PostClearTetherYd` | no line | `12` | After a pull from a fixed spot, a fight during the next rest or wait can keep bots within 12 yards of that spot. |
+   | `TortoiseBots.Run.PullStallSec` | no line | `180` | A pull can count as stalled after 180 seconds out of combat without progress, or sooner after repeated fights without progress. |
+   | `TortoiseBots.Run.QuestSteps` | no line | `1` | For a quest step, bots can buy the required item, accept and turn in the quest, and wait for the object to reach the required state. |
+   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A bot called back to the fighting spot walks before starting another cast. |
+   | `TortoiseBots.Run.RepullSharedSpawns` | no line | `1` | A later pull that shares spawns with an earlier step can fight those enemies if they have respawned. |
+   | `TortoiseBots.Run.RestCapExtend` | no line | `1` | A rest-to-full step can last up to three times the cap while every remaining shortfall is improving and no nearby enemy poses a threat. |
    | `TortoiseBots.Run.RestCapSec` | no line | `120` | The normal cap on a rest is 120 seconds. |
    | `TortoiseBots.Run.RestLines` | no line | `80 50 35 90 80 60` | Rests start at 80% health and 50% healer / 35% other mana and end at 90% / 80% / 60%. |
-   | `TortoiseBots.Run.RestSettleMs` | no line | `4000` | A rest-to-full step counts as complete only after its lines hold for 4 seconds without casting or drinking. |
-   | `TortoiseBots.Run.RetryRefusedMove` | no line | `1` | In a bot-led five-man run, a refused plain move is tried up to three more times before the run pauses. |
-   | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogue bots use Shank. |
-   | `TortoiseBots.Run.SideRoomGates` | no line | `1` | During the Scholomance last boss, bots do not walk through a shut side-room gate and fight only what they can see. |
-   | `TortoiseBots.Run.StandHoldOwnsTank` | no line | `1` | While the party calls its tank back to the fighting spot, other orders wait until the tank is back. |
-   | `TortoiseBots.Run.StandHoldRecallSec` | no line | `6` | A party member under attack off the fighting spot is called back for up to 6 seconds before the tank goes to help. |
-   | `TortoiseBots.Run.StandPullAdoptArrival` | no line | `1` | If enemies reach the waiting spot before the tank pulls, the party starts the fight there and keeps its leash. |
-   | `TortoiseBots.Run.StandPullBodyAfterLap` | no line | `1` | For a body pull out of sight, the tank tries once one patrol lap has passed. |
-   | `TortoiseBots.Run.StandPullLeaveLaterRow` | no line | `1` | A party member waiting for a later step does not hold the current row's clear check. |
+   | `TortoiseBots.Run.RestSettleMs` | no line | `4000` | Full rests and pulls with a mana requirement let the party settle at the required levels for 4 seconds without casting or drinking, subject to a time limit. |
+   | `TortoiseBots.Run.RetryRefusedMove` | no line | `1` | In five-player runs, a refused plain walk by the lead bot can be retried up to three times before the run pauses. |
+   | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogues with an off-hand weapon can use Shank in combat, including outside runs. Set `0` to turn off that attack. |
+   | `TortoiseBots.Run.SideRoomGates` | no line | `1` | At Scholomance's final boss, a bot behind a shut side-room gate fights enemies it can see or that attack it or its pet. |
+   | `TortoiseBots.Run.StandHoldOwnsTank` | no line | `1` | While the tank walks back to the fighting spot, the run can hold its own attack and follow orders for that tank. |
+   | `TortoiseBots.Run.StandHoldRecallSec` | no line | `6` | A party member under attack away from the fighting spot can have up to 6 seconds to return before the tank goes to help. |
+   | `TortoiseBots.Run.StandPullAdoptArrival` | no line | `1` | If enemies reach the waiting spot before the tank pulls, the party can take the fight there and stay near that spot. |
+   | `TortoiseBots.Run.StandPullBodyAfterLap` | no line | `1` | When the target stays out of sight, the tank can try a body pull after waiting one patrol lap. |
+   | `TortoiseBots.Run.StandPullLeaveLaterRow` | no line | `1` | Once the current pull's own enemies are dead, the run can leave an out-of-combat formation member for the later step that lists it. |
    | `TortoiseBots.Run.StandPullWanderWaitSec` | no line | `20` | The tank waits up to 20 seconds at its firing spot for wandering enemies to come into range. |
    | `TortoiseBots.Run.StockPotions` | no line | `1` | A bot-led run lends free bots healing and mana potions and takes back unused ones. |
-   | `TortoiseBots.Run.TetherIdleGuard` | no line | `1` | A bot called back to the party is sent to a safer spot if its route would wake another group. |
-   | `TortoiseBots.Run.ThrownFloorNet` | no line | `1` | A bot knocked through a dungeon floor is put back on the floor above instead of falling. |
-   | `TortoiseBots.Run.TorchBodyMarginYd` | no line | `8` | A body holding a needed torch is held back from a hostile by a margin of 8 yards beyond its aggro reach. |
-   | `TortoiseBots.Run.WadeDepthYd` | no line | `2.03128` | Run moves wade water up to this depth; deeper water is refused because the bot would swim. |
-   | `TortoiseBots.Run.WalkFloorHealthPct` | no line | `50` | A bot below 50% health does not start a walk; the run rests it first. |
-   | `TortoiseBots.Run.WalkMovingCapSec` | no line | `120` | A walk that makes no progress toward its point for 120 seconds counts as stalled. |
-   | `TortoiseBots.World.DuelPercent` | no line | `25` | Some free bots duel each other; 25% of eligible bots take part. |
-   | `TortoiseBots.World.GatherTrips` | `0` | `1` | Free bots can make trips to gather herbs and ore. |
+   | `TortoiseBots.Run.TetherIdleGuard` | no line | `1` | If a bot's route back to the party would wake idle enemies, it tries a safer spot or holds back. |
+   | `TortoiseBots.Run.ThrownFloorNet` | no line | `1` | A knockback or pull just under a dungeon or raid floor can put an eligible bot back on that floor. |
+   | `TortoiseBots.Run.TorchBodyMarginYd` | no line | `8` | When looting a torch needed by a later step, bots stay 8 yards beyond nearby enemies' detection range. |
+   | `TortoiseBots.Run.WadeDepthYd` | no line | `2.03128` | Run moves can wade up to this depth. A move into deeper water needs permission to swim. |
+   | `TortoiseBots.Run.WalkFloorHealthPct` | no line | `50` | The run lets a member below 50% health rest before starting a walk step. |
+   | `TortoiseBots.Run.WalkMovingCapSec` | no line | `120` | A walk can count as stalled after 120 seconds of moving without getting closer to its destination. |
 
-   Neither release's template sets `AiPlayerbot.AvoidAoeKeepLanding`. In 1.0, an omitted line lets bots finish a selected escape move in five-man runs.
+   #### Removed settings
 
-   Other settings added in 1.0 use their built-in defaults when your file has no line for them.
+   You can remove these old lines because the module no longer reads them.
+
+   | Setting | 0.4.1 | 1.0 | What changed |
+   | :--- | :---: | :---: | :--- |
+   | `AiPlayerbot.DungeonRunAggroRingYd` | `20.0` | no line | The estimated call-for-help range can no longer be set here. |
+   | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | no line | This switch for raid guards respecting tank assignments is gone. |
+   | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | no line | This switch for sparing boss-plan targets from the pack's kill mark is gone. |
+   | `AiPlayerbot.GenerateFishLocations` | `0` | no line | The module no longer offers this fish location generation setting. |
+   | `AiPlayerbot.JumpBackwardChance` | `0.10` | no line | The chance to jump backward can no longer be set here. |
+   | `AiPlayerbot.JumpInPlaceChance` | `0.50` | no line | The chance to jump in place can no longer be set here. |
+   | `AiPlayerbot.TransportTeleportType` | `2` | no line | This switch for how bots travel by boat or zeppelin is gone. |
+
    From the module checkout, use the tagged templates to see the full comparison:
    ```bash
    for name in aiplayerbot tortoisebots; do
