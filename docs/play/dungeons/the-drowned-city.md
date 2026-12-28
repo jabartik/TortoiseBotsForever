@@ -37,7 +37,7 @@ reached the plan's end with every plan boss dead and 0 wipes. A later segment fr
   band; level 60 is also tested.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The earlier runs had
   a protection warrior tank with a priest, a mage, a rogue and a hunter.
-- **Plan:** `the_drowned_city` (5 legs, 159 steps: 95 moves, 59 pulls and 5 boss steps; 209 unit rows).
+- **Plan:** `the_drowned_city` (5 legs, 160 steps: 96 moves, 59 pulls and 5 boss steps, with 209 unit rows).
 - **The shaft pull is gone.** Step 133 at the shaft bottom is a walk point. The old group 13 pull needed the
   tank's bow or gun and ammunition (see the known stops).
 
@@ -88,7 +88,7 @@ The flooded quarter is left out.
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `zul_alai` | 21 | 9 | The entrance, pull groups 0-4 and Zul'Alai. |
 | 1 | `var_taka` | 45 | 24 | The lower-floor packs, the start-area ramp, the north packs and Var'Taka. |
-| 2 | `captain_dreadrise` | 44 | 13 | The south pack, Captain Dreadrise right after it, then the east and north packs. |
+| 2 | `captain_dreadrise` | 45 | 13 | The lower stand, the south pack, Captain Dreadrise, then the east and north packs. |
 | 3 | `deathless_marrow` | 29 | 13 | The lower-floor packs, the walk along the shaft bottom and Deathless Marrow. |
 | 4 | `minloth_the_serpent` | 20 | 0 | Nineteen moves to Min'loth the Serpent, no pulls. |
 
@@ -96,7 +96,7 @@ Leg 0 opens with three moves and pulls group 0 (258818) at its fourth step, then
 and 258818) before the Zul'Alai boss step at seq 20. Leg 1 starts at the ramp (-13322.580 2479.200 2.760), climbs the
 start-area ramp with its via rows (seq 29-38) and pulls the north packs, group 30 first, on
 the way to Var'Taka at seq 44. The walk from the ramp to the north packs goes about 580 yd round through shallow water
-and the lower floor. Leg 2 puts Captain Dreadrise right after the south pack at seq 38 so the party
+and the lower floor. Leg 2 puts Captain Dreadrise right after the south pack at seq 39 so the party
 does not walk north past his adds. Leg 3 starts on the lower floor (-13109.760 2748.960 -33.090), walks along the shaft
 bottom and ends at Deathless Marrow at seq 28. Leg 4 has 19 moves and the Min'loth boss step at seq 19.
 
@@ -111,7 +111,7 @@ rows are inferred from the instance script, not from a sniff or combat log.
 | :--- | :---: | :--- |
 | Zul'Alai (258905) | 0 / seq 20 | Monstrous Slam (1282504, around him) and Rotted Strike (1282519, around him, slows everyone within 10 yd; magic-dispellable). At 35% he casts Undying Oath (1282511). |
 | Var'Taka (258924) | 1 / seq 44 | Cleaves the tank and Harpoons (1282615) a random non-tank standing 8 yd or more away. Her two Brinescale Priestesses (260096) join the fight. |
-| Captain Dreadrise (260042) | 2 / seq 39 | Waterbolt Volley (1282860, everyone) and Embrine (1282842, a random non-tank). |
+| Captain Dreadrise (260042) | 2 / seq 40 | Waterbolt Volley (1282860, everyone) and Embrine (1282842, a random non-tank). |
 | Deathless Marrow (260202) | 3 / seq 28 | Bloodbolt (1283034, everyone), Poisoned Blood (1283027) and Blood Rite (1283033), which raises Deathless Watchers, Guardians and Sorcerers, up to nine in a fight; they despawn when she dies. A Watcher, Guardian and Sorcerer also stand beside her from the start. |
 | Min'loth the Serpent (260243) | 4 / seq 19 | Naga form: Drench (1283250) on a random player and Deluge (1283233, four waves within 30 yd). At 0% she transforms with full health into the serpent: Poison Bolt Volley (1283313), Fatal Bite (1283327) on the tank and Fear (1313471) on a random non-tank. |
 
@@ -127,6 +127,9 @@ named.
 - **Step 50, out of the pool.** The two creatures of pull group 19 are fought on a pool's surface, and the walk out is
   deep water. That row carries the swim flag again (`2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql`);
   it has not been played with the flag yet.
+- **The leg 2 pull of 259987.** A new lower stand at step 103 gives the tank a ranged pull from the party's floor.
+  The pull at step 104 waits or pauses if the tank has no shot
+  (`2026_12_28_01_tortoisebots_plan_the_drowned_city_lower_stand.sql`).
 - **Step 132, the old group 13 pull at the shaft.** The pack of 263229 (two units) stood where a straight slope
   from the ledge stalled at -13328.2 2925.3. The fix kept the party on the lower floor, with a stand at the shaft bottom
   (leg 3 seq 22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23). The party never climbs the shaft:
@@ -139,6 +142,25 @@ named.
 - **The review fixes.** Zin'aka (263742, in no combat log) is out of the route, the two off-mesh packs 268462 and
   258804 are dropped, and Captain Dreadrise is fought right after the south pack:
   `2026_12_20_01_tortoisebots_plan_the_drowned_city_review.sql`.
+
+### Lower stand verification
+
+On 28 December, both pull approaches ended at `(-13065.30, 2666.94, 0.32)` with the party near z -31.
+The samples show the tank out of combat and at full health during both climbs. The stored partial path to the
+pack, at leg 2 seq 37 before the change, follows the same climb and ends at the same point.
+The pull approach can walk to the enemy's position when the tank has no shot. The breath move goes straight
+up at the tank's current x and y. The samples have no action name, cast, liquid or breath readings.
+They show no breath emergency, and whether the core reports air at z -31 still needs a live read.
+
+The run sent a second pull after the first rescue. That pull also climbed and started no fight.
+The ordinary trash pull moved on when its two tries were spent. The lower stand uses the existing
+rule that keeps that enemy owed if the pull fails.
+
+Replay steps 100–107. Step 103 should reach the stand near z -29.4 and step 104 should draw and kill
+259987 on the party's floor. The tank should pass neither recorded ascent point and need no rescue.
+Check the liquid level, underwater status and breath timer on the approach and at the stand. If a bot
+needs air, record the rise, refill and swim back to the group. Confirm that a failed opening is retried
+or pauses with the enemy still owed before the run advances.
 
 ## Core 0.1.44
 

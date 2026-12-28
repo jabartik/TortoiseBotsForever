@@ -983,6 +983,60 @@ class Tbf1061(unittest.TestCase):
                       {e.strip() for e in str(step.get('entries') or '').split(',') if e.strip()} == {'263229'})
         self.assertEqual((named, only), ([], []))
 
+    def test_drowned_city_group_seven_pulls_from_below_the_climb(self):
+        import math
+        import test_plan_rows_forever as T
+
+        steps, units = T.final_plan('the_drowned_city')
+        route = sorted(steps.items())
+        pull_key, pull = next((key, step) for key, step in route
+                              if key[0] == 2 and step['comment'] == 'pull group 7')
+        self.assertEqual(int(pull['flags']) & 16785408, 16785408)
+        stand_key, stand = route[route.index((pull_key, pull)) - 1]
+        self.assertEqual((stand_key, stand['kind']), ((2, 37), 'move'))
+        point = tuple(float(stand[axis]) for axis in 'xyz')
+        self.assertEqual(point, (-13078.93, 2666.67, -29.42))
+
+        with open(T.DROWNED_CITY_HOPS, encoding='utf-8') as hops:
+            _, _, partial, _, _, points = next(line for line in hops if line.startswith('2\t37\t')).split('\t')
+        path = [tuple(map(float, sample.split(','))) for sample in points.split()]
+        self.assertEqual(partial, 'partial')
+        self.assertIn(point, path)
+        party = (-13063.18, 2669.06, -30.98)
+        climbing = (-13077.41, 2666.93, -19.05)
+        stranded = (-13065.30, 2666.94, 0.32)
+        self.assertEqual(path[-1], stranded)
+        self.assertLess(abs(point[2] - party[2]), 2.0)
+        self.assertLess(float(pull['step_off_yd']), climbing[2] - point[2])
+        pack = [u for u in units if (int(u['leg']), int(u['seq'])) == pull_key]
+        self.assertEqual([u['entry'] for u in pack], [259987])
+        spawn = tuple(float(pack[0][axis]) for axis in 'xyz')
+        self.assertEqual(spawn, (-13065.30, 2666.94, -7.07))
+        self.assertLess(math.dist(point, spawn), 30.0)
+
+    def test_drowned_city_lower_stand_migration_preserves_the_pack_rows(self):
+        import test_plan_rows_forever as T
+
+        migration = '2026_12_28_01_tortoisebots_plan_the_drowned_city_lower_stand.sql'
+        before, old_units = T.final_plan('the_drowned_city', skip=migration)
+        after, units = T.final_plan('the_drowned_city')
+        self.assertEqual(len(after), len(before) + 1)
+        for (leg, seq), row in before.items():
+            new_seq = seq + 1 if leg == 2 and seq >= 37 else seq
+            expected = dict(row, seq=new_seq)
+            if (leg, seq) == (2, 37):
+                expected.update(flags=16785408, step_off_yd=4.0)
+            self.assertEqual(after[leg, new_seq], expected)
+        expected_units = [dict(u, seq=u['seq'] + 1) if u['leg'] == 2 and u['seq'] >= 37 else u for u in old_units]
+        self.assertCountEqual([repr(sorted(u.items())) for u in units],
+                              [repr(sorted(u.items())) for u in expected_units])
+
+        path = os.path.join(T.ROOT, 'sql', 'world', migration)
+        text = T._sql_text(path)
+        self.assertEqual(T.apply_migration(after, units, text, 'the_drowned_city'), (after, units))
+        before[2, 37]['step_off_yd'] = 3.0
+        self.assertEqual(T.apply_migration(before, old_units, text, 'the_drowned_city'), (before, old_units))
+
     def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
         import test_plan_rows_forever as T
         steps, units = T.final_plan('blackrock_depths')

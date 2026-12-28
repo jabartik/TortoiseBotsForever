@@ -1819,6 +1819,8 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     // other state is refused here, whatever the policy read a tick earlier.
     if (ctx.runRec && ctx.runRec->run.strandOffFloor && !p.skip)
     {
+        if (ai::SurfacingForBreath(ai))
+            return Refuse("not-off-floor", "The lead bot is surfacing for breath.");
         float const leadZ = lead->GetPositionZ();
         float const surface = GetHeightCompat(map, lead->GetPositionX(), lead->GetPositionY(), leadZ + 0.5f);
         bool const surfaceFound = surface > INVALID_HEIGHT + 1.0f;

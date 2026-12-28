@@ -84,6 +84,7 @@
 #include "host/TbUnitHelpers.h"
 #include "host/TbGridHelpers.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/PullAggroEstimatePolicy.h"
@@ -2980,7 +2981,9 @@ fx::LeadGround ReadLeadGroundOf(Player* lead, Map* map, float leadZ)
         g.mmapLoaded = feet.isMmapLoaded(lead->GetInstanceId());
     }
     g.onTransport = lead->GetTransport() != nullptr;
-    g.inWater = lead->IsInWater() || IsUnderwaterCompat(lead);
+    // The breath hold can sit just above the liquid, with both core water flags clear.
+    g.inWater = lead->IsInWater() || IsUnderwaterCompat(lead) ||
+        ai::SurfacingForBreath(PlayerbotAIStorage::Instance().GetAI(lead));
     return g;
 }
 
