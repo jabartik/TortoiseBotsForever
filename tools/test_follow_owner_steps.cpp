@@ -533,9 +533,12 @@ static void TestFollowDetourChoosesNearestVisibleStep()
     TrailStep const bot{5.0f, 0.0f, 0.0f};
     auto const& end = trail.steps.back();
     auto const clear = [](TrailStep const&) { return true; };
-    CHECK(FollowTrailDetourJoin(trail, bot, end, 18.0f, clear) < 0);
-    CHECK(FollowTrailDetourJoin(trail, bot, end, 18.1f, clear) == 1);
-    CHECK(FollowTrailDetourJoin(trail, bot, end, 31.0f, [](TrailStep const& step) { return step.x != 6.0f; }) == 0);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 18.1f, clear) < 0);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 20.0f, clear) < 0);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 20.1f, clear) == 1);
+    auto const nearerBlocked = [](TrailStep const& step) { return step.x != 6.0f; };
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 31.0f, nearerBlocked) < 0);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 40.1f, nearerBlocked) == 0);
     CHECK(FollowTrailDetourJoin(trail, {-11.0f, 0.0f, 0.0f}, end, 100.0f, clear) < 0);
     CHECK(FollowTrailDetourJoin(trail, {14.0f, 0.0f, 0.0f}, end, 100.0f, clear) < 0);
 }

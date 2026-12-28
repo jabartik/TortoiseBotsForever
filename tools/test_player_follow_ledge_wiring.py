@@ -335,6 +335,11 @@ class PlayerFollowLedgeTest(unittest.TestCase):
                       "PlayerDungeonFollowRouteBlocked(", "HealSightWalkWakes("):
             self.assertIn(check, helper)
 
+    def test_follow_detour_counts_the_walk_to_the_first_step(self):
+        join = body(TRAIL, "int FollowTrailDetourJoin(")
+        self.assertRegex(join, r"float length = nearest;\s*for")
+        self.assertIn("walked > kFollowTrailDetourRatio * length", join)
+
     def test_the_ground_brake_never_stops_through_itself(self):
         # PlayerbotAI::StopMoving() asks the brake first: a plain StopMoving() or a detour swap in it would never return.
         brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")

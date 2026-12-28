@@ -45,6 +45,30 @@ class DeadCloudWiringTest(unittest.TestCase):
         self.assertIn("cloud.corpseCloud && InsideAoeHazard(", verdict)
         self.assertIn("? CloudWalk::FindMeleePoint : CloudWalk::Refuse;", verdict)
 
+    def test_timed_follow_detour_checks_clouds_before_replacing_the_spline(self):
+        swap = body(MOVE, "static bool SwapFollowDetour(")
+        self.assertIn("FollowDetourReplacement(ai, bot, followLeader, points, true, &guard)", swap)
+        self.assertLess(swap.index("FollowDetourReplacement("), swap.index("StopMoving("))
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("CloudWalkVerdict(follow.CloudsForWalk(), end.x, end.y, end.z)", update)
+        self.assertIn("SwapFollowDetour(ai, bot, move, guard)", update)
+        helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        straight = helper[helper.index("auto const straightClear"):helper.index("if (straightClear(points.back()))")]
+        self.assertIn("(!guard || (*guard)(line))", straight)
+
+    def test_off_mesh_follow_checks_the_landing_for_clouds(self):
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertIn("auto const* clouds = CloudsForWalk();", recovery)
+        self.assertIn("CloudWalkVerdict(clouds, end.x, end.y, end.z) != CloudWalk::Allow", recovery)
+        guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved =")]
+        self.assertIn("safe(points.back())", guard)
+
+    def test_the_dry_walk_to_a_dive_edge_checks_clouds(self):
+        dive = body(MOVE, "bool MovementAction::LaunchTrackedDive(")
+        self.assertLess(dive.index("trackedShoreDispatch = true"), dive.index("MoveTo2(approaching ? edge : goal"))
+        move = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("(!exactRoute || swimLeg || trackedShoreDispatch)", move)
+
 
 if __name__ == "__main__":
     unittest.main()

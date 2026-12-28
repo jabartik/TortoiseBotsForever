@@ -1132,7 +1132,7 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
         WorldPosition const spot(mapId, end.x, end.y, end.z);
         Movement::PointsArray const line{start, end};
         return !ai::PathCrossesExit(bot, line) && !ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot) &&
-            !ai::HealSightWalkWakes(ai, bot, spot, &line);
+            !ai::HealSightWalkWakes(ai, bot, spot, &line) && (!guard || (*guard)(line));
     };
     if (straightClear(points.back()))
         return Movement::PointsArray{start, points.back()};
@@ -1159,7 +1159,7 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
 }
 
 // Only the timed check swaps a detour. Stopping also asks BrakePlayerGroundWalk, so a swap in there would call itself.
-static bool SwapFollowDetour(PlayerbotAI* ai, Player* bot, LastMovement& move)
+static bool SwapFollowDetour(PlayerbotAI* ai, Player* bot, LastMovement& move, MovementAction::LaunchGuard const& guard)
 {
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
         return false;
@@ -1176,7 +1176,7 @@ static bool SwapFollowDetour(PlayerbotAI* ai, Player* bot, LastMovement& move)
             Movement::PointsArray points{start};
             for (int32 i = first; i < end; ++i)
                 points.push_back(spline.getPoint(i));
-            if (auto const replacement = FollowDetourReplacement(ai, bot, followLeader, points))
+            if (auto const replacement = FollowDetourReplacement(ai, bot, followLeader, points, true, &guard))
             {
                 bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
                 ai->StopMoving();
@@ -1235,7 +1235,13 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     uint32 const id = bot->movespline->GetId();
     if (move.gapDropSpline == id || !move.gapRead.Due(id, now))
         return retryDue;
-    return SwapFollowDetour(ai, bot, move) || BrakePlayerGroundWalk(ai, true) || retryDue;
+    MovementAction::LaunchGuard const guard = [&](Movement::PointsArray const& route)
+    {
+        MovementAction follow(ai, "follow");
+        auto const& end = route.back();
+        return follow.CloudWalkVerdict(follow.CloudsForWalk(), end.x, end.y, end.z) == CloudWalk::Allow;
+    };
+    return SwapFollowDetour(ai, bot, move, guard) || BrakePlayerGroundWalk(ai, true) || retryDue;
 }
 
 bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
@@ -4499,7 +4505,8 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return true;
 
-    bool const checkClouds = !react && (!exactRoute || swimLeg) && endPos.GetMapId() == bot->GetMapId();
+    bool const checkClouds = !react && (!exactRoute || swimLeg || trackedShoreDispatch) &&
+        endPos.GetMapId() == bot->GetMapId();
     auto const* clouds = checkClouds ? CloudsForWalk() : nullptr;
     bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard) || clouds || swimLeg;
     CloudWalk const cloudWalk = CloudWalkVerdict(clouds, endPos.getX(), endPos.getY(), endPos.getZ());
@@ -6193,10 +6200,12 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target)
     constexpr float range = 15.0f;
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
+    auto const* clouds = CloudsForWalk();
     auto const safe = [&](G3D::Vector3 const& end)
     {
         float const distance = (end - from).length();
         if (distance <= sPlayerbotAIConfig.targetPosRecalcDistance || distance > range ||
+            CloudWalkVerdict(clouds, end.x, end.y, end.z) != CloudWalk::Allow ||
             !GroundWalkSupported(bot, nullptr, 0, 1, [&](int32) { return end; }))
             return false;
         auto const sees = [&](float height)
