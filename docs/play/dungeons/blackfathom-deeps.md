@@ -62,8 +62,7 @@ alive inside and the way to you is clear.
 
 ## Before you start
 
-Bring the party into the instance near the first step (-150.234 106.594 -39.779). The commands below are
-for GameMasters. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-150.234 106.594 -39.779). A player who leads the party can start the run too: bring the party into the instance and type `.bot run start blackfathom_deeps`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>

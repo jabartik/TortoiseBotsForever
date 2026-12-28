@@ -59,8 +59,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
-Bring the party into the instance near the first step (-236.500 54.900 -46.000). The commands below are
-for GameMasters. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-236.500 54.900 -46.000). A player who leads the party can start the run too: bring the party into the instance and type `.bot run start uldaman`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>

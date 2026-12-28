@@ -2,7 +2,7 @@
 id: play-dungeons-the-deadmines
 title: "The Deadmines Guide"
 category: play
-summary: "The The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the run."
+summary: "The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, the-deadmines, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -55,7 +55,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
-The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start deadmines`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
 GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
 it, then start the plan:
 

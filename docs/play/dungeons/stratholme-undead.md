@@ -70,7 +70,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## How to start the run
 
-`<LeadBot>` is the tank that leads the party. `<Commander>` is your Game Master character.
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start stratholme_undead`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is the tank that leads the party. `<Commander>` is your Game Master character.
 
 ```text
 .tb master party <LeadBot> <Commander>

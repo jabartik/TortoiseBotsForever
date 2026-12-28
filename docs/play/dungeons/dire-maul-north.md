@@ -57,7 +57,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## How to start the run
 
-Use a Game Master character (`<Commander>`) to bind the party to its tank (`<LeadBot>`) and start the plan.
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start dire_maul_north`. The party needs a bot that can tank. GameMasters bind the party to its tank (`<LeadBot>`) with `<Commander>` and start the plan.
 Keep `AiPlayerbot.DungeonSelfClear` on (the default).
 
 ```text
