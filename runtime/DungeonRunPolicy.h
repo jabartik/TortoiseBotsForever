@@ -24432,7 +24432,7 @@ inline CcPick PickCcOrderPlan(const Run& r, const Facts& f, std::uint64_t pullGu
             for (const MemberFact& m : f.members)
                 if (!m.name.empty() && !busy.count(m.name) && (MemberCc(m) & CcBit(c.family)) &&
                     !(c.prePull && (m.inCombat || !m.canSap ||
-                        (planned && (m.held || m.frozen || r.returnHold.count(m.name)))))
+                        (planned && (m.held || m.frozen || r.returnHold.count(m.name))))))
                 {
                     bot = &m;
                     break;

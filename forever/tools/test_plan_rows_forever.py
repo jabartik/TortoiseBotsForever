@@ -40757,6 +40757,7 @@ def main():
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_north Reaver room', test_dire_maul_north_reaver_room),
+                      ('planned fight-back crowd control scope', test_plan_fight_back_cc_scope),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
                       ('gnomeregan patrol splits', test_gnomeregan_patrol_splits),
                       ('blackrock_depths strict full run route', test_blackrock_depths_route_1226),
@@ -43870,6 +43871,37 @@ def test_dire_maul_north_reaver_room():
         case.db.close()
     replay.db.close()
     return problems
+
+
+def test_plan_fight_back_cc_scope():
+    """Only Dire Maul North step 183 opts into planned fight-back crowd control."""
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
+    import test_route_guard as R
+
+    replay = R.Replay()
+    with closing(replay.db):
+        for path in R.world_files():
+            replay.apply_path(path)
+        plans = {r['plan']: set(P.entries_of({'entries': r['cc_always']})[:16])
+                 for r in replay.rows('ai_dungeon_plan') if r['cc_always']}
+        steps = collections.defaultdict(list)
+        for row in replay.rows('ai_dungeon_step'):
+            steps[row['plan']].append(row)
+
+    matches = []
+    flags = DMN_STAND_PULL | DMN_STAND_PULL_FIGHT_BACK | 32768
+    for plan, always in sorted(plans.items()):
+        rows = sorted(steps[plan], key=lambda r: (r['leg'], r['seq']))
+        for idx in range(2, len(rows)):
+            fight, stand, pull = rows[idx - 2:idx + 1]
+            if (pull['kind'] == 'pull' and pull['flags'] & flags == flags
+                    and pull['leg'] == stand['leg'] == fight['leg'] and stand['kind'] == 'move'
+                    and fight['kind'] in ('move', 'rest') and any(fight[axis] for axis in 'xyz')
+                    and always.intersection(P.entries_of(pull))):
+                matches.append((plan, idx, pull['leg'], pull['seq']))
+    if matches != [('dire_maul_north', 183, 3, 22)]:
+        return [f'unexpected planned fight-back crowd control steps (plan, step, leg, seq): {matches}']
+    return []
 
 
 def test_gnomeregan_patrol_splits():
