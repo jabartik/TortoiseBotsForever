@@ -64,6 +64,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - The install and update guides state the memory needed for one machine and how long startup and the first database import take.
+ - The performance and log message guides explain a world stop after heavy swapping and what helps, in order.
+ - The README lists the server memory requirement.
  - Party bots resume playing when they arrive in a battleground, arena or test fight.
  - Bots in those fights stop any dungeon portal walk and skip automatic dungeon entry and catch-up teleports.
  - Living bots stay inside a five-player dungeon after their leader dies, for up to ten minutes once the leader is alive outside.
