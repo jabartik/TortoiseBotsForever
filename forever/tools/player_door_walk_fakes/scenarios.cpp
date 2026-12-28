@@ -187,6 +187,7 @@ namespace TortoiseBots { namespace run
 {
     static ai::OwnerRunRole RunRoleOf(Player*) { return g_world.botLed ? ai::OwnerRunRole::BotLed : ai::OwnerRunRole::None; }
     static bool BotInRunningRun(Player*) { return g_world.botLed && !g_world.paused; }
+    static ObjectGuid BotRunOpenGateTarget(Player*) { return {}; }
     static std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool allowPaused)
     {
         static std::vector<DoorWatch::NearDoor> const gates(1);

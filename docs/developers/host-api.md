@@ -331,6 +331,7 @@ The watch reads combat targets only at a shut gate during combat in a bot-led ru
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
+`BotRunOpenGateTarget` names the game object an active open order of a bot targets, so the shut-door check leaves that gate to the opener.
 `TbRunPlan` reads the live boss from the spawn index so a bot can release its pet as soon as the boss engages.
 On the approach step it also reads the upcoming boss's encounter record or dead spawn.
 The dead-zone approach reads the active pull row's bound spawns, and the lead's next facts read takes its cancellation once.

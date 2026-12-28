@@ -41,6 +41,21 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("DoorWatch::DoorOpenStand(ReadBossDoorBox(*door)", stand)
         self.assertLess(stand.index("DoorOpenStand("), stand.index("GetHeightCompat("))
 
+    def test_thick_gate_open_walk_stops_before_the_leaf_within_reach(self):
+        stand = function_body(read("forever/src/host/run/TbRunTasks.cpp"), r"bool StandPoint\(")
+        self.assertIn("INTERACTION_DISTANCE - RC::kInteractMargin", stand)
+        self.assertIn("DoorWatch::DoorOpenStand(ReadBossDoorBox(*door), at, RC::kApproachBackoff, clear, reach)",
+                      stand)
+        policy = read("runtime/RunDoorWatchPolicy.h")
+        self.assertRegex(policy, r"inline bool OpenStandBoxUsable\(DoorBox const& box\)")
+        self.assertRegex(policy, r"inline bool DoorOpenStand\(DoorBox const& box, Spot const& bot, float minYd, "
+                                 r"Spot& stand,\s*float maxYd = 0\.0f\)")
+        self.assertIn("OpenStandBoxUsable(box)", function_body(policy, r"inline bool DoorOpenStand\("))
+        test = read("tools/test_run_door_watch_policy.cpp")
+        for needle in ("-618.608f", "691.118f", "-327.049f", "-647.59f", "696.65f", "-326.70f",
+                       "4.01f", "24.96f", "20.52f", "165.0f", "TestThickGateOpenStand"):
+            self.assertIn(needle, test)
+
     def test_closing_boss_door_waits_for_the_whole_party(self):
         policy = read("runtime/DungeonRunPolicy.h")
         gather = function_body(policy, r"inline bool BossDoorGatherTick\(")

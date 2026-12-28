@@ -6627,6 +6627,11 @@ float BotRunDoorOpeningYd(Player* lead, uint32 door)
     return rec ? DungeonRun::LeadDoorOpeningYd(rec->run, door) : DungeonRun::kDoorNearYd;
 }
 
+ObjectGuid BotRunOpenGateTarget(Player* bot)
+{
+    return tasks::OpenGateTarget(bot);
+}
+
 bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path)
 {
     RunRec const* const rec = RunOfBot(lead);

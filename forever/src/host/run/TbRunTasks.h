@@ -131,6 +131,8 @@ std::vector<BotTaskState> BotStatesOf(ObjectGuid owner, std::vector<Player*> con
 
 // Whether a task runs for this bot (a bot has one at a time).
 bool Busy(ObjectGuid leader, ObjectGuid bot);
+// The game object an active `open` task of `bot` targets (empty: none): the shut-door veto skips that gate for the opener.
+ObjectGuid OpenGateTarget(Player* bot);
 
 // For `.tb run` / the state records: how many tasks run, and the totals since boot.
 struct Totals

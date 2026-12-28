@@ -932,7 +932,7 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
     RC::Point3 stand = RC::StandingPoint(bot->GetPositionX(), bot->GetPositionY(), object->GetPositionX(),
         object->GetPositionY(), object->GetPositionZ());
     // A door's leaf can be thicker than the backoff: from a slanted side that point lies inside it, and the shut-door
-    // rule refuses the walk. Stand before the leaf, on the bot's side.
+    // rule refuses the walk. Stand before the leaf, on the bot's side, no farther than the object's reach.
     GameObject* const door = object->ToGameObject();
     if (door && door->GetGoType() == GAMEOBJECT_TYPE_DOOR)
     {
@@ -940,7 +940,8 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
         at.x = bot->GetPositionX();
         at.y = bot->GetPositionY();
         at.z = bot->GetPositionZ();
-        if (DoorWatch::DoorOpenStand(ReadBossDoorBox(*door), at, RC::kApproachBackoff, clear))
+        float const reach = INTERACTION_DISTANCE - RC::kInteractMargin;
+        if (DoorWatch::DoorOpenStand(ReadBossDoorBox(*door), at, RC::kApproachBackoff, clear, reach))
         {
             stand.x = clear.x;
             stand.y = clear.y;
@@ -2395,6 +2396,18 @@ bool Busy(ObjectGuid leader, ObjectGuid bot)
         for (auto const& member : found->second.ritual.members)
             if (member.guid == bot) return true;
     return found->second.byBot.count(bot) != 0;
+}
+
+ObjectGuid OpenGateTarget(Player* bot)
+{
+    if (!bot)
+        return ObjectGuid::Empty;
+    ObjectGuid const self = bot->GetGUID();
+    for (auto const& owner : Table())
+        for (auto const& entry : owner.second.byBot)
+            if (entry.first == self && entry.second.verb == Verb::Open && !entry.second.target.IsEmpty())
+                return entry.second.target;
+    return ObjectGuid::Empty;
 }
 
 Totals const& TotalsSinceBoot()

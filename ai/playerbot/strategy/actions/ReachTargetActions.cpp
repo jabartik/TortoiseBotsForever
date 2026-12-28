@@ -2696,13 +2696,19 @@ DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player* bot, std::vector<DoorWat
     std::vector<WorldPosition> const& route, WorldPosition const* to = nullptr, ObjectGuid except = ObjectGuid())
 {
     if (gates)
+    {
+        ObjectGuid const openGate = TortoiseBots::run::BotRunOpenGateTarget(bot);
         for (DoorWatch::NearDoor const& spot : *gates)
         {
+            if (TortoiseBots::DoorVeto::OpenGateExempt(!openGate.IsEmpty(), openGate.GetRawValue(1),
+                    openGate.GetRawValue(0), spot.guidHi, spot.guidLo))
+                continue;
             GameObject* const door = FollowDoorObject(bot, spot);
             if (door && (except.IsEmpty() || door->GetGUID() != except) &&
                 WalkCrossesShutDoor(door, bot->GetPhaseShift(), route, to))
                 return &spot;
         }
+    }
     return nullptr;
 }
 
@@ -2962,6 +2968,10 @@ struct FollowDoorWorld
     }
     bool Crosses(DoorWatch::NearDoor const& spot, FollowDoorWait::Point const& a, FollowDoorWait::Point const& b) const
     {
+        ObjectGuid const openGate = TortoiseBots::run::BotRunOpenGateTarget(bot);
+        if (TortoiseBots::DoorVeto::OpenGateExempt(!openGate.IsEmpty(), openGate.GetRawValue(1),
+                openGate.GetRawValue(0), spot.guidHi, spot.guidLo))
+            return false;
         return OwnStepDoorCrossed(FollowDoorObject(bot, spot), bot->GetPhaseShift(),
             WorldPosition(bot->GetMapId(), a.x, a.y, a.z), WorldPosition(bot->GetMapId(), b.x, b.y, b.z));
     }
