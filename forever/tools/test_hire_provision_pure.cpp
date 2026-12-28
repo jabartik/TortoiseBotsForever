@@ -185,19 +185,33 @@ int main()
         CHECK(DecideHireGates(leaderRoom).verdict == HireVerdict::Ok);
 
         // Room facts count mustering seats; a pending hire already in the party is not counted twice.
-        CHECK(HireRoomMembers(false, true, 4, 1) == 5);
+        CHECK(HireRoomMembers(true, 4, 1) == 5);
         HireGateFacts fourPlusPending = AllowedFacts();
-        fourPlusPending.groupMembers = HireRoomMembers(false, true, 4, 1);
+        fourPlusPending.groupMembers = HireRoomMembers(true, 4, 1);
         CHECK(DecideHireGates(fourPlusPending).verdict == HireVerdict::GroupFull);
-        CHECK(HireRoomMembers(false, true, 4, 0) == 4);
+        CHECK(HireRoomMembers(true, 4, 0) == 4);
         HireGateFacts fourPendingJoined = AllowedFacts();
-        fourPendingJoined.groupMembers = HireRoomMembers(false, true, 4, 0);
+        fourPendingJoined.groupMembers = HireRoomMembers(true, 4, 0);
         CHECK(DecideHireGates(fourPendingJoined).verdict == HireVerdict::Ok);
-        CHECK(HireRoomMembers(false, false, 0, 0) == 1);
+        CHECK(HireRoomMembers(false, 0, 0) == 1);
         HireGateFacts solo = AllowedFacts();
-        solo.groupMembers = HireRoomMembers(false, false, 0, 0);
+        solo.groupMembers = HireRoomMembers(false, 0, 0);
         CHECK(DecideHireGates(solo).verdict == HireVerdict::Ok);
-        CHECK(HireRoomMembers(true, true, 5, 3) == 0);
+        // A raid-roster seat counts the party and the pending hires and uses the raid's forty seats.
+        CHECK(HireRoomMembers(true, 5, 3) == 8);
+        CHECK(HireSeatLimit(false) == 5);
+        CHECK(HireSeatLimit(true) == 40);
+        HireGateFacts rosterSeats = AllowedFacts();
+        rosterSeats.groupMembers = 39;
+        rosterSeats.groupLimit = HireSeatLimit(true);
+        CHECK(DecideHireGates(rosterSeats).verdict == HireVerdict::Ok);
+        rosterSeats.groupMembers = 40;
+        CHECK(DecideHireGates(rosterSeats).verdict == HireVerdict::GroupFull);
+        HireGateFacts rosterLeader = AllowedFacts();
+        rosterLeader.groupMembers = 2;
+        rosterLeader.groupLimit = HireSeatLimit(true);
+        rosterLeader.hirerLeadsGroup = false;
+        CHECK(DecideHireGates(rosterLeader).verdict == HireVerdict::NotLeader);
 
         HireGateFacts locked = AllowedFacts();
         locked.hireLevel = 60;

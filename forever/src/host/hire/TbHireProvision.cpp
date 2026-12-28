@@ -835,13 +835,14 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     facts.hireLevel = level;
     facts.activeHires = ActiveHires(hirer->GetGUID());
     facts.maxHires = sPlayerbotAIConfig.hireMaxBotsPerPlayer;
-    // A raid-slot hire was authorized by a running raid job: the job owns the seat checks, the leader check
-    // and the raid it joins may already be a raid. Every other hire sees its party's leader, a full party
-    // (mustering companions included) or a raid as no room.
+    // The hirer must lead its party, also for a raid-roster seat. A roster seat takes the raid's forty seats
+    // (mustering companions included) and every other hire takes the party's five; a raid is still no room for
+    // a single hire.
     uint32_t const partyMembers = group ? group->GetMembersCount() : 1;
     uint32_t const mustering = MusteringNotInGroup(hirer, group);
-    facts.groupMembers = HireRoomMembers(selection.raidSlot, group != nullptr, partyMembers, mustering);
-    facts.hirerLeadsGroup = selection.raidSlot || !group || group->IsLeader(hirer->GetGUID());
+    facts.groupMembers = HireRoomMembers(group != nullptr, partyMembers, mustering);
+    facts.groupLimit = HireSeatLimit(selection.raidSlot || (group && group->isRaidGroup()));
+    facts.hirerLeadsGroup = !group || group->IsLeader(hirer->GetGUID());
     facts.groupIsRaid = !selection.raidSlot && group && group->isRaidGroup();
     uint32_t const cost = ChargeableHireFee(QuoteHireFee(FeeConfig(), facts.activeHires, level, tier),
         SecurityOf(hirer), sPlayerbotAIConfig.hireFreeMinSecurity);

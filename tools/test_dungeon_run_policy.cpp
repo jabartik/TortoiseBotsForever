@@ -129776,6 +129776,23 @@ static void TestCalmWaterFishIsNoFightAfter20s()
         Tick(hit, fh);
         CHECK(hit.state == State::Running && hit.step == 1);
     }
+    // After the health jumped back up, a smaller hit than the last reading starts the 20 s again.
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Run reset = Start(&plan);
+        Facts fr = CalmFishFacts();
+        for (int i = 0; i < 15; ++i)
+            Tick(reset, fr);
+        fr.engagedUnits[0].health = 100; // the fish resets to full health: a new reading, not a hit
+        Tick(reset, fr);
+        fr.engagedUnits[0].health = 96; // below 100: a hit, though above the earlier 93
+        Tick(reset, fr);
+        for (int i = 0; i < 19; ++i)
+            Tick(reset, fr);
+        CHECK(reset.state == State::Running && reset.step == 0 && StepFightRecordHolds(reset, fr, fr.stepFightUnits[0]));
+        Tick(reset, fr);
+        CHECK(reset.state == State::Running && reset.step == 1);
+    }
     // The one calm fish is what the let-go read and the per-bot drops hold on.
     {
         DungeonPlan plan = CalmFishPlan();

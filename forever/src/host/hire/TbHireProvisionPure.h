@@ -7,6 +7,7 @@
 #include "runtime/HireCost.h"
 #include "runtime/HireFeePolicy.h"
 #include "runtime/HireLevelPolicy.h"
+#include "runtime/HireRaidPolicy.h"
 #include "runtime/HireSpecPolicy.h"
 #include "runtime/HireTierRequestPolicy.h"
 #include "slice/SliceSpecPolicy.h"
@@ -55,6 +56,7 @@ struct HireGateFacts
     uint32_t activeHires = 0;        // this master's live plus mustering hires
     uint32_t maxHires = 4;           // AiPlayerbot.HireMaxBotsPerPlayer
     uint32_t groupMembers = 0;       // the hirer's party, the hirer included
+    uint32_t groupLimit = 5;         // a party holds five; a raid roster seat uses the raid's forty
     bool groupIsRaid = false;
     bool hirerLeadsGroup = true;     // the hirer leads its party, or has none
     bool canAfford = true;
@@ -67,12 +69,16 @@ struct HireGateResult
 };
 
 // The hirer's party room for a single hire: the party's own members (the hirer alone when ungrouped) plus
-// the pending hires not in the party yet; a raid-slot hire leaves the room check to its raid job.
-inline uint32_t HireRoomMembers(bool raidSlot, bool hasGroup, uint32_t groupSize, uint32_t musteringNotInGroup)
+// the pending hires not in the party yet.
+inline uint32_t HireRoomMembers(bool hasGroup, uint32_t groupSize, uint32_t musteringNotInGroup)
 {
-    if (raidSlot)
-        return 0;
     return (hasGroup ? groupSize : 1) + musteringNotInGroup;
+}
+
+// A party holds five; a raid roster seat is checked against the raid's forty (the hirer and 39 companions).
+inline uint32_t HireSeatLimit(bool groupIsRaid)
+{
+    return groupIsRaid ? kHireRaidMaxCompanions + 1 : 5;
 }
 
 // The order the refusals are checked in. Cheapest and most fundamental first: an in-world player, the
@@ -131,11 +137,12 @@ inline HireGateResult DecideHireGates(HireGateFacts const& facts)
         out.message = "You are in a raid: draw the whole roster with .bot hire raid, or leave the raid to hire one companion.";
         return out;
     }
-    // The hire is one more member of the hirer's party; a party holds five.
-    if (facts.groupMembers >= 5)
+    // The hire is one more member of the hirer's party (five) or of the raid roster (forty).
+    if (facts.groupMembers >= facts.groupLimit)
     {
         out.verdict = HireVerdict::GroupFull;
-        out.message = "Your party is full. Leave room for the companion, or use .bot hire raid to fill a raid.";
+        out.message = facts.groupLimit > 5 ? "Your raid has no free seats for the companion."
+            : "Your party is full. Leave room for the companion, or use .bot hire raid to fill a raid.";
         return out;
     }
     if (facts.tiersEnabled && facts.hireLevel == kHireGearHireLevel && facts.requestedTier > 0 &&

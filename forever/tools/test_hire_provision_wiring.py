@@ -85,18 +85,21 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
     def test_single_hire_requires_leader_and_counts_mustering_seats(self):
-        self.assertIn(
-            "facts.hirerLeadsGroup = selection.raidSlot || !group || group->IsLeader(hirer->GetGUID());",
-            self.provision)
+        self.assertIn("facts.hirerLeadsGroup = !group || group->IsLeader(hirer->GetGUID());", self.provision)
+        self.assertNotIn("selection.raidSlot || !group", self.provision)
         self.assertIn("uint32_t const partyMembers = group ? group->GetMembersCount() : 1;", self.provision)
         self.assertIn("uint32_t const mustering = MusteringNotInGroup(hirer, group);", self.provision)
-        self.assertIn(
-            "facts.groupMembers = HireRoomMembers(selection.raidSlot, group != nullptr, partyMembers, mustering);",
+        self.assertIn("facts.groupMembers = HireRoomMembers(group != nullptr, partyMembers, mustering);",
+            self.provision)
+        self.assertIn("facts.groupLimit = HireSeatLimit(selection.raidSlot || (group && group->isRaidGroup()));",
             self.provision)
         room = self.pure.split("inline uint32_t HireRoomMembers(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("if (raidSlot)", room)
-        self.assertIn("return 0;", room)
-        self.assertLess(room.index("if (raidSlot)"), room.index("+ musteringNotInGroup"))
+        self.assertNotIn("raidSlot", room)
+        self.assertNotIn("return 0;", room)
+        self.assertIn("+ musteringNotInGroup", room)
+        limit = self.pure.split("inline uint32_t HireSeatLimit(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("groupIsRaid ? kHireRaidMaxCompanions + 1 : 5", limit)
+        self.assertIn("facts.groupMembers >= facts.groupLimit", self.pure)
         self.assertIn('case hire::Status::NotLeader: return "not-leader";', self.cmd)
 
     def test_provision_gives_the_bags_first(self):

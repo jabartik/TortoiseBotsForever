@@ -23,6 +23,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "host/TbH3.h"
+#include "host/TbRaiseCast.h"
 #include "host/TbHostPartyChat.h"
 #include "host/TbGraveyardGuard.h"
 #include "host/TbDungeonReleaseWaitPolicy.h"
@@ -394,6 +395,7 @@ namespace ai
             {
                 deathClock_.Reset();
                 wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -401,8 +403,13 @@ namespace ai
             if (deathClock_.Observe(nowMs, ai->DeathSerial()))
             {
                 wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
             }
+            auto const castHolds = [&]()
+            {
+                return raiseCast_.Hold(GroupMemberCastingRaiseOn(bot), nowMs);
+            };
 
             bool const comingToRaise = ai->PartyPlayerComingToRaise();
             bool const playerLed = ai->InPlayerLedDungeon();
@@ -420,7 +427,8 @@ namespace ai
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 // A dead body with a stale corpse on its own map can release after the bones (BuildPlayerRepop refuses otherwise).
                 return !bot->IsAlive() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && bot->HasCorpse() &&
-                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId() && !TortoiseBots::RunReleaseHold::HeldByRun(bot);
+                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId() &&
+                    !TortoiseBots::RunReleaseHold::HeldByRun(bot) && !castHolds();
             }
 
 
@@ -431,6 +439,7 @@ namespace ai
             {
                 deathClock_.Reset();
                 wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -501,33 +510,34 @@ namespace ai
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)
                 return false;
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)
-                return true;
+                return !castHolds();
             if (leader && (livingRezzer || crewCombat))
                 return false;
             if (DeadAtGraveyardBesidePlayer())
-                return true;
+                return !castHolds();
 
             if (!bot->GetGroup())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (!ai->GetGroupMaster())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (ai->GetGroupMaster() == bot)
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (!ai->HasActivePlayerMaster())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
-            if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() && (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
+            if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() &&
+                (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
                 return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing) ==
-                    TortoiseBots::RunReleaseHold::AutoRelease::Release;
+                    TortoiseBots::RunReleaseHold::AutoRelease::Release && !castHolds();
 
             if(sServerFacade.UnitIsDead(ai->GetGroupMaster()))
-                return true;
+                return !castHolds();
 
             if (sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "master target"), sPlayerbotAIConfig.sightDistance))
-                return true;
+                return !castHolds();
 
             return false;
         }
@@ -565,6 +575,7 @@ namespace ai
         mutable TortoiseBots::DeathReleasePauseState deathPause_;
         TortoiseBots::RunReleaseHold::DeathClock deathClock_;
         TortoiseBots::RunReleaseHold::WipeClock wipeClock_;
+        TortoiseBots::RunReleaseHold::RaiseCastHold raiseCast_;
     };
 
     // "corpse run" chat command: set the "corpse run" flag so FindCorpseAction ignores the

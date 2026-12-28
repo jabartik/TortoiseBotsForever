@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
+- A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
+- A companion hired through a raid roster is refused before any gold is taken when the hirer does not lead the party or the raid has no free seat.
 - The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
 - A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
 - A bot with the order to open a gate is not held by the shut-door check of that gate: it walks up to the gate and opens it while the party waits on the near side.

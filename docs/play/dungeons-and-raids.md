@@ -194,7 +194,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - A bot that uses its soulstone or ankh on its own outdoors waits under the same rules.
 - A waiting bot near the dungeon portal you used can still follow you through it when the entry checks pass.
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.
-- A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, even after you leave that copy, once nobody of the party is fighting and no boss encounter runs.
+- A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, even after you leave that copy, once nobody of the party is fighting and no boss encounter runs. A raise being cast on the bot holds the release until the cast lands, for at most 15 seconds longer.
 - A GameMaster can raise a bot directly with `.tb revive`.
 - Free bots (not commanded by you) handle their own death: they release, run back as a ghost and reclaim their body.
 - When you lead the party, a healer with someone to raise skips automatic buff walks and can still buff allies in range.
