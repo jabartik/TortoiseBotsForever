@@ -5402,7 +5402,7 @@ static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
         lead->GetGroup() && !lead->GetGroup()->isRaidGroup() && ai::GroundFollowOnFoot(lead) &&
         !lead->IsMounted() && !lead->IsFalling() && !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
         point = ai::ApproachPoint{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
-    rec.stalledFollowTrail.Note(nowMs, point);
+    rec.stalledFollowTrail.NoteFoot(nowMs, point);
 }
 
 static void NoteStalledSwimTrail(RunRec& rec, uint32 nowMs)

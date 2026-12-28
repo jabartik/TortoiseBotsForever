@@ -164,10 +164,11 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - A bot-led run can pull its next pack while a water creature it left behind still keeps the party in combat.
 - The tank steps closer for a second attempt when a nearby pull starts no fight.
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
-- After two seconds without progress, a follower without a complete path tries the lead's recorded steps if the lead is
-  out of sight or over six yards above or below. The run can still bring a follower who cannot walk back.
+- After two seconds without progress, a stalled follower in a bot-led five-player run can join the lead's recent steps within four yards, even when the floor is missing from the map's height check.
+- The follower takes one walk to the first confirmed floor at least eight yards along the route or to the lead's level. Shut doors, exits, magma and damaging clouds still block the walk.
+- Automatic meals can wait up to eight seconds while a follower is stopped near the lead's recent trail
+  where the height check finds no floor.
 - In a bot-led five-player run, if magma blocks a stalled follower's catch-up walk, it tries a checked walk to the lead.
-- A stalled follower in a bot-led five-player run can retrace the lead's recent steps down a clear, supported slope.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.

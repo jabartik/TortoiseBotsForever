@@ -1120,6 +1120,7 @@ public:
     // (ai::ReturnHoldPolicy, the run leader's mark "return hold until ms").
     bool ReturnHeld();
     void StopMoving(bool checkGround = true);
+    bool RunFollowSplineRunning() const;
     // Before a cast on a game object (Opening, Mining, Herb Gathering): a bot
     // still moving - by its movement flags or by a server spline its flags do
     // not show - is stopped and true comes back; the caller casts on a later

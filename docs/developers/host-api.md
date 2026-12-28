@@ -486,6 +486,7 @@ In running bot-led five-player dungeons, the host checks the lead's position eve
 points for stalled followers. A pause, a missing lead or movement off foot breaks the connection between points.
 Samples are kept at least 1.5 yards apart within a continuous stretch.
 The same recorder keeps a separate swim trail through the first dry step, with wet samples available for 30 seconds.
+Fast position changes break the ground trail even after a stop. Each reused pair must be at most one second apart at ordinary on-foot speed.
 Door movement keeps its existing trail and sampling rules.
 
 ### Instance-data holds and combat
