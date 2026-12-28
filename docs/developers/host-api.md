@@ -500,7 +500,7 @@ The host returns the path type for an accepted member walk so the run can detect
 In running bot-led five-player dungeons, the host checks the lead's position every update and keeps two minutes of on-foot
 points for stalled followers. A paused run, a missing lead or movement outside the trail rules breaks links between points.
 The recorder usually spaces samples 1.5 yards apart and keeps the lead's exact stop in parties of bots alone.
-For parties of bots alone, the map also links wading and surface swimming in harmless water up to three yards deep.
+For parties of bots alone, the map also links wading and surface swimming in harmless water up to ten yards deep.
 Deep water, dives more than three yards below the surface and harmful liquids break the foot trail.
 The same recorder keeps a separate swim trail through the first dry step, with wet samples available for 30 seconds.
 In a party of bots alone, consecutive points can link across a missing update or a short fall.

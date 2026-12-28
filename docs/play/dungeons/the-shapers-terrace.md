@@ -94,7 +94,7 @@ The plan uses only `move`, `pull` and `boss` rows. The row that leaves the landi
 ### Entrance descent
 
 A stalled follower within six yards of the lead's recent descent can retrace it in a party of bots alone.
-- The recorded way continues through wading and swimming at the surface in harmless water up to three yards deep.
+- The recorded way continues through wading and swimming at the surface in harmless water up to ten yards deep.
 - A follower can reach a shallow-water point where the lead rested or moved on, then resumes ordinary follow or swim follow.
 - Deep water, dives and harmful liquids break the walking route.
 

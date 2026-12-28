@@ -265,7 +265,7 @@ void TestShallowEntrancePool()
 
     auto const magma = replay(false, bed, false);
     auto const dive = replay(true, bed, true);
-    auto const deep = replay(true, 3.0f, false);
+    auto const deep = replay(true, 0.0f, false);
     for (auto const* trail : {&magma, &dive, &deep})
     {
         ai::RunFollowRouteFailure failure;
@@ -301,6 +301,11 @@ void TestShallowWaterRest()
     CHECK(ai::RunFollowLiquidOf(0x11, 4.0f, 0.0f, -7.0f, false) == RunFollowLiquid::Dry);
     CHECK(ai::RunFollowLiquidOf(0x14, 0.0f, 3.0f, 0.0f, true) == RunFollowLiquid::Shallow);
     CHECK(ai::RunFollowLiquidOf(0x18, -0.01f, 3.0f, 0.0f, true) == RunFollowLiquid::Refused);
+    // Measured in the map file along the lead's way: surface 12.03, he swims at 10.8, the ground is 4.54 to 9.65.
+    for (float bed : {6.85f, 6.09f, 4.96f, 4.54f, 5.51f, 7.09f, 8.06f, 8.94f, 9.65f})
+        CHECK(ai::RunFollowLiquidOf(0x02, 10.8f, 12.03f, bed, true) == RunFollowLiquid::Shallow);
+    CHECK(ai::RunFollowLiquidOf(0x02, 10.8f, 12.03f, 1.9f, true) == RunFollowLiquid::Refused);
+    CHECK(ai::RunFollowLiquidOf(0x02, 8.9f, 12.03f, 4.54f, true) == RunFollowLiquid::Refused);
 }
 
 void TestFootRouteRefusals()
