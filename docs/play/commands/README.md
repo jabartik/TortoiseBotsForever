@@ -156,6 +156,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Bots wait at least two seconds before trying the same refused follow or chase again.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
+- Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their route is more than twice as long. They join at the nearest visible step on solid ground within 10 yards and use ordinary follow if the trail fails a walk check.
+- Bots keep up to 80 yards of your recent walk in the same trail they use for gap crossings.
 - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
 - If the route is over 2.5 times the straight distance and adds more than 20 yards, they try a clear straight walk, then a spot beside you on your floor.
 - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.

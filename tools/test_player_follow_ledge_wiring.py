@@ -298,6 +298,43 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for query in ("CalculatePath(", "getPathStepFrom(", "GetPathTo("):
             self.assertNotIn(query, helper)
 
+    def test_razorfen_kraul_follow_can_take_the_players_walk_to_the_lower_floor(self):
+        bot = (2120.9, 1728.7, 52.9)
+        player_start = (2130.6, 1730.1, 52.4)
+        player_end = (2127, 1776, 46)
+        detour = (2062, 1710, 59)
+        healer_walk = ((2134, 1761, 46), (2133, 1782, 46))
+        long_way = math.dist(bot, detour) + math.dist(detour, player_end)
+        player_walk = math.dist(player_start, player_end)
+        lower_walk = math.dist(bot, healer_walk[0]) + math.dist(*healer_walk)
+        self.assertGreater(math.dist(bot, player_end), limit(POLICY, "kFollowDetourSpotYd"))
+        leader_range = limit(TRAIL, "kFollowTrailLeaderYd")
+        join_range = limit(TRAIL, "kFollowTrailJoinYd")
+        ratio = limit(TRAIL, "kFollowTrailDetourRatio")
+        self.assertEqual((leader_range, join_range, ratio), (80, 10, 2))
+        self.assertLess(math.dist(bot, player_end), leader_range)
+        self.assertLess(math.dist(bot, player_start), join_range)
+        self.assertGreater(long_way, ratio * player_walk)
+        self.assertLess(lower_walk, ratio * player_walk)
+
+        helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        self.assertLess(helper.index("FollowTrailDetourJoin("), helper.index("IsFollowDetour("))
+        swap = body(MOVE, "static bool SwapFollowDetour(")
+        self.assertLess(swap.index("CanReadFollowTrail("), swap.index("FollowDetourReplacement("))
+        move_to = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("CanReadFollowTrail(bot, followLeader)", move_to)
+
+    def test_follow_trail_keeps_one_recording_and_checks_the_walk(self):
+        self.assertIn("kOwnerGapTrailYd = kFollowTrailLeaderYd;", TRAIL)
+        join = body(TRAIL, "int FollowTrailDetourJoin(")
+        for check in ("kFollowTrailJoinYd", "reachable(", ".jump", "walked > kFollowTrailDetourRatio * length"):
+            self.assertIn(check, join)
+        helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        for check in ("FollowWalkTrail(", "GroundWalkSupported(", "GroundFollowFloor(", "MapLineOfSight(",
+                      "TerrainLiquidStatus(", "PathCrossesExit(", "RunWalkDoorVetoed(",
+                      "PlayerDungeonFollowRouteBlocked(", "HealSightWalkWakes("):
+            self.assertIn(check, helper)
+
     def test_the_ground_brake_never_stops_through_itself(self):
         # PlayerbotAI::StopMoving() asks the brake first: a plain StopMoving() or a detour swap in it would never return.
         brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
