@@ -41,6 +41,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - If the straight walk to the edge is blocked, followers can walk a route of up to 25 yards to it before diving.
   The edge must be dry, with no liquid above its floor. The checked drop down to the water is at most 14 yards.
 - Recent hits or a reachable enemy stop a follower's dive while it is still on land. A stay order takes priority.
+- A follower already in the air finishes its dive if you change maps.
 - A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
 - A bot coming up for air waits for a full breath before following again, even when a healer is on the way to a dead party member.

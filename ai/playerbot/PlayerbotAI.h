@@ -1571,7 +1571,7 @@ private:
     bool trackedDiveApproaching = false;
     bool trackedDivePastEdge = false;
     uint32 trackedGroundMs = 0;
-    Map const* trackedShoreMap = nullptr;
+    uint32 trackedShoreMap = 0, trackedShoreInstance = 0;
     ObjectGuid trackedShoreGuide;
     char const* trackedShoreWhy = nullptr;
     std::optional<uint32> liquidEscapeSpline;

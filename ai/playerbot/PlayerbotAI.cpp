@@ -1631,7 +1631,8 @@ bool PlayerbotAI::TrackedDiveFighting(Player* guide)
 bool PlayerbotAI::TrackedDiveFinishing()
 {
     Map* const map = bot->FindMap();
-    if (!trackedShoreDiving || trackedDiveApproaching || !TrackedShoreRunning() || !map || map != trackedShoreMap ||
+    if (!trackedShoreDiving || trackedDiveApproaching || !TrackedShoreRunning() || !map ||
+        bot->GetMapId() != trackedShoreMap || bot->GetInstanceId() != trackedShoreInstance ||
         !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported())
         return false;
 
@@ -1660,6 +1661,9 @@ bool PlayerbotAI::KeepTrackedShore()
         trackedDivePastEdge = false;
         return false;
     };
+    if (trackedShoreDiving && trackedShoreGuide.IsEmpty())
+        return TrackedDiveFinishing() || release();
+
     auto const canTrack = [](Player* player)
     {
         return player && player->IsInWorld() && player->IsAlive() && !player->IsBeingTeleported() &&
@@ -1672,25 +1676,26 @@ bool PlayerbotAI::KeepTrackedShore()
     if (group && (!guide || guide->GetGroup() != group || !IsRealPlayer(guide)))
         guide = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
     Map* const map = bot->FindMap();
-    if ((!anchor && !HasStrategy("follow", BOT_STATE_NON_COMBAT)) ||
+    bool const stopTracking = (!anchor && !HasStrategy("follow", BOT_STATE_NON_COMBAT)) ||
         HasStrategy("wander", BOT_STATE_NON_COMBAT) || HasStrategy("runaway", BOT_STATE_NON_COMBAT) ||
         !group || !canTrack(bot) || !canTrack(guide) || !map || guide->FindMap() != map ||
-        guide == bot || guide->GetGroup() != group || !IsRealPlayer(guide) || IsRealPlayer())
+        guide == bot || guide->GetGroup() != group || !IsRealPlayer(guide) || IsRealPlayer();
+    if (stopTracking || trackedShoreMap != bot->GetMapId() || trackedShoreInstance != bot->GetInstanceId() ||
+        trackedShoreGuide != guide->GetGUID())
     {
-        trackedShore.lastWet.reset();
-        trackedShore.firstDry.reset();
-        trackedDive = {};
-        trackedShoreMap = nullptr;
-        return release();
-    }
-    if (trackedShoreMap != map || trackedShoreGuide != guide->GetGUID())
-    {
-        release();
         trackedShore.lastWet.reset();
         trackedShore.firstDry.reset();
         trackedDive = {};
         trackedShoreWhy = nullptr;
-        trackedShoreMap = map;
+        trackedShoreGuide.Clear();
+        if (TrackedDiveFinishing())
+            return true;
+        release();
+        if (stopTracking)
+            return false;
+
+        trackedShoreMap = bot->GetMapId();
+        trackedShoreInstance = bot->GetInstanceId();
         trackedShoreGuide = guide->GetGUID();
     }
 
