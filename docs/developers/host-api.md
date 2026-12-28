@@ -293,6 +293,9 @@ Hire restock uses the guarded equip path for bagged thrown weapons. It logs each
 A failed swap after a successful equip check logs once per hire in the same cache.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
+The trade service reads the active window again after the core handles the trade and only serves the same open window.
+Turning bots off clears the trade window and warlock service state held by the module.
+The refund pass records the remaining guild gold before clearing a repaid order.
 The first configuration load locks, journals and removes saved rows of characters absent from the character table.
 Unfinished cleanup retries once immediately and again on the next configuration load.
 After removal commits, a retry only reports the recorded removals. Guild order stores wait until cleanup finishes.

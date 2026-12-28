@@ -309,7 +309,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots on their own flee or use crowd control when a pack is too much for them.
 - Free bots can make room for players in battlegrounds.
 - Bots buy and sell more often on the auction house, and the offline seller survives restarts.
+- The auction buyer limits how many failed account lookups it remembers.
+- Bots check that the trade window is still open before offering conjured items.
+- Turning bots off clears the trade details held for warlocks.
 - Guild gold refunds add each new amount to the debt already owed.
+- Cancelled guild orders keep unspent guild gold queued for return to the bank.
 - Guild surplus waits for the auction ledger to be readable before it is listed.
 - Guild orders wait for their saved orders before replacing an order or moving its gold.
 - Guild bank grants wait for the saved ranks, tabs and rights to be verified.

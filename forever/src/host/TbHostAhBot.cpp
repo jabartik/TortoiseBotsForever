@@ -457,7 +457,11 @@ std::optional<OwnerKind> OwnerKindFor(State& state, ObjectGuid const& owner)
             state.scanKind[accountId] = TortoiseBots::world::IsPoolAccountName(rows->Fetch()[0].GetString())
                 ? OwnerKind::Pool : OwnerKind::Player;
         else
+        {
+            if (state.ownerRetryMs.size() >= kBuyerScanCap)
+                state.ownerRetryMs.erase(state.ownerRetryMs.begin());
             state.ownerRetryMs[accountId] = NowMs() + kOwnerLookupRetryMs;
+        }
     });
     return std::nullopt;
 }

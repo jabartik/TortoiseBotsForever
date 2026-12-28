@@ -60,13 +60,14 @@ void ApplyHeldGoldRefund(uint32_t botGuidLow, uint32_t moved)
     uint32_t const left = GuildGoldRefundRemaining(row->guildGoldHeld, moved);
     guild_order_supply::ApplyGuildGoldRefund(moved, row->guildGoldWithdrawn, row->guildGoldHeld);
     row->guildGoldHeld = left;
+    if (!GiveOrder(*row))
+        return;
     if (row->cancelled && left == 0)
     {
         CancelOrder(botGuidLow);
         TC_LOG_INFO("tortoisebots", "[W9] refund stub repaid bot={} copper={}", botGuidLow, moved);
         return;
     }
-    GiveOrder(*row);
     TC_LOG_INFO("tortoisebots", "[W9] refunded guild gold bot={} copper={} left={}", botGuidLow, moved, left);
 }
 

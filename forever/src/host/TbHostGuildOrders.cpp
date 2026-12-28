@@ -4318,14 +4318,16 @@ void DetachForFinalDelivery(OrderRecord& row)
 // row write failed.
 bool CancelBranchRow(OrderRecord const& row, std::string& outAction)
 {
-    // A cancelled row is usually a refund stub the pass is done with. A
-    // cancelled delivery is not: it still carries the stock, so a second
-    // cancel must leave the hand-over running instead of deleting it.
     if (row.cancelled)
     {
         if (CancelledDeliveryRuns(row.cancelled, row.state))
         {
             outAction = "delivering";
+            return true;
+        }
+        if (row.guildGoldHeld > 0)
+        {
+            outAction = "refund-stub";
             return true;
         }
         outAction = "removed";
