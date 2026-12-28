@@ -84,11 +84,6 @@ public:
         return std::nullopt;
     }
 
-    std::optional<float> AtFeet(TrailStep const& point)
-    {
-        return (*this)(point) ? std::optional<float>(point.z) : std::nullopt;
-    }
-
 private:
     Player* bot_;
     std::optional<dtNavMeshQuery> query_;
@@ -104,25 +99,34 @@ inline bool GroundFollowFloor(GroundMeshProbe& mesh, float x, float y, float z)
     }, mesh).has_value();
 }
 
+inline std::optional<float> GroundStopHeight(GroundMeshProbe const& mesh, TrailStep const& point)
+{
+    float const height = mesh.Height(point.x, point.y, point.z + kGroundMeshVerticalYd,
+        2.0f * kGroundMeshVerticalYd + 0.5f);
+    return height > INVALID_HEIGHT ? std::optional<float>(height) : std::nullopt;
+}
+
+inline bool GroundStopMeshSupport(GroundMeshProbe& mesh, TrailStep const& point)
+{
+    return GroundStopMeshSupport(point, [&](TrailStep const& p) { return GroundStopHeight(mesh, p); }, mesh);
+}
+
 inline bool GroundStopFloor(GroundMeshProbe& mesh, float x, float y, float z)
 {
     // A spline sample can be counted near the deck after the bot has already passed underneath it.
-    return GroundFloorSupport(TrailStep{x, y, z}, [&](TrailStep const&) -> std::optional<float>
-    {
-        float const height = mesh.Height(x, y, z + 2.0f, 4.5f);
-        if (height > INVALID_HEIGHT && height <= z + 0.1f && height >= z - 0.5f)
-            return height;
-        return std::nullopt;
-    }, mesh).has_value();
+    TrailStep const point{x, y, z};
+    auto const height = GroundStopHeight(mesh, point);
+    if (height && *height <= z + 0.1f && *height >= z - 0.5f)
+        return true;
+    return GroundStopMeshSupport(point, [&](TrailStep const&) { return height; }, mesh);
 }
 
-inline std::optional<float> GroundAnchorFloor(GroundMeshProbe& mesh, TrailStep const& feet)
+inline GroundAnchorSupport GroundAnchorFloor(GroundMeshProbe& mesh, TrailStep const& feet)
 {
-    return GroundFloorSupport(feet, [&](TrailStep const&) -> std::optional<float>
-    {
-        float const height = mesh.Height(feet.x, feet.y, feet.z + kGroundStopNoPacketYd, 0.6f);
-        return height > INVALID_HEIGHT && GroundStopFloorNear(feet.z, height) ? std::optional<float>(height) : std::nullopt;
-    }, [&](TrailStep const& point) { return mesh.AtFeet(point); });
+    float const height = mesh.Height(feet.x, feet.y, feet.z + kGroundStopNoPacketYd, 0.6f);
+    if (height > INVALID_HEIGHT && GroundStopHeightInReach(feet.z, height))
+        return GroundStopFloorNear(feet.z, height) ? GroundAnchorSupport{height} : GroundAnchorSupport{};
+    return {std::nullopt, GroundStopMeshSupport(mesh, feet)};
 }
 
 inline bool GroundStopOnFoot(Player* bot)
@@ -137,8 +141,7 @@ inline void RememberGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
 {
     auto const feet = GroundFollowPoint(bot);
     GroundMeshProbe mesh(bot);
-    if (auto const floor = GroundAnchorFloor(mesh, feet))
-        anchor.Remember({feet.x, feet.y, std::max(feet.z, *floor)}, true);
+    anchor.Remember(feet, GroundAnchorFloor(mesh, feet));
 }
 
 inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
@@ -157,9 +160,9 @@ inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
         return false;
     }
     GroundMeshProbe mesh(bot);
-    bool const hasFloor = GroundAnchorFloor(mesh, feet).has_value();
-    anchor.Remember(feet, hasFloor);
-    auto const safe = anchor.Correction(feet, hasFloor);
+    auto const support = GroundAnchorFloor(mesh, feet);
+    anchor.Remember(feet, support);
+    auto const safe = anchor.Correction(feet, bool(support));
     if (!safe || !GroundAnchorFloor(mesh, *safe))
         return false;
     bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
@@ -480,21 +483,21 @@ bool StopGroundWalk(Player* bot, Stop stop)
         }, [&](TrailStep const& p) { return GroundStopFloor(mesh, p.x, p.y, p.z); });
         if (!safe)
         {
-            auto const& start = spline.getPoint(spline.first());
-            if (auto const floor = GroundFloorSupport(TrailStep{start.x, start.y, start.z},
-                    [&](TrailStep const& p) { return GroundFootHeight(mesh, p); },
-                    [&](TrailStep const& p) { return mesh.AtFeet(p); }))
+            auto const& p = spline.getPoint(spline.first());
+            TrailStep const start{p.x, p.y, p.z};
+            if (auto const floor = GroundFootHeight(mesh, start))
                 safe = TrailStep{start.x, start.y, *floor};
+            else if (GroundStopMeshSupport(mesh, start))
+                safe = start;
         }
     }
     stop();
     if (!safe)
         return false;
     auto const now = GroundFollowPoint(bot);
-    auto const floor = GroundFloorSupport(now, [&](TrailStep const& p)
-    {
-        return GroundFootHeight(mesh, {p.x, p.y, std::max(p.z, safe->z)});
-    }, [&](TrailStep const& p) { return mesh.AtFeet(p); });
+    auto const floor = GroundFootHeight(mesh, {now.x, now.y, std::max(now.z, safe->z)});
+    if ((!floor || !GroundStopHeightInReach(now.z, *floor)) && GroundStopMeshSupport(mesh, now))
+        return false;
     if (!GroundStopBelowFloor(now.z, floor.value_or(safe->z)))
         return false;
     if (floor)

@@ -243,24 +243,24 @@ static void TestShortRefusedStopsKeepTheDeckHeight()
 
     int packets = 0;
     GroundPoint shallow{deck.x, deck.y, deck.z - 0.02f};
-    safe.Remember(beside, true);
+    safe.Remember(beside, {beside.z});
     CHECK(!stop(shallow, packets));
     CHECK(shallow.x == deck.x && shallow.y == deck.y && packets == 0);
     CHECK(safe.last && GroundDistanceSquared(*safe.last, deck) == 0.0f);
 
     GroundPoint underDeck{deck.x, deck.y, deck.z - 0.7f};
-    safe.Remember(beside, true);
+    safe.Remember(beside, {beside.z});
     CHECK(!stop(underDeck, packets));
     CHECK(GroundDistanceSquared(underDeck, deck) == 0.0f && packets == 1);
     CHECK(safe.last && GroundDistanceSquared(*safe.last, deck) == 0.0f);
 
     GroundPoint tooDeep{deck.x, deck.y, deck.z - 1.5f};
-    safe.Remember(beside, true);
+    safe.Remember(beside, {beside.z});
     CHECK(stop(tooDeep, packets));
     CHECK(GroundDistanceSquared(tooDeep, beside) == 0.0f && packets == 2);
 
     GroundPoint position = deck;
-    safe.Remember(deck, true);
+    safe.Remember(deck, {deck.z});
     for (int attempt = 0; attempt < 100; ++attempt)
     {
         position.z -= 1.0f / (7.0f * 50.0f);
@@ -275,6 +275,49 @@ static void TestShortRefusedStopsKeepTheDeckHeight()
     CHECK(GroundStopFloorNear(deck.z - 0.02f, deck.z));
     CHECK(!GroundStopFloorNear(0.0f, 0.05f));
     CHECK(GroundStopFloorAbove(deck.z - 1.0f, heightAt) == deck.z);
+}
+
+static void TestGroundStopMeshFallback()
+{
+    GroundPoint const deck{1.0f, 2.0f, 0.0f};
+    auto const noFloor = [](GroundPoint const&) -> std::optional<float> { return std::nullopt; };
+    auto const knownFloor = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        CHECK(p.x == deck.x && p.y == deck.y);
+        return deck.z;
+    };
+    int meshReads = 0;
+    auto const meshFloor = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        ++meshReads;
+        return p.z;
+    };
+
+    for (float z : {0.5f, 1.0f, 1.9f, -1.0f, -1.9f, -2.0f, 2.0f})
+        CHECK(!GroundStopMeshSupport(GroundPoint{deck.x, deck.y, z}, knownFloor, meshFloor));
+    CHECK(meshReads == 0);
+    CHECK(GroundStopFloorNear(0.5f, deck.z));
+    CHECK(GroundStopMeshSupport(deck, noFloor, meshFloor));
+    CHECK(!GroundStopMeshSupport(deck, noFloor, noFloor));
+    for (float z : {-35.0f, 5.0f, 13.0f})
+        CHECK(GroundStopMeshSupport(deck, [=](GroundPoint const&) { return std::optional<float>(z); }, meshFloor));
+
+    GroundStopAnchor<GroundPoint> anchor;
+    anchor.Remember(deck, {deck.z});
+    GroundPoint const above{deck.x, deck.y, 1.0f};
+    GroundAnchorSupport const unsupported{std::nullopt, GroundStopMeshSupport(above, knownFloor, meshFloor)};
+    anchor.Remember(above, unsupported);
+    auto const correction = anchor.Correction(above, bool(unsupported));
+    CHECK(correction && GroundDistanceSquared(*correction, deck) == 0.0f);
+
+    GroundPoint const beside{deck.x + 1.0f, deck.y, deck.z};
+    GroundAnchorSupport const onMesh{std::nullopt, GroundStopMeshSupport(beside, noFloor, meshFloor)};
+    anchor.Remember(beside, onMesh);
+    CHECK(anchor.last && GroundDistanceSquared(*anchor.last, deck) == 0.0f);
+    CHECK(!anchor.Correction(beside, bool(onMesh)));
+    GroundPoint const farther{deck.x + 3.1f, deck.y, deck.z};
+    anchor.Remember(farther, onMesh);
+    CHECK(anchor.last && GroundDistanceSquared(*anchor.last, farther) == 0.0f);
 }
 
 static void TestCombatDeckDrop(GroundPoint const (&points)[4])
@@ -536,6 +579,7 @@ int main()
 
     TestGroundReachRefusalRetry();
     TestShortRefusedStopsKeepTheDeckHeight();
+    TestGroundStopMeshFallback();
 
     {
         // The Undercity hub slide: ground, then a vertical stored stretch, then the floor below.

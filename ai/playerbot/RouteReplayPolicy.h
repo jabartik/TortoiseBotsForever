@@ -286,6 +286,18 @@ namespace ai
         return floor - z < kGroundStopNoPacketYd && floor >= z - 0.5f;
     }
 
+    inline bool GroundStopHeightInReach(float z, float floor)
+    {
+        return std::fabs(floor - z) <= kGroundMeshVerticalYd;
+    }
+
+    template <typename Point, typename Height, typename Mesh>
+    bool GroundStopMeshSupport(Point const& point, Height const& height, Mesh&& mesh)
+    {
+        auto const floor = height(point);
+        return (!floor || !GroundStopHeightInReach(point.z, *floor)) && mesh(point).has_value();
+    }
+
     template <typename HeightAt>
     std::optional<float> GroundStopFloorAbove(float z, HeightAt heightAt)
     {
@@ -306,28 +318,50 @@ namespace ai
         return nearest;
     }
 
+    struct GroundAnchorSupport
+    {
+        std::optional<float> height;
+        bool mesh = false;
+
+        explicit operator bool() const { return height.has_value() || mesh; }
+    };
+
     template <typename Point>
     struct GroundStopAnchor
     {
         std::optional<Point> last;
+        bool lastOnMesh = false;
 
-        void Remember(Point const& feet, bool hasFloor)
+        bool InReach(Point const& feet) const
         {
-            if (hasFloor)
+            return last && GroundDistanceSquared(*last, feet) <= 9.0f;
+        }
+
+        void Remember(Point feet, GroundAnchorSupport const& support)
+        {
+            if (support.height)
+            {
+                feet.z = *support.height;
                 last = feet;
+                lastOnMesh = false;
+            }
+            else if (support.mesh && (lastOnMesh || !InReach(feet)))
+            {
+                last = feet;
+                lastOnMesh = true;
+            }
         }
 
         bool StandOn(Point feet, float floor)
         {
             bool const needsLift = !GroundStopFloorNear(feet.z, floor);
-            feet.z = floor;
-            Remember(feet, true);
+            Remember(feet, {floor});
             return needsLift;
         }
 
         std::optional<Point> Correction(Point const& feet, bool hasFloor) const
         {
-            if (!hasFloor && last && GroundDistanceSquared(*last, feet) <= 9.0f)
+            if (!hasFloor && InReach(feet))
                 return last;
             return std::nullopt;
         }
