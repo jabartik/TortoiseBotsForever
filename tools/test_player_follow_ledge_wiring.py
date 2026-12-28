@@ -170,8 +170,24 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         on_foot = body(GROUND, "inline bool GroundStopOnFoot(")
         for condition in ("GroundFollowOnFoot(", "IsFalling()", "UNIT_STATE_JUMPING", "EFFECT_MOTION_TYPE"):
             self.assertIn(condition, on_foot)
+
+    def test_player_ground_stop_prefers_the_floor_at_its_feet(self):
         floor = body(GROUND, "inline bool RestoreGroundStop(")
-        self.assertLess(floor.index("anchor.Correction("), floor.index("NearTeleportTo("))
+        self.assertIn("GroundStopFloorAbove(", floor)
+        lookup = floor.index("GroundStopFloorAbove(")
+        fallback = floor.index("anchor.Correction(")
+        self.assertLess(floor.index("GroundStopOnFoot("), lookup)
+        lift = floor[lookup:fallback]
+        self.assertIn("feet.x, feet.y, probeZ", lift)
+        self.assertRegex(lift, r"if \(anchor\.StandOn\(feet, \*floor\)\)\s*"
+                         r"bot->NearTeleportTo\(feet\.x, feet\.y, \*floor, bot->GetOrientation\(\)\);\s*return false;")
+        self.assertIn("bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());", floor[fallback:])
+        support = body(GROUND, "GroundAnchorFloor(")
+        self.assertIn("feet.z + kGroundStopNoPacketYd", support)
+        self.assertIn("GroundStopFloorNear(feet.z, height)", support)
+        anchor = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
+        self.assertIn("!GroundWalkLeader(ai, bot)", anchor)
+        self.assertIn("move.gapDropSpline == bot->movespline->GetId()", anchor)
 
     def test_player_follow_uses_the_same_floor_fallback_as_the_station(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")

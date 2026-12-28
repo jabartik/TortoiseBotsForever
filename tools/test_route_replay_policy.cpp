@@ -213,18 +213,58 @@ static void TestGroundReachRefusalRetry()
 static void TestShortRefusedStopsKeepTheDeckHeight()
 {
     GroundPoint const deck{27.5f, -589.6f, 32.4f};
+    GroundPoint const beside{deck.x + 2.0f, deck.y, deck.z};
     GroundStopAnchor<GroundPoint> safe;
-    auto const floor = [&](GroundPoint const& point)
+    auto const heightAt = [&](float probeZ)
     {
-        return GroundStopFloorNear(point.z, point.z >= deck.z ? deck.z : -18.6f);
+        if (probeZ >= deck.z + 0.2f)
+            return deck.z + 0.2f;
+        return probeZ >= deck.z ? deck.z : -18.6f;
     };
+    auto const stop = [&](GroundPoint& position, int& packets)
+    {
+        if (auto const floor = GroundStopFloorAbove(position.z, heightAt))
+        {
+            if (safe.StandOn(position, *floor))
+            {
+                position.z = *floor;
+                ++packets;
+            }
+            return false;
+        }
+        if (auto const restore = safe.Correction(position, false))
+        {
+            position = *restore;
+            ++packets;
+            return true;
+        }
+        return false;
+    };
+
+    int packets = 0;
+    GroundPoint shallow{deck.x, deck.y, deck.z - 0.02f};
+    safe.Remember(beside, true);
+    CHECK(!stop(shallow, packets));
+    CHECK(shallow.x == deck.x && shallow.y == deck.y && packets == 0);
+    CHECK(safe.last && GroundDistanceSquared(*safe.last, deck) == 0.0f);
+
+    GroundPoint underDeck{deck.x, deck.y, deck.z - 0.7f};
+    safe.Remember(beside, true);
+    CHECK(!stop(underDeck, packets));
+    CHECK(GroundDistanceSquared(underDeck, deck) == 0.0f && packets == 1);
+    CHECK(safe.last && GroundDistanceSquared(*safe.last, deck) == 0.0f);
+
+    GroundPoint tooDeep{deck.x, deck.y, deck.z - 1.5f};
+    safe.Remember(beside, true);
+    CHECK(stop(tooDeep, packets));
+    CHECK(GroundDistanceSquared(tooDeep, beside) == 0.0f && packets == 2);
+
     GroundPoint position = deck;
+    safe.Remember(deck, true);
     for (int attempt = 0; attempt < 100; ++attempt)
     {
-        safe.Remember(position, floor(position));
         position.z -= 1.0f / (7.0f * 50.0f);
-        if (auto const restore = safe.Correction(position, floor(position)))
-            position = *restore;
+        CHECK(!stop(position, packets));
     }
     CHECK(std::abs(position.z - deck.z) <= 0.1f);
     CHECK(!safe.Correction({deck.x, deck.y, deck.z - 3.01f}, false));
@@ -232,7 +272,9 @@ static void TestShortRefusedStopsKeepTheDeckHeight()
     CHECK(!safe.Correction({deck.x - 1.0f, deck.y, deck.z - 1.0f}, true));
     CHECK(GroundStopFloorNear(deck.z + 0.49f, deck.z));
     CHECK(!GroundStopFloorNear(deck.z + 0.51f, deck.z));
-    CHECK(!GroundStopFloorNear(deck.z - 0.02f, deck.z));
+    CHECK(GroundStopFloorNear(deck.z - 0.02f, deck.z));
+    CHECK(!GroundStopFloorNear(0.0f, 0.05f));
+    CHECK(GroundStopFloorAbove(deck.z - 1.0f, heightAt) == deck.z);
 }
 
 static void TestCombatDeckDrop(GroundPoint const (&points)[4])

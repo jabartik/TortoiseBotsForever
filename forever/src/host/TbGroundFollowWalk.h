@@ -42,10 +42,13 @@ inline bool GroundStopFloor(Player* bot, float x, float y, float z)
     return height > INVALID_HEIGHT && height <= z + 0.1f && height >= z - 0.5f;
 }
 
-inline bool GroundAnchorFloor(Player* bot, TrailStep const& feet)
+inline std::optional<float> GroundAnchorFloor(Player* bot, TrailStep const& feet)
 {
-    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), feet.x, feet.y, feet.z + 0.1f, true, 0.6f);
-    return height > INVALID_HEIGHT && GroundStopFloorNear(feet.z, height);
+    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), feet.x, feet.y,
+        feet.z + kGroundStopNoPacketYd, true, 0.6f);
+    if (height > INVALID_HEIGHT && GroundStopFloorNear(feet.z, height))
+        return height;
+    return std::nullopt;
 }
 
 inline bool GroundStopOnFoot(Player* bot)
@@ -59,7 +62,8 @@ inline bool GroundStopOnFoot(Player* bot)
 inline void RememberGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
 {
     auto const feet = GroundFollowPoint(bot);
-    anchor.Remember(feet, GroundAnchorFloor(bot, feet));
+    if (auto const floor = GroundAnchorFloor(bot, feet))
+        anchor.Remember({feet.x, feet.y, std::max(feet.z, *floor)}, true);
 }
 
 inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
@@ -67,7 +71,17 @@ inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
     if (!GroundStopOnFoot(bot))
         return false;
     auto const feet = GroundFollowPoint(bot);
-    bool const hasFloor = GroundAnchorFloor(bot, feet);
+    auto const floor = GroundStopFloorAbove(feet.z, [&](float probeZ)
+    {
+        return bot->GetMap()->GetHeight(bot->GetPhaseShift(), feet.x, feet.y, probeZ, true, probeZ - feet.z + 0.001f);
+    });
+    if (floor)
+    {
+        if (anchor.StandOn(feet, *floor))
+            bot->NearTeleportTo(feet.x, feet.y, *floor, bot->GetOrientation());
+        return false;
+    }
+    bool const hasFloor = GroundAnchorFloor(bot, feet).has_value();
     anchor.Remember(feet, hasFloor);
     auto const safe = anchor.Correction(feet, hasFloor);
     if (!safe || !GroundAnchorFloor(bot, *safe))
