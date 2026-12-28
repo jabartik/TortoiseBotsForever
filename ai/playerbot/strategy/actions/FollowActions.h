@@ -19,6 +19,7 @@ namespace ai
     private:
         bool ExecuteFollow(Unit* followTarget);
         bool FollowOwnerShore(Unit* followTarget);
+        bool FollowUnderwaterShortcut(Unit* followTarget);
         bool FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, uint32 now);
         bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim);
 
@@ -54,6 +55,8 @@ namespace ai
         DungeonFollowStallWatch openFollowStallWatch;
         ai::OpenFollowStepHeadway openFollowStepHeadway;
 
+        uint32 underwaterShortcutSpline = 0;
+        uint32 underwaterShortcutProbeMs = 0;
         bool holdGateOpen = false;      // gate state, for the 30/25 yd hysteresis
         bool holdFollowActive = false;  // Execute ran the walk (reset the wait on leaving)
         bool holdStanding = false;      // standing at a hold point, nothing left to walk
