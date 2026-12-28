@@ -15,6 +15,7 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
+#include "playerbot/policy/move/UnderwaterShorePolicy.h"
 #include "playerbot/policy/combat/PlayerLeashPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
@@ -211,6 +212,7 @@ namespace ai
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            underwaterClimb = other.underwaterClimb;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
             leaderFloor = other.leaderFloor;
@@ -490,6 +492,9 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        // The running underwater climb-out (UnderwaterShorePolicy.h): its spline, start and attempt watch.
+        // clear() leaves it alone: a move's clear must not end a climb-out or restart the retry clock.
+        ai::UnderwaterClimbMemory underwaterClimb;
         // A player's party's kept unit read for the slot (FormationPackRead); clear() leaves it alone too.
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.

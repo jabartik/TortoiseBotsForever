@@ -97,6 +97,8 @@ bool OpenLootAction::Execute(Event& event)
 {
     // First, before any early return: LastRefusal() names this call's refusal or none, never an earlier call's.
     refusal = nullptr;
+    if (ai::UnderwaterClimbHolds(ai, bot))
+        return false;
     if (StandsInGroundCloud(ai, bot)) // #1265: the walk out comes first
         return false;
     // mod-playerbots parity (OpenLootAction::Execute): never re-issue the
@@ -608,7 +610,14 @@ bool StoreLootAction::Execute(Event& event)
 
     // The head of the loot response: T reads it from SMSG_LOOT_RESPONSE; F's event carries only the corpse guid and the money
     // comes from the core's Loot object (LootWindowReadCompat, TbCompat_I2.h). False = no window (T: a loot error packet).
-    if (!tbhost::loot::ReadWindow(bot, p, guid, loot_type, gold, items, lootError))
+    bool const window = tbhost::loot::ReadWindow(bot, p, guid, loot_type, gold, items, lootError);
+    if (ai::UnderwaterClimbHolds(ai, bot))
+    {
+        if (window && !guid.IsEmpty())
+            AI_VALUE(LootObjectStack*, "available loot")->Add(guid);
+        return false;
+    }
+    if (!window)
     {
         // Not a loot response but a loot ERROR packet from Player::SendLootError:
         // [guid][uint8 loot_type=0][uint8 errorCode]. A real loot response (even an empty

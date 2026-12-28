@@ -20,6 +20,7 @@
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
+#include "playerbot/policy/move/UnderwaterShorePolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/FollowShutDoorGlue.h"
@@ -154,6 +155,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return false;
     if (ai->OwnerShoreReady() && FollowOwnerShore(followTarget))
         return true;
+    if (FollowClimbOut(followTarget)) return true;
     bool moved = false;
     Formation* formation = AI_VALUE(Formation*, "formation");
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
@@ -471,6 +473,118 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     shore.goal = {end.x, end.y, end.z};
     AI_VALUE(LastMovement&, "last movement").playerDungeonDoors.splineId = *shore.spline;
     ai::NoteFollowPlace(bot, followTarget, end.x, end.y, end.z, "follow owner shore");
+    return true;
+}
+
+// True while a running climb-out owns the bot (UnderwaterShorePolicy.h).
+bool ai::UnderwaterClimbHolds(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->movespline || !ai->GetAiObjectContext())
+        return false;
+    LastMovement const& lastMove =
+        ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    return ai::UnderwaterShortcutClimbRunning(lastMove.underwaterClimb.spline, bot->movespline->GetId(),
+        bot->movespline->Finalized(), lastMove.underwaterClimb.startMs, WorldTimer::getMSTime());
+}
+
+// A dry edge above the water is walked to after surfacing. True while the walk runs; false lets the caller move.
+bool MovementAction::FollowClimbOut(Unit* followTarget)
+{
+    ai::UnderwaterClimbMemory& climb = AI_VALUE(LastMovement&, "last movement").underwaterClimb;
+    uint32 const now = WorldTimer::getMSTime();
+    bool const live = ai::UnderwaterShortcutClimbRunning(climb.spline, bot->movespline->GetId(),
+        bot->movespline->Finalized(), climb.startMs, now);
+    Player* const guide = followTarget && followTarget != bot && ai->IsRealPlayer(followTarget) ?
+        followTarget->ToPlayer() : nullptr;
+    bool const fighting = bot->IsInCombat() || (guide && guide->IsInCombat()) ||
+        ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    bool const botLed = !ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot));
+    bool const allowed = bot->IsAlive() && !fighting && !botLed && ai->CanMove() &&
+        !bot->GetTransport() && !bot->GetVehicle() && !bot->IsFlying() && !bot->IsBeingTeleported() &&
+        !ai::ExitLatchBlocks(ai, bot) && !ai::StandLeashHoldsMember(ai, bot) && !ai->LiquidEscapeRunning();
+    if (!allowed)
+    {
+        if (live)
+        {
+            ai->StopMoving();
+            climb.spline = 0;
+        }
+        return false;
+    }
+    if (live) return true;
+    if (!bot->IsUnderWater()) return false;
+    if (!guide || !guide->IsInWorld() || !guide->IsAlive() || InWaterForApproach(guide) ||
+        guide->GetTransport() || guide->GetVehicle() || guide->IsFlying() || guide->IsInFlight() ||
+        guide->IsBeingTeleported() || bot->FindMap() != guide->FindMap())
+        return false;
+    if (!ai::UnderwaterShortcutWaitOver(climb.watch, now)) return false;
+    float level = 0.0f, floor = 0.0f; bool hazard = false;
+    if (!BotLiquidRead(bot, level, floor, hazard) || hazard || level <= bot->GetPositionZ()) return false;
+    Unit* goal = nullptr;
+    float straight = ai::kUnderwaterShortcutMaxStraightYd;
+    auto const consider = [&](Unit* unit)
+    {
+        if (!unit || unit == bot || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId() ||
+            unit->GetInstanceId() != bot->GetInstanceId() || InWaterForApproach(unit) || unit->IsUnderWater()) return;
+        float const d = WorldPosition(bot).distance(WorldPosition(unit));
+        if (d <= straight) straight = d, goal = unit;
+    };
+    consider(guide);
+    if (Group* group = bot->GetGroup(); group && guide->GetGroup() == group)
+        for (Player* member : LiveGroupMembers(group)) consider(member);
+    if (!goal) return false;
+    WorldPosition const here(bot), goalPos(goal);
+    if (!ai::UnderwaterShortcutRetryDue(climb.watch, now, here.x, here.y, here.z,
+            goalPos.x, goalPos.y, goalPos.z)) return false;
+    ai::UnderwaterShortcutRecordAttempt(climb.watch, now, here.x, here.y, here.z,
+        goalPos.x, goalPos.y, goalPos.z);
+    Map* const map = bot->GetMap();
+    WorldPosition const rise(bot->GetMapId(), here.x, here.y, BotSwimPolicy::SurfaceTargetZ(true, level, here.z));
+    auto const clear = [&](WorldPosition const& a, WorldPosition const& b)
+    {
+        return FollowLineOfSight(map, a.x, a.y, a.z + 0.5f, b.x, b.y, b.z + 0.5f) &&
+            FollowLineOfSight(map, a.x, a.y, a.z + bot->GetCollisionHeight(), b.x, b.y, b.z + bot->GetCollisionHeight());
+    };
+    if (!clear(here, rise)) return false;
+    WorldPosition edge; bool found = false;
+    auto const bottomPath = [&]()
+    {
+        auto const path = goalPos.getPathStepFrom(here, bot);
+        float pathYd = 0.0f;
+        WorldPosition prev(here);
+        for (auto const& p : path) { pathYd += prev.distance(p); prev = p; }
+        return pathYd;
+    };
+    auto const tryPlace = [&](ai::UnderwaterShortcutPlace const& place) -> ai::UnderwaterPlaceVerdict
+    {
+        float const z = FollowGroundHeight(map, place.x, place.y, level);
+        if (!MaNGOS::IsValidMapCoord(place.x, place.y, z) || !ai::UnderwaterEdgeInBand(z, level))
+            return ai::UnderwaterPlaceVerdict::Skip;
+        WorldPosition const candidate(bot->GetMapId(), place.x, place.y, z);
+        if (!clear(rise, candidate)) return ai::UnderwaterPlaceVerdict::Skip;
+        LiquidData liquid{};
+        ZLiquidStatus const status = map->GetLiquidStatus(bot->GetPhaseShift(), place.x, place.y, z + 0.5f, {}, &liquid);
+        if (status != LIQUID_MAP_NO_WATER && (liquid.level > z || liquid.type_flags.HasFlag(
+                map_liquidHeaderTypeFlags::Magma) || liquid.type_flags.HasFlag(map_liquidHeaderTypeFlags::Slime)))
+            return ai::UnderwaterPlaceVerdict::Skip;
+        auto const onFoot = goalPos.getPathStepFrom(candidate, bot);
+        bool const dry = std::all_of(onFoot.begin(), onFoot.end(),
+            [level](WorldPosition const& p) { return p.z >= level - 0.5f; });
+        if (!dry || onFoot.empty() || onFoot.back().distance(goalPos) > 2.0f ||
+            ai::PlayerDungeonShutDoorOnWay(ai, bot, {here, rise, candidate}, guide))
+            return ai::UnderwaterPlaceVerdict::Searched;
+        edge = candidate;
+        return ai::UnderwaterPlaceVerdict::Found;
+    };
+    found = ai::UnderwaterShortcutAttempt(true, true, fighting, botLed, here.x, here.y,
+        goalPos.x, goalPos.y, straight, bottomPath, tryPlace);
+    if (!found) return false;
+    std::vector<WorldPosition> const route{here, rise, edge};
+    if (!MoveTo2(edge, false, false, true, false, nullptr, "move_follow", &route, false, false, nullptr, true, true))
+        return false;
+    climb.spline = bot->movespline->GetId();
+    climb.startMs = WorldTimer::getMSTime();
+    ai::NoteFollowPlace(bot, guide, edge.x, edge.y, edge.z, "follow-climb-out");
     return true;
 }
 
@@ -1522,6 +1636,8 @@ bool FleeToMasterAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     Unit* fTarget = AI_VALUE(Unit*, "master target");
+    if (FollowClimbOut(fTarget))
+        return true;
     bool canFollow = Follow(fTarget);
     if (!canFollow)
     {
@@ -1574,6 +1690,9 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     if (SurfacingForBreath(ai))
         return false;
+    Unit* const leader = AI_VALUE(Unit*, "follow target");
+    if (FollowClimbOut(leader))
+        return true;
     Formation* formation = AI_VALUE(Formation*, "formation");
     if (!formation)
         return false;
@@ -1606,7 +1725,6 @@ bool FormationStationAction::Execute(Event& event)
         ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
         return false;
 
-    Unit* const leader = AI_VALUE(Unit*, "follow target");
     if (ai::RunFormationStationApplies(bot, leader))
     {
         launchGuard = [&](std::vector<G3D::Vector3> const& points) {

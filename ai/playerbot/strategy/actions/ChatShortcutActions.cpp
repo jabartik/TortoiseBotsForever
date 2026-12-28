@@ -54,6 +54,8 @@ bool FollowChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
+    if (ai::UnderwaterClimbHolds(ai, bot))
+        return true;
 
     ai->Reset();
     // Keep the owner-controlled movement mode coherent in every engine. The

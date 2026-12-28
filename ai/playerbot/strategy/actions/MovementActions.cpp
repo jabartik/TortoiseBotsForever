@@ -10281,6 +10281,8 @@ bool MoveToLootAction::StuckOnApproach(ObjectGuid guid, float dist3d)
 
 bool MoveToLootAction::Execute(Event& event)
 {
+    if (ai::UnderwaterClimbHolds(ai, bot))
+        return false;
     // #1265: no looting inside a creature's ground cloud (it walked a priest back into one, Scholomance 2026-12-24).
     if (StandsInGroundCloud(ai, bot))
         return false;
