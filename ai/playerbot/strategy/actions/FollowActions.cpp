@@ -656,10 +656,20 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
         st.probeMs = nowMs + ai::kOwnerStepsLostPauseMs;   // leave the way alone for a moment before the next probe can join it again
         return false;
     }
+    bool const direct = action == ai::TrailAction::Jump ||
+        (action == ai::TrailAction::Walk && target.ms != st.joinStepMs);
+    if (direct && std::fabs(target.z - bot->GetPositionZ()) <= ai::kTrailArriveDz &&
+        bot->GetExactDist(target.x, target.y, target.z) > ai::kOwnerGapHopYd)
+    {
+        st.ResetWalk();
+        st.probeMs = nowMs + ai::kOwnerStepsLostPauseMs;
+        return false;
+    }
     moved = true;
     LastMovement const& movement = AI_VALUE(LastMovement&, "last movement");
     bool const checkedWalk = !bot->movespline->Finalized() &&
-        movement.playerDungeonDoors.splineId == bot->movespline->GetId();
+        (movement.playerDungeonDoors.splineId == bot->movespline->GetId() ||
+            movement.splineId == bot->movespline->GetId());
     if (action == ai::TrailAction::Wait)
     {
         // Still in the air from the last jump.
@@ -828,6 +838,9 @@ bool FollowAction::isUseful()
     // The walk on the player's own way holds the bot: the follow below would pull it off the way, and the core follow that is "trusted"
     // while it runs does not exist for a bot with no route.
     if (ai->OwnerShoreReady() || ai->OwnerStepsWalking())
+        return true;
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE &&
+        ai::GroundFollowLeader(ai, bot, followTarget))
         return true;
     float distance = 0;
     Formation* formation = AI_VALUE(Formation*, "formation");
@@ -1322,6 +1335,17 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 
     if (!packHold.hold)
     {
+        if (moved && ai::GroundFollowLeader(ai, bot, followTarget))
+            AI_VALUE(LastMovement&, "last movement").gapWaitSaid.Clear();
+        if (!moved)
+        {
+            if (auto const recovered = RecoverPlayerFollow(followTarget))
+            {
+                SetDuration(kDungeonFollowHoldRecheckMs);
+                moved = *recovered;
+                return true;
+            }
+        }
         holdStanding = false;
         holdToldPack = ObjectGuid();
         // While the leader fights, a walk that could not launch and holds no
@@ -1491,6 +1515,9 @@ bool ReachLeaderFightAction::Execute(Event& event)
 {
     if (ai::FollowShutDoorRoundHasPriority(ai, bot))
         return false;
+    auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
+        return true;
     bool const hasTarget = AI_VALUE(Unit*, "current target") != nullptr || bot->GetVictim() != nullptr;
     Unit* anchor = FindAnchor(hasTarget);
     if (!anchor)
@@ -1515,7 +1542,8 @@ bool ReachLeaderFightAction::Execute(Event& event)
     float const z = anchor->GetPositionZ() + (bot->GetPositionZ() - anchor->GetPositionZ()) * t;
     bool const moved = MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader",
         nullptr, false, false, anchor);
-    return water ? WaterMovementResult(moved, splineBefore, anchor) : moved;
+    return water ? WaterMovementResult(moved, splineBefore, anchor) :
+        (moved || RecoverPlayerFollow(anchor).value_or(false));
 }
 
 bool FleeToMasterAction::Execute(Event& event)
@@ -1574,6 +1602,9 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     if (SurfacingForBreath(ai))
         return false;
+    auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
+        return true;
     Formation* formation = AI_VALUE(Formation*, "formation");
     if (!formation)
         return false;
@@ -1632,7 +1663,9 @@ bool FormationStationAction::Execute(Event& event)
     launchGuard = {};
     FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
-    return moved;
+    if (moved && ai::GroundFollowLeader(ai, bot, leader))
+        AI_VALUE(LastMovement&, "last movement").gapWaitSaid.Clear();
+    return moved || (!swim && RecoverPlayerFollow(leader).value_or(false));
 }
 
 bool FormationStationAction::isUseful()

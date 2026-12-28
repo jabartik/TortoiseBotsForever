@@ -398,6 +398,7 @@ private:
         ObjectGuid addedBy;
         ObjectGuid chasing;          // the unit the bot was last sent after
         bool following = false;
+        std::optional<uint32> basicGroundFollowMs;
         bool placed = false;         // moved next to the master after login
         bool wantParty = false;      // joins the master's party once both are in the world (Login with a master)
         bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, `.bot add` above a 4 cap; TortoiseBots.Raid.Enable = 1)

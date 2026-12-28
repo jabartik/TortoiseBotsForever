@@ -154,6 +154,13 @@ static void TestReplaySkipsWaterAndRewrites()
 
 int main()
 {
+    auto const noFloor = [](float, float, float) { return false; };
+    auto const floor = [](float, float, float) { return true; };
+    CHECK(!GroundWalkLegSupported(14.8f, -588.9f, 27.1f, 17.4f, -585.5f, -17.8f, noFloor));
+    CHECK(!GroundWalkLegSupported(3.9f, -576.6f, -17.4f, 16.2f, -586.7f, 24.2f, noFloor));
+    CHECK(!GroundWalkLegSupported(22.9f, -588.9f, 17.2f, 21.1f, -584.8f, -17.9f, noFloor));
+    CHECK(GroundWalkLegSupported(0.0f, 0.0f, 0.0f, 12.0f, 0.0f, 7.0f, floor));
+    CHECK(GroundWalkLegSupported(0.0f, 0.0f, 0.0f, 12.0f, 0.0f, 6.0f, noFloor));
     std::cout << "Starting TortoiseBots route replay policy tests...\n";
 
     TestFullStretchWalks();

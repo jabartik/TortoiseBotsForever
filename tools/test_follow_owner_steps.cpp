@@ -446,8 +446,25 @@ static void TestResetClearsTheState()
     CHECK(st.lastAboardMs == 0);
 }
 
+static void TestSameFloorGap()
+{
+    OwnerTrail trail;
+    TrailStep const before{10.1f, -590.9f, 30.7f};
+    TrailStep const after{23.6f, -590.9f, 30.7f};
+    TrailStep const owner{37.4f, -577.7f, 31.2f};
+    auto const safe = [](TrailStep const&) { return true; };
+    TrailRecord(trail, before.x, before.y, before.z, false, true, 1000);
+    TrailRecord(trail, after.x, after.y, after.z, false, true, 2000);
+    CHECK(OwnerGapLanding(trail, before, owner, safe) == &trail.steps.back());
+    CHECK(!OwnerGapLanding(trail, before, owner, [](TrailStep const&) { return false; }));
+    CHECK(!OwnerGapLanding(trail, {14.8f, -588.9f, -17.8f}, owner, safe));
+    trail.steps.back().x += 2.0f;
+    CHECK(!OwnerGapLanding(trail, before, owner, safe));
+}
+
 int main()
 {
+    TestSameFloorGap();
     TestWayKeepsStepsAndJump();
     TestTeleportOrTaxiForgetsTheWay();
     TestJoinOnlyWithJumpAhead();

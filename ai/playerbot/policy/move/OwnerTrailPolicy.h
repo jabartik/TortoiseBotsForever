@@ -69,6 +69,40 @@ inline float TrailDist(float ax, float ay, float az, float bx, float by, float b
     return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by) + (az - bz) * (az - bz));
 }
 
+constexpr float kOwnerGapHopYd = 15.0f;
+
+template <typename Safe>
+TrailStep const* OwnerGapLanding(OwnerTrail const& trail, TrailStep const& bot, TrailStep const& owner, Safe safe)
+{
+    float const gap = TrailDist(bot.x, bot.y, bot.z, owner.x, owner.y, owner.z);
+    if (trail.falling || std::fabs(owner.z - bot.z) > kTrailArriveDz)
+        return nullptr;
+    for (std::size_t i = trail.steps.size(); i > 1; --i)
+    {
+        TrailStep const& to = trail.steps[i - 1];
+        float const distance = TrailDist(bot.x, bot.y, bot.z, to.x, to.y, to.z);
+        if (distance < kTrailStepYd || distance > kOwnerGapHopYd || std::fabs(to.z - bot.z) > kTrailArriveDz ||
+            TrailDist(to.x, to.y, to.z, owner.x, owner.y, owner.z) + kTrailStepYd > gap)
+            continue;
+        for (std::size_t j = i - 1; j > 0; --j)
+        {
+            TrailStep const& from = trail.steps[j - 1];
+            if (std::fabs(from.z - bot.z) > kTrailArriveDz ||
+                TrailDist(from.x, from.y, from.z, to.x, to.y, to.z) > kOwnerGapHopYd)
+                break;
+            if (TrailDist(bot.x, bot.y, bot.z, from.x, from.y, from.z) <= kTrailJoinYd)
+            {
+                if (safe(to))
+                    return &to;
+                break;
+            }
+            if (trail.steps[j].jump)
+                break;
+        }
+    }
+    return nullptr;
+}
+
 inline void TrailPush(OwnerTrail& t, float x, float y, float z, uint32_t now_ms, bool jump, uint32_t air_ms)
 {
     t.steps.push_back({ x, y, z, now_ms, jump, air_ms });

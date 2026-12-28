@@ -2340,7 +2340,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     {
         bool dry = false;
         std::uint32_t type = 0;
-        route = PartyWayPath(ai, bot, goal, to, &dry, keepSearches, read ? &type : nullptr);
+        route = PartyWayPath(ai, bot, goal, to, &dry, keepSearches, (read || checkedWay) ? &type : nullptr);
         if (dry)
         {
             NoteRaiseSearchPending(ai, target, read, now);
@@ -2357,8 +2357,9 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             bool const seen = bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
             bool const arrives = to.isPathTo(route, 1.5f);
             bool const endSees = !arrives && RaiseSees(bot, body, route.back());
-            reaches = RaiseWayReaches(seen, arrives, endSees,
-                from.distance(to), from.distance(route.front()) + to.getPathLength(route));
+            float const wayYd = from.distance(route.front()) + to.getPathLength(route);
+            float const blindWayYd = checkedWay && type == PATHFIND_NORMAL ? kPlayerPartyDetourYd : kBlindWayYd;
+            reaches = RaiseWayReaches(seen, arrives, endSees, from.distance(to), wayYd, blindWayYd);
             if (checkedWay && !arrives)
                 reaches = reaches && endSees && route.back().distance(to) <= stopYd;
         }

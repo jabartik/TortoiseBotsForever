@@ -100,6 +100,7 @@
 #include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
 #include "ai/playerbot/CorpseEntrancePolicy.h"   // the full path: also in a build without the engine
+#include "ai/playerbot/RouteReplayPolicy.h"
 #include "host/pool/TbPoolDayRhythm.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
@@ -4743,6 +4744,55 @@ void BotMgr::Think(Bot& bot, Player* me)
         bot.chasing.Clear();
         me->AttackStop();
         me->SetSelection(ObjectGuid::Empty);
+    }
+
+    if (HasNetworkTransportCompat(master->GetSession()) && !me->GetTransport() && !master->GetTransport() &&
+        !me->IsFlying() && !master->IsFlying() && !me->IsInFlight() && !master->IsInFlight() &&
+        !me->IsInWater() && !master->IsInWater() && !me->IsUnderWater() && !master->IsUnderWater())
+    {
+        if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        {
+            me->GetMotionMaster()->Clear();
+            me->StopMoving();
+        }
+        if (!me->movespline->Finalized() || me->IsFalling() || master->IsFalling() ||
+            me->GetDistance(master) <= _followDistance)
+            return;
+        uint32 const now = getMSTime();
+        if (bot.basicGroundFollowMs && now - *bot.basicGroundFollowMs < 1000)
+            return;
+        bot.basicGroundFollowMs = now;
+        float x, y, z;
+        master->GetNearPoint(me, x, y, z, _followDistance, master->GetOrientation() + float(M_PI));
+        if (std::fabs(z - master->GetPositionZ()) > ai::kGroundWalkCheckDz)
+            return;
+        PathGenerator path(me);
+        if (!path.CalculatePath(x, y, z) || path.GetPathType() != PATHFIND_NORMAL || path.GetPath().size() < 2)
+            return;
+        auto from = me->GetPosition();
+        auto const floor = [me](float px, float py, float pz) {
+            float const height = me->GetMap()->GetHeight(me->GetPhaseShift(), px, py, pz + 0.5f, true, 2.0f);
+            return height > INVALID_HEIGHT && std::fabs(height - pz) <= 1.5f;
+        };
+        auto const& points = path.GetPath();
+        for (std::size_t i = 1; i < points.size(); ++i)
+        {
+            auto const& to = points[i];
+            if (!ai::GroundWalkLegSupported(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(),
+                    to.x, to.y, to.z, floor))
+                return;
+            from.Relocate(to.x, to.y, to.z);
+        }
+        MotionMaster& motion = *me->GetMotionMaster();
+        motion.Clear();
+        motion.Clear(MOTION_SLOT_DEFAULT);
+        motion.MoveIdle();
+        motion.Update(0);
+        Movement::MoveSplineInit init(me);
+        init.MovebyPath(points);
+        init.SetWalk(false);
+        init.Launch();
+        return;
     }
 
     // Far behind and out of combat: walk the master's own path instead of a straight line (the same rule and numbers

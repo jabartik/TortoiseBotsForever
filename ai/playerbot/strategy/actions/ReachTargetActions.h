@@ -1127,7 +1127,7 @@ namespace ai
         }
 
         // Walk the navmesh to a spot with sight. A ledge walk can begin inside a hunter's minimum range.
-        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr)
+        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr, bool playerDetour = false)
         {
             Map* map = bot->GetMap();
             if (!map || bot->GetTransport())
@@ -1217,7 +1217,8 @@ namespace ai
                     if (LedgeHoldBeyond(*ledge, point.x, point.y) || !RangedSightInRange(dist, shotMin, range))
                         return false;
                 }
-                if (dx * dx + dy * dy > maxDist * maxDist ||
+                float const dz = playerDetour ? point.z - target->GetPositionZ() : 0.0f;
+                if (dx * dx + dy * dy + dz * dz > maxDist * maxDist ||
                     !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, target->GetPositionX(),
                         target->GetPositionY(), target->GetPositionZ() + friendEye, LINEOFSIGHT_ALL_CHECKS,
                         VMAP::ModelIgnoreFlags::Nothing))
@@ -1261,6 +1262,8 @@ namespace ai
 
             auto const clearOfSleepers = [&](ApproachPoint const& point)
             {
+                if (playerDetour)
+                    return true; // The checked prefix below is the only route to this spot.
                 if (ledge)
                 {
                     float const minWalk = sPlayerbotAIConfig.targetPosRecalcDistance;
@@ -1271,8 +1274,10 @@ namespace ai
             };
 
             std::size_t nearestSegment = 0;
+            float const walkLimit = playerDetour ? TortoiseBots::partyraise::kPlayerPartyDetourYd :
+                (hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
             RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,
-                hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd, ledge ? &nearestSegment : nullptr);
+                walkLimit, ledge || playerDetour ? &nearestSegment : nullptr);
             if (!choice.valid)
                 return false;
 
@@ -1304,13 +1309,13 @@ namespace ai
                 return !HealSightWalkWakes(ai, bot, landing, &vertices);
             };
             std::vector<WorldPosition> route;
-            if (ledge)
+            if (ledge || playerDetour)
             {
                 route.push_back(botPosition);
                 route.insert(route.end(), path.begin(), path.begin() + (nearestSegment - 1));
                 route.push_back(spot);
             }
-            bool const moved = ledge ?
+            bool const moved = ledge || playerDetour ?
                 MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route, false, false, nullptr, true) :
                 MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
                     "move_reach");
@@ -2462,7 +2467,15 @@ namespace ai
         {
             if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))
                 return false;
+            if (PlayerDetour(target))
+                return !HealSightHeldByPull(HealSightFactsOf(ai, bot, target, range)) &&
+                    WalkIntoSight(target, false, nullptr, true);
             return ReachTargetAction::MoveIntoRange(target, distance);
+        }
+
+        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false) override
+        {
+            return !PlayerDetour(target) && ReachTargetAction::StepDownOffLedge(target, clearOfSleepers, clearSpellReach);
         }
 
         // Every heal on "party member to heal" queues this action as its walk-up
@@ -2481,6 +2494,14 @@ namespace ai
 
             Unit* target = GetTarget();
             return !target || !AnotherHealerCoversAlly(ai, target, HealReachLimit(ai));
+        }
+
+    private:
+        bool PlayerDetour(Unit* target)
+        {
+            return sPlayerbotAIConfig.healerSightWalk && target && target->IsAlive() &&
+                !InWaterForApproach(bot) && !InWaterForApproach(target) &&
+                (ai->InPlayerLedDungeon() || (bot->GetMap()->IsNonRaidDungeon() && ai::GroundFollowLeader(ai, bot)));
         }
     };
 

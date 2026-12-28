@@ -99,6 +99,24 @@ namespace ai
         return SegmentIsShaft(ax, ay, az, bx, by, bz, false);
     }
 
+    inline constexpr float kGroundWalkCheckDz = 6.0f;
+
+    template <typename HasFloor>
+    bool GroundWalkLegSupported(float ax, float ay, float az, float bx, float by, float bz, HasFloor const& floor)
+    {
+        float const dx = bx - ax, dy = by - ay, dz = bz - az;
+        if (std::fabs(dz) <= kGroundWalkCheckDz)
+            return true;
+        int const samples = static_cast<int>(std::ceil(std::sqrt(dx * dx + dy * dy + dz * dz) / 2.0f));
+        for (int i = 1; i < samples; ++i)
+        {
+            float const t = float(i) / float(samples);
+            if (!floor(ax + dx * t, ay + dy * t, az + dz * t))
+                return false;
+        }
+        return true;
+    }
+
     // Where a multi-point dispatch cuts its path at a shaft: the end point of the first sheer
     // segment (so the walked prefix stops at its top or bottom), or `pointCount` when none.
     // `at(i, x, y, z)` reads point i; points with index < `navmeshPointCount` came from a live

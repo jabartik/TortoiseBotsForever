@@ -335,6 +335,9 @@ static void TestRaiseWayReaches()
     CHECK(RaiseWayReaches(false, true, false, 4.0f, 12.0f));
     CHECK(!RaiseWayReaches(false, true, false, 4.0f, 12.1f));
     CHECK(!RaiseWayReaches(false, true, true, 5.0f, 40.0f));
+    CHECK(RaiseWayReaches(false, true, false, 4.0f, 80.0f, kPlayerPartyDetourYd));
+    CHECK(!RaiseWayReaches(false, true, false, 4.0f, 80.1f, kPlayerPartyDetourYd));
+    CHECK(!RaiseWayReaches(false, false, false, 4.0f, 60.0f, kPlayerPartyDetourYd));
     // A far unseen body whose path arrives (round corners) is walked to however long it is.
     CHECK(RaiseWayReaches(false, true, false, 40.0f, 75.0f));
 }

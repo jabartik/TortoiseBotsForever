@@ -136,9 +136,14 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
+- Followers refuse walks that climb or drop more than six yards in one stretch without ground beneath them.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
+- Followers wait and tell you once when they cannot cross safely. With `AiPlayerbot.FollowOwnerSteps` enabled, they can
+  copy your steps across gaps of up to 15 yards on the same level.
+- In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
+  reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders
   take priority.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.

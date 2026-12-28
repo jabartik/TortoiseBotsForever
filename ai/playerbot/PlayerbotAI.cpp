@@ -1737,7 +1737,8 @@ void PlayerbotAI::UpdateOwnerSteps()
     bool const inDungeon = map && map->IsDungeon();
     bool stepsOn = OwnerStepsWanted(sPlayerbotAIConfig.followOwnerSteps, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
     bool catchUpOn = OwnerCatchUpWanted(sPlayerbotAIConfig.catchUpToOwner, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
-    if ((!stepsOn && !catchUpOn) || !map || !group || !aiObjectContext || !bot->IsInWorld() || bot->InBattleground())
+    if ((!sPlayerbotAIConfig.followOwnerSteps && !catchUpOn) ||
+        !map || !group || !aiObjectContext || !bot->IsInWorld() || bot->InBattleground())
     {
         ownerSteps.Reset();
         return;
@@ -1762,10 +1763,12 @@ void PlayerbotAI::UpdateOwnerSteps()
     }
     // The modes: the steps need the follow mode, the catch-up only that the player has not parked or freed the bot (stay, guard, free).
     stepsOn = stepsOn && OwnerStepsModeOk(HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
+    bool const recordSteps = sPlayerbotAIConfig.followOwnerSteps &&
+        (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("follow", BotState::BOT_STATE_COMBAT));
     catchUpOn = catchUpOn && OwnerCatchUpModeOk(HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT), HasStrategy("free", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
-    if (!stepsOn && !catchUpOn)
+    if (!recordSteps && !catchUpOn)
     {
         ownerSteps.Reset();
         return;
@@ -1794,7 +1797,7 @@ void PlayerbotAI::UpdateOwnerSteps()
     };
     bool const ownerGone = !owner->IsAlive() || owner->HasPlayerFlag(PLAYER_FLAGS_GHOST);
     bool const ownerUsable = !ownerGone && !carried(owner);
-    if (stepsOn)
+    if (recordSteps)
         TrailRecord(ownerSteps.trail, owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ(), owner->IsFalling(), ownerUsable, nowMs);
     else
         ownerSteps.trail.Clear();
@@ -1872,8 +1875,12 @@ void PlayerbotAI::UpdateOwnerSteps()
     // and the run's summons own that) and stands down while he or the bot is fighting, falling, carried or teleporting.
     if (catchUpOn)
     {
+        LastMovement const& lastMove = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
         bool const ownerSettled = !ownerGone && !carried(owner) && !owner->IsInCombat() && !owner->IsFalling();
-        bool eligible = ownerSettled && bot->IsAlive() && !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() &&
+        bool const sameFloorBlocked = lastMove.gapWaitSaid == owner->GetGUID() &&
+            std::fabs(bot->GetPositionZ() - owner->GetPositionZ()) <= kTrailArriveDz;
+        bool eligible = ownerSettled && !sameFloorBlocked && bot->IsAlive() &&
+            !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() &&
             !bot->IsFalling() && !bot->IsBeingTeleported() && !bot->GetVehicle() && !IsJumping() &&
             // A movement ban (a run's revive hold, a root, a stun, a fear) means someone else owns the bot: no looks count.
             CanMove();
