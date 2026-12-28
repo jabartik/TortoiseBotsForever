@@ -2433,9 +2433,7 @@ struct MemberFact
     bool tank = false;
     bool succubus = false;
     std::uint32_t level = 0;
-    // A rogue whose pre-pull Sap trigger ("sap cc mark") can fire at all: its
-    // master is a live client (PlayerbotAI::HasRealPlayerMaster) and Sap is
-    // not switched off ("no sap"). Without it no Sap is ordered.
+    // A rogue ready for a pre-pull Sap order under the plan or the automatic CC rules.
     bool canSap = false;
     // In combat: the units engaged with this bot or its pet (their attackers, their victims and the units holding
     // either on their threat lists), each once, with
@@ -24271,13 +24269,11 @@ inline const char* RunCcMarkFree(const Run& r, const Facts& f, const std::unorde
     return nullptr;
 }
 
-// The order text of a cc pick: the automatic ones name their family last, so
-// the bot turns off every other class row on the mark. The plan's own and the
-// player's keep the three tokens they always had.
-inline std::string CcOrderText(const CcPick& pick, std::uint64_t guid)
+// Naming the family lets the host start the cast immediately, as well as assigning the mark.
+inline std::string CcOrderText(const CcPick& pick, std::uint64_t guid, bool startCast = false)
 {
     std::string order = "cc " + pick.mark + " " + std::to_string(guid) + " " + pick.bot;
-    if (pick.autoOrder)
+    if (pick.autoOrder || startCast)
         order += " " + CcFamilyToken(pick.family);
     return order;
 }
@@ -24353,6 +24349,16 @@ inline std::string RunAutoCcNoBotNote(const Run& r, const Facts& f, std::uint32_
         ", no free crowd control fits (" + entries + ")";
 }
 
+TB_RUN_FN bool PlanFightBackCc(const Run& r, std::size_t partySize, bool raid)
+{
+    constexpr std::size_t maxDungeonParty = 5;
+    PlanStep const* const s = Current(r);
+    return !r.playerLed && !raid && partySize <= maxDungeonParty && s && s->kind == PlanStepKind::Pull &&
+        (s->flags & ai::kPlanFlagKillOrder) && StandPullFightPoint(r, *s) &&
+        std::any_of(s->entries.begin(), s->entries.end(),
+            [&](std::uint32_t entry) { return std::count(r.plan->ccAlways.begin(), r.plan->ccAlways.end(), entry); });
+}
+
 // Issue #1159: the unit as above, by rank, then the spell's reliability
 // (kRunCc's order), then the nearest; only a unit some free bot has a spell
 // for: the unit's creature type in the spell's (CcFits) and the unit not
@@ -24392,6 +24398,7 @@ inline CcPick PickCcOrderPlan(const Run& r, const Facts& f, std::uint64_t pullGu
         }
     }
     const PlanStep* const step = Current(r);
+    bool const planned = PlanFightBackCc(r, f.total, f.raid.on);
     int bestRank = 0;
     std::size_t bestSpell = 0;
     for (const UnitFact& u : f.units)
@@ -24405,6 +24412,7 @@ inline CcPick PickCcOrderPlan(const Run& r, const Facts& f, std::uint64_t pullGu
         int const rank = r.plan->CcRank(u.entry);
         if (rank < 0)
             continue;
+        bool const planSap = !planned || std::count(r.plan->ccAlways.begin(), r.plan->ccAlways.end(), u.entry);
         // The most reliable spell a free bot has for it.
         std::size_t spellIdx = 0;
         const MemberFact* bot = nullptr;
@@ -24417,11 +24425,14 @@ inline CcPick PickCcOrderPlan(const Run& r, const Facts& f, std::uint64_t pullGu
                 continue;
             if (c.prePull && (f.anyInCombat || r.ccSapFailed))
                 continue;
+            if (c.family == CcFamily::Sap && (!planSap || (planned && u.engaged)))
+                continue;
             if (c.family == CcFamily::Banish && u.distLead > kBanishYd)
                 continue;
             for (const MemberFact& m : f.members)
                 if (!m.name.empty() && !busy.count(m.name) && (MemberCc(m) & CcBit(c.family)) &&
-                    !(c.prePull && (m.inCombat || !m.canSap)))
+                    !(c.prePull && (m.inCombat || !m.canSap ||
+                        (planned && (m.held || m.frozen || r.returnHold.count(m.name)))))
                 {
                     bot = &m;
                     break;
@@ -24523,7 +24534,7 @@ inline const UnitFact* PickCc(const Run& r, const Facts& f, std::uint64_t pullGu
     return PickCcOrder(r, f, pullGuid).unit;
 }
 
-// Facts::autoCc, the pull's opening: every unit whose cc order went out before
+// The pull's opening: every unit whose cc order went out before
 // the pull and whose aura is not read on it yet gets that order again, at once:
 // no engaged-count threshold, no kRunCcFightGapMs. The pre-pull order only armed
 // the mark (the class's `cc` row is a combat one) and the walk in gave it
@@ -24534,7 +24545,8 @@ inline const UnitFact* PickCc(const Run& r, const Facts& f, std::uint64_t pullGu
 inline bool RunAutoCcPrePullOpenTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     static_cast<void>(dt);
-    if (!f.autoCc || !r.ccOpenDue)
+    bool const planned = !f.autoCc && PlanFightBackCc(r, f.total, f.raid.on);
+    if ((!f.autoCc && !planned) || !r.ccOpenDue || (planned && !f.raidIconsRead))
         return false;
     std::uint64_t guid = 0;
     bool heldBot = false;
@@ -24558,6 +24570,14 @@ inline bool RunAutoCcPrePullOpenTick(Run& r, const Facts& f, std::uint32_t dt, s
         if (!u || u->polymorphed || RunCcSkipsUnit(r, *u) || !u->hostile ||
             !u->attackable || u->evading || !RunCcHoldAllowed(f, *u, entry->second.family))
             continue;
+        if (planned)
+        {
+            int const icon = CcMarkIcon(entry->second.mark);
+            if (entry->second.family != CcFamily::Polymorph || icon < 0 || f.raidIcons[icon] != u->guid ||
+                u->partyHits || u->guid == r.focusGuid ||
+                !std::count(r.plan->ccAlways.begin(), r.plan->ccAlways.end(), u->entry))
+                continue;
+        }
         if (u->partyDots && entry->second.family != CcFamily::Banish && entry->second.family != CcFamily::Fear)
             continue; // a party DoT's ticks break the hold; Banish and Fear are immune to that
         // A bot held still (a return or revive hold), frozen by a gaze row or under a return hold obeys no order: the
@@ -24601,13 +24621,14 @@ inline bool RunAutoCcPrePullOpenTick(Run& r, const Facts& f, std::uint32_t dt, s
     pick.family = hold.family;
     pick.mark = hold.mark;
     pick.autoOrder = hold.autoOrder;
-    order = CcOrderText(pick, guid);
+    order = CcOrderText(pick, guid, planned);
     if (pick.autoOrder)
         r.ccAutoPending = Run::CcAutoOrder{order, guid, false, false, true, r.ccAutoGapMs};
     RegisterCcOrder(r, pick, guid);
     r.ccOpenSent.insert(guid);
     const RunCcSpell* const spell = RunCcOf(pick.family);
-    r.note = "auto cc: the pack is in combat: " + std::to_string(unit->entry) + " (" + pick.bot + ": " +
+    r.note = std::string(planned ? "planned cc: " : "auto cc: ") + "the pack is in combat: " +
+        std::to_string(unit->entry) + " (" + pick.bot + ": " +
         (spell ? spell->spell : "") + ") at once";
     return true;
 }

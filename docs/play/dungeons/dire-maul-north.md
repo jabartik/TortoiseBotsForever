@@ -117,6 +117,8 @@ Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a 
   run continued from the same step.
 - **Captain Kromcrush's floor (leg 3).** The plan calls for full rests before the two three-elite pulls and before
   the Captain.
+- **The Reaver room (leg 3 seq 22, step 183).** The plan asks for full health and mana, Sap and Polymorph on separate
+  Reavers, and a fight back at the earlier rest point. The party focuses active Reavers before the Warlock.
 - **The inner court (leg 4).** The route pulls the first ogres before giving the three nearby wanderers their own pull.
 
 ## Known limits

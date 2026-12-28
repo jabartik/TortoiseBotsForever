@@ -631,6 +631,7 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   Route updates with a 0.01 tolerance on decimal values accept small rounding changes from a database dump.
 - The City of Dalaran world update `2026_12_28_04` moves the first Circle firing stand to the dry ramp.
 - The Sunken Temple world update `2026_12_28_14` adds 18 walk points in leg 5, for 4464 steps and 102 pulls.
+- The Dire Maul North world update `2026_12_28_14` adds crowd control to the Reaver room in the 196-step, 75-pull route.
 - The route files of 25 December 2026 for Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their

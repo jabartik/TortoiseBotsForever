@@ -65,7 +65,7 @@ class AutoCcGlue(unittest.TestCase):
         self.assertIn("f.autoCcRisky = c.autoCc && c.autoCcRisky;", apply)
         self.assertNotIn("f.autoCc = false;", apply)
 
-    def test_a_member_carries_the_families_its_class_knows_only_with_the_key(self):
+    def test_a_member_carries_the_automatic_families_with_the_key(self):
         facts = text("host/run/TbRunFacts.cpp")
         member = block(facts, "MemberFact& m = e.fact;", "m.offPlanMap =")
         self.assertIn("m.polymorph = cls == CLASS_MAGE && KnowsPolymorph(bot);", member)
@@ -75,8 +75,22 @@ class AutoCcGlue(unittest.TestCase):
         self.assertIn("memberAi->HasRealPlayerMaster()", member)
         self.assertIn('!memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT)', member)
         self.assertIn("petTemplate->family == CREATURE_FAMILY_SUCCUBUS", member)
-        # The key off leaves the member facts as they were before the port.
         self.assertNotIn("m.cc = 0;\n        m.canSap = false;", member)
+
+    def test_plan_sap_can_use_a_bot_led_rogue_with_auto_cc_off(self):
+        facts = text("host/run/TbRunFacts.cpp")
+        party = block(facts, "void ReadParty(", "MemberFact& m = e.fact;")
+        self.assertIn("!f.autoCc && DungeonRun::PlanFightBackCc(", party)
+        self.assertIn("order.size(), c.rec->raid || (group && group->isRaidGroup())", party)
+        member = block(facts, "MemberFact& m = e.fact;", "m.offPlanMap =")
+        planned = block(member, "else if (planSap && cls == CLASS_ROGUE)", "m.canSap =")
+        self.assertIn("m.cc = KnownRunCc(bot, c);", planned)
+        self.assertIn("planSap || memberAi->HasRealPlayerMaster()", member)
+
+    def test_planned_fight_back_control_requires_the_authored_kill_order(self):
+        policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
+        scoped = block(policy, "TB_RUN_FN bool PlanFightBackCc(", "inline CcPick PickCcOrderPlan(")
+        self.assertIn("s->flags & ai::kPlanFlagKillOrder", scoped)
 
     def test_the_lead_selection_and_the_tactics_entries_reach_the_facts(self):
         facts = text("host/run/TbRunFacts.cpp")

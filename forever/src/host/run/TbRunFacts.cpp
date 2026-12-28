@@ -967,7 +967,7 @@ bool KnowsPolymorph(Player const* bot)
 }
 
 // The run cc families a bot's class knows besides Polymorph: the pure half maps the class (fx::KnownRunCcForClass), this reads the spell book at most
-// once per 5 s a bot. Only with AiPlayerbot.DungeonRunAutoCc.
+// once per 5 s a bot.
 uint32 KnownRunCc(Player* bot, Ctx& c)
 {
     CcKnownRead& read = c.state->ccKnown[bot->GetGUID()];
@@ -1756,13 +1756,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     perfguard::ScopedWork perfParty("pass", "run", "party");
     Player* const lead = c.lead;
     f.unreadMemberSlots = 0;
-    bool const raidRun = c.rec->raid && lead->GetGroup() && lead->GetGroup()->isRaidGroup();
+    Group* const group = lead->GetGroup();
+    bool const raidRun = c.rec->raid && group && group->isRaidGroup();
     std::vector<fx::PartyEntry> party;
     std::vector<ObjectGuid> order;
     std::vector<std::string> names;
     order.push_back(lead->GetGUID());
     names.push_back(lead->GetName());
-    if (Group* group = lead->GetGroup())
+    if (group)
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != lead->GetGUID() && order.size() < fx::kMaxMembers)
             {
@@ -1771,6 +1772,8 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             }
     ai::DungeonPlan const* plan = c.rec->run.plan;
     auto const* step = DungeonRun::Current(c.rec->run);
+    bool const planSap = !f.autoCc && DungeonRun::PlanFightBackCc(
+        c.rec->run, order.size(), c.rec->raid || (group && group->isRaidGroup()));
     auto const* crossing = step && step->kind == ai::PlanStepKind::Portal ? step : nullptr;
     if (crossing && (crossing->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)))
     {
@@ -2062,19 +2065,18 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         m.healerSight = bot == lead || raidRun || (e.healer && sameMap && IsWithinLOSInMapCompat(bot, lead));
         m.core = m.tank || m.healer;
         m.level = bot->GetLevel();
-        // G8: the mage's Polymorph, and with AiPlayerbot.DungeonRunAutoCc the families every class carries: a priest's Shackle Undead, a warlock's Banish
-        // and Fear, a rogue's Sap, a druid's Hibernate, a hunter's Freezing Trap and Scare Beast, a paladin's Repentance. A rogue's pre-pull Sap trigger
-        // also needs a real player master, which a bot-led run does not have (canSap stays false there).
         m.polymorph = cls == CLASS_MAGE && KnowsPolymorph(bot);
         if (f.autoCc)
         {
             m.cc = KnownRunCc(bot, c);
-            m.canSap = (m.cc & DungeonRun::CcBit(DungeonRun::CcFamily::Sap)) && memberAi && memberAi->HasRealPlayerMaster() &&
-                !memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT);
             Pet* const pet = cls == CLASS_WARLOCK ? bot->GetPet() : nullptr;
             CreatureTemplate const* const petTemplate = pet ? pet->GetCreatureTemplate() : nullptr;
             m.succubus = petTemplate && pet->IsAlive() && pet->IsInWorld() && petTemplate->family == CREATURE_FAMILY_SUCCUBUS;
         }
+        else if (planSap && cls == CLASS_ROGUE)
+            m.cc = KnownRunCc(bot, c);
+        m.canSap = (m.cc & DungeonRun::CcBit(DungeonRun::CcFamily::Sap)) && memberAi &&
+            (planSap || memberAi->HasRealPlayerMaster()) && !memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT);
         m.offPlanMap = plan && bot->GetMapId() != plan->map;
         m.otherCopy = bot->GetMapId() == lead->GetMapId() && bot->GetInstanceId() != lead->GetInstanceId();
         m.offMapReturnable = false;         // no return teleports on ForeverCore (GM power, forced off): "not returnable" is the do-less answer

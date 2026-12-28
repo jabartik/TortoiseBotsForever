@@ -349,6 +349,8 @@ rights on all stored tabs at two, six and twenty seconds.
 
 The run update expires guide combat tracking even when no run remains, and flushes a finished guide's record before removing it after its bot logs out.
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
+For a bot-led dungeon stand pull with a fight-back point, a kill order and planned crowd control, the host reads the
+rogue's Sap spell even with automatic crowd control off and respects the rogue's Sap setting.
 
 The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
 While paused, a new walk outside the run clears the action remembered by the run's live door check.
