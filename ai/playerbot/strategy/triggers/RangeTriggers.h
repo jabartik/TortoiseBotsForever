@@ -16,6 +16,7 @@
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/WorldPosition.h"
 #include "host/ModuleLog.h"
+#include "host/run/TbRunHooks.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
 #include <ctime>
 
@@ -475,6 +476,8 @@ namespace ai
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
             if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) || ai::GroundFollowRetryDue(ai, bot, followTarget))
+                return true;
+            if (TortoiseBots::run::BotRunSwimFollowDue(bot, followTarget))
                 return true;
 
             if (!NotNearMasterTrigger::IsActive() || !followTarget || !ai->IsSafe(followTarget))

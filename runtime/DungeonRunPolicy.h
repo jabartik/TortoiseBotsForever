@@ -2381,6 +2381,7 @@ struct MemberFact
     // in it (BelowPartyReach, PartyInTheWater), and a swimming member is never rescued on depth (it may be diving under the
     // party's floor, FellDeepBelow). Unread: false.
     bool inWater = false;
+    bool swimFollowWindow = false;
     // It is in the air (the glue: Unit::IsFalling), read on every read of its way back, not with the cached route: the
     // route says where the member stood when it was taken. A member still falling or thrown through the air is no fall to
     // rescue on depth until it has landed (a fall to a floor below is no proof either). Unread: false.
@@ -57831,6 +57832,7 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         }
         return false;
     }
+    bool waitingForSwimFollow = false;
     for (const MemberFact& m : f.members)
     {
         // One movement owner: the route return and the revive bring keep their members (a route that is still walking is
@@ -57843,6 +57845,11 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         if (m.offPlanMap || m.otherCopy || m.frozen || m.held || m.inCombat || m.attackers > 0)
         {
             r.farBringUnreadMs.erase(m.name);
+            continue;
+        }
+        if (m.swimFollowWindow)
+        {
+            waitingForSwimFollow = true;
             continue;
         }
         if (r.farBringSwim.count(m.name) && ActivePlannedSwimLeg(r, f))
@@ -57912,7 +57919,7 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         order = "bring " + m.name;
         return true;
     }
-    return false;
+    return waitingForSwimFollow;
 }
 
 // A member stuck on terrain at a gathering point (#1265, Shaper's Terrace step 3: a hunter on the cliff's drop; a path

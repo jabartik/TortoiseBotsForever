@@ -9,6 +9,7 @@
 
 #include "../ai/playerbot/policy/move/UnderwaterShorePolicy.h"
 #include "../ai/playerbot/policy/move/OwnerShorePolicy.h"
+#include "../ai/playerbot/policy/move/RunSwimFollowPolicy.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -344,6 +345,66 @@ static void TestA2FirstSeconds()
     CHECK(trail.lastDry && trail.lastDry->z == edge.z);
 }
 
+static void TestStalledRunSwim()
+{
+    // The recorded lead ascent and first dry point after the fight at step 205.
+    RunFollowTrail trail;
+    trail.Note(3450000, ApproachPoint{-310.8f, -24.0f, -69.4f}, true);
+    trail.Note(3450501, ApproachPoint{-310.8f, -24.0f, -68.0f}, true);
+    trail.Note(3451001, ApproachPoint{-310.8f, -24.0f, -65.6f}, true);
+    trail.Note(3451500, ApproachPoint{-310.8f, -24.0f, -63.3f}, true);
+    trail.Note(3452000, ApproachPoint{-310.8f, -24.0f, -60.9f}, true);
+    trail.Note(3452500, ApproachPoint{-310.8f, -24.0f, -59.5f}, true);
+    trail.Note(3453000, ApproachPoint{-312.5f, -23.8f, -59.0f}, true);
+    ApproachPoint const bank{-313.3f, -23.7f, -58.8f};
+    trail.Note(3453500, bank, false);
+    ApproachPoint const priest{-318.1f, -17.0f, -69.4f};
+    FollowTrailPoint const start{priest.x, priest.y, priest.z};
+    RunSwimFollowWatch watch, closing;
+    constexpr std::uint32_t bankMs = 3453500;
+    constexpr std::uint32_t stalledMs = bankMs + 4000;
+    for (auto now = bankMs; now <= stalledMs; now += 1000)
+    {
+        trail.Note(now, bank, false);
+        watch.Observe(now, priest, bank);
+        auto closer = priest;
+        closer.z += 0.002f * (now - bankMs);
+        closing.Observe(now, closer, bank);
+        CHECK(watch.Ready(now, false) == (now == stalledMs));
+        CHECK(!closing.Ready(now, false));
+        CHECK(!watch.Ready(now, true));
+    }
+    CHECK(RunSwimTrailFresh(trail, stalledMs));
+    auto const clear = [](FollowTrailPoint const&) { return true; };
+    auto const route = RunSwimFollowRoute(trail, stalledMs, start, clear);
+    CHECK(!route.empty());
+    CHECK(route.front().z == -69.4f);
+    CHECK(route.back().x == bank.x && route.back().y == bank.y && route.back().z == bank.z);
+    float length = 0.0f;
+    auto from = start;
+    for (auto const& to : route)
+    {
+        length += OwnerShoreTrail::Distance(from, to);
+        from = to;
+    }
+    CHECK(length <= kRunSwimFollowYd);
+    auto const arrivalMs = stalledMs + static_cast<std::uint32_t>(std::ceil(1000.0f * length / 4.7f));
+    watch.firstAttempt = stalledMs;
+    CHECK(watch.HoldBring(stalledMs, true));
+    CHECK(watch.HoldBring(arrivalMs, true));
+    CHECK(arrivalMs - bankMs < 20000);
+    CHECK(!watch.HoldBring(stalledMs + 12000, true));
+
+    auto const aroundRock = RunSwimFollowRoute(trail, stalledMs, start,
+        [](FollowTrailPoint const& p) { return p.z > -69.4f; });
+    CHECK(!aroundRock.empty() && aroundRock.front().z == -68.0f);
+    CHECK(RunSwimFollowRoute(trail, stalledMs, start, [](FollowTrailPoint const&) { return false; }).empty());
+    CHECK(RunSwimFollowRoute(trail, stalledMs, {-340.0f, -23.7f, -69.4f}, clear).empty());
+    trail.Note(stalledMs + 500, std::nullopt, false);
+    trail.Note(stalledMs + 1000, bank, false);
+    CHECK(RunSwimFollowRoute(trail, stalledMs + 1000, start, clear).empty());
+}
+
 int main()
 {
     TestRecordedDetour();
@@ -355,4 +416,5 @@ int main()
     TestTrackedBlackfathomExit();
     TestTrackedBlackfathomEntry();
     TestA2FirstSeconds();
+    TestStalledRunSwim();
 }

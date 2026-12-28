@@ -2144,6 +2144,49 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     }
 }
 
+void ReadRunSwimFollowers(Ctx& c, Facts& f)
+{
+    RunRec& rec = *c.rec;
+    auto& followers = rec.swimFollowers;
+    bool const fresh = ai::RunSwimTrailFresh(rec.stalledSwimTrail, c.nowMs);
+    if (!fresh && followers.empty())
+        return;
+    Player* const lead = c.lead;
+    Group* const group = lead->GetGroup();
+    bool const ready = fresh && rec.run.state == DungeonRun::State::Running && !IsPlayerLed(rec) && !rec.raid &&
+        group && !group->isRaidGroup() && group->IsLeader(rec.leader) && c.map->IsNonRaidDungeon() &&
+        f.players.empty() && f.unreadMemberSlots == 0 && !f.anyInCombat && !lead->IsInCombat() && !lead->IsUnderWater();
+    ai::ApproachPoint const goal{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+    for (Player* bot : c.bots)
+    {
+        if (bot == lead)
+            continue;
+        auto const guid = bot->GetGUID();
+        auto const known = followers.find(guid);
+        bool const live = known != followers.end() && known->second.spline == bot->movespline->GetId() &&
+            !bot->movespline->Finalized();
+        bool const surfaced = known != followers.end() && known->second.surfaced;
+        auto const member = std::find_if(f.members.begin(), f.members.end(),
+            [&](DungeonRun::MemberFact const& fact) { return fact.name == bot->GetName(); });
+        bool const canFollow = ready && member != f.members.end() && !member->held && !member->frozen &&
+            !member->inCombat && !member->attackers && !member->staying && !bot->IsBeingTeleported();
+        if (!canFollow && live)
+            bot->StopMoving();
+        if (!canFollow || (!live && ((!surfaced && (!member->inWater || !DungeonRun::OutOfGather(*member))) ||
+            !ai::InSwimmableWater(bot, true))))
+        {
+            followers.erase(guid);
+            continue;
+        }
+        ai::RunSwimFollowWatch& watch = followers[guid];
+        watch.Observe(c.nowMs, {member->x, member->y, member->z}, goal);
+        member->swimFollowWindow = watch.HoldBring(c.nowMs, rec.run.farBringDue.count(member->name) != 0);
+    }
+    for (auto it = followers.begin(); it != followers.end();)
+        it = std::any_of(c.bots.begin(), c.bots.end(), [&](Player* bot) { return bot->GetGUID() == it->first; }) ?
+            std::next(it) : followers.erase(it);
+}
+
 // Both objects stand on the SAME Map object (the same instance of the same map): a null map (not placed, teleporting) is never "the same". GetMapId() alone
 // equals for two copies of one dungeon, and GetDistance across them compares coordinates of different worlds.
 bool SameMapObject(WorldObject const* a, WorldObject const* b)
@@ -6354,6 +6397,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     run::hurtlog::Watch(c.lead->GetInstanceId(), nowMs);
     bool playerInGroup = false;
     ReadParty(c, f, playerInGroup, cfg);
+    ReadRunSwimFollowers(c, f);
     if (f.dead > 0)
         ReadRezRoster(c, f);
     ReadLead(c, f);

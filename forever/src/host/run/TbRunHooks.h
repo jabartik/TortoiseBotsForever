@@ -17,7 +17,7 @@ class Group;
 class Unit;
 class GameObject;
 
-namespace ai { struct DungeonPlan; struct ApproachPoint; struct RunFollowTrail; }
+namespace ai { struct DungeonPlan; struct ApproachPoint; struct RunFollowTrail; struct RunSwimFollowWatch; }
 
 namespace TortoiseBots
 {
@@ -85,6 +85,8 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowP
 // BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
 std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
 ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot);
+ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch);
+bool BotRunSwimFollowDue(Player* bot, Unit* lead);
 // BotCommands::NoteDoorVeto: queues a rate-limited `door-veto` event for the member's run.
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
 // TortoiseBots.Run.ChaseSlotFloor fired: queues one `chase-floor` event for the member's run (once per member, target and fight).
