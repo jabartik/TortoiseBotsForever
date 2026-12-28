@@ -14672,13 +14672,13 @@ inline void PausePlayerHold(Run& r, const std::string& cause, const std::string&
     r.playerHoldPaused = selfEnds;
     r.resumesByItself = selfEnds; // one that waits for a typed resume is not taken over by a later lead-off-map name
 }
-// The cause gone, for kPlayerHoldBackSettleMs in a row: every player of the party up, online, within kGatherYd of the lead bot (the
-// regroup's own gather line) on its floor, and nobody fighting. Once per step; never a player's pause.
+// The cause gone for kPlayerHoldBackSettleMs: every remaining player nearby, alive and online, and nobody fighting.
+// The caller must have read the group before an empty player list can count as a party the player left.
 TB_RUN_FN bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (r.state != State::Paused || !r.playerHoldPaused || PausedByPlayer(r) || r.playerHoldResumedStep == r.step)
         return false;
-    bool back = !f.players.empty() && !f.anyInCombat && f.unreadMemberSlots == 0;
+    bool back = !f.anyInCombat && f.unreadMemberSlots == 0;
     for (const PlayerFact& p : f.players)
         back = back && p.alive && p.online && p.onMap && !p.inCombat && p.yd <= kGatherYd && ai::FloorHeightOnSameLevel(f.leadZ, p.z);
     if (!back)
@@ -14692,7 +14692,8 @@ TB_RUN_FN bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t d
     r.playerHoldResumedStep = r.step;
     if (!Resume(r, ResumeKind::Automatic))
         return false;
-    r.note = "the player is back with the party: going on by itself (regrouping)";
+    r.note = f.players.empty() ? "the player left the party: going on by itself (regrouping)"
+                               : "the player is back with the party: going on by itself (regrouping)";
     return true;
 }
 

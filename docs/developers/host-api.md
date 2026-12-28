@@ -340,6 +340,7 @@ rights on all stored tabs at two, six and twenty seconds.
 
 `TbOnyxiaGround` provides the saved stance to the save and dismissal hooks until the player orders a stance for that pet.
 
+The run update expires guide combat tracking even when no run remains, and flushes a finished guide's record before removing it after its bot logs out.
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
 
 The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
