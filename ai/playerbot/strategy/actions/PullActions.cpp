@@ -347,7 +347,6 @@ bool PullRequestAction::Execute(Event& event)
 
     strategy->NotePullPlayerOrdered(playerOrdered);
     strategy->RequestPull(target);
-    strategy->NoteRunPullRequest(event.getSource() == "tb run order");
 
     // Keep the pulled mob as the explicit attack target for the whole approach:
     // it is not in combat until the shot lands, and without this the combat
@@ -598,18 +597,8 @@ bool PullAction::Execute(Event& event)
             // this explicit branch covers the direct DoSpecificAction path used
             // by the .bot command, which bypasses prerequisites.
             const float distanceToTarget = target->GetDistance(bot);
-            using TortoiseBots::run::BodyRetryMode;
-            BodyRetryMode const retry = TortoiseBots::run::RunBodyRetryMode(bot, target);
-            if (retry == BodyRetryMode::OutOfRange)
-            {
-                strategy->NoteRunPullReach(false);
-                return false;
-            }
-            bool const needsReach = retry == BodyRetryMode::Far
-                ? !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)
-                : distanceToTarget > strategy->GetRange() ||
-                    (retry == BodyRetryMode::Close && strategy->GetDeadZonePull(target) != DeadZonePull::Here);
-            if (needsReach)
+            if (distanceToTarget > strategy->GetRange() || (TortoiseBots::run::CloseRunPull(bot, target) &&
+                strategy->GetDeadZonePull(target) != DeadZonePull::Here))
             {
                 // The approach is still running: sample headway so a
                 // progressing cross-room walk (issue #910) keeps its target
@@ -712,8 +701,8 @@ bool PullAction::Execute(Event& event)
                 strategy->NotePullActionCast();
                 return true;
             }
-            strategy->NoteRunPullShotRefused();
-            return false;
+            else
+                return false;
         }
     }
 
@@ -754,16 +743,9 @@ bool PullAction::isPossible()
                 // Refused only because he walks: let Execute stop him.
                 SpellCastResult result = SPELL_CAST_OK;
                 if (!PullShotStopReady(ai, bot, strategy, target))
-                {
-                    strategy->NoteRunPullShotRefused();
                     return false;
-                }
-                bool const canStopForShot =
-                    !ai->CanCastSpell(spellName, target, true, nullptr, true, false, false, &result) &&
+                return !ai->CanCastSpell(spellName, target, true, nullptr, true, false, false, &result) &&
                     result == SPELL_FAILED_MOVING;
-                if (!canStopForShot)
-                    strategy->NoteRunPullShotRefused();
-                return canStopForShot;
             }
         }
     }

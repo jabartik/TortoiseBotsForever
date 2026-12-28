@@ -417,8 +417,7 @@ leadPullActive	2561	A	filled	1	PullStrategy::HasPullStarted() || IsCommandActive
 standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRunStandPullPlainFallback, #1028), copied once per read
 standPullShotAbortYd	3111	A	config	2	TortoiseBots.Run.StandPullShotAbortYd (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that bounds a no-walk stand-pull row's shot walk before the abort
 pullCastLosFailed	3164	A	filled	1	the lead bot's failed pull cast read from its BotSession (TortoiseBots.Run.StandPullShotLosAhead): a newer SPELL_FAILED_LINE_OF_SIGHT failure while AwaitPull; the policy ends the pull at once
-pullStartRefused	3817	A	filled	1	the active pull's approach or opener was refused (TbRunFacts.cpp ReadLead)
-bodyRetryClearRange	3818	A	filled	1	the lead's shot range after the longer retry route passed sight, path, water, door and pack checks (TbRunFacts.cpp ReadBodyRetryRoute), or 0 when unread or blocked
+farBodyRetryClear	3818	no	filled	1	ReadBodyRetryRoute checks the path, sight, packs, water and doors when a plain pull is due for its second attempt
 pullDeadZoneCancelled	3585	A	filled	1	the lead bot's PullStrategy note of a dropped dead-zone pull, taken once while AwaitPull; the policy ends the pull
 pullDeadZoneCanWait	3810	A	filled	1	the dropped dead-zone pull's target can wander back (ReadCreatureRandomMoves and a home position, TbRunFacts.cpp); the policy may wait up to 30 seconds and retry the pull
 pullDeadZoneWhy	3811	A	filled	2	the lead bot's PullStrategy note of why the dead-zone pull was dropped (TbRunFacts.cpp); the policy names it in its pause or skip text

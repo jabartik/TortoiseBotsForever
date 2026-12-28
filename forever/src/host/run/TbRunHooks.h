@@ -16,7 +16,6 @@ class PlayerbotAI;
 class Group;
 class Unit;
 class GameObject;
-namespace G3D { class Vector3; }
 
 namespace ai { struct DungeonPlan; struct ApproachPoint; }
 
@@ -56,10 +55,7 @@ bool BotInLiveRun(Player* bot);                                 // a run that ha
 bool AvoidHeldTarget(Player* bot, Unit const* target);
 bool WalkingPastHeldFight(Player* bot);
 bool ActiveRunPull(PlayerbotAI* ai);
-enum class BodyRetryMode { None, Close, Far, OutOfRange };
-BodyRetryMode RunBodyRetryMode(Player* bot, Unit const* target);
 bool CloseRunPull(Player* bot, Unit const* target);
-bool RunBodyRetryRouteClear(Player* lead, Unit* target, std::vector<G3D::Vector3> const& vertices);
 bool ResetWaterDropBlocked(Player* bot);
 // The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo
 // rule's owner check). Without a live binding it is BotMgr::MasterOf(bot).

@@ -7,7 +7,6 @@
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunMidBind.h"
 #include "host/run/TbRunFacts.h"
-#include "host/run/TbRunHooks.h"
 #include "Log.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -3097,9 +3096,6 @@ void ReadLead(Ctx& c, Facts& f)
     if (PlayerbotAI* const pullAi = PlayerbotAIStorage::Instance().GetAI(lead))
         if (ai::PullStrategy* const pull = ai::PullStrategy::Get(pullAi))
         {
-            if (c.rec && DungeonRun::PlainRowPull(c.rec->run) && pull->RunPullStartRefused())
-                if (Unit const* target = pull->GetTarget())
-                    f.pullStartRefused = FindHandle(c.rec->leader, target->GetGUID()) == c.rec->run.pullGuid;
             ai::DeadZoneCancellation dropped = pull->TakeDeadZoneCancel();
             if (!dropped.target.IsEmpty() && c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull &&
                 c.H(dropped.target) == c.rec->run.pullGuid)
@@ -4152,7 +4148,7 @@ public:
                 {
                     ai::StandPullWalkPoint const at{ pack.x, pack.y, pack.z };
                     float const yd = ai::StandPullSegmentDistanceYd(pa, pb, at);
-                if (DungeonRun::PullRoutePackBlocks(yd, pack.reachYd))
+                    if (yd <= pack.reachYd + DungeonRun::kLiveHostileMarginYd)
                     {
                         out.blocked = true;
                         out.blockEntry = pack.entry;
@@ -5483,77 +5479,48 @@ void ReadStep(Ctx& c, Facts& f)
             FillLootAheadPackRows(c, run.lootStepCorpse.x, run.lootStepCorpse.y, run.lootStepCorpse.z, f);
     }
 }
-bool BodyRetryRouteClear(Player* lead, Unit* target, std::vector<DungeonRun::PathPoint> path)
-{
-    if (!lead || !target || !target->IsInWorld() || !target->IsAlive() || lead->FindMap() != target->FindMap() ||
-        path.size() < 2 || !lead->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
-        return false;
-    auto const& end = path.back();
-    if (DistanceTo(target, end.x, end.y, end.z) > DungeonRun::kArriveYd)
-        return false;
-    path.push_back({target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()});
-    Map* map = lead->GetMap();
-    if (liquid::PathRefused(path, path.size(), [map](float x, float y, float z)
-        { return liquid::WadePointOnMap(map, x, y, z) == liquid::WadeWay::Refused; }))
-        return false;
-    std::vector<WorldPosition> route;
-    for (auto const& p : path)
-        route.emplace_back(lead->GetMapId(), p.x, p.y, p.z);
-    if (ai::RouteCrossesShutDoor(lead, route, WorldPosition(target)))
-        return false;
-    std::unordered_set<uint64> own;
-    if (Creature* creature = target->ToCreature())
-        if (CreatureGroup* formation = creature->GetFormation())
-            for (std::uint32_t spawnId : FormationMembers(std::uint32_t(formation->GetLeaderSpawnId())))
-                if (Creature* member = map->GetCreatureBySpawnId(spawnId))
-                    own.insert(GuidKeyCompat(member->GetGUID()));
-    fx::AwayRouteObs read;
-    std::vector<std::vector<DungeonRun::PathPoint>> routes;
-    routes.push_back(std::move(path));
-    CoreStepWorld::ScanPullRoutes(lead, target->GetGUID(), routes, own, read);
-    return read.pathOk && !read.blocked;
-}
 }   // namespace
 
 void ReadBodyRetryRoute(RunRec& rec, Player* lead, Facts& f, std::uint32_t dt)
 {
-    auto const& run = rec.run;
-    if (!DungeonRun::PlainRowPull(run) || f.raid.on || !f.leadAlive || f.dead || f.anyInCombat || f.leadInCombat ||
-        f.heldMemberAtGate || !DungeonRun::PullRetryDue(run, f, run.phaseMs + dt))
-        return;
-    auto const tried = run.pullTries.find(run.pullGuid);
-    if (tried == run.pullTries.end() || tried->second != 1)
+    auto& run = rec.run;
+    if (run.farBodyRetryRead || !DungeonRun::FarBodyRetryDue(run, f, run.phaseMs + dt))
         return;
     ObjectGuid guid;
     if (!ResolveHandle(rec.leader, run.pullGuid, guid))
         return;
-    Unit* target = ObjectAccessor::GetUnit(*lead, guid);
-    if (!target || !target->IsInWorld() || !target->IsAlive() || target->FindMap() != lead->FindMap() ||
-        !lead->IsValidAttackTarget(target))
+    Unit* const target = ObjectAccessor::GetUnit(*lead, guid);
+    Creature* const creature = target ? target->ToCreature() : nullptr;
+    if (!target || !target->IsAlive() || !lead->IsValidAttackTarget(target) || (creature && creature->IsInEvadeMode()))
         return;
-    float const dist = lead->GetDistance(target);
-    float const exact = lead->GetExactDist(target);
-    if (DungeonRun::BodyRetryInRange(dist, exact, DungeonRun::kClosePullRetryYd))
-        return;
-    PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(lead);
-    ai::PullStrategy const* pull = ai::PullStrategy::Get(botAi);
-    float const range = pull ? pull->GetRangedOpeningRange() : 0.0f;
-    if (!DungeonRun::BodyRetryInRange(dist, exact, range) || !lead->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+    float const yd = lead->GetDistance(target);
+    if (yd <= DungeonRun::kClosePullRetryYd || yd > DungeonRun::kFarBodyRetryYd ||
+        !lead->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
         return;
     Ctx c;
     c.map = lead->GetMap();
+    run.farBodyRetryRead = true;
     float const x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
     fx::PathObs path = QueryPath(c, lead, x, y, z);
-    if (fx::AwayRoutePathOk(path, x, y, z) && BodyRetryRouteClear(lead, target, std::move(path.points)))
-        f.bodyRetryClearRange = range;
-}
-
-bool RunBodyRetryRouteClear(Player* lead, Unit* target, std::vector<G3D::Vector3> const& vertices)
-{
-    std::vector<DungeonRun::PathPoint> path;
-    for (auto const& point : vertices)
-        path.push_back({point.x, point.y, point.z});
-    return BodyRetryRouteClear(lead, target, std::move(path));
+    if (!fx::AwayRoutePathOk(path, x, y, z))
+        return;
+    path.points.push_back({x, y, z});
+    if (liquid::PathRefused(path.points, path.points.size(), [&c](float px, float py, float pz)
+        { return liquid::WadePointOnMap(c.map, px, py, pz) == liquid::WadeWay::Refused; }))
+        return;
+    std::vector<WorldPosition> route;
+    for (auto const& p : path.points)
+        route.emplace_back(lead->GetMapId(), p.x, p.y, p.z);
+    if (ai::RouteCrossesShutDoor(lead, route, WorldPosition(target)))
+        return;
+    std::unordered_set<uint64> own;
+    if (CreatureGroup* formation = creature ? creature->GetFormation() : nullptr)
+        for (std::uint32_t spawnId : FormationMembers(std::uint32_t(formation->GetLeaderSpawnId())))
+            if (Creature* member = c.map->GetCreatureBySpawnId(spawnId))
+                own.insert(GuidKeyCompat(member->GetGUID()));
+    fx::AwayRouteObs read;
+    CoreStepWorld::ScanPullRoutes(lead, guid, {path.points}, own, read);
+    f.farBodyRetryClear = read.pathOk && !read.blocked;
 }
 
 LeadFloorNow ReadLeadFloorNow(Player* lead)

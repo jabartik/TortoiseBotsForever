@@ -213,18 +213,16 @@ class HostGlue(unittest.TestCase):
         self.assertIn("kAwayLocateMaxYd", fill)
         self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o))", fill)
 
-    def test_long_body_retry_checks_the_actual_walk_with_the_same_pack_scan(self):
+
+    def test_far_body_retry_reads_the_same_pack_scan_and_keeps_the_return(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
-        preflight = function_body(glue, "ReadBodyRetryRoute")
-        self.assertIn("AwayRoutePathOk", preflight)
-        self.assertIn("BodyRetryRouteClear", preflight)
-        check = function_body(glue, "BodyRetryRouteClear")
-        for guard in ("IsWithinLOSInMap", "WadePointOnMap", "RouteCrossesShutDoor", "ScanPullRoutes"):
+        check = function_body(glue, "ReadBodyRetryRoute")
+        for guard in ("FarBodyRetryDue", "IsWithinLOSInMap", "AwayRoutePathOk", "WadePointOnMap",
+                      "RouteCrossesShutDoor", "ScanPullRoutes"):
             self.assertIn(guard, check)
-        reach = function_body(text("ai/playerbot/strategy/actions/ReachTargetActions.h"), "WalkBodyRetry")
-        self.assertIn("PATHFIND_INCOMPLETE", reach)
-        self.assertIn("RunBodyRetryRouteClear(bot, target, points)", reach)
-        self.assertIn("LaunchLandWalk", reach)
+        dispatch = function_body(text("forever/src/host/run/TbRunOrders.cpp"), "DoPull")
+        self.assertIn("run.farBodyRetry", dispatch)
+        self.assertIn('pullback ? "pullback" : "pull"', dispatch)
 
 
 class FactsDocs(unittest.TestCase):

@@ -7,7 +7,6 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "Map.h"
-#include "PathGenerator.h"
 #include "Phasing/PhasingHandler.h"
 #include "playerbot/PullStartPolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: an idle pack's waking range on the approach route
@@ -2282,13 +2281,6 @@ namespace ai
             Unit* target = GetTarget();
             if (strategy && target && !strategy->IsCommandStationary())
             {
-                using TortoiseBots::run::BodyRetryMode;
-                BodyRetryMode const retry = TortoiseBots::run::RunBodyRetryMode(bot, target);
-                if (retry == BodyRetryMode::OutOfRange)
-                    return true;
-                if (retry == BodyRetryMode::Far)
-                    return (!bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)) &&
-                        !ai->HasStrategy("stay", ai->GetState());
                 DeadZonePull const deadZone = strategy->GetDeadZonePull(target);
                 if (deadZone == DeadZonePull::Here)
                     return false;
@@ -2323,15 +2315,6 @@ namespace ai
                         // (Qualify), and a target in that gap would send the base action walking: a `stand` pull never takes it.
                         return true;
                     }
-                    using TortoiseBots::run::BodyRetryMode;
-                    BodyRetryMode const retry = TortoiseBots::run::RunBodyRetryMode(bot, target);
-                    if (retry == BodyRetryMode::OutOfRange)
-                        return false;
-                    if (retry == BodyRetryMode::Far)
-                    {
-                        strategy->NotePullApproach(target->GetDistance(bot), sServerFacade.isMoving(bot));
-                        return WalkBodyRetry(target);
-                    }
                     DeadZoneCancellation cancellation;
                     DeadZonePull const deadZone = strategy->GetDeadZonePull(target, &cancellation);
                     if (deadZone == DeadZonePull::Cancel)
@@ -2348,32 +2331,6 @@ namespace ai
                 strategy->NoteReachPullAttempted();
             return ReachTargetAction::ExecuteReach(event);
         }
-
-        bool WalkBodyRetry(Unit* target)
-        {
-            bool const walking = bodyRetrySpline && !bot->movespline->Finalized() &&
-                bot->movespline->GetId() == bodyRetrySpline;
-            if (!bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
-            {
-                if (walking)
-                    ai->StopMoving();
-                return false;
-            }
-            if (walking)
-                return true;
-            uint32 type = 0;
-            LaunchGuard const clear = [&](std::vector<G3D::Vector3> const& points)
-            {
-                return !(type & PATHFIND_INCOMPLETE) && TortoiseBots::run::RunBodyRetryRouteClear(bot, target, points);
-            };
-            if (!LaunchLandWalk(bot, WorldPosition(target), false, &type, "reach pull", nullptr, &clear, true))
-                return false;
-            bodyRetrySpline = bot->movespline->GetId();
-            WaitForReach(bot->GetDistance(target));
-            return true;
-        }
-
-        uint32 bodyRetrySpline = 0;
 
         // How far the firing position's ground may sit above or below the
         // puller before the point is another floor (a ledge, a chasm, a

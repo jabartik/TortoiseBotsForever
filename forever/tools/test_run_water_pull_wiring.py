@@ -73,7 +73,7 @@ class WaterPullWiring(unittest.TestCase):
         policy = "runtime/DungeonRunPolicy.h"
         fight = body(policy, "inline void FightStep(", "if (r.phase == Phase::AwaitPull)")
         self.assertIn("PullNoAnswerTick(r, f, &order)", fight)
-        retry = body(policy, "inline bool RetryClosePull(", "inline bool PullNoAnswerTick(")
+        retry = body(policy, "inline bool RetryBodyPull(", "inline bool PullNoAnswerTick(")
         self.assertIn("kClosePullRetryYd", retry)
         self.assertIn('order = "pull " + std::to_string(r.pullGuid) + " body"', retry)
         reach = body("ai/playerbot/strategy/actions/ReachTargetActions.h", "class ReachPullAction",

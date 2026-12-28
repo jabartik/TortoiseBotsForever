@@ -5,7 +5,6 @@
 #include "../../runtime/BotManager.h"
 #include "../../runtime/PlayerbotAIStorage.h"
 #include "playerbot/GroupMembers.h"
-#include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
@@ -617,8 +616,6 @@ bool PullStrategy::HasPullApproachExpired() const
 
 void PullStrategy::OnPullEnded()
 {
-    runPullRequest = false;
-    runPullStartRefused = false;
     pendingToStart = false;
     pullActionCompleted = false;
     reachPullAttempted = false;
@@ -685,9 +682,6 @@ void PullStrategy::RequestPull(Unit* target, bool resetTime)
 
     if(resetTime)
     {
-        runPullRequest = false;
-        runPullReachStarted = false;
-        runPullStartRefused = false;
         pullActionCompleted = false;
         pullStartTime = time(0);
         pullActionCastMs = 0;
@@ -704,21 +698,6 @@ void PullStrategy::RequestPull(Unit* target, bool resetTime)
         if (commandActive)
             DecideOpening(target);
     }
-}
-
-void PullStrategy::NoteRunPullReach(bool moved)
-{
-    if (!runPullRequest || pullActionCompleted || HasPullActionCast())
-        return;
-    runPullReachStarted = runPullReachStarted || moved;
-    runPullStartRefused = !moved;
-}
-
-void PullStrategy::NoteRunPullShotRefused()
-{
-    if (runPullRequest && !pullActionCompleted && !HasPullActionCast() &&
-        (!runPullReachStarted || !sServerFacade.isMoving(ai->GetBot())))
-        runPullStartRefused = true;
 }
 
 void PullStrategy::DecideOpening(Unit* target)

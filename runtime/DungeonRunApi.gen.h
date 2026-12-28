@@ -342,13 +342,7 @@ PullHoldSpot PullHoldHealer(bool keyOn, float ydToTank, bool sightToTank, float 
 
 bool PullHoldHealerKeep(float ydToTank, bool sightToTank, bool pullLanded);
 
-bool PullRoutePackBlocks(float distanceYd, float reachYd);
-
-bool PlainRowPull(const Run& r);
-
-bool PullRetryDue(const Run& r, const Facts& f, std::uint32_t phaseMs);
-
-bool BodyRetryInRange(float distanceYd, float exactYd, float limit);
+bool FarBodyRetryDue(const Run& r, const Facts& f, std::uint32_t phaseMs);
 
 float ApproachStandMinRing(const PlanStep& s);
 

@@ -280,9 +280,6 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
-An ordinary bot-led dungeon pull reports a refused start to the run on its next tick. A body retry beyond eight yards
-uses the same pack clearance scan as an off-stand pull and checks the actual walk again before launch.
-
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
 The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.
@@ -317,6 +314,7 @@ For a forced combat drop, it checks a 60-second delay from the read that classif
 Pausing clears the water-enemy history and disables the host's water target and drop gates. The first tick after a resume checks the live fight again.
 The gate blocks the per-member drops for held, far, return, wedged and leftover combat, the whole-party sweep, and the walk order's unattackable drop. It also covers stop and finish cleanup, stale combat cleanup, and the AI reset timeout.
 Rest rows wait for the real combat flags to clear for up to 60 seconds before carrying the rest to a later stop.
+An ordinary bot-led pull's second attempt can reuse the body-pull approach and pullback return after a single route check.
 
 ## Run rituals
 

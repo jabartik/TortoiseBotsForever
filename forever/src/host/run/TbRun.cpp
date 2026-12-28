@@ -4638,10 +4638,6 @@ void TickRun(RunRec& rec, uint32 nowMs)
     {
         if (event.name == "stand-pull-shot-recall")
             standShotRecalled = true;
-        if (event.name == "pull-start-refused")
-            for (ObjectGuid guid : PartyGuids(rec))
-                if (Player* bot = InWorld(guid); bot && !UnderAttack(bot))
-                    h3::EndRunPull(bot);
         Note(rec, nowMs, event.name.c_str(), run.step < plan->steps.size() ? int32(run.step) : -1, event.why);
     }
     if (standShotRecalled)
@@ -6744,23 +6740,11 @@ bool ActiveRunPull(PlayerbotAI* ai)
         FindHandle(rec->leader, target->GetGUID()) == rec->run.pullGuid && !AvoidHeldTarget(*rec, *target);
 }
 
-BodyRetryMode RunBodyRetryMode(Player* bot, Unit const* target)
-{
-    RunRec const* rec = bot && target ? RunOfBot(bot) : nullptr;
-    if (!rec || bot->GetGUID() != rec->leader || rec->run.bodyPullOrder.empty() ||
-        (!rec->run.closePullRetry && rec->run.farBodyRetryYd <= 0.0f) ||
-        !DungeonRun::ActiveRowPull(rec->run, FindHandle(rec->leader, target->GetGUID())))
-        return BodyRetryMode::None;
-    float const limit = rec->run.closePullRetry ? DungeonRun::kClosePullRetryYd : rec->run.farBodyRetryYd;
-    if (target->FindMap() != bot->FindMap() ||
-        !DungeonRun::BodyRetryInRange(bot->GetDistance(target), bot->GetExactDist(target), limit))
-        return BodyRetryMode::OutOfRange;
-    return rec->run.closePullRetry ? BodyRetryMode::Close : BodyRetryMode::Far;
-}
-
 bool CloseRunPull(Player* bot, Unit const* target)
 {
-    return RunBodyRetryMode(bot, target) == BodyRetryMode::Close;
+    RunRec const* rec = target ? RunOfBot(bot) : nullptr;
+    return rec && bot->GetGUID() == rec->leader && rec->run.closePullRetry &&
+        DungeonRun::ActiveRowPull(rec->run, FindHandle(rec->leader, target->GetGUID()));
 }
 
 bool ResetWaterDropBlocked(Player* bot)
