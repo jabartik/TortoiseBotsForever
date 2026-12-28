@@ -6403,7 +6403,7 @@ struct Run
     // regroup already running ends with it, the party up again by then or not.
     bool wipeReturnOwed = false;
     // #1104: the return owed by a wipe-level loss on a PULL or BOSS row with the lead bot off the last stand row before
-    // it (PullWipeOffStand), and by a regroup that ends off that row (a resume, PullReturnToStandDue): the party goes
+    // it (PullWipeOffStand), and by a regroup with a death that ends off that row (PullReturnToStandDue): the party goes
     // back to the row it stood on (WipeReturnStandRowIdx: a move, rest or hold row) before it rests and pulls again. A
     // stand-pull PULL row's party keeps its resurrector (the dead are raised where they lie beside the stand it pulls
     // from); every other row releases the dead to the entrance first (WipeReturnKeepsBodies). A refusal falls to the
@@ -6503,8 +6503,7 @@ struct Run
     // a fight outlived the party, while a member was still down (that one is not a post-revive fight).
     bool wipeFightAfterUp = false;
     bool wipeFightBeforeUp = false;
-    // #1248 (Codex r9): a dead member was seen since the regroup opened: the positive evidence of a revival (a return that
-    // armed on a death-free resume beside the pack has none, so its fight is never an entrance fight).
+    // A dead member was seen since the regroup opened. A fresh regroup on resume has no evidence of a revival yet.
     bool wipeDeadSeen = false;
     // WipeGhostReturn: a released member still down after kWipeGhostRunBackMs, which the glue raises where it stands
     // and teleports to the lead bot (bots only, the revive+tele path), the run time of its last try and the tries.
@@ -24933,9 +24932,39 @@ inline bool TankFetchPartyDead(const Facts& f)
         [](const PlayerFact& p) { return p.online && !p.alive; });
 }
 
+TB_RUN_FN std::uint64_t TankFetchMopUpTarget(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    if (!Tuning().packMopUp || r.playerLed || !f.players.empty() || f.raid.on || !f.seen ||
+        f.leadInCombat || !f.partyAttackers.empty() ||
+        f.standPullLosPause || f.leadShotYd <= kShotMarginYd || !s || !StandPullNoWalk(*s) ||
+        !StandPullFightPoint(r, *s) || StandPullBody(r, *s))
+        return 0;
+    const UnitFact* target = nullptr;
+    for (const auto* units : {&f.units, &f.packResidue, &f.patrollers})
+        for (const UnitFact& u : *units)
+        {
+            if (!u.guid || !u.hostile || (target && target->guid == u.guid))
+                continue;
+            if (target)
+                return 0;
+            target = &u;
+        }
+    if (!target || !Pullable(r, f, *target) || target->aloft || target->polymorphed || target->patrols ||
+        target->losLead || !target->losStandKnown || target->losStand || target->distLead > kTankFetchPathYd ||
+        target->coreBoss || PlanBossEntry(r, target->entry) || r.mopUpTried.count(target->guid))
+        return 0;
+    const auto& hold = r.wanderHold;
+    const std::uint32_t waitMs = Tuning().standPullWanderWaitMs;
+    if (target->randomMoves &&
+        (!waitMs || hold.step != r.step || hold.guid != target->guid || hold.heldMs < waitMs))
+        return 0;
+    return target->guid;
+}
+
 TB_RUN_FN bool TankFetchCanRead(const Run& r, const Facts& f)
 {
-    if (!Tuning().tankFetchPath || r.state != State::Running || r.tankFetch.route.target ||
+    if (r.state != State::Running || r.tankFetch.route.target ||
         r.tankFetch.plain || r.standPullNoWalkAsked ||
         r.bodyScanGuid || r.bodyWalkGuid || r.bodyPendingGuid || r.bodyLapArmed || r.pullGuid ||
         r.pulls >= kMaxPullsPerStep || f.anyInCombat || !f.leadAlive ||
@@ -24943,8 +24972,9 @@ TB_RUN_FN bool TankFetchCanRead(const Run& r, const Facts& f)
         return false;
     const PlanStep* const s = Current(r);
     const PlanStep* const stand = s ? StandPullStand(r, *s) : nullptr;
-    return stand && StandPullBody(r, *s) && ai::StepForTeam(*s, f.team) &&
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z) <= RowStepOffYd(*s);
+    return stand && ai::StepForTeam(*s, f.team) &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z) <= RowStepOffYd(*s) &&
+        ((Tuning().tankFetchPath && StandPullBody(r, *s)) || TankFetchMopUpTarget(r, f));
 }
 
 // #1265: arm the post-clear tether when a stand-pull row clears (TortoiseBots.Run.PostClearTetherYd > 0, the lead bot
@@ -30853,10 +30883,10 @@ inline void DropDeadBodyLap(Run& r, const Facts& f)
 // the stand cannot see. The walk's clock: a fight during it (before the pull went out) is adopted as this row's pull;
 // with no fight 20 s recalls the tank, and the second walk with no fight pauses. A joiner outside the row pauses once the
 // fight is over. True when the tick's answer is a pause or the recall walk.
-inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order, bool fetched = false)
 {
     const PlanStep* const s = Current(r);
-    if (!s || !StandPullBody(r, *s))
+    if (!s || (!fetched && !StandPullBody(r, *s)))
         return false;
     if (r.joinerBodyPull && !r.joinerAdds.empty() && !r.bodyJoinPending)
     {
@@ -35215,9 +35245,8 @@ inline bool WipeReturnKeepsBodies(const Run& r)
 
 // A regroup at a pull or boss row with the party off the last stand row before it (WipeReturnStandRowIdx, more than
 // kHoldReturnYd from the lead bot): the run moves the party back there by the stand-row return before it rests and pulls
-// again, unless it already stands there. A `.tb run resume` is the case: it used to rest and re-pull from where the
-// party stood (live Sunken Temple step 2933: the second wipe pulled Jammal'an and Ogom). The return's own gates
-// (WipeReturnApplies: bots only, no raid, the rescue on) keep a real player's party on its own way back.
+// again, unless it already stands there. The return's own gates (WipeReturnApplies: bots only, no raid, the rescue on)
+// keep a real player's party on its own way back.
 inline bool PullOffStandAtRow(const Run& r, const Facts& f)
 {
     if (!f.leadAlive)
@@ -35238,7 +35267,7 @@ inline bool PullReturnToStandDue(const Run& r, const Facts& f)
     // A stand the return already refused (live hostiles hold it, or it is in liquid) is the walk back's: its own
     // fresh read pauses with the refusal instead of sending the party to an earlier point (#1104, TestStandPull-
     // RefusedStandSurvivesResume). It never lets the party pull from where it stands (StartWalkBack, WalkBack).
-    return WipeReturnApplies(f) && PullOffStandAtRow(r, f);
+    return r.wipeDeadSeen && WipeReturnApplies(f) && PullOffStandAtRow(r, f);
 }
 
 // A unit of the current step's own read (its pack, its boss, a patroller): a fight with one is the run's, not the
@@ -45038,8 +45067,7 @@ inline void TankFetchPlain(Run& r, std::uint64_t target)
 inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     auto& fetch = r.tankFetch;
-    if (!Tuning().tankFetchPath && !fetch.route.target)
-        return false;
+    const bool mopUp = !StandReturnBodyRow(r);
     if (!f.leadAlive)
     {
         fetch = {};
@@ -45048,6 +45076,9 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     if (!fetch.route.target)
     {
         if (!TankFetchCanRead(r, f))
+            return false;
+        if (mopUp && (!f.tankFetchRoute.target || f.tankFetchBlocked || f.tankFetchPlain ||
+            f.tankFetchRoute.target != TankFetchMopUpTarget(r, f)))
             return false;
         if (f.tankFetchPlain)
         {
@@ -45074,6 +45105,8 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
         if (PullManaGateHold(r, f, dt, order))
             return true;
         fetch.route = f.tankFetchRoute;
+        if (mopUp)
+            r.mopUpTried.insert(fetch.route.target);
         fetch.walk = fetch.route.out;
         auto const& end = fetch.walk.back();
         Run::EventNote event;
@@ -45096,8 +45129,9 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
         [](const UnitFact& u) { return u.hostile && u.victimLead; });
     fetch.interrupted |= TankFetchPartyDead(f) ||
         (!shotReleased && ((f.anyInCombat && !noticed) || !f.partyAttackers.empty()));
+    const bool enabled = mopUp ? Tuning().packMopUp : Tuning().tankFetchPath;
     if (!fetch.returning &&
-        (fetch.interrupted || shotReleased || noticed || !Tuning().tankFetchPath || fetch.ms >= kBodyPullWalkMs))
+        (fetch.interrupted || shotReleased || noticed || !enabled || fetch.ms >= kBodyPullWalkMs))
     {
         fetch.walk = ReverseTankFetchPath(fetch.route, here);
         if (fetch.walk.empty())
@@ -45123,6 +45157,15 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
                 return true;
             auto const target = fetch.route.target;
             fetch = {};
+            if (mopUp)
+            {
+                const PlanStep& s = *Current(r);
+                if (FightStepEnd(r, f, s) == FightEnd::Cleared)
+                    return false;
+                MarkStandPullSpent(r);
+                Pause(r, StandPullCannotShootLine(GuidArg(target), "the tank could not pull it back"));
+                return true;
+            }
             if (!Tuning().tankFetchPath)
                 return false;
             TankFetchPlain(r, target);
@@ -45141,7 +45184,7 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
             r.bodyWalkGuid = fetch.route.target;
             r.bodyOpenAtWalk = OpenPullUnits(r, f);
             fetch = {};
-            BodyPullWalkTick(r, f, 0, order);
+            BodyPullWalkTick(r, f, 0, order, mopUp);
             r.standLeashArrived = true;
             return false;
         }
@@ -66214,9 +66257,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.walkBackDue = false;
             r.note = "regrouped where the approach paused: no walk back, the stand is searched from here";
         }
-        // A regroup that ends at a pull or boss row with the party off the stand before it (a resume after any pause,
-        // a regroup that did not hold) owes the stand-row return: the party is put back at the point it stood on before
-        // it rests and pulls again, never at the pack's spot. A wipe-level loss on the row armed the same return above.
+        // A fight-back row has separate firing and fight points. On a quiet resume at the firing stand the regroup
+        // is already in place, so walking to the fight point would only send the party back here on the next pull.
+        if (r.walkBackDue && !WipeReturnDecided(r) && !r.wipeDeadSeen && !r.standRefused && !r.playerLed &&
+            f.players.empty() && PartyGathered(f))
+            if (const PlanStep* const stand = StandPullRowStand(r))
+                if (StandPullFightPoint(r, *s) &&
+                    ai::PlanDistance(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z) <= kArriveYd)
+                    r.walkBackDue = false;
+        // A death during the regroup can owe the stand-row return. A wipe-level loss already armed it above.
         if (r.walkBackDue && !WipeReturnDecided(r) && PullReturnToStandDue(r, f))
         {
             r.wipeReturnDue = true;
@@ -66228,9 +66277,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             // The teleport return is not this party's (a real player, the rescue off): it still owes its arrival at the stand.
             r.standArrivalOwed = true;
         }
-        bool const wipeReturn = WipeReturnDecided(r); // a wipe's or a resume's stand return: the rescue (below)
-        // #1104: a stand-row return (PullWipeOffStand, or a resume's own) that is refused falls to the walk back to
-        // the stand, never to the pause: the party of a near wipe already stands beside the pack.
+        bool const wipeReturn = WipeReturnDecided(r);
+        // After a refused stand-row return the party still stands beside the pack, so it walks to the stand first.
         bool const standRowReturn = wipeReturn && r.wipeReturnStandRow;
         // A deferred pull's retry is given up once, before either way back (StartWalkBack's own rule).
         bool const abandoned = r.walkBackDue && wipeReturn;

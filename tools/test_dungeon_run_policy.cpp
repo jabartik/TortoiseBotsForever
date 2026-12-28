@@ -114895,7 +114895,7 @@ static void TestPullWipeOffStandTable_1248()
     CHECK(!PullWipeOffStand(q, h, false));
 }
 
-// Issue #1248 (b): a regroup that ends at a pull or boss row with the party at the row's own spot but off the stand
+// A regroup that saw a death and ends at a pull or boss row with the party at the row's own spot but off the stand
 // before it owes the stand return. A party away from the row (a revive at the entrance) walks back as before, and a
 // stand already refused, a real player, a raid, the rescue off or a dead lead keeps today's way.
 static void TestPullReturnToStandDueTable_1248()
@@ -114905,6 +114905,8 @@ static void TestPullReturnToStandDueTable_1248()
     Run r = Start(&plan, 0);
     r.step = 2;
     Facts f = Party(120.0f); // at the pull's own point, 20 yd off the stand
+    CHECK(!PullReturnToStandDue(r, f));
+    r.wipeDeadSeen = true;
     CHECK(PullReturnToStandDue(r, f));
     f.leadX = 105.0f; // 15 yd off the row, 5 from the stand
     CHECK(!PullReturnToStandDue(r, f));
@@ -114934,10 +114936,7 @@ static void TestPullReturnToStandDueTable_1248()
     CHECK(!PullReturnToStandDue(r, f)); // no pull or boss row
 }
 
-// Issue #1248 (b): `.tb run resume` at a pull row with the party beside the pack moves it back to the stand before the
-// rest and the next pull: the regroup ends with the stand-row return, the party is teleported there and the run goes on
-// from the stand.
-static void TestResumeAtAPullReturnsToTheStand_1248()
+static void TestResumeAtAPullWithADeathReturnsToTheStand()
 {
     DungeonPlan plan;
     plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), PullStep(80.0f, {1})};
@@ -114952,6 +114951,13 @@ static void TestResumeAtAPullReturnsToTheStand_1248()
     f.maxMemberYd = 2;
     f.pointLiquid = [](float, float, float) { return false; };
     f.pointFloorZ = [](float, float, float z) { return z; };
+    Facts down = f;
+    down.dead = 1;
+    down.alive = 4;
+    down.deadNames = {"Ann"};
+    down.members.erase(down.members.begin());
+    Tick(r, down);
+    CHECK(r.regroup && r.wipeDeadSeen);
     CHECK(Tick(r, f).empty()); // the regroup ends: the stand return arms
     CHECK(r.strandDue && r.strandWipe && r.wipeReturnStandRow && r.strandIdx == 1);
     CHECK(r.note.find("the wipe on the pull of step 3: every bot is teleported to the last reached stand point "
@@ -123103,6 +123109,138 @@ static void TestWanderWaitCeilingPausesWithTheWaitNamed()
     CHECK(r.note.find("cannot be shot from the stand") != std::string::npos); // the NoWalk pause again, never a second wait
     CHECK(r.note.find("waiting up to") == std::string::npos); // no hold again: the wait the step had is spent
     CHECK(r.note.find("after a 30 s wait for it to wander back") != std::string::npos); // and it still says so
+}
+
+static DungeonPlan CircleSecondPullPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {
+        Step(PlanStepKind::Move, 240.333f, 237.000f, 65.824f), // 29
+        Step(PlanStepKind::Move, 230.267f, 198.200f, 62.757f), // 36, fight point
+        Step(PlanStepKind::Move, 226.289f, 183.378f, 60.250f), // 37, firing stand
+        PullStep(222.0f, {255066, 255068, 255072, 269134},
+            ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack),
+    };
+    plan.steps.back().y = 170.0f;
+    plan.steps.back().z = 59.0f;
+    plan.steps.back().radius = 18.48f;
+    for (auto& step : plan.steps)
+        step.leg = 1;
+    plan.steps[0].seq = 12;
+    plan.steps[1].seq = 20;
+    plan.steps[2].seq = 21;
+    plan.steps[3].seq = 22;
+    return plan;
+}
+
+static Facts CircleSecondPullFacts()
+{
+    Facts f = WanderFacts(20.5f);
+    f.leadIsTank = true;
+    f.leadShotYd = 29.5f;
+    f.leadX = 226.3f;
+    f.leadY = 183.4f;
+    f.leadZ = 59.4f;
+    UnitFact& shadow = f.units.front();
+    shadow.guid = 0x5b;
+    shadow.entry = 255068;
+    shadow.spawnId = 25506803;
+    shadow.spawnX = 212.471f;
+    shadow.spawnY = 174.393f;
+    shadow.spawnZ = 58.530f;
+    // The distance is to the living creature, whose exact position is absent from the capture.
+    shadow.x = 208.0f;
+    shadow.y = 174.393f;
+    shadow.z = 58.530f;
+    shadow.homeYd = shadow.spawnX - shadow.x;
+    shadow.losLead = false;
+    shadow.losStandKnown = true;
+    shadow.losStand = false;
+    return f;
+}
+
+static void TestCircleSecondPullFetchesTheLastShadow()
+{
+    MopUpTuningGuard guard(true);
+    SetWanderWait(20);
+    DungeonPlan plan = CircleSecondPullPlan();
+    Run stationary = Start(&plan, 3);
+    Facts still = CircleSecondPullFacts();
+    still.units.front().randomMoves = false;
+    CHECK(TankFetchCanRead(stationary, still));
+    stationary.playerLed = true;
+    CHECK(!TankFetchCanRead(stationary, still));
+    for (int way = 0; way < 3; ++way)
+    {
+        Run r = Start(&plan, 3);
+        Facts f = CircleSecondPullFacts();
+        auto const& fight = plan.steps[1];
+        for (std::uint32_t ms = 0; ms < 20000; ms += kTickMs)
+            CHECK(Tick(r, f).empty() && r.state == State::Running);
+        ai::ApproachPoint const here{f.leadX, f.leadY, f.leadZ};
+        ai::ApproachPoint const sight{220.0f, 179.0f, 59.0f};
+        ai::ApproachPoint const home{fight.x, fight.y, fight.z};
+        if (way == 0)
+            f.tankFetchRoute = {0x5b, {here, sight}, {here, home}, 7.7f, home};
+        else if (way == 1)
+            f.tankFetchBlocked = true; // another pack
+        else
+            f.tankFetchPlain = 0x5b; // no safe route (closed door or no path)
+        if (way != 0)
+        {
+            CHECK(Tick(r, f).empty() && r.state == State::Paused);
+            CHECK(Has(r.note, "after a 20 s wait for it to wander back"));
+            continue;
+        }
+        CHECK(Tick(r, f) == "tank-fetch-walk" && TankFetchActive(r));
+        f.leadX = sight.x;
+        f.leadY = sight.y;
+        f.leadZ = sight.z;
+        CHECK(Tick(r, f) == "tank-fetch-shot");
+        CHECK(Tick(r, f) == "tank-fetch-walk" && r.tankFetch.returning);
+        CHECK(r.tankFetch.walk.back().x == home.x);
+        f.leadX = home.x;
+        f.leadY = home.y;
+        f.leadZ = home.z;
+        f.anyInCombat = true;
+        f.leadInCombat = true;
+        f.engagedRead = true;
+        f.engagedUnits = f.units;
+        f.engagedUnits.front().x = home.x;
+        f.engagedUnits.front().y = home.y;
+        f.engagedUnits.front().z = home.z;
+        Tick(r, f);
+        CHECK(!TankFetchActive(r) && (r.pullGuid == 0x5b || r.fighting));
+    }
+}
+
+static void TestCircleSecondPullResumeKeepsTheLivingPartyAtTheStand()
+{
+    TuningGuard guard;
+    SetWanderWait(20);
+    DungeonPlan plan = CircleSecondPullPlan();
+    Run r = Start(&plan);
+    r.step = 3;
+    NoteCheckpoint(r, 2);
+    Facts f = CircleSecondPullFacts();
+    f.members = {Mem("one", 2), Mem("two", 2), Mem("three", 2), Mem("four", 2)};
+    f.maxMemberYd = 2.0f;
+    for (MemberFact& m : f.members)
+    {
+        m.x = f.leadX;
+        m.y = f.leadY;
+        m.z = f.leadZ;
+    }
+    CHECK(WanderTicks(r, f, 1 + 20000 / kTickMs).state == State::Paused);
+    CHECK(Has(r.note, "cannot be shot from the stand"));
+    CHECK(!WipeReturnInFlight(r));
+    CHECK(Resume(r));
+    CHECK(!PullReturnToStandDue(r, f));
+    for (int i = 0; i < 3 && r.state == State::Running; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(!WipeReturnInFlight(r) && !r.strandDue && !r.walkBack && r.step == 3);
+    }
 }
 
 // 4. A pending stall (one idle fight-end, 200 s ago): the wait holds over it (no body pull), and the ceiling pauses the row, the
@@ -132195,6 +132333,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestWanderWaitKeyZeroIsTodaysPause)
     RUN_CASE(TestWanderWaitReleasesWhenTheUnitComesIntoShot)
     RUN_CASE(TestWanderWaitCeilingPausesWithTheWaitNamed)
+    RUN_CASE(TestCircleSecondPullFetchesTheLastShadow)
+    RUN_CASE(TestCircleSecondPullResumeKeepsTheLivingPartyAtTheStand)
     RUN_CASE(TestWanderWaitHoldsOverTheStallRecovery)
     RUN_CASE(TestWanderWaitBodyPullRowIsTodaysPath)
     RUN_CASE(TestWanderWaitSpawnBeyondTheShotIsTodaysPause)
@@ -133056,7 +133196,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestStrandedTargetTable_1248)
     RUN_CASE(TestStrandedTakesTheLastStandRow_1248)
     RUN_CASE(TestOtherPartUsesTheLastStandRow_1248)
-    RUN_CASE(TestResumeAtAPullReturnsToTheStand_1248)
+    RUN_CASE(TestResumeAtAPullWithADeathReturnsToTheStand)
     RUN_CASE(TestStandPullWipeOnTheStandOwesNothing_1104)
     RUN_CASE(TestStandPullWipeWithAPlayerWalksToTheStand_1104)
     RUN_CASE(TestStandPullRefusedReturnWalksBack_1104)

@@ -97,8 +97,10 @@ class TankFetchWiring(unittest.TestCase):
 
     def test_off_leaves_the_legacy_decision_in_charge_for_every_shipped_body_row(self):
         policy = read("runtime/DungeonRunPolicy.h")
-        fetch = body(policy, "inline bool TankFetchTick(")
-        self.assertRegex(fetch, r"if \(!Tuning\(\).tankFetchPath[^;]+\)\s*return false;")
+        read_gate = body(policy, "TB_RUN_FN bool TankFetchCanRead(")
+        self.assertIn("Tuning().tankFetchPath && StandPullBody(r, *s)", read_gate)
+        mop_up = body(policy, "TB_RUN_FN std::uint64_t TankFetchMopUpTarget(")
+        self.assertIn("|| StandPullBody(r, *s)", mop_up)
         self.assertIn("if (TankFetchTick(r, f, dt, order))", policy)
         self.assertIn("CHECK(Decision(keyOff, withFetch) == expected);", read("tools/test_tank_fetch_policy.cpp"))
 
