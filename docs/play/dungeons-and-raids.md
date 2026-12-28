@@ -190,9 +190,10 @@ causes an unsafe change of route.
 - In five-player dungeons you lead, the follower then tries a route another bot in your group just walked.
 - Next it checks for a safe route starting two to five yards to either side.
 - Each route still needs to be safe to walk, including at shut doors and unsupported drops.
+- Bots can use a nearby walkable surface to keep walking or stop in place when the floor check misses it.
 - In dungeons and raids you lead, bots can cross up to 20 yards without floor and drop up to eight yards toward
-  someone they follow, fight, heal or raise. The landing must be on that unit's level, with no walls, shut doors,
-  magma or exits in the way.
+  someone they follow, fight, heal or raise. The landing must be on that unit's level, with no shut doors, magma
+  or exits in the way. A drop through the air needs clear sight. A fully walkable slope can pass where its edge blocks sight.
 - The follower checks again after two seconds or when you move a yard, and whispers once after ten seconds without a way.
 - With `TortoiseBots.Player.ReturnThroughPortal = 1` (off by default), living party bots that were moved to you outside can
   follow you back into the same five-player dungeon copy from beyond 40 yd. They wait for combat to end and use the portal

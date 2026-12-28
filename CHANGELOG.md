@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- In dungeons and raids you lead, bots use nearby walkable ground when a height check misses the floor.
+- Bots can descend a short, fully walkable slope even when its edge blocks sight.
+- Bots supported by nearby walkable ground can stop at their feet without moving back or up.
 - In dungeons and raids you lead, bots can take a checked short drop toward someone they follow, fight, heal or raise.
 - After a refused walk to a fallen member, a healer retries after two seconds or when either one moves two yards.
 - In player-led dungeons and raids, bots retry refused attack and healing walks after two seconds or two yards of movement.

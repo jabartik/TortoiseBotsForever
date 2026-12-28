@@ -222,13 +222,21 @@ own records when the table is available. See [resistance gear recovery](../play/
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
+Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground
+within half a yard horizontally and two yards vertically. Each missed sample makes one nearest-polygon read.
 An approved short drop uses a straight spline, and its spline ID keeps the ground stop check from braking it in midair.
-The landing needs mesh and a floor within 1.5 yards. Its height must be within three yards of the target.
+The landing needs a height reading within 1.5 yards or the mesh fallback. It must be within three yards of the
+target's height.
+When sight is blocked, the straight drop needs a connected mesh corridor throughout. This uses two nearest-polygon reads,
+one mesh ray and one height read per interior sample plus at most 63 reads when advancing across polygons.
+With clear sight, the start, landing and half-yard samples each make at most one fallback read.
 An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
 Player-led ground stops look for the nearest floor at or up to one yard above the feet and use it as the anchor.
 A lift under 0.05 yards sends no packet. The restore result is true only when the bot returns to its previous anchor.
-Without an upward floor or support within half a yard below, the bot can return to its last supported spot within three yards.
+Without an upward floor, support within half a yard below or nearby mesh, the bot can return to its last supported
+spot within three yards. The mesh fallback records the bot's current position as the stop. A restore checks at most two
+mesh points, one at the bot's feet and one at the last supported spot.
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).

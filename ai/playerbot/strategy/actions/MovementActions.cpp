@@ -1278,10 +1278,11 @@ static bool FollowGroundLineClear(PlayerbotAI* ai, Player* bot, G3D::Vector3 con
     auto const* terrain = map->GetTerrain();
     auto const& hazards = ai->GetAiObjectContext()->GetValue<std::list<HazardPosition>>("hazards")->Get();
     int const samples = static_cast<int>(std::ceil((end - from).length()));
+    ai::GroundMeshProbe mesh(bot);
     for (int i = 1; i <= samples; ++i)
     {
         auto const p = from + (end - from) * (static_cast<float>(i) / samples);
-        if (!ai::GroundFollowFloor(bot, p.x, p.y, p.z) ||
+        if (!ai::GroundFollowFloor(mesh, p.x, p.y, p.z) ||
             (terrain && (static_cast<uint32>(TerrainLiquidStatus(terrain, p.x, p.y, p.z + 0.5f)) & ai::kLiquidInBits)))
             return false;
         WorldPosition const sample(bot->GetMapId(), p.x, p.y, p.z);
@@ -1325,12 +1326,13 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
         walked += (points[i] - points[i - 1]).length();
 
     auto const owner = ai::GroundFollowPoint(leader);
+    ai::GroundMeshProbe mesh(bot);
     int const join = trail ? ai::FollowTrailDetourJoin(*trail, {start.x, start.y, start.z}, owner, walked,
         [&](ai::TrailStep const& step)
         {
             if (points.empty())
                 return FollowGroundLineClear(ai, bot, start, {step.x, step.y, step.z});
-            return ai::GroundFollowFloor(bot, step.x, step.y, step.z) &&
+            return ai::GroundFollowFloor(mesh, step.x, step.y, step.z) &&
                 bot->IsWithinLOS(step.x, step.y, step.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
         }, points.empty()) : -1;
     bool const shortDetour = nearbySpot && ai::IsFollowDetour((points.back() - start).length(), walked);

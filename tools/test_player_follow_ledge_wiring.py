@@ -44,9 +44,41 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def test_ground_checks_share_height_first_mesh_support(self):
+        for signature in ("inline bool GroundFollowFloor(", "inline std::optional<float> GroundFootFloor(",
+                          "inline bool GroundStopFloor(", "inline std::optional<float> GroundAnchorFloor(",
+                          "inline bool GroundDropLine("):
+            with self.subTest(signature=signature):
+                self.assertIn("GroundFloorSupport(", body(GROUND, signature))
+        shared = body(POLICY, "std::optional<float> GroundFloorSupport(")
+        self.assertLess(shared.index("height(point)"), shared.index("mesh(point)"))
+        walk = body(GROUND, "int32 GroundWalkBlockedAt(")
+        self.assertEqual(walk.count("GroundMeshProbe mesh"), 1)
+        for check in ("GroundFootFloor(mesh,", "GroundFollowFloor(mesh,"):
+            self.assertIn(check, walk)
+        self.assertIn("GroundWalkBlockedAt(", body(GROUND, "inline int32 GroundSplineBlockedAt("))
+        restore = body(GROUND, "inline bool RestoreGroundStop(")
+        self.assertEqual(restore.count("GroundMeshProbe mesh"), 1)
+        self.assertIn("GroundAnchorFloor(mesh, feet)", restore)
+        anchor = body(GROUND, "inline std::optional<float> GroundAnchorFloor(")
+        self.assertIn("mesh.AtFeet(point)", anchor)
+        stop = body(GROUND, "bool StopGroundWalk(")
+        self.assertIn("mesh.AtFeet(p)", stop[stop.index("stop();"):])
+        flt = body(GROUND, "inline dtQueryFilter GroundMeshFilter(")
+        self.assertIn("setIncludeFlags(NAV_GROUND | NAV_ROAD | NAV_GROUND_STEEP)", flt)
+        self.assertIn("setExcludeFlags(NAV_MAGMA_SLIME | NAV_WATER)", flt)
+
+    def test_blocked_drop_sight_requires_a_connected_mesh_line(self):
+        drop = body(GROUND, "inline bool GroundDropLine(")
+        self.assertIn("lineOfSight ? std::nullopt : GroundMeshLine(", drop)
+        self.assertIn("!lineOfSight && !corridorFloor", drop)
+        corridor = body(GROUND, "inline std::optional<float> GroundMeshLine(")
+        for check in ("GroundMeshNearFloor(", "raycast(", "getPolyHeight(", "endPoly"):
+            self.assertIn(check, corridor)
+
     def test_short_player_led_drops_use_the_checked_line_and_keep_its_spline(self):
         drop = body(GROUND, "inline bool GroundDropLine(")
-        for check in ("GroundDropAllowed(", "GroundMeshNearFloor(", "isInLineOfSight(",
+        for check in ("GroundDropAllowed(", "GroundFootFloor(mesh,", "isInLineOfSight(",
                       "FindClosedDoorOnSegment(", "GetLiquidStatus(", "InExitTrigger("):
             self.assertIn(check, drop)
         for signature in ("bool MovementAction::LaunchLandWalk(", "bool MovementAction::DispatchMovement("):
@@ -559,7 +591,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
 
     def test_floor_probe_sees_a_bulging_slope(self):
         floor = body(GROUND, "inline bool GroundFollowFloor(")
-        offset, depth = map(float, re.search(r"z \+ ([\d.]+)f, true, ([\d.]+)f", floor).groups())
+        offset, depth = map(float, re.search(r"z \+ ([\d.]+)f, ([\d.]+)f", floor).groups())
         tolerance = float(re.search(r"std::fabs\(height - z\) <= ([\d.]+)f", floor)[1])
         z = 10.0
         for height in (z + 1.75, z - 2.5):

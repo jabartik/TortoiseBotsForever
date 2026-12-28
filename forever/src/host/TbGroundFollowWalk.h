@@ -13,6 +13,7 @@
 #include "PathGenerator.h"
 #include "Player.h"
 
+#include <iterator>
 #include <limits>
 
 namespace ai
@@ -29,26 +30,99 @@ inline bool GroundFollowOnFoot(Player* player)
         !player->IsFlying() && !player->IsInFlight();
 }
 
-inline bool GroundFollowFloor(Player* bot, float x, float y, float z)
+inline dtQueryFilter GroundMeshFilter()
 {
-    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 2.0f, true, 4.5f);
-    return height > INVALID_HEIGHT && std::fabs(height - z) <= 2.5f;
+    dtQueryFilter filter;
+    filter.setIncludeFlags(NAV_GROUND | NAV_ROAD | NAV_GROUND_STEEP);
+    filter.setExcludeFlags(NAV_MAGMA_SLIME | NAV_WATER);
+    return filter;
 }
 
-inline bool GroundStopFloor(Player* bot, float x, float y, float z)
+inline dtPolyRef GroundMeshNearFloor(dtNavMeshQuery const& query, TrailStep const& point, float* nearest,
+    float horizontal = kGroundMeshHorizontalYd, float vertical = kGroundMeshVerticalYd)
+{
+    auto const filter = GroundMeshFilter();
+    float const center[] = {point.y, point.z, point.x};
+    float const extent[] = {horizontal, vertical, horizontal};
+    dtPolyRef poly = 0;
+    if (dtStatusFailed(query.findNearestPoly(center, extent, &filter, &poly, nearest)) ||
+        !poly || std::fabs(nearest[1] - point.z) > vertical)
+        return 0;
+    return poly;
+}
+
+class GroundMeshProbe
+{
+public:
+    explicit GroundMeshProbe(Player* bot) : bot_(bot) {}
+
+    float Height(float x, float y, float z, float depth) const
+    {
+        return bot_->GetMap()->GetHeight(bot_->GetPhaseShift(), x, y, z, true, depth);
+    }
+
+    // The caller holds the tile read lock through each use of the query.
+    dtNavMeshQuery const* Query()
+    {
+        if (!query_)
+        {
+            query_.emplace();
+            auto* const mesh = MMAP::MMapManager::instance()->GetNavMesh(bot_->GetMapId(), bot_->GetInstanceId());
+            ready_ = mesh && !dtStatusFailed(query_->init(mesh, 16));
+        }
+        return ready_ ? &*query_ : nullptr;
+    }
+
+    std::optional<float> operator()(TrailStep const& point)
+    {
+        MMAP::NavMeshReadLock lock;
+        auto const* query = Query();
+        float nearest[3];
+        if (query && GroundMeshNearFloor(*query, point, nearest) &&
+            GroundMeshFloorNear(point, TrailStep{nearest[2], nearest[0], nearest[1]}))
+            return nearest[1];
+        return std::nullopt;
+    }
+
+    std::optional<float> AtFeet(TrailStep const& point)
+    {
+        return (*this)(point) ? std::optional<float>(point.z) : std::nullopt;
+    }
+
+private:
+    Player* bot_;
+    std::optional<dtNavMeshQuery> query_;
+    bool ready_ = false;
+};
+
+inline bool GroundFollowFloor(GroundMeshProbe& mesh, float x, float y, float z)
+{
+    return GroundFloorSupport(TrailStep{x, y, z}, [&](TrailStep const&) -> std::optional<float>
+    {
+        float const height = mesh.Height(x, y, z + 2.0f, 4.5f);
+        return height > INVALID_HEIGHT && std::fabs(height - z) <= 2.5f ? std::optional<float>(height) : std::nullopt;
+    }, mesh).has_value();
+}
+
+inline bool GroundStopFloor(GroundMeshProbe& mesh, float x, float y, float z)
 {
     // A spline sample can be counted near the deck after the bot has already passed underneath it.
-    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 2.0f, true, 4.5f);
-    return height > INVALID_HEIGHT && height <= z + 0.1f && height >= z - 0.5f;
+    return GroundFloorSupport(TrailStep{x, y, z}, [&](TrailStep const&) -> std::optional<float>
+    {
+        float const height = mesh.Height(x, y, z + 2.0f, 4.5f);
+        if (height > INVALID_HEIGHT && height <= z + 0.1f && height >= z - 0.5f)
+            return height;
+        return std::nullopt;
+    }, mesh).has_value();
 }
 
-inline std::optional<float> GroundAnchorFloor(Player* bot, TrailStep const& feet)
+inline std::optional<float> GroundAnchorFloor(GroundMeshProbe& mesh, TrailStep const& feet)
 {
-    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), feet.x, feet.y,
-        feet.z + kGroundStopNoPacketYd, true, 0.6f);
-    if (height > INVALID_HEIGHT && GroundStopFloorNear(feet.z, height))
-        return height;
-    return std::nullopt;
+    return GroundFloorSupport(feet, [&](TrailStep const&) -> std::optional<float>
+    {
+        float const height = mesh.Height(feet.x, feet.y, feet.z + kGroundStopNoPacketYd, 0.6f);
+        return height > INVALID_HEIGHT && GroundStopFloorNear(feet.z, height) ? std::optional<float>(height) : std::nullopt;
+    }, [&](TrailStep const& point) { return mesh.AtFeet(point); });
 }
 
 inline bool GroundStopOnFoot(Player* bot)
@@ -62,7 +136,8 @@ inline bool GroundStopOnFoot(Player* bot)
 inline void RememberGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
 {
     auto const feet = GroundFollowPoint(bot);
-    if (auto const floor = GroundAnchorFloor(bot, feet))
+    GroundMeshProbe mesh(bot);
+    if (auto const floor = GroundAnchorFloor(mesh, feet))
         anchor.Remember({feet.x, feet.y, std::max(feet.z, *floor)}, true);
 }
 
@@ -81,40 +156,27 @@ inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
             bot->NearTeleportTo(feet.x, feet.y, *floor, bot->GetOrientation());
         return false;
     }
-    bool const hasFloor = GroundAnchorFloor(bot, feet).has_value();
+    GroundMeshProbe mesh(bot);
+    bool const hasFloor = GroundAnchorFloor(mesh, feet).has_value();
     anchor.Remember(feet, hasFloor);
     auto const safe = anchor.Correction(feet, hasFloor);
-    if (!safe || !GroundAnchorFloor(bot, *safe))
+    if (!safe || !GroundAnchorFloor(mesh, *safe))
         return false;
     bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
     return true;
 }
 
-inline std::optional<float> GroundFootFloor(Player* bot, TrailStep const& point)
+inline std::optional<float> GroundFootHeight(GroundMeshProbe const& mesh, TrailStep const& point)
 {
-    float const floor = bot->GetMap()->GetHeight(bot->GetPhaseShift(), point.x, point.y, point.z + 0.1f,
-        true, kGroundDepartureYd + 0.1f);
+    float const floor = mesh.Height(point.x, point.y, point.z + 0.1f, kGroundDepartureYd + 0.1f);
     if (floor > INVALID_HEIGHT && floor <= point.z + 0.1f && point.z - floor <= kGroundDepartureYd)
         return floor;
     return std::nullopt;
 }
 
-inline bool GroundMeshNearFloor(Player* bot, TrailStep const& point, float floor, float vertical)
+inline std::optional<float> GroundFootFloor(GroundMeshProbe& mesh, TrailStep const& point)
 {
-    MMAP::NavMeshReadLock lock;
-    auto* const mesh = MMAP::MMapManager::instance()->GetNavMesh(bot->GetMapId(), bot->GetInstanceId());
-    dtNavMeshQuery query;
-    if (!mesh || dtStatusFailed(query.init(mesh, 16)))
-        return false;
-    dtQueryFilter filter;
-    filter.setIncludeFlags(NAV_GROUND | NAV_ROAD | NAV_GROUND_STEEP);
-    filter.setExcludeFlags(NAV_MAGMA_SLIME | NAV_WATER);
-    float const center[] = {point.y, floor, point.x};
-    float const extent[] = {1.0f, vertical, 1.0f};
-    dtPolyRef poly = 0;
-    float nearest[3];
-    return !dtStatusFailed(query.findNearestPoly(center, extent, &filter, &poly, nearest)) &&
-        poly && std::fabs(nearest[1] - floor) <= vertical;
+    return GroundFloorSupport(point, [&](TrailStep const& p) { return GroundFootHeight(mesh, p); }, mesh);
 }
 
 inline bool GroundCoreStartBlocked(Player* bot)
@@ -122,16 +184,23 @@ inline bool GroundCoreStartBlocked(Player* bot)
     if (!GroundFollowOnFoot(bot) || bot->IsFalling() || bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
         return false;
     TrailStep const start = GroundFollowPoint(bot);
-    auto const floor = GroundFootFloor(bot, start);
-    return floor && !GroundMeshNearFloor(bot, start, *floor, kGroundDepartureYd);
+    GroundMeshProbe mesh(bot);
+    auto const floor = GroundFootHeight(mesh, start);
+    if (!floor)
+        return false;
+    MMAP::NavMeshReadLock lock;
+    auto const* query = mesh.Query();
+    float nearest[3];
+    return !query || !GroundMeshNearFloor(*query, {start.x, start.y, *floor}, nearest, 1.0f, kGroundDepartureYd);
 }
 
 inline bool GroundFightHopTarget(Player* bot, Unit* target)
 {
+    GroundMeshProbe mesh(bot);
     return !target->IsFlying() && !target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) &&
         !target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR) && bot->GetExactDist(target) <= kOwnerGapHopYd &&
         std::fabs(bot->GetPositionZ() - target->GetPositionZ()) <= kGroundWalkCheckDz &&
-        GroundFollowFloor(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+        GroundFollowFloor(mesh, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
 }
 
 template <typename At>
@@ -144,12 +213,13 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
         auto const p = at(i);
         return TrailStep{p.x, p.y, p.z};
     };
+    GroundMeshProbe mesh(bot);
     int32 const departure = FirstGroundDeparture(start, first, end, point,
-        [bot](TrailStep const& p) { return GroundFootFloor(bot, p); });
+        [&](TrailStep const& p) { return GroundFootFloor(mesh, p); });
     if (departure != end && !(trail && OwnerTrailFollowsDrop(*trail, start, point(departure))))
         return departure;
     return FirstUnsupportedGroundLeg(start, first, end, point,
-        [bot](float x, float y, float z) { return GroundFollowFloor(bot, x, y, z); },
+        [&](float x, float y, float z) { return GroundFollowFloor(mesh, x, y, z); },
         [&](TrailStep const& from, TrailStep const& to, int32)
         {
             return trail && OwnerTrailFollowsDrop(*trail, from, to);
@@ -159,6 +229,44 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
 inline bool GroundFightNeedsPath(Player* bot, Unit* target)
 {
     return std::fabs(bot->GetPositionZ() - target->GetPositionZ()) > kGroundWalkCheckDz;
+}
+
+inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, int samples)
+{
+    MMAP::NavMeshReadLock lock;
+    auto const* query = mesh.Query();
+    if (!query)
+        return std::nullopt;
+    float from[3], to[3];
+    auto const startPoly = GroundMeshNearFloor(*query, start, from);
+    auto const endPoly = GroundMeshNearFloor(*query, end, to);
+    if (!startPoly || !endPoly || !GroundMeshFloorNear(start, TrailStep{from[2], from[0], from[1]}) ||
+        !GroundMeshFloorNear(end, TrailStep{to[2], to[0], to[1]}))
+        return std::nullopt;
+    auto const filter = GroundMeshFilter();
+    dtPolyRef corridor[64];
+    int count = 0;
+    float hit = 0.0f, normal[3];
+    auto const status = query->raycast(startPoly, from, to, &filter, &hit, normal,
+        corridor, &count, static_cast<int>(std::size(corridor)));
+    if (dtStatusFailed(status) || dtStatusDetail(status, DT_BUFFER_TOO_SMALL) ||
+        hit < 1.0f || !count || corridor[count - 1] != endPoly)
+        return std::nullopt;
+
+    // A Detour ray follows the floor in XY. Check its height too so a lower corridor cannot stand in for a deck.
+    int poly = 0;
+    for (int i = 1; i < samples; ++i)
+    {
+        float const t = float(i) / samples;
+        float const z = start.z + (end.z - start.z) * t;
+        float const point[] = {from[0] + (to[0] - from[0]) * t, z, from[2] + (to[2] - from[2]) * t};
+        float floor = 0.0f;
+        while (poly < count && dtStatusFailed(query->getPolyHeight(corridor[poly], point, &floor)))
+            ++poly;
+        if (poly == count || std::fabs(floor - z) > kGroundMeshVerticalYd)
+            return std::nullopt;
+    }
+    return to[1];
 }
 
 inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 const& end)
@@ -177,35 +285,42 @@ inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
     G3D::Vector3 const from(start.x, start.y, start.z), lift(0.0f, 0.0f, 1.0f);
-    if (!map->isInLineOfSight(phase, start.x, start.y, start.z + lift.z, end.x, end.y, end.z + lift.z,
-            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
-        return false;
     G3D::Vector3 door;
     if (map->FindClosedDoorOnSegment(phase, from + lift, end + lift, door))
         return false;
 
-    float const floor = map->GetHeight(phase, end.x, end.y, end.z + kGroundDropLandingFloorYd,
-        true, 2.0f * kGroundDropLandingFloorYd);
-    if (floor <= INVALID_HEIGHT || std::fabs(floor - end.z) > kGroundDropLandingFloorYd ||
-        !GroundMeshNearFloor(bot, landing, floor, kGroundDropLandingFloorYd))
+    GroundMeshProbe mesh(bot);
+    int const samples = std::max(1, static_cast<int>(std::ceil((end - from).length() * 2.0f)));
+    bool const lineOfSight = map->isInLineOfSight(phase, start.x, start.y, start.z + lift.z, end.x, end.y, end.z + lift.z,
+        LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    auto const corridorFloor = lineOfSight ? std::nullopt : GroundMeshLine(mesh, start, landing, samples);
+    if (!lineOfSight && !corridorFloor)
+        return false;
+    auto const floor = GroundFloorSupport(landing, [&](TrailStep const& p) -> std::optional<float>
+    {
+        float const height = mesh.Height(p.x, p.y, p.z + kGroundDropLandingFloorYd, 2.0f * kGroundDropLandingFloorYd);
+        if (height > INVALID_HEIGHT && std::fabs(height - p.z) <= kGroundDropLandingFloorYd)
+            return height;
+        return std::nullopt;
+    }, [&](TrailStep const& p) { return corridorFloor ? corridorFloor : mesh(p); });
+    if (!floor)
         return false;
 
     float const horizontal = std::hypot(end.x - from.x, end.y - from.y);
-    int const samples = std::max(1, static_cast<int>(std::ceil((end - from).length() * 2.0f)));
     float firstUnsupported = 1.0f, lastUnsupported = 0.0f;
     for (int i = 0; i <= samples; ++i)
     {
         float const fraction = float(i) / samples;
         auto const point = from + (end - from) * fraction;
         LiquidData liquid{};
-        float const z = i == samples ? std::min(point.z, floor) : point.z;
+        float const z = i == samples ? std::min(point.z, *floor) : point.z;
         auto const status = map->GetLiquidStatus(phase, point.x, point.y, z, {}, &liquid);
         bool const magma = liquid.type_flags.HasFlag(map_liquidHeaderTypeFlags::Magma) &&
             TortoiseBots::run::liquid::PointRefused(static_cast<uint32>(status), liquid.level, z);
         if (magma ||
             TortoiseBots::h4::InExitTrigger(bot->GetMapId(), point.x, point.y, point.z, bot->GetCombatReach()))
             return false;
-        if (i < samples && !GroundFootFloor(bot, {point.x, point.y, point.z}))
+        if (lineOfSight && i < samples && !GroundFootFloor(mesh, {point.x, point.y, point.z}))
         {
             firstUnsupported = std::min(firstUnsupported, fraction);
             lastUnsupported = fraction;
@@ -214,7 +329,7 @@ inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 
         }
     }
     float const unsupported = horizontal * std::max(0.0f, lastUnsupported - firstUnsupported + 1.0f / samples);
-    return GroundDropAllowed(start, landing, goal, unsupported, floor - end.z, true, true);
+    return GroundDropAllowed(start, landing, goal, unsupported, 0.0f, true, true);
 }
 
 inline bool GroundDropRoute(Player* bot, WorldObject const* target, Movement::PointsArray& points, bool pathReaches = false)
@@ -353,6 +468,7 @@ template <typename Stop>
 bool StopGroundWalk(Player* bot, Stop stop)
 {
     std::optional<TrailStep> safe;
+    GroundMeshProbe mesh(bot);
     if (GroundFollowOnFoot(bot) && GroundFollowMoving(bot))
     {
         auto const& spline = bot->movespline->_Spline();
@@ -361,11 +477,13 @@ bool StopGroundWalk(Player* bot, Stop stop)
         {
             auto const& p = spline.getPoint(i);
             return TrailStep{p.x, p.y, p.z};
-        }, [bot](TrailStep const& p) { return GroundStopFloor(bot, p.x, p.y, p.z); });
+        }, [&](TrailStep const& p) { return GroundStopFloor(mesh, p.x, p.y, p.z); });
         if (!safe)
         {
             auto const& start = spline.getPoint(spline.first());
-            if (auto const floor = GroundFootFloor(bot, {start.x, start.y, start.z}))
+            if (auto const floor = GroundFloorSupport(TrailStep{start.x, start.y, start.z},
+                    [&](TrailStep const& p) { return GroundFootHeight(mesh, p); },
+                    [&](TrailStep const& p) { return mesh.AtFeet(p); }))
                 safe = TrailStep{start.x, start.y, *floor};
         }
     }
@@ -373,7 +491,10 @@ bool StopGroundWalk(Player* bot, Stop stop)
     if (!safe)
         return false;
     auto const now = GroundFollowPoint(bot);
-    auto const floor = GroundFootFloor(bot, {now.x, now.y, std::max(now.z, safe->z)});
+    auto const floor = GroundFloorSupport(now, [&](TrailStep const& p)
+    {
+        return GroundFootHeight(mesh, {p.x, p.y, std::max(p.z, safe->z)});
+    }, [&](TrailStep const& p) { return mesh.AtFeet(p); });
     if (!GroundStopBelowFloor(now.z, floor.value_or(safe->z)))
         return false;
     if (floor)
@@ -389,7 +510,8 @@ uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefi
 {
     auto const& spline = bot->movespline->_Spline();
     auto const start = GroundFollowPoint(bot);
-    auto const floor = [bot](TrailStep const& point) { return GroundStopFloor(bot, point.x, point.y, point.z); };
+    GroundMeshProbe mesh(bot);
+    auto const floor = [&](TrailStep const& point) { return GroundStopFloor(mesh, point.x, point.y, point.z); };
     auto const safe = LastGroundWalkPoint(start, spline.first(), first, [&](int32 i) {
         auto const& point = spline.getPoint(i);
         return TrailStep{point.x, point.y, point.z};
@@ -407,7 +529,7 @@ uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefi
         RememberGroundStop(bot, *anchor);
         stop();
         if (!GroundStopOnFoot(bot) || RestoreGroundStop(bot, *anchor) ||
-            !GroundAnchorFloor(bot, GroundFollowPoint(bot)))
+            !GroundAnchorFloor(mesh, GroundFollowPoint(bot)))
             return 0;
     }
     else
