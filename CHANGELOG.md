@@ -24,6 +24,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In a bot-led run, an enemy outside the plan is left alone after twice returning to full health in water, including near the bank during a fight with the row's pack.
 - Bots stop swinging, shooting and casting at that enemy and stop their pets from attacking it.
 - When only calm enemies in water remain, the group clears the row and walks on. A forced combat drop waits at least 60 seconds and until the party is more than 40 yards away.
+- A bot-led tank carries out the next pull while an enemy left in the water still keeps the party in combat.
+- The party leaves enemies it has given up on in the water out of its attacks and still answers reachable threats.
 - A rest that needs combat to end waits up to 60 seconds, then stays due for the next quiet stop.
 - A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
 - A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.
@@ -135,6 +137,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - Altars and ritual portals give no meeting-stone reply, even with ritual help turned off.
  - Ritual help ends at completion or group combat. Bots need a new player click to return to an altar.
  - Bot-led dungeon runs can walk to a standing pack after a failed pull even if a leftover combat flag stays on.
+ - Bot-led runs can check the route to a standing pack while an unreachable enemy left in the water keeps the combat flag on.
  - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
  - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.
  - During a pause, bots routinely check these buffs at most once a second in player groups and bot-led runs, and every four seconds elsewhere.

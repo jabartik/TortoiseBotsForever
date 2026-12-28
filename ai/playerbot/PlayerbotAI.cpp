@@ -2721,7 +2721,8 @@ void PlayerbotAI::UpdateOrderedRogueOpener()
 
 void PlayerbotAI::OnCombatStarted()
 {
-    if (TortoiseBots::run::WalkingPastHeldFight(bot) && !SelfDefenceTarget())
+    if (TortoiseBots::run::WalkingPastHeldFight(bot) && !TortoiseBots::run::ActiveRunPull(this) &&
+        !SelfDefenceTarget())
         return;
     AbandonCamp("combat");
     if(!IsStateActive(BotState::BOT_STATE_COMBAT))
