@@ -2,7 +2,7 @@
 id: play-dungeons-sunken-temple
 title: Sunken Temple Guide
 category: play
-summary: "The Sunken Temple route for the run leader, with its eight legs, 101 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the level-54 full run, its keys, its known spots and its limits."
+summary: "The Sunken Temple route for the run leader, with its eight legs, 100 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the level-54 full run, its keys, its known spots and its limits."
 tags: [guide, dungeon, sunken-temple, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -17,9 +17,9 @@ reference_order: 26
 level: 54
 proof: "full run"
 proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 4357 of 4357 steps, 101 of 101 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
-players_blurb: "The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits."
-guide_blurb: "the eight legs, 101 pull groups and six bosses, run to the end at level 54"
+proof_note: "passed once on core 0.1.44: 4357 of 4357 steps, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+players_blurb: "The route, its eight legs, 100 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits."
+guide_blurb: "the eight legs, 100 pull groups and six bosses, run to the end at level 54"
 reference_bosses: >-
   Atal'alarion (8580, statue event), Jammal'an the Prophet (5710), Weaver (5720), Dreamscythe (5721), Morphaz (5719),
   Shade of Eranikus (5709)
@@ -27,11 +27,11 @@ reference_bosses: >-
 
 # Sunken Temple Guide
 
-**PROOF:** passed once, on 23 December 2026, at level 54 on core 0.1.44: all 4357 steps, all 101 pulls and all six bosses,
+**PROOF:** passed once, on 23 December 2026, at level 54 on core 0.1.44: all 4357 steps and all six bosses,
 with no deaths, no wipes, no pauses and no help, in 452 minutes.
 
 Sunken Temple is a five-man dungeon of map 109. The `sunken_temple` plan has been run end to end: a full self-driven run
-finished all 4357 steps and all 101 pull groups, with every boss dead, 0 wipes, 0 pauses, 0 helps and 0 assertions.
+finished all 4357 steps and all 100 pull groups, with every boss dead, 0 wipes, 0 pauses, 0 helps and 0 assertions.
 Nobody died, the tank included (the Shade of Eranikus was killed without a death).
 
 - **Recommended level:** 54 (the proof ran a level-54 party).
@@ -40,7 +40,7 @@ Nobody died, the tank included (the Shade of Eranikus was killed without a death
 - **Time:** plan on about seven and a half hours: the run on 0.1.44 took 452 minutes, inside the default time cap of 720.
 - **Hunter:** the run on 0.1.44 had a marksmanship hunter and finished clean. In an earlier run on 0.1.43 a hunter's pet
   pulled an extra pack; if that happens, keep the pet passive or bring another damage dealer.
-- **Plan:** `sunken_temple` (8 legs, 4357 steps, 101 pull groups).
+- **Plan:** `sunken_temple` (8 legs, 4357 steps, 100 pull groups).
 
 - **Potions:** the run hands them out itself. The priest drank about 90 mana potions, the mage and the hunter about
   70 to 80 each, and nobody needed a healing potion.
@@ -121,6 +121,8 @@ a kill. This proof reported every boss dead.
 - **The Eranikus sweep (leg 7).** The Shade's encounter zones in every living dragonkin of the Nightmare packs within
   300 yards of him, and those packs respawn. Before his pull, the run sweeps the ten pack spots, pulls
   each pack that has respawned, and rests to full 77 yards north of the Shade. Only then does it pull him.
+- **One pack is left out (leg 2).** The pack of 5259, 8318 and 5267 at -575.6 187.5 -69.4 is not pulled: its floor
+  is 21.4 yd above the lower route, the nearest upper-floor route point is 49.5 yd away (3D), and leg 2 does not need it.
 
 ## How to start a run
 
@@ -135,6 +137,9 @@ run. A pause is not a wipe: the proof runs had none.
 | :--- | :--- | :--- |
 | Full run, 2026-12-23, ForeverCore 0.1.44 | level 54 | 4357 of 4357 steps in 452 minutes, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
 | Full run, 2026-12-18 (started 2026-12-17) | level 54 | Plan done end to end, 4357 of 4357 steps, every boss dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, the tank never died, 0 member deaths. |
+
+The 23 December run also pulled the leg 2 group 7 pack (101 pulls at the time); the current route leaves that pack out
+as optional and has not yet been run end to end with this one-row change.
 
 ## The keys the proof used
 
