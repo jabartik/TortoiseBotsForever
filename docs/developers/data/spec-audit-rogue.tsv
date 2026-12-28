@@ -170,8 +170,8 @@ assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbo
 assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:224
 assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:254
 assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:286
-assassination	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:335
-assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:369
+assassination	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:336
+assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:370
 combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:43
 combat	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/rogue/RogueActions.h:51
 combat	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:57
@@ -194,8 +194,8 @@ combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strat
 combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:224
 combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:254
 combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:286
-combat	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:335
-combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:369
+combat	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:336
+combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:370
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:43
 subtlety	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/rogue/RogueActions.h:51
 subtlety	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:57
@@ -218,8 +218,8 @@ subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/str
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:224
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:254
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:286
-subtlety	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:335
-subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:369
+subtlety	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:336
+subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:370
 -	forever-only	aggression	not-cast	sources line,talent; ids 18427;18428;18429	forever/data/spell-audit/class-spells.csv:838
 -	forever-only	atrophic poison	not-cast	sources line; ids 439503	forever/data/spell-audit/class-spells.csv:840
 -	forever-only	between the eyes	not-cast	sources line; ids 400009	forever/data/spell-audit/class-spells.csv:842

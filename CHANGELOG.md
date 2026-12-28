@@ -112,6 +112,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Checked walks use the path that stops at a shut door when judging where the bot can safely go.
+ - The settings template wraps the description of the chase limit so it is easier to read.
+ - The code that follows a player's path avoids a name conflict with Windows headers.
+
  - After a won fight with one or two losses, a bot-led dungeon party rests in place while raised members walk back, healer first.
  - The party waits up to four minutes for the return and resumes once the raised members are within 15 yards.
  - If a raised member is attacked or its route is blocked, the party walks back to it. If that walk also fails, the bring event gives both reasons.

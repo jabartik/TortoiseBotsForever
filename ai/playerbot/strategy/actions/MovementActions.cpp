@@ -3464,18 +3464,6 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         return false;
     }
 
-    if (launchGuard && !launchGuard(pointPath)) // the final vertices: what the core is about to walk
-    {
-        dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
-        dispatchMove.setPath(TravelPath());
-        return false;
-    }
-    if (ai::PathCrossesExit(bot, pointPath)) // #1265: no walk of ours leads out of the instance past the master
-    {
-        dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
-        dispatchMove.setPath(TravelPath());
-        return false;
-    }
     std::vector<G3D::Vector3> doorPrefix;
     auto* const approach = !swimLeg && ai->RunHoldActive() && getName() == "return to stay position" ? &doorPrefix : nullptr;
     if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str(), true, approach))
@@ -3495,6 +3483,18 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         size = 0.0f;
         for (std::size_t i = 1; i < pointPath.size(); ++i)
             size += (pointPath[i] - pointPath[i - 1]).length();
+    }
+    if (launchGuard && !launchGuard(pointPath))
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
+        dispatchMove.setPath(TravelPath());
+        return false;
+    }
+    if (ai::PathCrossesExit(bot, pointPath))
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+        dispatchMove.setPath(TravelPath());
+        return false;
     }
     if (fixedSpline || approachingDoor)
     {
