@@ -3383,8 +3383,15 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         // the route is what the guard reads, so a move without one waits.
         if (supportWalkRouteGuard && ai::StandLeashRouteUnstated(ai, bot, leashSource))
         {
-            dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
-            return false;
+            PullStrategy const* const pull = generatePath && getName() == "reach pull" ? PullStrategy::Get(ai) : nullptr;
+            // WalkChecked can judge the generated foot route before the puller moves.
+            bool const checkBodyRoute = pull && pull->IsCommandBodyOrder() && groundFightTarget &&
+                pull->GetTarget() == groundFightTarget && TortoiseBots::run::StandPullAwayPullLead(bot);
+            if (!checkBodyRoute)
+            {
+                dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
+                return false;
+            }
         }
         // A single point ahead cannot seed a spline (path[0] is the current
         // position). A leg the pathfinder owns (generatePath) walks as a

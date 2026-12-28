@@ -68,6 +68,7 @@
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "TemporarySummon.h"
 #include "Player.h"
 #include "WorldSession.h"
 #include "PathGenerator.h"
@@ -599,6 +600,16 @@ struct RunnerPackObs
     bool inert = false;
     bool evading = false; // running home: no aggro on the way, and none to hold a body with
 };
+
+bool PulledBodyOrSummon(Creature const* creature, ObjectGuid const& body)
+{
+    if (!creature || body.IsEmpty())
+        return false;
+    if (creature->GetGUID() == body || creature->GetOwnerGUID() == body || creature->GetCreatorGUID() == body)
+        return true;
+    TempSummon const* const summon = creature->ToTempSummon();
+    return summon && summon->GetSummonerGUID() == body;
+}
 
 bool ReadRunnerPacksImpl(Player* lead, ObjectGuid skip, float x, float y, float z, float range,
     std::vector<RunnerPackObs>& out, std::string* gaveUp = nullptr)
@@ -4084,7 +4095,11 @@ public:
             for (std::uint32_t member : FormationMembers(leaderSpawnId))
                 addSpawn(member);
         };
-        if (DungeonRun::StandPullMissingRouteRequested(_c.rec->run))
+        auto const& run = _c.rec->run;
+        if (DungeonRun::StandPullMissingRouteRequested(run) ||
+            (run.standPullStill.failed && run.standPullStill.guid == bodyHandle &&
+                ((!run.standPullStill.tried && run.standPullStill.ms >= DungeonRun::kStandPullStillMs) ||
+                    DungeonRun::StandPullStillPullActive(run))))
         {
             Creature* const target = ObjectAccessor::GetCreature(*_c.lead, body);
             if (!target || !target->IsAlive())
@@ -4104,7 +4119,7 @@ public:
             if (CreatureGroup* const group = target->GetFormation())
                 addFormation(group->GetLeaderSpawnId());
             own.insert(GuidKeyCompat(body));
-            return ScanPullRoutes(_c.lead, body, routes, own, out);
+            return ScanPullRoutes(_c.lead, body, routes, own, out, true);
         }
         for (std::uint32_t spawnId : _f.standPullOwnSpawns)
         {
@@ -4125,7 +4140,7 @@ public:
     }
 
     static bool ScanPullRoutes(Player* lead, ObjectGuid body, std::vector<std::vector<DungeonRun::PathPoint>> const& routes,
-        std::unordered_set<uint64> const& own, fx::AwayRouteObs& out)
+        std::unordered_set<uint64> const& own, fx::AwayRouteObs& out, bool allowBodySummons = false)
     {
         // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
         // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
@@ -4154,6 +4169,8 @@ public:
                     continue;
                 std::uint64_t const key = GuidKeyCompat(p.guid);
                 if (own.count(key) || !seen.insert(key).second)
+                    continue;
+                if (allowBodySummons && PulledBodyOrSummon(ObjectAccessor::GetCreature(*lead, p.guid), body))
                     continue;
                 active.push_back(Pack{key, p.entry, p.x, p.y, p.z, p.reachYd});
             }
@@ -6968,14 +6985,16 @@ bool StandPullAwayOwnUnit(Player* member, Unit* unit)
     {
         if (!rec || Ended(*rec) || rec->run.state != DungeonRun::State::Running || rec->leader != guid)
             continue;
-        if (rec->run.standPullStill.missingRetry && DungeonRun::StandPullAwayPullActive(rec->run))
+        if (DungeonRun::StandPullStillPullActive(rec->run))
         {
             ObjectGuid targetGuid;
             if (!ResolveHandle(guid, rec->run.standPullAwayPullGuid, targetGuid))
                 return false;
             Creature* const target = ObjectAccessor::GetCreature(*member, targetGuid);
             CreatureGroup* const formation = target ? target->GetFormation() : nullptr;
-            return creature == target || (formation && creature->GetFormation() == formation);
+            bool const matchesPulledBody = PulledBodyOrSummon(creature, targetGuid) ||
+                (formation && creature->GetFormation() == formation);
+            return DungeonRun::StandPullAwayOwnUnitFor(rec->run, 0, 0, matchesPulledBody);
         }
         std::uint32_t const spawnId = creature->GetSpawnId();
         CreatureGroup* const group = creature->GetFormation();

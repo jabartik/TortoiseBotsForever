@@ -239,6 +239,7 @@ Commands that create bot characters, including hires, are blocked during shutdow
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 
 `.tb run events` shows the point and walking distance when a tank takes a route around a corner for a body pull.
+After a failed stand pull and walking retry against a stationary enemy, the run pauses and gives the reason.
 
 In bot-led dungeons, followers can search for a route round a shut door, including via stairs, and retry it if interrupted.
 Ordinary follow, formation and stay returns wait while that walk is active or ready to retry.

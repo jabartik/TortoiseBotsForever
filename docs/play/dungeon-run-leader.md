@@ -751,7 +751,8 @@ but the planner receives no counts from those searches.
 
 After a failed stand pull in a bot-led dungeon, the tank walks in if the enemy belongs to the pack, stayed within 3 yards
 for 20 seconds, and the row allows walking. The stand's wait and pause still apply if a complete route clear of other live
-packs cannot be found.
+packs cannot be found before the walking pull starts.
+If the enemy stays put and the tank still cannot reach it after the usual pull attempts, the run pauses and says so.
 In a bots-only dungeon, if the target of a failed stand pull stays out of sight for about 60 seconds, the tank tries
 a walking pull on a complete route clear of other packs. If the route is unsafe or incomplete, the usual wait and
 pause still apply.
