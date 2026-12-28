@@ -54,7 +54,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## How to start the run
 
-The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start dire_maul_west`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.

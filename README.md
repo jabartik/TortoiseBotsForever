@@ -18,9 +18,9 @@ game client. The core builds and runs the same without the module.
 > **New here? Start with [Getting Started](docs/play/getting-started.md).**
 > It covers client setup, the [TortoiseBotsForeverManager](https://gitlab.com/tortoisebots/TortoiseBotsForeverManager)
 > (`/tbfm`) addon, and bringing your own characters into your party. No GameMaster account is needed: players use
-> `.bot` or the addon.
-> Then go through the [feature table](docs/play/features.md) and turn on what you want. Each row says whether it's on by
-> default and which flag enables it.
+> `.bot` or the addon. On someone else's server, type `.bot features` to see the switches it has on.
+> Server owners can go through the [feature table](docs/play/features.md) and turn on what they want. Each row says whether
+> it is on by default and which flag enables it.
 
 ### 🐢 Vision
 
@@ -70,6 +70,7 @@ See [Known limitations](docs/play/known-limitations.md).
 | [First Questions](docs/play/first-questions.md) | Short answers for new players and server owners |
 | [What Bots Can Do](docs/play/features.md) | Feature catalog, defaults, and configuration flags |
 | [Known Limitations](docs/play/known-limitations.md) | Missing features and timers |
+| [Glossary](docs/play/glossary.md) | Abbreviations and TortoiseBots terms |
 | [Documentation Start Page](docs/README.md) | Guides by task and audience |
 | [Player Commands](docs/play/commands/README.md) | `.bot` command reference and the addon |
 | [Class AI & Rotations](docs/classes/overview.md) | Rotations, specs and roles for all classes |

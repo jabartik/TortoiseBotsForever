@@ -58,8 +58,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 Put the **Dalaran Sewer Key (277507)** on a party bot for the entrance grate. The run needs a bot carrying the
 **Tome of Dalaran (275989)**. By default it lends the Tome to a bot-only party if none carries it.
-The commands below are for GameMasters. Enter the instance through the Sewer Grate first, then bind the party and start
-the plan:
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start city_of_dalaran`. The party needs a bot that can tank. GameMasters can enter the instance through the Sewer Grate first, then bind the party and start the plan:
 
 ```text
 .tb enter party <LeadBot> map 2959 object 656283 key 277507

@@ -30,7 +30,9 @@ Player orders are on by default (`TortoiseBots.Player.Commands = 1`). Players ca
 | :--- | :--- | :--- | :--- |
 | **Free bot** (pool bot) | A bot that lives in the world: quests, grinds, loots, sells, trains. Pool bots are free bots that the server's pool logs in and out on a schedule. | You don't. One may join your group for a shared quest or fill your dungeon-fill request. | It carries on with its own life. |
 | **Own alt** | A character on your own account, played by the server. | `.bot add <Name>` or the addon's roster. | `.bot logout <Name>` logs it out. |
-| **Hired companion** | A temporary character on a hire account, levelled and geared to your request. | Use a recruiter’s menu, or type `.bot hire <class> ...` with `AiPlayerbot.HireAnywhere = 1`. | `.bot logout <Name>` ends the hire and deletes it; no fee is returned. |
+| **Hired companion** | A temporary character on a hire account, levelled and geared to your request. | Use a `<Mercenary Hire>` recruiter in an inn, or type `.bot hire <class> ...` with `AiPlayerbot.HireAnywhere = 1`. | `.bot logout <Name>` ends the hire and deletes it; no fee is returned. |
+
+A hired companion is deleted when you log it out, with no refund. Leaving your party also ends it.
 
 An eligible pool bot in your guild can become a **guild bot** you or your guild’s officers can order. See [Guild bots](commands/roster-and-hiring.md#guild-bots).
 
@@ -44,6 +46,7 @@ An eligible pool bot in your guild can become a **guild bot** you or your guild�
 | 4. Give an order | party action buttons | `.bot follow <Name>`, `.bot stay <Name>`, `.bot attack <Name>`, `.bot flee <Name>` |
 | 5. Log it out later | **Logout** | `.bot logout <Name>` |
 
+- `.bot follow <Name>` orders one bot. `.bot action follow` orders the bots you may order: the bot you have selected, or your party's bots when no bot is selected.
 - The bot joins your party when it logs in.
 - By default you can log in four of your own characters as bots (`TortoiseBots.Player.MaxBots`). A server can raise the limit to 39 and must enable raids to fit more than four bots in your group. A character already online cannot be logged in again as a bot.
 - Want to play the alt yourself? Log into it from the character screen; the bot session ends by itself.
@@ -57,7 +60,7 @@ An eligible pool bot in your guild can become a **guild bot** you or your guild�
 
 ## Ordering bots in the field
 
-Use the addon’s party action buttons or type `.bot action` followed by an order below. Most orders apply to the bot you select or to eligible bots in your party. Select an enemy for attack, pull or interrupt.
+Use the addon’s party action buttons or type `.bot action` followed by an order below. `.bot follow <Name>` orders one bot. `.bot action follow` orders the selected bot or the eligible bots in your party. Select an enemy for attack, pull or interrupt.
 
 | What you want | Intent | What the bot does |
 | :--- | :--- | :--- |
@@ -115,6 +118,8 @@ The bot engine does not use Turtle-only custom spells, races or content.
 
 ## Building a balanced 5-man party
 
+Bots tank, heal and deal damage on their own from their talents. Change one with `.bot role <Name> healer` (or `tank`, `dps`, `clear` or a class spec word such as `holy` or `bear`). The owner of a bot, a hire's hirer, a guild bot controller or a GameMaster can change it. Use `self` for your own character.
+
 One tank, one healer, one melee damage dealer and two ranged damage dealers:
 
 | Role | Good picks | What they bring |
@@ -130,3 +135,4 @@ One tank, one healer, one melee damage dealer and two ranged damage dealers:
 - [What Bots Can Do](features.md): every feature and whether it is on.
 - [Party Action Commands](commands/party-actions.md) and [Whisper Commands](commands/whispers.md): every order.
 - [Known Limitations](known-limitations.md): what does not work yet.
+- [Glossary](glossary.md): the abbreviations and terms used in these pages.

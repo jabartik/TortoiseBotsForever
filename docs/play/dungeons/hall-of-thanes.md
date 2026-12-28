@@ -55,8 +55,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
-Bring the party into the instance near the first step (-95.620 -0.160 510.940). The commands below are
-for GameMasters. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-95.620 -0.160 510.940). A player who leads the party can start the run too: bring the party into the instance and type `.bot run start hall_of_thanes`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>

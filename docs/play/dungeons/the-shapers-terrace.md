@@ -53,7 +53,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## Before you start
 
-The commands below are for GameMasters. The plan has 172 pulls, 6 boss steps and 26 moves, with no door, key or item
+A player who leads the party can start the run too: once the party is inside, type `.bot run start the_shapers_terrace`. The party needs a bot that can tank. GameMasters can also start the plan. The plan has 172 pulls, 6 boss steps and 26 moves, with no door, key or item
 rows. Bring the party into the instance before starting the run.
 
 1. **Enter the instance.** The instance table lists a server-side entrance for map 3001 and no client one, so a GM

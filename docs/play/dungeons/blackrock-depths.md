@@ -72,7 +72,7 @@ After the stop the last room is yours to play. Your bots may still attack her th
 
 ## How to start the run
 
-The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start blackrock_depths`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.

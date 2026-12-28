@@ -22,47 +22,6 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - Bring a tank and a healer. A bot picks its role from its talents; a protection warrior, a protection paladin or a bear druid tanks, a holy/restoration bot heals.
 - Everything in the instance, including the loot rules below, applies to bots in your group. A free bot that is not grouped with you is not yours to order.
 
-## Swimming with the party
-
-- When a reach or follow in water cannot move, the bot can try other actions.
-- With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
-- Out of combat, a dungeon follower tries an extra swim after five seconds of failed follow while you are swimming.
-- A swimmer can head straight toward you or to a clear point ahead on your swim trail.
-  The bot tries ordinary follow and rescue before starting an extra swim.
-- A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
-- A stalled swimmer tries a different swim point after each failed attempt and uses the full follow spot if the swim line is blocked.
-- A bot in shallow water can still take a step up or down to rejoin the group.
-- When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
-- A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
-- Out of combat, a swimming party bot on follow, stay or guard can use your clear exit within 60 yards, even if it started walking around the pool. Other movement waits during the climb and resumes if the route is blocked or you move away before the climb starts. A follow order given during the climb takes effect when it ends.
-- For five seconds after you enter deep water, dry followers within 20 yards head only to your last dry edge.
-  They dive when you are more than four yards past it and the entry is clear, even if ordinary follow has a short route.
-  After that, they try your recent entry if the ordinary route is missing or more than 1.5 times the direct distance.
-- If the straight walk to the edge is blocked, followers can walk a route of up to 25 yards to it before diving.
-  The edge must be dry, with no liquid above its floor. The checked drop down to the water is at most 14 yards.
-- Recent hits or a reachable enemy stop a follower's dive while it is still on land. A stay order takes priority.
-- A follower already in the air finishes its dive if you change maps.
-- Bots skip or stop a dive after you when their follow target is another party member.
-- A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
-- Healers cast from the water as soon as the patient is in spell range and in sight.
-- A bot coming up for air waits for a full breath before following again, even when a healer is on the way to a dead party member.
-
-With `AiPlayerbot.FollowPlayerWaterTrack = 1` (off by default), followers in dungeons with the breath watch remember your last
-120 yards in and out of water. While you swim, a follower that would swim after you or falls more than about 8 yards
-behind uses your route in place of ordinary follow and formation. It aims about 5 yards behind you at the depth you swam.
-Once you have been dry for a second, a swimming follower follows your recorded route ashore. If it cannot reach the route,
-it tries surfacing up to three times while you are ashore. If it spends five seconds with your route ready, no route movement
-underway and more than 8 yards to go along it, it returns to ordinary follow for ten seconds before trying your route again.
-Starting to move on your route restarts that count. If the route gives the bot no move, it tries ordinary follow immediately.
-Shut doors stop the follower, as do idle hostile packs it can see from
-the part of the route where it would pass them.
-Fighting, a stay or attack order, or a stun interrupts the route. After the fight the bot rejoins at the nearest point it
-can reach. After coming up for air, it waits until its breath is full, then swims down to within about 5 yards of where you
-are now if the water between you is clear.
-If that swim is blocked, the follower can take a clear route to a recent point on your trail while you stay still.
-A follower near you underwater stays there until its breath runs low.
-The follower finishes escaping lava or other damaging liquid before it tries to follow your route.
-
 ## Pulling
 
 When you open a dungeon fight while your tank is out of combat, it gives the enemy you hit priority for up to eight seconds.
@@ -117,6 +76,47 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - A hunter bot too close to shoot, while another member holds the enemy, looks for points around the enemy when it cannot step back.
 - After three attempts it fights in melee, or walks at most 8 yards into melee reach.
 - With stay, hold position or your attack order it does not move in any new way.
+
+## Swimming with the party
+
+- When a reach or follow in water cannot move, the bot can try other actions.
+- With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
+- Out of combat, a dungeon follower tries an extra swim after five seconds of failed follow while you are swimming.
+- A swimmer can head straight toward you or to a clear point ahead on your swim trail.
+  The bot tries ordinary follow and rescue before starting an extra swim.
+- A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
+- A stalled swimmer tries a different swim point after each failed attempt and uses the full follow spot if the swim line is blocked.
+- A bot in shallow water can still take a step up or down to rejoin the group.
+- When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
+- A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
+- Out of combat, a swimming party bot on follow, stay or guard can use your clear exit within 60 yards, even if it started walking around the pool. Other movement waits during the climb and resumes if the route is blocked or you move away before the climb starts. A follow order given during the climb takes effect when it ends.
+- For five seconds after you enter deep water, dry followers within 20 yards head only to your last dry edge.
+  They dive when you are more than four yards past it and the entry is clear, even if ordinary follow has a short route.
+  After that, they try your recent entry if the ordinary route is missing or more than 1.5 times the direct distance.
+- If the straight walk to the edge is blocked, followers can walk a route of up to 25 yards to it before diving.
+  The edge must be dry, with no liquid above its floor. The checked drop down to the water is at most 14 yards.
+- Recent hits or a reachable enemy stop a follower's dive while it is still on land. A stay order takes priority.
+- A follower already in the air finishes its dive if you change maps.
+- Bots skip or stop a dive after you when their follow target is another party member.
+- A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
+- Healers cast from the water as soon as the patient is in spell range and in sight.
+- A bot coming up for air waits for a full breath before following again, even when a healer is on the way to a dead party member.
+
+With `AiPlayerbot.FollowPlayerWaterTrack = 1` (off by default), followers in dungeons with the breath watch remember your last
+120 yards in and out of water. While you swim, a follower that would swim after you or falls more than about 8 yards
+behind uses your route in place of ordinary follow and formation. It aims about 5 yards behind you at the depth you swam.
+Once you have been dry for a second, a swimming follower follows your recorded route ashore. If it cannot reach the route,
+it tries surfacing up to three times while you are ashore. If it spends five seconds with your route ready, no route movement
+underway and more than 8 yards to go along it, it returns to ordinary follow for ten seconds before trying your route again.
+Starting to move on your route restarts that count. If the route gives the bot no move, it tries ordinary follow immediately.
+Shut doors stop the follower, as do idle hostile packs it can see from
+the part of the route where it would pass them.
+Fighting, a stay or attack order, or a stun interrupts the route. After the fight the bot rejoins at the nearest point it
+can reach. After coming up for air, it waits until its breath is full, then swims down to within about 5 yards of where you
+are now if the water between you is clear.
+If that swim is blocked, the follower can take a clear route to a recent point on your trail while you stay still.
+A follower near you underwater stays there until its breath runs low.
+The follower finishes escaping lava or other damaging liquid before it tries to follow your route.
 
 ## Fleeing enemies
 
@@ -217,6 +217,10 @@ causes an unsafe change of route.
 - In a narrow corridor, let the party bunch up before the next pull; the engine has no special anti-aggro hold.
 
 ## Dead bots
+
+1. Raise a dead bot where it lies with `.bot revive <Name>` or `.bot revive all`; add `here` to bring it to you. A party member, a healer or a spirit healer can also raise it.
+2. If a commanded bot stays dead in a dungeon, it releases after 180 seconds and comes back at the instance entrance. You can release and walk back in too.
+3. A dead lead bot does not end the run. The bots come back by themselves once the fight is over, and after 180 seconds with the lead bot still dead the run pauses (`.bot run resume` goes on).
 
 - After you die in a five-player dungeon you lead, living bots stay inside and raise fallen party members where they
   safely can. After you release, walk back into the dungeon while the healer raises bots inside. A dead bot inside accepts
