@@ -835,9 +835,13 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     facts.hireLevel = level;
     facts.activeHires = ActiveHires(hirer->GetGUID());
     facts.maxHires = sPlayerbotAIConfig.hireMaxBotsPerPlayer;
-    // A raid-slot hire was authorized by a running raid job: the job owns the seat checks and the raid it
-    // joins may already be a raid. Every other hire still sees a full party or a raid as no room.
-    facts.groupMembers = selection.raidSlot ? 0 : (group ? group->GetMembersCount() : 0);
+    // A raid-slot hire was authorized by a running raid job: the job owns the seat checks, the leader check
+    // and the raid it joins may already be a raid. Every other hire sees its party's leader, a full party
+    // (mustering companions included) or a raid as no room.
+    uint32_t const partyMembers = group ? group->GetMembersCount() : 1;
+    uint32_t const mustering = MusteringNotInGroup(hirer, group);
+    facts.groupMembers = HireRoomMembers(selection.raidSlot, group != nullptr, partyMembers, mustering);
+    facts.hirerLeadsGroup = selection.raidSlot || !group || group->IsLeader(hirer->GetGUID());
     facts.groupIsRaid = !selection.raidSlot && group && group->isRaidGroup();
     uint32_t const cost = ChargeableHireFee(QuoteHireFee(FeeConfig(), facts.activeHires, level, tier),
         SecurityOf(hirer), sPlayerbotAIConfig.hireFreeMinSecurity);
@@ -853,6 +857,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
             case HireVerdict::RecruiterRequired: outcome.status = Status::RecruiterRequired; break;
             case HireVerdict::GroupFull: outcome.status = Status::GroupFull; break;
             case HireVerdict::CapReached: outcome.status = Status::CapReached; break;
+            case HireVerdict::NotLeader: outcome.status = Status::NotLeader; break;
             case HireVerdict::Poor: outcome.status = Status::Poor; break;
             case HireVerdict::TierLocked: outcome.status = Status::TierLocked; break;
             default: outcome.status = Status::Failed; break;
