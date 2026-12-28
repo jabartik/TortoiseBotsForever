@@ -478,7 +478,7 @@ static void TestGapTrailDistanceAndDeliberateDrop()
     CHECK(!OwnerTrailFollowsDrop(trail, takeoff, landing, {37.4f, -577.7f, 31.2f}));
     CHECK(!OwnerGapLanding(trail, takeoff, landing, [](TrailStep const&) { return true; }));
 
-    TrailPush(trail, landing.x + 30.0f, landing.y, landing.z, 3000, false, 0);
+    TrailPush(trail, landing.x + 29.0f, landing.y, landing.z, 3000, false, 0);
     TrailPush(trail, landing.x, landing.y, landing.z, 4000, false, 0);
     TrimOwnerGapTrail(trail, landing.x, landing.y, landing.z);
     CHECK(trail.steps.size() == 3);
