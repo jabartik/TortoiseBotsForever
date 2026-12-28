@@ -1444,8 +1444,7 @@ bool PartyAttacked(RunRec const& rec)
 // progress, which a run's end never cuts (#805). Called BEFORE the final stay of a stop, on a pause and when a stop is pending.
 void CancelRunWork(RunRec& rec, bool endPulls)
 {
-    if (rec.run.state != State::Running)
-        rec.waterTargets.clear();
+    rec.waterTargets.clear();
     // Review fix 2: the executor's list of orders still waiting for their result goes with the queued orders. CancelRunOrders leaves the bot's result at
     // `fail:cancelled`; a pending entry left behind would be settled by the first tick after `.tb run resume` (TakeLateFailures) as a refusal of an order
     // the pause itself cancelled, and the policy would pause the run again for it.

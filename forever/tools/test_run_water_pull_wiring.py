@@ -46,6 +46,19 @@ class WaterPullWiring(unittest.TestCase):
         possible = picks.read_text().split("bool PossibleAttackTargetsValue::IsPossibleTarget(", 1)[1]
         self.assertIn("AvoidsHeldTarget(target)", possible.split("IsValidAttackTarget(target)", 1)[0])
 
+    def test_water_veto_requires_a_full_boss_free_combat_read(self):
+        avoid = body("runtime/DungeonRunPolicy.h", "WaterTargetsToAvoid(const Run&", "TB_RUN_FN bool StandPull")
+        guards = avoid.split("const PlanStep", 1)[0]
+        self.assertIn("!f.engagedRead", guards)
+        self.assertIn("u.coreBoss || u.engagedCoreBoss", guards)
+
+    def test_a_running_skip_discards_the_old_steps_water_targets(self):
+        host = "forever/src/host/run/TbRun.cpp"
+        skip = body(host, "skipped = DungeonRun::Skip(rec.run);", "RunRec* RunOfBot(Player* bot)")
+        self.assertIn("CancelRunWork(rec, true);", skip)
+        cancel = body(host, "void CancelRunWork(RunRec& rec, bool endPulls)\n{\n", "ForgetRunOrders(rec.leader)")
+        self.assertTrue(cancel.startswith("    rec.waterTargets.clear();\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

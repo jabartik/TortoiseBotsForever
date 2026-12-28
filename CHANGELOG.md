@@ -30,6 +30,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - When only calm enemies in water remain, the group clears the row and walks on. A forced combat drop waits at least 60 seconds and until the party is more than 40 yards away.
 - A bot-led tank carries out the next pull while an enemy left in the water still keeps the party in combat.
 - The party leaves enemies it has given up on in the water out of its attacks and still answers reachable threats.
+- The additional water target checks require a complete enemy list and a fight without a boss.
+- Skipping a run step clears that step's water target list immediately.
 - A rest that needs combat to end waits up to 60 seconds, then stays due for the next quiet stop.
 - A dead bot waits up to 15 seconds longer when a living member of its group is casting a raise on it, in a dungeon or outdoors.
 - A calm enemy in water restarts its 20-second calm wait when its health drops below its last reading, even after a jump back up.

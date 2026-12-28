@@ -58507,7 +58507,10 @@ inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u)
 TB_RUN_FN std::unordered_set<std::uint64_t> WaterTargetsToAvoid(const Run& r, const Facts& f)
 {
     std::unordered_set<std::uint64_t> targets;
-    if (r.state != State::Running || r.playerLed || !f.anyInCombat || f.engagedUnits.empty())
+    if (r.state != State::Running || r.playerLed || !f.anyInCombat || !f.engagedRead || f.engagedUnits.empty())
+        return targets;
+    if (std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(),
+            [](const UnitFact& u) { return u.coreBoss || u.engagedCoreBoss; }))
         return targets;
     WaterReleaseGuard const gate = WaterReleaseGuardOf(r, f);
     if (!gate.open())
