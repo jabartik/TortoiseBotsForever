@@ -85,6 +85,14 @@ class MemberSide(unittest.TestCase):
         self.assertIn('action == "move_follow"', move2)
         self.assertIn("MOVE_FAIL_LEAD_UNREACHABLE", move2)
 
+    def test_the_path_search_is_skipped_from_100_yards_away(self):
+        reach = read(REACH)
+        body = function_body(reach, r"bool ai::LeadWayWaitBeforeWalk\(")
+        guard = body.index("if (straightYd >= kLeadWayNearYd)")
+        path = body.index("PathGenerator path(bot);")
+        self.assertLess(guard, path)
+        self.assertIn("return clear();", body[guard:path])
+
     def test_docs_follow_the_code(self):
         docs = read(DOCS)
         self.assertIn("long way", docs.lower())

@@ -19,6 +19,7 @@ enum class Action : std::uint8_t
     RefuseBattleground, // the player or the bot is in a battleground or arena
     RefuseBench,        // an arena or dummy bench fight holds the bot
     RefusePartyFight,   // somebody of the party is fighting in the player's copy
+    RefuseStay,         // a movement order keeps the bot outside the player's dungeon
 };
 
 struct Facts
@@ -32,6 +33,7 @@ struct Facts
     bool battlegroundOrArena = false;
     bool benchFight = false;
     bool partyFighting = false;         // PartyInFight(master): somebody of the party fights in that copy
+    bool staysOutside = false;          // PortalStaysOutside: a stay/guard order or a placement keeps it outside
 };
 
 inline Action Decide(Facts const& f)
@@ -40,6 +42,8 @@ inline Action Decide(Facts const& f)
         return Action::None;
     if (!f.ready)
         return Action::Wait;
+    if (f.staysOutside)
+        return Action::RefuseStay;
     if (f.battlegroundOrArena)
         return Action::RefuseBattleground;
     if (f.benchFight)
@@ -89,6 +93,9 @@ inline Outcome Resolve(Action action, bool summonStarted, std::string const& sum
             break;
         case Action::RefusePartyFight:
             out.reason = "someone in your party is fighting in that copy. Use .bot summon " + bot + " after the fight";
+            break;
+        case Action::RefuseStay:
+            out.reason = "a movement order keeps it outside. Use .bot summon " + bot + " when you want it inside";
             break;
         case Action::Summon:
         {

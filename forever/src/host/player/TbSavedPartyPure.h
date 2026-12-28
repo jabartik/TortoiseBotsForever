@@ -28,6 +28,13 @@ inline std::uint32_t MembersCountingOwnPlace(std::uint32_t groupMembers, SavedPl
     return ReclaimsOwnPlace(f) && groupMembers > 0 ? groupMembers - 1 : groupMembers;
 }
 
+// A bot on its way into a group (its login has not joined yet) adds a member only when this group holds no place for
+// it; a saved member on the way is already counted in the group's members once.
+inline bool OnWayAddsMember(bool wantParty, bool sameMaster, bool groupHoldsPlace)
+{
+    return wantParty && sameMaster && !groupHoldsPlace;
+}
+
 struct OfflineMemberFacts
 {
     bool online = false;

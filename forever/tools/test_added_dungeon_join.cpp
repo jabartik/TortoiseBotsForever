@@ -106,6 +106,19 @@ void TestBenchFight()
     Check(refused.controller, "the bot still gets its controller where it stands");
 }
 
+void TestStayOrderRefusesTheBringIn()
+{
+    // A bot told to stay outside (an open movement order) is not summoned into the dungeon and keeps its controller.
+    Facts f = Added();
+    f.staysOutside = true;
+    Check(Decide(f) == Action::RefuseStay, "a movement order keeps the bot outside: no summon");
+    Outcome refused = Resolve(Action::RefuseStay, false, "", "", "Wtrstay");
+    Check(refused.message, "a movement order: one chat line");
+    Check(refused.reason.find("movement order") != std::string::npos, "the line names the movement order");
+    Check(refused.reason.find(".bot summon Wtrstay") != std::string::npos, "the line says what to do");
+    Check(refused.controller, "the bot keeps its controller where it stands");
+}
+
 void TestOtherRefusalsAndEmptyText()
 {
     Facts bg = Added();
@@ -146,6 +159,7 @@ int main()
     TestCopyOfSameDungeonNumberInAnotherInstance();
     TestFullCopy();
     TestBenchFight();
+    TestStayOrderRefusesTheBringIn();
     TestOtherRefusalsAndEmptyText();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

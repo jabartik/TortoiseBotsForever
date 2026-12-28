@@ -45,7 +45,7 @@ namespace G3D { struct Vector3 { float x, y, z; }; }
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 enum { LINEOFSIGHT_ALL_CHECKS = 1 };
 
-struct Pack { float x, y, radius; uint64 id; };
+struct Pack { float x, y, radius; uint64 id; bool otherFloor = false; };
 
 struct World
 {
@@ -319,7 +319,7 @@ static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI*, Player*, std::vecto
 {
     std::vector<ObjectGuid> packs;
     for (Pack const& pack : g_world.packs)
-        if (Crosses(route, pack))
+        if (!pack.otherFloor && Crosses(route, pack))
             packs.push_back(ObjectGuid{pack.id});
     return packs;
 }
@@ -2322,6 +2322,10 @@ static void LivingPlayerFarAwayWalksCheckedLegs()
     g_world.packs.push_back(Pack{ 1230.0f, 843.0f, 3.0f, 7 });
     leg = ai::RaiseWalkLegFor(&s.ai, &s.bot, &s.player, 4.0f, nullptr);
     CHECK(!leg.hasLeg && leg.blocked && !leg.shutDoor);
+    g_world.packs.clear();
+    g_world.packs.push_back(Pack{ 1230.0f, 843.0f, 30.0f, 8, true }); // an enemy on another floor, not on the way
+    leg = ai::RaiseWalkLegFor(&s.ai, &s.bot, &s.player, 4.0f, nullptr);
+    CHECK(leg.hasLeg);
     g_world.packs.clear();
     g_world.door = true;
     g_world.doorShut = true;

@@ -85,6 +85,28 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         self.assertIn("bool raiseMove", walk)
         self.assertIn("if (raiseMove && moved", walk)
 
+    def test_the_living_owners_leg_uses_the_route_pack_scan(self):
+        reach_cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        leg = between(reach_cpp, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
+        self.assertIn("if (checkedWay || liveOwner)", leg)
+        self.assertLess(leg.index("found = RaiseRoutePacks(ai, bot, prefix, packs);"),
+                        leg.index("StandLeashScanIdlePacks(ai, bot, &prefix"))
+        self.assertIn("StandPullIdlePackFloorYd(bot, unit, true)", reach_cpp)
+
+    def test_an_alive_bot_alone_in_the_old_copy_keeps_its_controller(self):
+        pure = text("forever/src/host/TbEngineMapPure.h")
+        self.assertIn("AloneInOldCopyKeepsController(bool alive, bool inInstance, bool partyHere, bool masterInInstance)",
+                      pure)
+        self.assertIn("return alive && inInstance && !partyHere && !masterInInstance;", pure)
+        mgr = text("forever/src/TbBotMgr.cpp")
+        think = between(mgr, "void BotMgr::Think(Bot& bot, Player* me)", "\nvoid BotMgr::")
+        cross = between(think, "bool kept = reclaimHeld;", "if (changed)")
+        self.assertIn("AloneInOldCopyKeepsController(me->IsAlive(), inInstance, partyHere, masterInInstance)", cross)
+        self.assertLess(cross.index("EngineKeptOnOtherMap("), cross.index("AloneInOldCopyKeepsController("))
+        self.assertIn("kept = true;", cross)
+        # The usual way out after the wait still runs before the drop.
+        self.assertLess(think.index("instanceExitHere ? me->GetInstanceId() : 0"), think.index("if (!sameMap && !kept)"))
+
 
 if __name__ == "__main__":
     unittest.main()

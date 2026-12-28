@@ -10,6 +10,7 @@
 using TortoiseBots::player::IsOfflinePartyMember;
 using TortoiseBots::player::MayManageOfflineMember;
 using TortoiseBots::player::MembersCountingOwnPlace;
+using TortoiseBots::player::OnWayAddsMember;
 using TortoiseBots::player::OfflineMemberFacts;
 using TortoiseBots::player::ReclaimsOwnPlace;
 using TortoiseBots::player::SavedPlaceFacts;
@@ -82,6 +83,36 @@ void TestBotThatMeanwhileJoinedAnotherParty()
     Check(!IsOfflinePartyMember({ false, false, false }), "a non-member is not an offline party member");
 }
 
+void TestFourSavedBotsComeBackInOrderAfterAReconnect()
+{
+    // A reconnect within a second: four `.bot add` in a row, each a saved member on its way back to its own place.
+    // The saved group (player plus four offline bots) counts its members once each; a saved bot on its way adds no member.
+    uint32 onWaySaved = 0;
+    for (int bot = 0; bot < 4; ++bot)
+    {
+        SavedPlaceFacts const saved{ true, false };
+        uint32 members = MembersCountingOwnPlace(5, saved);
+        for (uint32 pending = 0; pending < onWaySaved; ++pending)
+            if (OnWayAddsMember(true, true, true))
+                ++members;
+        Check(members == 4, "each saved bot comes back into its own place without counting twice");
+        Check(TortoiseBots::raidgroups::PlanJoin(false, false, members).code.empty(),
+            "all four saved bots come back after a reconnect");
+        ++onWaySaved;
+    }
+    // A fifth stranger has no place in this group: the saved bots on their way do not free one for it.
+    uint32 strangerMembers = MembersCountingOwnPlace(5, { false, false });
+    for (uint32 pending = 0; pending < onWaySaved; ++pending)
+        if (OnWayAddsMember(true, true, true))
+            ++strangerMembers;
+    Check(strangerMembers == 5, "the four saved bots count once each for a stranger");
+    Check(TortoiseBots::raidgroups::PlanJoin(false, false, strangerMembers).code == "party-full",
+        "a fifth stranger is still refused on the full party");
+    Check(OnWayAddsMember(true, true, false), "a bot without a place in this group counts on its way in");
+    Check(!OnWayAddsMember(true, false, false), "a bot on its way to another master does not count");
+    Check(!OnWayAddsMember(false, true, false), "a bot not joining yet does not count");
+}
+
 void TestAnEmptySavedPartyHasNoReclaim()
 {
     Check(MembersCountingOwnPlace(0, { true, false }) == 0, "an empty count is never underflowed");
@@ -94,6 +125,7 @@ int main()
     TestFullSavedPartyOfFourOfflineBots();
     TestOnePlaceHeldByAnotherPlayersOfflineCharacter();
     TestBotThatMeanwhileJoinedAnotherParty();
+    TestFourSavedBotsComeBackInOrderAfterAReconnect();
     TestAnEmptySavedPartyHasNoReclaim();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
