@@ -414,6 +414,7 @@ char const* HireStatusWord(hire::Status status)
         case hire::Status::RecruiterRequired: return "recruiter-required";
         case hire::Status::InvalidChoice: return "bad-choice";
         case hire::Status::GroupFull: return "group-full";
+        case hire::Status::NotLeader: return "not-leader";
         case hire::Status::CapReached: return "cap";
         case hire::Status::Poor: return "poor";
         case hire::Status::TierLocked: return "tier-locked";

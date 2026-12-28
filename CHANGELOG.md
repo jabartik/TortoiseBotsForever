@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
 - A bot with the order to open a gate is not held by the shut-door check of that gate: it walks up to the gate and opens it while the party waits on the near side.
+- A single companion hire into a party now requires the party leader, and a companion that is still mustering holds its party seat; other characters receive `not-leader` or `group-full`.
 - In a bot-led dungeon run, a member outside a fight does not start a long way to a near tank: he stands, tries again every 2 seconds, and walks as before after 20 seconds without a change.
 - The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
 - The Uldaman route updates keep a party's own changes to those route rows and skip themselves instead.

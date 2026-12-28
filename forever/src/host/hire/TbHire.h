@@ -45,6 +45,7 @@ enum class Status
     RecruiterRequired,
     InvalidChoice,
     GroupFull,
+    NotLeader,
     CapReached,
     Poor,
     TierLocked,

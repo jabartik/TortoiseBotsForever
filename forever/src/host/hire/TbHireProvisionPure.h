@@ -35,6 +35,7 @@ enum class HireVerdict
     RecruiterRequired,
     GroupFull,
     CapReached,
+    NotLeader,
     Poor,
     TierLocked
 };
@@ -55,6 +56,7 @@ struct HireGateFacts
     uint32_t maxHires = 4;           // AiPlayerbot.HireMaxBotsPerPlayer
     uint32_t groupMembers = 0;       // the hirer's party, the hirer included
     bool groupIsRaid = false;
+    bool hirerLeadsGroup = true;     // the hirer leads its party, or has none
     bool canAfford = true;
 };
 
@@ -64,10 +66,19 @@ struct HireGateResult
     std::string message;             // player-facing, plain text
 };
 
+// The hirer's party room for a single hire: the party's own members (the hirer alone when ungrouped) plus
+// the pending hires not in the party yet; a raid-slot hire leaves the room check to its raid job.
+inline uint32_t HireRoomMembers(bool raidSlot, bool hasGroup, uint32_t groupSize, uint32_t musteringNotInGroup)
+{
+    if (raidSlot)
+        return 0;
+    return (hasGroup ? groupSize : 1) + musteringNotInGroup;
+}
+
 // The order the refusals are checked in. Cheapest and most fundamental first: an in-world player, the
-// server switch, the account, the PvP rule, the recruiter, the per-player cap, room in the party, the
-// tier unlock, the money. A tier is only meaningful at level 60 with tiers on; otherwise it is ignored
-// (the hire keeps the levelled kit), as in TortoiseBots.
+// server switch, the account, the PvP rule, the recruiter, the per-player cap, the party leader, room in
+// the party, the tier unlock, the money. A tier is only meaningful at level 60 with tiers on; otherwise
+// it is ignored (the hire keeps the levelled kit), as in TortoiseBots.
 inline HireGateResult DecideHireGates(HireGateFacts const& facts)
 {
     HireGateResult out;
@@ -105,6 +116,13 @@ inline HireGateResult DecideHireGates(HireGateFacts const& facts)
     {
         out.verdict = HireVerdict::CapReached;
         out.message = "You already command the maximum number of companions.";
+        return out;
+    }
+    if (!facts.hirerLeadsGroup)
+    {
+        out.verdict = HireVerdict::NotLeader;
+        out.message = "Only the party leader can hire a companion into the party. "
+            "Leave the party or ask its leader to hire.";
         return out;
     }
     if (facts.groupIsRaid)
