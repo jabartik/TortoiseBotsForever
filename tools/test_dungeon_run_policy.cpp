@@ -129811,7 +129811,7 @@ static void TestCalmWaterFishIsNoFightAfter20s()
         Tick(ev, fe);
         fe.engagedUnits[0].evading = false;
         fe.engagedUnits[0].health = 100;
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 3; ++i)
             Tick(ev, fe);
         CHECK(ev.state == State::Running && ev.step == 0 && StepFightRecordHolds(ev, fe, fe.stepFightUnits[0]));
         Tick(ev, fe);
