@@ -161,6 +161,11 @@ int main()
     CHECK(!GroundWalkLegSupported(22.9f, -588.9f, 17.2f, 21.1f, -584.8f, -17.9f, noFloor));
     CHECK(GroundWalkLegSupported(0.0f, 0.0f, 0.0f, 12.0f, 0.0f, 7.0f, floor));
     CHECK(GroundWalkLegSupported(0.0f, 0.0f, 0.0f, 12.0f, 0.0f, 6.0f, noFloor));
+    GroundFollowRead groundRead;
+    CHECK(groundRead.Due(0, 0));
+    CHECK(!groundRead.Due(0, 299));
+    CHECK(groundRead.Due(0, 300));
+    CHECK(groundRead.Due(1, 301));
     std::cout << "Starting TortoiseBots route replay policy tests...\n";
 
     TestFullStretchWalks();

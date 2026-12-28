@@ -656,20 +656,10 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
         st.probeMs = nowMs + ai::kOwnerStepsLostPauseMs;   // leave the way alone for a moment before the next probe can join it again
         return false;
     }
-    bool const direct = action == ai::TrailAction::Jump ||
-        (action == ai::TrailAction::Walk && target.ms != st.joinStepMs);
-    if (direct && std::fabs(target.z - bot->GetPositionZ()) <= ai::kTrailArriveDz &&
-        bot->GetExactDist(target.x, target.y, target.z) > ai::kOwnerGapHopYd)
-    {
-        st.ResetWalk();
-        st.probeMs = nowMs + ai::kOwnerStepsLostPauseMs;
-        return false;
-    }
     moved = true;
     LastMovement const& movement = AI_VALUE(LastMovement&, "last movement");
     bool const checkedWalk = !bot->movespline->Finalized() &&
-        (movement.playerDungeonDoors.splineId == bot->movespline->GetId() ||
-            movement.splineId == bot->movespline->GetId());
+        movement.playerDungeonDoors.splineId == bot->movespline->GetId();
     if (action == ai::TrailAction::Wait)
     {
         // Still in the air from the last jump.
@@ -838,9 +828,6 @@ bool FollowAction::isUseful()
     // The walk on the player's own way holds the bot: the follow below would pull it off the way, and the core follow that is "trusted"
     // while it runs does not exist for a bot with no route.
     if (ai->OwnerShoreReady() || ai->OwnerStepsWalking())
-        return true;
-    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE &&
-        ai::GroundFollowLeader(ai, bot, followTarget))
         return true;
     float distance = 0;
     Formation* formation = AI_VALUE(Formation*, "formation");
@@ -1061,7 +1048,9 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
         nullptr, false, false, followTarget);
     followStallWatch.Walked(nowMs, moved);
-    if (moved)
+    if (!moved)
+        moved = RecoverPlayerFollow(followTarget).value_or(false);
+    else
         ai->TellDebug(GetMaster(), "Core follow stood still in a dungeon - walking the path to you", "debug move");
     return true;
 }
@@ -1335,8 +1324,6 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 
     if (!packHold.hold)
     {
-        if (moved && ai::GroundFollowLeader(ai, bot, followTarget))
-            AI_VALUE(LastMovement&, "last movement").gapWaitSaid.Clear();
         if (!moved)
         {
             if (auto const recovered = RecoverPlayerFollow(followTarget))
@@ -1663,8 +1650,6 @@ bool FormationStationAction::Execute(Event& event)
     launchGuard = {};
     FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
-    if (moved && ai::GroundFollowLeader(ai, bot, leader))
-        AI_VALUE(LastMovement&, "last movement").gapWaitSaid.Clear();
     return moved || (!swim && RecoverPlayerFollow(leader).value_or(false));
 }
 

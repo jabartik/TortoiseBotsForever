@@ -4,9 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
-- Bots following a player refuse walks that climb or drop more than six yards in one stretch without ground beneath them.
-- Followers wait and tell you once when they cannot cross safely. With `AiPlayerbot.FollowOwnerSteps` enabled, they can
-  copy your steps across a gap of up to 15 yards on the same level.
+- In dungeons and raids, bots following a player stop before unsupported climbs or drops of more than six yards.
+- Followers can copy your steps across gaps of up to 15 yards on the same level. They wait and tell you once if they cannot cross safely.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - During a paused run, bots can defend themselves against enemies they were leaving alone in water and accept orders to attack them. The run checks again after a resume.

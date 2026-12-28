@@ -70,18 +70,57 @@ inline float TrailDist(float ax, float ay, float az, float bx, float by, float b
 }
 
 constexpr float kOwnerGapHopYd = 15.0f;
+constexpr float kOwnerGapHeightYd = 6.0f;
+constexpr float kOwnerGapTrailYd = 60.0f;
+
+inline void TrimOwnerGapTrail(OwnerTrail& trail, float x, float y, float z)
+{
+    float length = 0.0f;
+    for (std::size_t i = trail.steps.size(); i > 0; --i)
+    {
+        auto const& step = trail.steps[i - 1];
+        length += TrailDist(x, y, z, step.x, step.y, step.z);
+        if (length > kOwnerGapTrailYd)
+        {
+            trail.steps.erase(trail.steps.begin(), trail.steps.begin() + i);
+            break;
+        }
+        x = step.x;
+        y = step.y;
+        z = step.z;
+    }
+}
+
+inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from, TrailStep const& to,
+    TrailStep const& owner)
+{
+    if (trail.falling || from.z - to.z <= kOwnerGapHeightYd)
+        return false;
+    auto const near = [](TrailStep const& a, TrailStep const& b) {
+        return std::fabs(a.z - b.z) <= kTrailArriveDz && TrailDist(a.x, a.y, b.z, b.x, b.y, b.z) <= kTrailJoinYd;
+    };
+    for (std::size_t i = trail.steps.size(); i > 1; --i)
+    {
+        auto const& landing = trail.steps[i - 1];
+        auto const& takeoff = trail.steps[i - 2];
+        if (landing.jump && takeoff.z - landing.z > kOwnerGapHeightYd && near(from, takeoff) && near(to, landing) &&
+            std::fabs(owner.z - landing.z) <= kTrailArriveDz)
+            return true;
+    }
+    return false;
+}
 
 template <typename Safe>
 TrailStep const* OwnerGapLanding(OwnerTrail const& trail, TrailStep const& bot, TrailStep const& owner, Safe safe)
 {
     float const gap = TrailDist(bot.x, bot.y, bot.z, owner.x, owner.y, owner.z);
-    if (trail.falling || std::fabs(owner.z - bot.z) > kTrailArriveDz)
+    if (trail.falling || std::fabs(owner.z - bot.z) > kOwnerGapHeightYd)
         return nullptr;
     for (std::size_t i = trail.steps.size(); i > 1; --i)
     {
         TrailStep const& to = trail.steps[i - 1];
         float const distance = TrailDist(bot.x, bot.y, bot.z, to.x, to.y, to.z);
-        if (distance < kTrailStepYd || distance > kOwnerGapHopYd || std::fabs(to.z - bot.z) > kTrailArriveDz ||
+        if (distance < kTrailStepYd || distance > kOwnerGapHopYd || std::fabs(to.z - bot.z) > kOwnerGapHeightYd ||
             TrailDist(to.x, to.y, to.z, owner.x, owner.y, owner.z) + kTrailStepYd > gap)
             continue;
         for (std::size_t j = i - 1; j > 0; --j)

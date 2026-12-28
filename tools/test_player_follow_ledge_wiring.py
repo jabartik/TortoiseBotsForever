@@ -7,12 +7,14 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTIONS = ROOT / "ai/playerbot/strategy/actions"
 MOVE = (ACTIONS / "MovementActions.cpp").read_text()
+AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 REACH_H = (ACTIONS / "ReachTargetActions.h").read_text()
 POLICY = (ROOT / "ai/playerbot/RouteReplayPolicy.h").read_text()
 TRAIL = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
 RAISE = (ROOT / "ai/playerbot/policy/death/PartyRaisePolicy.h").read_text()
 MANAGER = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+GROUND = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
 
 # Anonymized samples rounded to a tenth of a yard.
 DECK_DROPS = (
@@ -23,7 +25,9 @@ DECK_DROPS = (
 
 
 def body(source, start):
-    index = source.index(start)
+    index = source.find(start)
+    if index < 0:
+        raise AssertionError(f"Missing {start}")
     return source[index:source.index("\n}\n", index)]
 
 
@@ -41,30 +45,58 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for samples in DECK_DROPS:
             for start, end in zip(samples, samples[1:]):
                 self.assertGreater(abs(end[2] - start[2]), drop)
-        guard = body(MOVE, "static bool GroundWalkSupported(")
-        self.assertIn("GroundWalkLegSupported(", guard)
-        for name in ("MovementAction::DispatchMovement(", "MovementAction::LaunchLandWalk(", "bool ai::RunDoorPoint("):
+        guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("_currentSplineIdx()", guard)
+        self.assertIn("kGroundWalkCheckMs = 300u", POLICY)
+        self.assertIn("gapRead.Due(", guard)
+        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("StopMoving()"))
+        self.assertIn("UpdatePlayerFollowWalk(this)", body(AI, "void PlayerbotAI::UpdateAI("))
+        self.assertIn("GroundSplineBlockedAt(", body(MANAGER, "void BotMgr::CheckBasicFollowWalk("))
+        for name in ("MovementAction::DispatchMovement(", "MovementAction::LaunchLandWalk("):
             self.assertIn("GroundWalkSupported(", body(MOVE, name))
 
-    def test_native_follow_has_no_unchecked_ground_fallback(self):
+    def test_flat_ground_keeps_native_follow(self):
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
-        self.assertLess(follow.index("CheckedPlayerFollow("), follow.index("MoveFollow("))
-        checked = body(MOVE, "bool MovementAction::CheckedPlayerFollow(")
-        self.assertIn("MoveTo2(", checked)
-        self.assertIn("playerFollowPathMs", checked)
+        self.assertIn("MoveFollow(", follow)
+        self.assertNotIn("CheckedPlayerFollow", follow)
+        self.assertNotIn("getPathStepFrom(", body(MOVE, "bool ai::UpdatePlayerFollowWalk("))
+        self.assertLess(POLICY.index("std::fabs(dz) <= kGroundWalkCheckDz"), POLICY.index("!floor(ax +"))
         fallback = body(MANAGER, "void BotMgr::Think(")
-        self.assertLess(fallback.index("GroundWalkLegSupported("), fallback.index("MoveFollow("))
+        self.assertIn("MoveFollow(", fallback)
+        self.assertNotIn("basicGroundFollowMs", fallback)
 
-    def test_trail_hop_uses_recorded_same_floor_steps_and_is_opt_in(self):
+    def test_same_floor_hop_uses_the_dungeon_trail_with_steps_off(self):
         hop = limit(TRAIL, "kOwnerGapHopYd")
         self.assertEqual(hop, 15.0)
         before, after = (10.1, -590.9, 30.7), (22.2, -582.9, 30.9)
         self.assertLess(math.dist(before, after), hop)
         cross = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
-        self.assertIn("sPlayerbotAIConfig.followOwnerSteps", cross)
+        self.assertNotIn("sPlayerbotAIConfig.followOwnerSteps", cross)
         self.assertIn("OwnerGapLanding(", cross)
         self.assertIn("gapWaitSaid", cross)
         self.assertIn("MoveTo2(", cross)
+        record = body(AI, "void PlayerbotAI::UpdateOwnerSteps(")
+        self.assertIn("TrimOwnerGapTrail(", record)
+        self.assertIn("recordSteps = stepsOn || (gapTrail &&", record)
+        self.assertIn("if (stepsOn &&", record)
+
+    def test_player_drop_stays_available(self):
+        guard = body(GROUND, "int32 GroundWalkBlockedAt(")
+        self.assertIn("OwnerTrailFollowsDrop(", guard)
+        self.assertIn("followsDown", body(MOVE, "bool MovementAction::StepDownOffLedge("))
+
+    def test_open_world_and_bot_led_runs_skip_the_guard(self):
+        leader = body(MOVE, "Player* ai::GroundFollowLeader(")
+        self.assertIn("IsDungeon()", leader)
+        self.assertIn("OwnerRunRole::BotLed", leader)
+        self.assertIn("GetGroup()", leader)
+        self.assertIn("IsFalling()", leader)
+        self.assertIn("GroundFollowOnFoot(bot)", leader)
+        foot = body(GROUND, "bool GroundFollowOnFoot(")
+        for bypass in ("GetTransport()", "MOVEMENTFLAG_SWIMMING"):
+            self.assertIn(bypass, foot)
+        self.assertNotIn("groundFollower", body(MOVE, "bool MovementAction::DispatchMovement(").split(
+            "if (fixedSpline || approachingDoor", 1)[-1].split(")", 1)[0])
 
     def test_healer_can_take_a_complete_short_detour(self):
         self.assertEqual(limit(RAISE, "kPlayerPartyDetourYd"), 80.0)

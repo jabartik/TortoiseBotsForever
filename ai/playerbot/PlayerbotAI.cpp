@@ -907,6 +907,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         ownerSteps.ResetWalk();
     else
         UpdateOwnerSteps();
+    if (ai::UpdatePlayerFollowWalk(this))
+        ResetAIInternalUpdateDelay();
 
     if(aiInternalUpdateDelay > elapsed)
     {
@@ -1735,9 +1737,10 @@ void PlayerbotAI::UpdateOwnerSteps()
     Group* group = bot ? bot->GetGroup() : nullptr;
     // With the dungeon's hold-before-packs follow on, neither half may carry a bot past the pack it holds the bot short of.
     bool const inDungeon = map && map->IsDungeon();
+    bool const gapTrail = map && (map->IsDungeon() || map->IsRaid());
     bool stepsOn = OwnerStepsWanted(sPlayerbotAIConfig.followOwnerSteps, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
     bool catchUpOn = OwnerCatchUpWanted(sPlayerbotAIConfig.catchUpToOwner, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
-    if ((!sPlayerbotAIConfig.followOwnerSteps && !catchUpOn) ||
+    if ((!gapTrail && !stepsOn && !catchUpOn) ||
         !map || !group || !aiObjectContext || !bot->IsInWorld() || bot->InBattleground())
     {
         ownerSteps.Reset();
@@ -1763,8 +1766,8 @@ void PlayerbotAI::UpdateOwnerSteps()
     }
     // The modes: the steps need the follow mode, the catch-up only that the player has not parked or freed the bot (stay, guard, free).
     stepsOn = stepsOn && OwnerStepsModeOk(HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
-    bool const recordSteps = sPlayerbotAIConfig.followOwnerSteps &&
-        (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("follow", BotState::BOT_STATE_COMBAT));
+    bool const recordSteps = stepsOn || (gapTrail &&
+        (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("follow", BotState::BOT_STATE_COMBAT)));
     catchUpOn = catchUpOn && OwnerCatchUpModeOk(HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT), HasStrategy("free", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
@@ -1778,6 +1781,13 @@ void PlayerbotAI::UpdateOwnerSteps()
     uint64 const ownerKey = owner->GetGUID().GetCounter();
     if (ownerSteps.ownerKey != ownerKey || ownerSteps.mapId != map->GetId() || ownerSteps.instanceId != map->GetInstanceId())
     {
+        if (gapTrail)
+        {
+            auto& move = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+            move.gapBlocked.Clear();
+            move.gapWaitSaid.Clear();
+            move.gapRetryMs.reset();
+        }
         ownerSteps.Reset();
         ownerSteps.ownerKey = ownerKey;
         ownerSteps.mapId = map->GetId();
@@ -1797,14 +1807,25 @@ void PlayerbotAI::UpdateOwnerSteps()
     };
     bool const ownerGone = !owner->IsAlive() || owner->HasPlayerFlag(PLAYER_FLAGS_GHOST);
     bool const ownerUsable = !ownerGone && !carried(owner);
+    float const gap = bot->GetDistance(owner);
+    if (gapTrail && ownerUsable && gap <= GetRange("follow"))
+    {
+        auto& move = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+        move.gapBlocked.Clear();
+        move.gapWaitSaid.Clear();
+    }
     if (recordSteps)
-        TrailRecord(ownerSteps.trail, owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ(), owner->IsFalling(), ownerUsable, nowMs);
+    {
+        auto const x = owner->GetPositionX(), y = owner->GetPositionY(), z = owner->GetPositionZ();
+        TrailRecord(ownerSteps.trail, x, y, z, owner->IsFalling(), ownerUsable, nowMs);
+        if (!sPlayerbotAIConfig.followOwnerSteps && !owner->IsFalling())
+            TrimOwnerGapTrail(ownerSteps.trail, x, y, z);
+    }
     else
         ownerSteps.trail.Clear();
 
     bool const botFree = bot->IsAlive() && !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() && !bot->IsBeingTeleported() &&
         !bot->IsFalling() && !bot->IsInWater();
-    float const gap = bot->GetDistance(owner);
 
     // The walk: it ends when he is in a fight or off his feet, or the bot is in one or something else carries it (its own jump is no reason).
     bool const botCarried = !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() || bot->GetTransport() || bot->IsBeingTeleported();
@@ -1877,8 +1898,8 @@ void PlayerbotAI::UpdateOwnerSteps()
     {
         LastMovement const& lastMove = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
         bool const ownerSettled = !ownerGone && !carried(owner) && !owner->IsInCombat() && !owner->IsFalling();
-        bool const sameFloorBlocked = lastMove.gapWaitSaid == owner->GetGUID() &&
-            std::fabs(bot->GetPositionZ() - owner->GetPositionZ()) <= kTrailArriveDz;
+        bool const sameFloorBlocked = gapTrail && lastMove.gapWaitSaid == owner->GetGUID() &&
+            std::fabs(bot->GetPositionZ() - owner->GetPositionZ()) <= kOwnerGapHeightYd;
         bool eligible = ownerSettled && !sameFloorBlocked && bot->IsAlive() &&
             !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() &&
             !bot->IsFalling() && !bot->IsBeingTeleported() && !bot->GetVehicle() && !IsJumping() &&

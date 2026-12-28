@@ -100,6 +100,23 @@ namespace ai
     }
 
     inline constexpr float kGroundWalkCheckDz = 6.0f;
+    inline constexpr uint32_t kGroundWalkCheckMs = 300u;
+
+    struct GroundFollowRead
+    {
+        uint32_t splineId = 0, checkedMs = 0;
+        bool seen = false;
+
+        bool Due(uint32_t id, uint32_t now)
+        {
+            if (seen && splineId == id && now - checkedMs < kGroundWalkCheckMs)
+                return false;
+            splineId = id;
+            checkedMs = now;
+            seen = true;
+            return true;
+        }
+    };
 
     template <typename HasFloor>
     bool GroundWalkLegSupported(float ax, float ay, float az, float bx, float by, float bz, HasFloor const& floor)

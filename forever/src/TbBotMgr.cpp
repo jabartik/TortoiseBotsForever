@@ -91,16 +91,18 @@
 #include "host/TbEnterPure.h"     // the entry job's core-free rules: the live route, the follower wait
 #include "host/chat/TbChatIn.h"
 #include "host/TbThrown.h"
+#include "host/TbGroundFollowWalk.h"
 #include "Map.h"
 #include "MapManager.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "Corpse.h"
 #include "host/TbPoolHelpers.h"
 #include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
 #include "ai/playerbot/CorpseEntrancePolicy.h"   // the full path: also in a build without the engine
-#include "ai/playerbot/RouteReplayPolicy.h"
 #include "host/pool/TbPoolDayRhythm.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
@@ -113,6 +115,7 @@
 #include "WorldPacket.h"
 #include "BattlenetAccountMgr.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/run/TbRunPlan.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Event.h"
@@ -3499,6 +3502,7 @@ void BotMgr::Update(uint32 diff)
         // time since ITS last turn, not one world tick: a skipped visit must not
         // stretch its think cadence, its retries or the engine's delays.
         uint32 const turnNowMs = getMSTime();
+        CheckBasicFollowWalk(bot, me, turnNowMs);
         uint32 const sinceLastMs = bot.lastTurnMs ? getMSTimeDiff(bot.lastTurnMs, turnNowMs) : diff;
         bot.lastTurnMs = turnNowMs ? turnNowMs : 1;
         // The engine's own clock runs from its last update, a turn or a poll (the poll below gives it the time in between).
@@ -4274,6 +4278,81 @@ void BotMgr::TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool same
 #endif
 }
 
+void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
+{
+    Map const* map = me->GetMap();
+    Player* leader = !bot.brain && (map->IsDungeon() || map->IsRaid()) && me->GetGroup() && !bot.master.IsEmpty() ?
+        ObjectAccessor::FindPlayer(bot.master) : nullptr;
+    bool eligible = leader && leader->IsInWorld() && leader->FindMap() == map && leader->GetGroup() == me->GetGroup() &&
+        leader->GetSession() && HasNetworkTransportCompat(leader->GetSession());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    eligible = eligible && run::RunRoleOf(me) != ai::OwnerRunRole::BotLed;
+#endif
+    if (!eligible)
+    {
+        bot.basicFollowWalk.reset();
+        return;
+    }
+
+    if (!bot.basicFollowWalk || bot.basicFollowWalk->map != map || bot.basicFollowWalk->leader != leader->GetGUID())
+        bot.basicFollowWalk.emplace().map = map;
+    auto& guard = *bot.basicFollowWalk;
+    guard.leader = leader->GetGUID();
+    auto const goal = ai::GroundFollowPoint(leader);
+    ai::TrailRecord(guard.trail, goal.x, goal.y, goal.z, leader->IsFalling(), ai::GroundFollowOnFoot(leader), now);
+    if (!leader->IsFalling())
+        ai::TrimOwnerGapTrail(guard.trail, goal.x, goal.y, goal.z);
+    if (me->GetDistance(leader) <= _followDistance)
+        guard.waiting = false;
+    if (!ai::GroundFollowOnFoot(me) || !ai::GroundFollowMoving(me) || !guard.read.Due(me->movespline->GetId(), now))
+        return;
+    auto const& spline = me->movespline->_Spline();
+    int32 const first = std::max(0, me->movespline->_currentSplineIdx()) + 1;
+    int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
+    int32 const blocked = ai::GroundSplineBlockedAt(me, goal, &guard.trail, first, end);
+    if (blocked == end)
+        return;
+
+    MotionMaster& motion = *me->GetMotionMaster();
+    bool const wasFollowing = motion.GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE;
+    guard.hopSpline = ai::BrakeGroundFollow(me, first, blocked, wasFollowing, [&] {
+        motion.Clear();
+        motion.Clear(MOTION_SLOT_DEFAULT);
+        me->StopMoving();
+        motion.MoveIdle();
+    });
+    bot.following = false;
+    if (!bot.chasing.IsEmpty())
+    {
+        bot.chasing.Clear();
+        return;
+    }
+    if (!wasFollowing || guard.hopSpline)
+        return;
+    auto const start = ai::GroundFollowPoint(me);
+    auto const* landing = ai::OwnerGapLanding(guard.trail, start, goal, [&](ai::TrailStep const& step) {
+        return ai::GroundFollowFloor(me, step.x, step.y, step.z) &&
+            me->IsWithinLOS(step.x, step.y, step.z + 0.5f, LINEOFSIGHT_ALL_CHECKS);
+    });
+    if (landing)
+    {
+        motion.Update(0);
+        Movement::MoveSplineInit init(me);
+        init.MovebyPath(Movement::PointsArray{{start.x, start.y, start.z}, {landing->x, landing->y, landing->z}});
+        if (init.Launch() > 0)
+        {
+            guard.hopSpline = me->movespline->GetId();
+            guard.waiting = false;
+            return;
+        }
+    }
+    if (!guard.waiting && !leader->IsFalling())
+    {
+        guard.waiting = true;
+        ChatHandler(leader->GetSession()).SendSysMessage("I cannot find a safe way to you. I will wait here.");
+    }
+}
+
 void BotMgr::Think(Bot& bot, Player* me)
 {
     uint32 const elapsed = std::exchange(bot.thinkMs, 0u);
@@ -4746,54 +4825,9 @@ void BotMgr::Think(Bot& bot, Player* me)
         me->SetSelection(ObjectGuid::Empty);
     }
 
-    if (HasNetworkTransportCompat(master->GetSession()) && !me->GetTransport() && !master->GetTransport() &&
-        !me->IsFlying() && !master->IsFlying() && !me->IsInFlight() && !master->IsInFlight() &&
-        !me->IsInWater() && !master->IsInWater() && !me->IsUnderWater() && !master->IsUnderWater())
-    {
-        if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-        {
-            me->GetMotionMaster()->Clear();
-            me->StopMoving();
-        }
-        if (!me->movespline->Finalized() || me->IsFalling() || master->IsFalling() ||
-            me->GetDistance(master) <= _followDistance)
-            return;
-        uint32 const now = getMSTime();
-        if (bot.basicGroundFollowMs && now - *bot.basicGroundFollowMs < 1000)
-            return;
-        bot.basicGroundFollowMs = now;
-        float x, y, z;
-        master->GetNearPoint(me, x, y, z, _followDistance, master->GetOrientation() + float(M_PI));
-        if (std::fabs(z - master->GetPositionZ()) > ai::kGroundWalkCheckDz)
-            return;
-        PathGenerator path(me);
-        if (!path.CalculatePath(x, y, z) || path.GetPathType() != PATHFIND_NORMAL || path.GetPath().size() < 2)
-            return;
-        auto from = me->GetPosition();
-        auto const floor = [me](float px, float py, float pz) {
-            float const height = me->GetMap()->GetHeight(me->GetPhaseShift(), px, py, pz + 0.5f, true, 2.0f);
-            return height > INVALID_HEIGHT && std::fabs(height - pz) <= 1.5f;
-        };
-        auto const& points = path.GetPath();
-        for (std::size_t i = 1; i < points.size(); ++i)
-        {
-            auto const& to = points[i];
-            if (!ai::GroundWalkLegSupported(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(),
-                    to.x, to.y, to.z, floor))
-                return;
-            from.Relocate(to.x, to.y, to.z);
-        }
-        MotionMaster& motion = *me->GetMotionMaster();
-        motion.Clear();
-        motion.Clear(MOTION_SLOT_DEFAULT);
-        motion.MoveIdle();
-        motion.Update(0);
-        Movement::MoveSplineInit init(me);
-        init.MovebyPath(points);
-        init.SetWalk(false);
-        init.Launch();
+    if (bot.basicFollowWalk && bot.basicFollowWalk->hopSpline && !me->movespline->Finalized() &&
+        bot.basicFollowWalk->hopSpline == me->movespline->GetId())
         return;
-    }
 
     // Far behind and out of combat: walk the master's own path instead of a straight line (the same rule and numbers
     // as the Turtle build, from the shared FollowTrailPolicy.h).

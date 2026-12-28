@@ -32,6 +32,7 @@ class Pet;
 namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
     class MovementAction;
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
@@ -470,7 +471,6 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
-        bool CheckedPlayerFollow(Unit* target, float distance, float angle);
         std::optional<bool> RecoverPlayerFollow(Unit* target);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
         virtual float MeshHoleSpellRange() const { return 0.0f; }
