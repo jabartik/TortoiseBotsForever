@@ -9,6 +9,7 @@
 #include <vector>
 
 using TortoiseBots::EngineKeptOnOtherMap;
+using TortoiseBots::DeadEngineKeptOnOtherMap;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
@@ -289,6 +290,14 @@ int main()
     Check(!EngineKeptOnOtherMap(false, false, false, false, true), "dead and still flagged in combat: not this rule");
     // A body has its own dead-engine rule; this one never keeps an engine for a dead bot.
     Check(!EngineKeptOnOtherMap(false, true, true), "dead, in an instance with its party: not this rule");
+
+    // A dead bot of a party in its dungeon keeps its dead engine while its master is on another map (a released ghost, or
+    // the walk back in): the dead kit answers a party member's resurrection offered to the body while the player is away.
+    Check(DeadEngineKeptOnOtherMap(true, true, true), "dead, in its party's instance: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, true, false),
+        "dead, alone in the instance: no party to raise it, the engine goes");
+    Check(!DeadEngineKeptOnOtherMap(true, false, true), "dead, open world with the party there: not this rule");
+    Check(!DeadEngineKeptOnOtherMap(false, true, true), "alive: not the dead-engine rule");
 
     // A ride order holds the bot's movement across the map flip: the engine stays so the ride's own dock end runs
     // (the ride is ticked by the bot pass, but the brain must not be dropped while the bot is still aboard).

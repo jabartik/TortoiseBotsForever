@@ -5096,38 +5096,47 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
             !(commanded && IsRealPlayer(newMaster)) && !commanded &&
             TortoiseBots::HireAllowsMasterAdoption(hired, hirerBetweenMaps, IsRealPlayer(newMaster)))
         {
-            bool masterChanged = true;
-            if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
-            {
-                masterChanged = TortoiseBots::BotManager::Instance().BindBotMaster(
-                    bot->GetGUID(), newMaster->GetGUID());
-                if (!masterChanged)
-                    sLog.outError("TortoiseBots: durable master adoption failed for bot %s; leaving its current master unchanged",
-                        bot->GetName().c_str());
-            }
-            else
+            bool const restored = !masterGuid.IsEmpty() && masterGuid == newMaster->GetGUID();
+            if (restored)
                 SetMaster(newMaster);
+            bool masterChanged = true;
+            if (!restored)
+            {
+                if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
+                {
+                    masterChanged = TortoiseBots::BotManager::Instance().BindBotMaster(
+                        bot->GetGUID(), newMaster->GetGUID());
+                    if (!masterChanged)
+                        sLog.outError("TortoiseBots: durable master adoption failed for bot %s; "
+                            "leaving its current master unchanged", bot->GetName().c_str());
+                }
+                else
+                    SetMaster(newMaster);
+            }
 
             if (masterChanged)
             {
                 master = newMaster;
-                // Bot members were skipped above, so a changed master here is a
-                // real player taking ownership: halt autonomous loops now. Full
-                // reset purges travel/grind targets; StopMoving cancels the
-                // current path so the bot tethers to its owner immediately.
-                Reset(true);
-                bot->StopMoving();
-                ResetStrategies();
-
-                if (sRandomBotFacade.IsFreeBot(bot))
+                if (!restored)
                 {
-                    std::string defaultMovementStrategy = GetDefaultMovementStrategy();
-                    ChangeStrategy("+" + defaultMovementStrategy, BotState::BOT_STATE_NON_COMBAT);
-                }
+                    // Bot members were skipped above, so a changed master here is a
+                    // real player taking ownership: halt autonomous loops now. Full
+                    // reset purges travel/grind targets; StopMoving cancels the
+                    // current path so the bot tethers to its owner immediately.
+                    Reset(true);
+                    bot->StopMoving();
+                    ResetStrategies();
 
-                if (GetMaster() != GetGroupMaster())
-                    if (std::string const text = BOT_TEXT("hello"); !text.empty())
-                        TellPlayer(master, text);
+                    if (sRandomBotFacade.IsFreeBot(bot))
+                    {
+                        std::string defaultMovementStrategy = GetDefaultMovementStrategy();
+                        ChangeStrategy("+" + defaultMovementStrategy, BotState::BOT_STATE_NON_COMBAT);
+                    }
+
+                    if (GetMaster() != GetGroupMaster())
+                        if (std::string const text = BOT_TEXT("hello"); !text.empty())
+                            TellPlayer(master, text);
+                }
             }
         }
     }

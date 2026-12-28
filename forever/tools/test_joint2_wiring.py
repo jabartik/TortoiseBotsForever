@@ -75,10 +75,11 @@ class Joint2(unittest.TestCase):
         # The group LEADER's identity is no proxy for the party: a run's leader bot answers itself as its group's leader and still has its members
         # standing beside it, while a lone leader has none. The rule scans the group's members and asks the pure predicate about each.
         self.assertNotIn("GetLeaderGUID", branch)
-        scan = block(branch, "bool partyHere = false;", "kept = EngineKeptOnOtherMap(")
+        scan = block(mgr, "bool partyHere = false;", "auto const movement =")
         self.assertIn("for (Group::MemberSlot const& slot : group->GetMemberSlots())", scan)
         self.assertIn("me->GetMap() == member->GetMap()", scan)
-        self.assertIn("PartyMemberOnMap(slot.guid == me->GetGUID(), member->IsInWorld(), member->IsBeingTeleported(),", scan)
+        self.assertRegex(scan, r"PartyMemberOnMap\(slot\.guid == me->GetGUID\(\), member->IsInWorld\(\),\s*"
+            r"member->IsBeingTeleported\(\),")
         self.assertRegex(scan, r"if \(member && PartyMemberOnMap\([\s\S]*?\)\)\s*\{\s*partyHere = true;\s*break;")
 
     def test_the_party_commander_is_its_members(self):
