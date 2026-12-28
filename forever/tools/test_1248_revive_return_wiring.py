@@ -117,7 +117,10 @@ class ReviveReturnWiring(unittest.TestCase):
         self.assertEqual(pulls, {"WalkBack", "PackResidueTick", "StandPullAwayWait", "StepFightHoldTick", "FightStep",
                                  "MoveStep", "HoldStep", "TickBody", "MopUpPull", "StandPullAwayDispatch"})
         away_calls = list(re.finditer(r"StandPullAwayDispatch\(r, f,", policy))
-        self.assertEqual([enclosing(call.start()) for call in away_calls], ["StandPullAwayWait", "StandPullAwayWait"])
+        self.assertEqual([enclosing(call.start()) for call in away_calls],
+                         ["StandPullMissingRetryTick", "StandPullAwayWait", "StandPullAwayWait"])
+        retry_calls = list(re.finditer(r"&& StandPullMissingRetryTick\(r, f,", policy))
+        self.assertEqual([enclosing(call.start()) for call in retry_calls], ["StandPullAwayWait"])
         wait_calls = list(re.finditer(r"StandPullAwayWait\(r, f,", policy))
         self.assertEqual([enclosing(call.start()) for call in wait_calls], ["FightStep"] * 3)
 
