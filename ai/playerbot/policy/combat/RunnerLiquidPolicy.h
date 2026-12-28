@@ -31,6 +31,11 @@ namespace ai
         return (status & kLiquidInBits) != 0 || ((status & 0x01) != 0 && level + kLiquidLevelSlackYd >= z);
     }
 
+    inline bool LiquidPresentAtTrackHeight(std::uint32_t status, float level, float z)
+    {
+        return level + kLiquidLevelSlackYd >= z && LiquidPresentAt(status, level, z);
+    }
+
     // Whether the way from a to b enters or ends in a damaging liquid. A bot that already stands in it may walk out of it: damaging
     // samples as ONE contiguous prefix from the start are allowed; a damaging sample after a dry one, or a damaging end, is the
     // refusal. `damagingAt(x, y, z)` answers the run liquid rule at a point.

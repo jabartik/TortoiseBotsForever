@@ -1166,7 +1166,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     bool hazard = false;
     bool const deepWater = inWater && BotLiquidRead(bot, level, floor, hazard) && !hazard &&
         BotSwimPolicy::IsDeep(level, floor, bot->GetCollisionHeight());
-    if (!ground && !inWater && watch.WalkDue(nowMs) && nowMs - watch.anchorMs >= kDungeonFollowStallMs)
+    if (!ground && !inWater && watch.WalkDue(nowMs) && watch.TrackStalled(nowMs))
     {
         if (auto const track = WalkStalledRunFollow(followTarget))
         {

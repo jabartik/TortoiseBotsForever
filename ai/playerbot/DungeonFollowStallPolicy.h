@@ -118,6 +118,7 @@ namespace ai
         float anchorY = 0.0f;
         uint32_t anchorMs = 0;
         uint32_t lastSeenMs = 0;
+        uint32_t trackAnchorMs = 0;
         bool rescuing = false;
         bool walked = false;
         uint32_t lastWalkMs = 0;
@@ -155,6 +156,8 @@ namespace ai
             float const dy = y - anchorY;
             bool const moved = dx * dx + dy * dy > kDungeonFollowStallMoveYd * kDungeonFollowStallMoveYd;
             bool const gap = !seen || nowMs - lastSeenMs > kDungeonFollowFeedGapMs;
+            if (!seen || moved || held)
+                trackAnchorMs = nowMs;
             seen = true;
             lastSeenMs = nowMs;
 
@@ -223,6 +226,12 @@ namespace ai
         bool WalkDue(uint32_t nowMs) const
         {
             return rescuing && (!walked || nowMs - lastWalkMs >= WalkInterval());
+        }
+
+        bool TrackStalled(uint32_t nowMs) const
+        {
+            // Action scheduling can leave a gap after the ordinary rescue has latched, even at the same spot.
+            return seen && nowMs - trackAnchorMs >= kDungeonFollowStallMs;
         }
 
         // A walk was planned; `started` says whether it launched a move.

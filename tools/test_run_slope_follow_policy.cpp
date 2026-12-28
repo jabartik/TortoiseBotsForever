@@ -1,5 +1,7 @@
 #include "../ai/playerbot/policy/move/RunFollowTrailPolicy.h"
+#include "../ai/playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "../ai/playerbot/DungeonFollowStallPolicy.h"
+#include "../runtime/RunTraceRecords.h"
 
 #include <array>
 #include <cstdlib>
@@ -35,6 +37,88 @@ constexpr auto clear = [](ai::ApproachPoint const& from, ai::ApproachPoint const
 };
 constexpr auto noFloor = [](ai::ApproachPoint const&) { return false; };
 constexpr std::uint32_t now = 15500;
+
+void TestRecordedEntranceDescent()
+{
+    struct Frame
+    {
+        ai::ApproachPoint point;
+        std::uint32_t atMs;
+    };
+    constexpr std::array<Frame, 20> frames{{
+        {{-5914.0f, -977.2f, 63.4f}, 5500}, {{-5913.0f, -978.7f, 60.7f}, 6000},
+        {{-5911.9f, -980.3f, 57.8f}, 6500}, {{-5910.9f, -981.9f, 54.9f}, 7001},
+        {{-5909.8f, -983.5f, 52.0f}, 7500}, {{-5908.7f, -985.1f, 49.1f}, 8000},
+        {{-5907.6f, -986.7f, 46.1f}, 8500}, {{-5906.6f, -988.4f, 43.2f}, 9000},
+        {{-5905.5f, -990.0f, 40.3f}, 9500}, {{-5904.4f, -991.6f, 37.4f}, 10000},
+        {{-5903.3f, -993.2f, 34.5f}, 10500}, {{-5902.2f, -994.8f, 31.5f}, 11000},
+        {{-5901.2f, -996.4f, 28.7f}, 11500}, {{-5900.1f, -998.0f, 25.7f}, 12000},
+        {{-5899.0f, -999.7f, 22.8f}, 12501}, {{-5898.0f, -1001.3f, 19.9f}, 13000},
+        {{-5896.9f, -1002.9f, 17.0f}, 13500}, {{-5895.8f, -1004.5f, 14.1f}, 14001},
+        {{-5894.7f, -1006.1f, 11.2f}, 14500}, {{-5894.6f, -1006.3f, 10.8f}, 15000},
+    }};
+    constexpr std::array<ai::ApproachPoint, 3> starts{{
+        {-5905.3f, -987.6f, 46.1f}, {-5903.9f, -988.6f, 43.6f}, {-5905.5f, -987.7f, 46.1f},
+    }};
+    constexpr ai::ApproachPoint lead{-5837.5f, -1043.4f, 12.9f};
+    auto const landing = [](ai::ApproachPoint const& p) { return std::fabs(p.z - 10.8f) <= 2.5f; };
+    ai::RunFollowTrail trail;
+    for (auto const& frame : frames)
+        trail.NoteFoot(frame.atMs, frame.point);
+    trail.NoteFoot(100000, lead);
+
+    for (auto const& start : starts)
+    {
+        auto const join = ai::FindRunFollowJoin(trail, 100000, start);
+        CHECK(join && join->distance > 2.0f && join->distance < 3.0f);
+        CHECK(std::fabs(join->point.z - start.z) < 1.0f);
+        auto const route = ai::RunFollowGroundRoute(trail, 100000, start, lead, safe, clear, landing);
+        CHECK(route.size() > 2);
+        CHECK(ai::RunFollowDistance(route.back(), frames[18].point) < 0.01f);
+        CHECK(ai::RunFollowDistance(start, lead) - ai::RunFollowDistance(route.back(), lead) > 20.0f);
+        float yards = 0.0f;
+        for (std::size_t i = 1; i < route.size(); ++i)
+            yards += ai::RunFollowDistance(route[i - 1], route[i]);
+        CHECK(yards > 40.0f && yards < 44.0f);
+    }
+}
+
+void TestTrackLiquidHeight()
+{
+    constexpr std::uint32_t contact = 0x08 | 0x10;
+    CHECK(!ai::LiquidPresentAtTrackHeight(contact, 12.0f, 46.1f));
+    CHECK(ai::LiquidPresentAtTrackHeight(contact, 46.1f, 46.1f));
+    CHECK(ai::LiquidPresentAtTrackHeight(0x01, 46.0f, 46.1f));
+    CHECK(!ai::LiquidPresentAtTrackHeight(0, 46.1f, 46.1f));
+}
+
+void TestTrackStallSurvivesGapBetweenFollowActions()
+{
+    ai::DungeonFollowStallWatch watch;
+    constexpr float x = -5903.9f, y = -988.6f, distance = 77.6f;
+    CHECK(!watch.Observe(37323, x, y, distance, 4.0f, false));
+    CHECK(!watch.Observe(38323, x, y, distance, 4.0f, false));
+    CHECK(watch.Observe(39323, x, y, distance, 4.0f, false));
+    CHECK(watch.Observe(42334, x, y, distance, 4.0f, false) && watch.WalkDue(42334));
+    CHECK(watch.anchorMs == 42334 && watch.TrackStalled(42334));
+    CHECK(watch.Observe(43334, x + 2.0f, y, distance, 4.0f, false));
+    CHECK(!watch.TrackStalled(43334));
+    CHECK(!watch.Observe(45500, x + 2.0f, y, distance, 4.0f, true));
+    CHECK(!watch.TrackStalled(45500));
+    watch.Reset();
+    CHECK(watch.ArmFar(50000));
+    CHECK(watch.Observe(50000, x, y, distance, 4.0f, false) && !watch.TrackStalled(50000));
+}
+
+void TestTrackRefusalEvent()
+{
+    using namespace TortoiseBots::RunTrace;
+    auto const event = FollowPlaceEvent(1, kRunTrackRefused, 0, 0, 1, 2, 3, 4, "join-height");
+    CHECK(event.ev == "follow_place" && event.s == "run-track-refused");
+    CHECK(event.s2 == "to 0.0 0.0 1.0 player 2.0 3.0 4.0 check join-height");
+    CHECK(FollowPlaceIntervalMs(kRunTrackRefused) == 5000);
+    CHECK(FollowPlaceIntervalMs("follow-run-track") == 1000);
+}
 
 ai::RunFollowTrail EntranceTrail()
 {
@@ -135,6 +219,10 @@ void TestTrailContinuity()
 
 int main()
 {
+    TestRecordedEntranceDescent();
+    TestTrackLiquidHeight();
+    TestTrackStallSurvivesGapBetweenFollowActions();
+    TestTrackRefusalEvent();
     TestEntranceDescent();
     TestUnsafeTrackRefused();
     TestJoinsAndLandings();

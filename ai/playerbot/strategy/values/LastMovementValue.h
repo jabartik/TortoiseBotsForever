@@ -68,6 +68,9 @@ namespace ai
         MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
         MOVE_FAIL_HELD_SHUT_DOOR = 26,
         MOVE_FAIL_GROUND_CLOUD = 27,
+        MOVE_FAIL_TRACK_START = 28,
+        MOVE_FAIL_TRACK_STOP = 29,
+        MOVE_FAIL_EXIT_TRIGGER = 30,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -101,6 +104,9 @@ namespace ai
             case MOVE_FAIL_HELD_BOSS_OWNER: return "held-boss-owner";
             case MOVE_FAIL_HELD_SHUT_DOOR: return "held-shut-door";
             case MOVE_FAIL_GROUND_CLOUD: return "ground-cloud";
+            case MOVE_FAIL_TRACK_START: return "track-start";
+            case MOVE_FAIL_TRACK_STOP: return "track-stop";
+            case MOVE_FAIL_EXIT_TRIGGER: return "exit-trigger";
             default: return "none";
         }
     }

@@ -501,6 +501,8 @@ points for stalled followers. A pause, a missing lead or movement off foot break
 Samples are kept at least 1.5 yards apart within a continuous stretch.
 The same recorder keeps a separate swim trail through the first dry step, with wet samples available for 30 seconds.
 Fast position changes break the ground trail even after a stop. Each reused pair must be at most one second apart at ordinary on-foot speed.
+The follower can join within four yards in 3D and 2.5 yards in height, with a shut-door check over the whole route.
+The route checks liquid against the recorded walking height before dispatch.
 Door movement keeps its existing trail and sampling rules.
 
 ### Instance-data holds and combat

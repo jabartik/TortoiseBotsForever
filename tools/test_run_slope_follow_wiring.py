@@ -15,6 +15,9 @@ STALL = (ROOT / "ai/playerbot/DungeonFollowStallPolicy.h").read_text()
 TRAIL = (ROOT / "ai/playerbot/policy/move/RunFollowTrailPolicy.h").read_text()
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 MEAL = (ACTIONS / "UseItemAction.h").read_text()
+TRACE = (ROOT / "runtime/RunTrace.cpp").read_text()
+TRACE_RECORDS = (ROOT / "runtime/RunTraceRecords.h").read_text()
+LIQUID = (ROOT / "ai/playerbot/policy/combat/RunnerLiquidPolicy.h").read_text()
 
 
 def body(source, signature):
@@ -71,13 +74,13 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertLess(math.dist(start, stuck), 6.0)
         self.assertGreater(stuck[2] - end[2], 14.5)
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
-        self.assertIn("nowMs - watch.anchorMs >= kDungeonFollowStallMs", rescue)
+        self.assertIn("watch.TrackStalled(nowMs)", rescue)
         self.assertIn("constexpr uint32_t kDungeonFollowStallMs = 2000", STALL)
         self.assertLess(rescue.index("if (!stalled)"), rescue.index("WalkStalledRunFollow("))
         self.assertLess(rescue.index("WalkStalledRunFollow("), rescue.index("StepDownOffLedge("))
         walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
         for guard in ("BotRunStalledFollowTrail(bot)", "PATHFIND_INCOMPLETE", "RunFollowGroundRoute(",
-                      "map->isInLineOfSight(", "SpotInExitTrigger(", "LeaveLiquidNearAt(", "CloudWalkVerdict("):
+                      "SpotInExitTrigger(", "LeaveLiquidNearAt(", "CloudWalkVerdict("):
             self.assertIn(guard, walk)
         self.assertIn("if (floor(startPoint) && reaches(lead))", walk)
         self.assertNotIn("if (!safePoint(", walk)
@@ -95,6 +98,46 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertIn("RunFollowTrailCrossesShutDoor(bot, route)", walk)
         door = body(REACH, "bool ai::RunFollowTrailCrossesShutDoor(")
         self.assertIn("BotRunNearShutDoors(bot)", door)
+
+    def test_track_stall_survives_gaps_between_actions(self):
+        observe = body(STALL, "bool Observe(uint32_t nowMs,")
+        self.assertRegex(observe, r"if \(!seen \|\| moved \|\| held\)\s+trackAnchorMs = nowMs;")
+        self.assertIn("return seen && nowMs - trackAnchorMs >= kDungeonFollowStallMs;", STALL)
+
+    def test_short_same_level_join_uses_the_track_and_keeps_the_door_check(self):
+        walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
+        self.assertNotIn("LINEOFSIGHT_ALL_CHECKS", walk)
+        self.assertNotIn("LINEOFSIGHT_CHECK_VMAP", walk)
+        self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", walk)
+        self.assertIn("std::fabs(from.z - to.z) <= 2.5f", walk)
+        self.assertLess(walk.index("RunFollowTrailCrossesShutDoor(bot, route)"), walk.index("MoveTo2("))
+
+    def test_damaging_liquid_is_read_at_track_height_through_launch(self):
+        walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
+        self.assertIn("LeaveLiquidNearAt(map->GetTerrain(), p.x, p.y, p.z, true)", walk)
+        liquid = body(LIQUID, "inline bool LiquidPresentAtTrackHeight(")
+        self.assertIn("level + kLiquidLevelSlackYd >= z", liquid)
+        self.assertIn("LiquidPresentAt(status, level, z)", liquid)
+        move = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("recordedRunFollow && !swimLeg && exactRoute && exactRoute->size() >= 2", move)
+        self.assertIn("if (magmaGuard && !recordedFootTrack)", move)
+        self.assertIn("if (magmaGuard && !recordedFootTrack && !movePath.empty() && RouteEntersMagma(", move)
+        self.assertIn("lastMove.magmaTurnBacks.Resting(", move)
+
+    def test_track_refusal_traces_the_first_check_at_most_once_per_bot_in_five_seconds(self):
+        walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
+        for check in ("foot", "falling", "jumping", "exit-latch", "stand-leash", "normal-path",
+                      "liquid", "exit", "cloud", "join-height", "join-object", "join-missing",
+                      "landing", "progress", "door"):
+            self.assertIn(f'"{check}"', walk)
+        self.assertIn("MoveFailReasonName(", walk)
+        self.assertLess(walk.index("sPlayerbotAIConfig.runTrace"), walk.index("RunFollowSampleFresh("))
+        self.assertIn("kRunTrackRefused, check", walk)
+        session = body(TRACE, "void RunTraceSession::NoteFollowPlace(")
+        self.assertIn("RunTrace::GuidHex(guid) + why", session)
+        self.assertIn("FollowPlaceIntervalMs(why)", session)
+        self.assertIn("kRunTrackRefused[] = \"run-track-refused\"", TRACE_RECORDS)
+        self.assertIn("why == kRunTrackRefused ? 5000", TRACE_RECORDS)
 
     def test_link_proof_is_required_at_join_and_on_each_later_leg(self):
         link = body(TRAIL, "inline bool RunFollowFootLink(")
