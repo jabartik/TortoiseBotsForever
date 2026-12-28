@@ -34681,6 +34681,74 @@ def test_sunken_temple_route_1228():
     return problems
 
 
+ST_STAIRS_MIG = '2026_12_28_14_tortoisebots_plan_sunken_temple_stairs_detour.sql'
+ST_STAIRS_POINTS = (
+    (-474.3, 61.5, -90.8), (-430.8, 73.9, -89.9), (-387.8, 81.5, -89.7),
+    (-344.8, 92.6, -90.3), (-299.5, 91.2, -90.8), (-300.1, 44.5, -89.9),
+    (-328.5, 47.0, -103.6), (-299.7, 47.3, -115.7), (-329.6, 50.1, -131.2),
+    (-355.7, 82.9, -130.3), (-370.1, 46.7, -131.9), (-385.9, 23.9, -148.0),
+    (-430.6, 13.1, -147.7), (-455.9, 6.3, -148.0), (-537.8, 31.2, -147.9),
+    (-559.1, 49.3, -148.2), (-569.4, 38.1, -139.7), (-565.5, 22.9, -119.0),
+)
+# The straight line between these stops misses several nearby spawns.
+ST_STAIRS_LOWER_WALK = (
+    (-455.87, 6.29, -148.01), (-459.74, 5.27, -147.94), (-463.61, 4.26, -147.39),
+    (-465.60, 3.73, -146.83), (-469.33, 3.73, -146.83), (-473.21, 4.72, -147.63),
+    (-477.08, 5.72, -147.92), (-480.96, 6.71, -147.93), (-484.83, 7.70, -147.92),
+    (-488.71, 8.69, -146.97), (-492.27, 9.60, -146.83), (-496.14, 10.61, -147.58),
+    (-500.01, 11.63, -147.79), (-503.88, 12.64, -147.90), (-507.74, 13.65, -147.53),
+    (-511.61, 14.67, -147.03), (-514.67, 15.47, -148.16), (-517.97, 17.72, -147.93),
+    (-521.28, 19.97, -148.16), (-524.59, 22.21, -148.16), (-527.90, 24.46, -148.16),
+    (-531.21, 26.71, -148.16), (-534.51, 28.96, -147.78), (-537.82, 31.21, -147.90),
+)
+
+
+def test_sunken_temple_stairs_detour():
+    """The leg 5 detour adds only moves and shifts the rows that follow."""
+    before, before_units = final_plan('sunken_temple', upto=ST_ROUTE_MIG)
+    after, after_units = final_plan('sunken_temple', upto=ST_STAIRS_MIG)
+    first = 315
+    end = first + len(ST_STAIRS_POINTS)
+    for seq, point in enumerate(ST_STAIRS_POINTS, first):
+        row = after.get((5, seq))
+        want = ('move', 0, *point, 0.0, 0, 0, 0, 0, 0, '', 'walk toward the south stairs')
+        if row is None or _st_route_view(row) != want:
+            return [f'leg 5 seq {seq} needs the recorded walk point {point}']
+
+    def shifted_seq(leg, seq):
+        return seq + len(ST_STAIRS_POINTS) if leg == 5 and seq >= first else seq
+
+    old_steps = {(leg, shifted_seq(leg, seq)): {**row, 'seq': shifted_seq(leg, seq)}
+                 for (leg, seq), row in before.items()}
+    new_steps = {key: row for key, row in after.items() if not (key[0] == 5 and first <= key[1] < end)}
+    expected_units = [{**row, 'seq': shifted_seq(row['leg'], row['seq'])} for row in before_units]
+    unit_key = lambda row: (row['leg'], row['seq'], row['idx'])
+    problems = []
+    if new_steps != old_steps or sorted(after_units, key=unit_key) != sorted(expected_units, key=unit_key):
+        problems.append('the detour changes an existing row or its unit rows')
+    path = os.path.join(ROOT, 'sql', 'world', ST_STAIRS_MIG)
+    if header_counts(path, 'sunken_temple') != (8, 4464, 102, 343):
+        problems.append('the detour header needs 4464 steps, 102 pull groups and 343 unit rows')
+    text = _sql_text(path)
+    for rows, units in ((after, after_units), (before, before_units)):
+        rows = {key: dict(row) for key, row in rows.items()}
+        if len(rows) == len(before):
+            rows[(5, first - 1)]['x'] += 1.0
+        again, again_units = apply_migration(rows, units, text, 'sunken_temple', source=ST_STAIRS_MIG)
+        if again != rows or again_units != units:
+            problems.append('the detour writes to an already updated or locally edited route')
+    pins = PC.load_pins(os.path.join(ROOT, 'data', 'plans', 'sunken-temple-clearance-pins.tsv'))
+    used = set()
+    hops = {(5, 329): ST_STAIRS_LOWER_WALK}
+    for finding in PC.clearance_findings(after, after_units, 109, scope=PC.scope_rows((5, first, end)),
+                                         hops=hops, neutral=(2914,), waive=pins, used_pins=used):
+        if first <= finding.seq <= end:
+            problems.append(f'a detour walk is near a living pack or lane: {finding.text}')
+    if set(pins) - used:
+        problems.append(f'unused detour clearance pins: {sorted(set(pins) - used)}')
+    return problems
+
+
 SCHOLO_G32_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_19_03_tortoisebots_plan_scholomance_g32_stand_pull.sql')
 SCHOLO_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_11_tortoisebots_plan_scholomance_route_1225.sql')
 
@@ -40115,6 +40183,11 @@ def main():
     bad += bool(problems)
     problems = test_sunken_temple_route_1228()
     print('sunken_temple route (1228):', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_sunken_temple_stairs_detour()
+    print('sunken_temple stairs detour:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

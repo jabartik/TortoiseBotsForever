@@ -613,6 +613,7 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
 - **Newer route files check the rows they expect to replace.** If those rows differ, the file skips its route changes. Later updates skip if their own checks find differences. The server logs recorded skips at startup, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. You can also run `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
   Route updates with a 0.01 tolerance on decimal values accept small rounding changes from a database dump.
 - The City of Dalaran world update `2026_12_28_04` moves the first Circle firing stand to the dry ramp.
+- The Sunken Temple world update `2026_12_28_14` adds 18 walk points in leg 5, for 4464 steps and 102 pulls.
 - The route files of 25 December 2026 for Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
