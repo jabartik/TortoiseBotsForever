@@ -77,6 +77,7 @@
 #include "playerbot/policy/travel/TransportWaitPolicy.h" // the stop's own exit walks the ride's ground edge search
 #include "host/TbHostTransport.h"
 #include "playerbot/SwimPathPolicy.h"
+#include "playerbot/policy/move/UnderwaterShorePolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "../../../../runtime/DungeonRunTuning.h" // TortoiseBots.Run.HoldUnreachableLead
@@ -4377,6 +4378,12 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     else if (!exactPath && !leadTrackPath && cloudRoute.empty() && !bot->GetTransport())
         movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);
 
+    if (!exactPath && !noPath && !leadTrackPath && followWalk && followTarget && !packHold &&
+        startPos.GetMapId() == endPos.GetMapId() &&
+        cloudRoute.empty() && !supportWalkRouteGuard && movePath.getPath().size() >= 2 && InSwimmableWater(bot, true))
+        if (auto const swim = PlayerSwimShortcut(followTarget, startPos, movePath.GetPointPath(), castCancelSite))
+            return *swim;
+
     if (movePath.empty())
     {
         lastMove.setPath(movePath);
@@ -5278,6 +5285,66 @@ bool MovementAction::WaterMovementResult(bool moved, uint32 splineBefore, Unit* 
     return true;
 }
 
+bool MovementAction::PlayerDungeonSwimFollow(Unit* target)
+{
+    Map const* const map = bot->FindMap();
+    Player* const player = target ? target->ToPlayer() : nullptr;
+    return player && player != bot && map && map->IsDungeon() && !map->IsRaid() &&
+        player->IsInWorld() && ai->IsSafe(player) &&
+        player->FindMap() == map && ai->IsRealPlayer(player) && sServerFacade.IsFriendlyTo(bot, player) &&
+        bot->IsAlive() && player->IsAlive() &&
+        !bot->IsInCombat() && !player->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        !bot->GetTransport() && !player->GetTransport() && !bot->GetVehicle() && !player->GetVehicle() &&
+        !bot->IsBeingTeleported() && !player->IsBeingTeleported() &&
+        !bot->IsFlying() && !player->IsFlying() && !bot->IsInFlight() && !player->IsInFlight() &&
+        OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot));
+}
+
+std::optional<bool> MovementAction::PlayerSwimShortcut(Unit* target, WorldPosition const& start,
+    std::vector<WorldPosition> const& path, char const* site, float stopYd)
+{
+    if (path.size() < 2 || !PlayerDungeonSwimFollow(target) || !InSwimmableWater(bot, true) ||
+        !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || SurfacingForBreath(ai))
+        return std::nullopt;
+
+    WorldPosition const goal(target);
+    float const distance = start.distance(goal);
+    float const cap = std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd);
+    if (distance <= stopYd || distance > cap ||
+        start.distance(path.front()) + start.GetPathLength(path) <= kPlayerFollowSwimPathRatio * distance)
+        return std::nullopt;
+
+    bool const toShore = !InSwimmableWater(target, true);
+    if (toShore)
+    {
+        float level = 0.0f, floor = 0.0f;
+        bool hazard = false;
+        if (distance > kUnderwaterShortcutMaxStraightYd || target->ToPlayer()->IsFalling() || InWaterForApproach(target) ||
+            !BotLiquidRead(bot, level, floor, hazard) || hazard || !UnderwaterEdgeInBand(goal.z, level))
+            return std::nullopt;
+    }
+    if (!SwimLegClear(start, goal, true, true, false, toShore) ||
+        ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, goal}, target))
+        return std::nullopt;
+
+    float const fraction = toShore ? 1.0f : SwimApproachFraction(distance, stopYd, cap);
+    WorldPosition const end(start.GetMapId(), start.x + (goal.x - start.x) * fraction,
+        start.y + (goal.y - start.y) * fraction, start.z + (goal.z - start.z) * fraction);
+    if (start.distance(end) < sPlayerbotAIConfig.targetPosRecalcDistance)
+        return std::nullopt;
+
+    uint32 const before = bot->movespline->GetId();
+    std::vector<WorldPosition> const leg{start, end};
+    LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+    bool const moved = MoveTo2(end, false, false, true, false, nullptr, site, &leg, false, false, nullptr, true, true);
+    if (bot->movespline->GetId() == before || !WaterMovementResult(moved, before, target, true))
+        return false;
+
+    SetDuration(sPlayerbotAIConfig.reactDelay);
+    ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, "follow-swim");
+    return true;
+}
+
 std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, char const* site, bool following,
     std::function<bool(WorldPosition const&)> const& clear, bool preferDirect)
 {
@@ -5305,7 +5372,12 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
     if (!preferDirect)
     {
         auto const path = goal.getPathStepFrom(start, bot, true);
-        if (WorldPosition::LastPathStepType() == kPathTypeNormal && path.size() >= 2 && goal.isPathTo(path, 2.0f, 3.0f))
+        bool const complete = WorldPosition::LastPathStepType() == kPathTypeNormal &&
+            path.size() >= 2 && goal.isPathTo(path, 2.0f, 3.0f);
+        if (following && !clear)
+            if (auto const swim = PlayerSwimShortcut(target, start, path, site, stopYd))
+                return *swim;
+        if (complete)
             return std::nullopt;
     }
 
@@ -5333,7 +5405,7 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
 }
 
 bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface,
-    bool playerSwim, bool fromShore)
+    bool playerSwim, bool fromShore, bool toShore)
 {
     Map const* const map = bot->FindMap();
     TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
@@ -5360,7 +5432,8 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
     {
         LiquidData liquid{};
         if (TerrainLiquidStatus(terrain, x, y, z + 0.5f, &liquid) != LIQUID_MAP_NO_WATER &&
-            (ClassicLiquidFlags(liquid.type_flags) & (kLiquidTypeMagma | kLiquidTypeSlime)))
+            (toShore ? !RunSwimWaterOfData(liquid) :
+                (ClassicLiquidFlags(liquid.type_flags) & (kLiquidTypeMagma | kLiquidTypeSlime)) != 0))
             return ShoreSample::Refuse;
         return waterAt(x, y, z) ? ShoreSample::Water : ShoreSample::Dry;
     };
@@ -5369,7 +5442,8 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
         flags = kLiquidTypeWater;
         return waterAt(x, y, z) ? kLiquidInWater : kLiquidNoWater;
     };
-    bool const wetLine = fromShore ? ShoreSwimLine(start, end, shoreAt) :
+    bool const wetLine = toShore ? ShoreSwimLine(end, start, shoreAt, kUnderwaterShortcutMaxStraightYd) :
+        fromShore ? ShoreSwimLine(start, end, shoreAt) :
         SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt);
     return wetLine && !RunLeadLineBlocked(ai, bot, false, start, end);
 }
@@ -5823,6 +5897,13 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                     Movement::PointsArray const& pathPoints = pathfinder.GetPath();
                     if (pathPoints.size() >= 2)
                     {
+                        if ((selfInWater || targetOnSurface) && PlayerDungeonSwimFollow(target))
+                        {
+                            auto const route = botPos.fromPointsArray(pathPoints);
+                            float const stop = distance + target->GetCombatReach() + bot->GetCombatReach();
+                            if (auto const swim = PlayerSwimShortcut(target, botPos, route, "move_follow", stop))
+                                return *swim;
+                        }
                         for (uint32 i = 1; i < pathPoints.size() - 1; i++)
                         {
                             WorldPosition pathPoint(bot->GetMapId(), pathPoints[i].x, pathPoints[i].y, pathPoints[i].z);

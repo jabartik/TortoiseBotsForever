@@ -75,6 +75,7 @@ namespace ai
     // step, or the move keeps the navmesh path.
     constexpr float kSwimSampleYd = 2.0f;
     constexpr float kSwimMaxLineYd = 80.0f;
+    constexpr float kPlayerFollowSwimPathRatio = 1.5f;
 
     enum class PathStepVerdict
     {
@@ -157,12 +158,12 @@ namespace ai
     enum class ShoreSample { Dry, Water, Refuse };
 
     template <class Point, class ReadAt>
-    inline bool ShoreSwimLine(Point const& a, Point const& b, ReadAt&& readAt)
+    inline bool ShoreSwimLine(Point const& a, Point const& b, ReadAt&& readAt, float maxLength = 25.0f)
     {
         float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         float const groundLength = std::hypot(dx, dy);
         float const length = std::hypot(groundLength, dz);
-        if (!(length <= 25.0f && dz <= 0.0f))
+        if (!(length <= maxLength && dz <= 0.0f))
             return false;
         std::uint32_t const samples = SwimSampleCount(length);
         bool enteredWater = false;

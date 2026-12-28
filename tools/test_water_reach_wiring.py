@@ -1,4 +1,5 @@
 """Water reach and follow must report actual movement."""
+import math
 from pathlib import Path
 import re
 import unittest
@@ -113,7 +114,7 @@ class WaterReachWiring(unittest.TestCase):
 
     def test_blocked_rescue_swim_leaves_the_full_walk_available(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
-        swim = body(rescue, 'if (auto const swim = TrySwimLeg(end, "move_follow"))')
+        swim = body(rescue, 'if (auto const swim = TrySwimLeg(end, "move_follow", false, playerFollow))')
         self.assertIn("moved = *swim;", swim)
         self.assertIn("followStallWatch.Walked(nowMs, moved);", swim)
         self.assertIn("return true;", swim)
@@ -126,6 +127,49 @@ class WaterReachWiring(unittest.TestCase):
         steps = body(rescue, "if (!deepWater)")
         self.assertIn("StepUpToLeaderInDungeon(followTarget, moved)", steps)
         self.assertIn("StepDownOffLedge(followTarget)", steps)
+
+    def test_surface_detour_prefers_checked_swim_using_the_existing_route(self):
+        policy = (ACTIONS.parents[1] / "SwimPathPolicy.h").read_text()
+        ratio = re.search(r"kPlayerFollowSwimPathRatio\s*=\s*([\d.]+)f", policy)
+        self.assertIsNotNone(ratio)
+        start = (-742.1, -98.1, -35.5)
+        player = (-778.0, -106.0, -31.4)
+        recorded = (start, (-749.6, -100.7, -37.5), (-733.9, -116.4, -34.7),
+                    (-706.4, -91.6, -37.2), (-688.9, -53.2, -36.7), (-687.8, -43.9, -36.8))
+        distance = math.dist(start, player)
+        self.assertEqual(float(ratio[1]), 1.5)
+        self.assertGreater(sum(map(math.dist, recorded, recorded[1:])), float(ratio[1]) * distance)
+
+        shortcut = body(MOVE, "MovementAction::PlayerSwimShortcut(")
+        self.assertIn("<= kPlayerFollowSwimPathRatio * distance", shortcut)
+        self.assertIn("PlayerDungeonSwimFollow(", shortcut)
+        self.assertIn("SurfacingForBreath(ai)", shortcut)
+        self.assertIn("RunLeadLineBlocked(", body(MOVE, "MovementAction::SwimLegClear("))
+        self.assertIn("SwimLegClear(start, goal, true, true", shortcut)
+        self.assertIn("PlayerDungeonShutDoorOnWay(", shortcut)
+        self.assertIn("UnderwaterEdgeInBand(", shortcut)
+        self.assertNotIn("getPathStepFrom(", shortcut)
+        scope = body(MOVE, "MovementAction::PlayerDungeonSwimFollow(")
+        self.assertIn("OwnerFollowRoleAllowed(", scope)
+        approach = body(MOVE, "MovementAction::TrySwimApproach(")
+        self.assertLess(approach.index("getPathStepFrom("), approach.index("PlayerSwimShortcut("))
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertLess(follow.index("pathfinder.GetPath()"), follow.index("PlayerSwimShortcut("))
+        move = body(MOVE, "MovementAction::MoveTo2(")
+        self.assertLess(move.index("ResolveMovePath("), move.index("PlayerSwimShortcut("))
+        rescue = body(FOLLOW, "FollowAction::RescueStalledDungeonFollow(")
+        self.assertRegex(rescue, r'MoveTo2\(destination,[^;]+"move_follow",\s*nullptr, false, false, followTarget\)')
+
+    def test_rescue_swim_reconsiders_a_growing_gap_in_three_seconds(self):
+        policy = (ACTIONS.parents[1] / "DungeonFollowStallPolicy.h").read_text()
+        self.assertRegex(policy, r"kDungeonRescueSwimCheckMs\s*=\s*3000;")
+        check = body(policy, "bool Reconsider(")
+        self.assertIn("now - checkedMs < kDungeonRescueSwimCheckMs", check)
+        self.assertIn("distance > startDistance", check)
+        rescue = body(FOLLOW, "FollowAction::RescueStalledDungeonFollow(")
+        self.assertLess(rescue.index("rescueSwim.Reconsider("), rescue.index("if (swimming && WaterMovementLive("))
+        self.assertLess(rescue.index("ai->StopMoving();"), rescue.index("followStallWatch.WalkDue("))
+        self.assertIn("SetDuration(kDungeonRescueSwimCheckMs)", rescue)
 
     def test_targetless_combat_reach_prefers_the_checked_swim(self):
         reach = body(FOLLOW, "bool ReachLeaderFightAction::Execute(")

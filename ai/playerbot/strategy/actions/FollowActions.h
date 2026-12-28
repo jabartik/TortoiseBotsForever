@@ -45,6 +45,7 @@ namespace ai
         // Stair span the mesh does not link (OpenFollowStepPolicy.h dungeon step).
         bool StepUpToLeaderInDungeon(Unit* followTarget, bool& moved);
         DungeonFollowStallWatch followStallWatch;
+        DungeonRescueSwimWatch rescueSwim;
         uint32 dungeonStepCheckedMs = 0;
         // Open-world rescue of a core follow that stands still on a navmesh
         // gap (OpenFollowStepPolicy.h): short straight steps toward a seen
