@@ -246,7 +246,9 @@ The scan that classifies every bot also pushes the core's 4 s login pet resummon
 
 The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged in, `.tb login`/`.tb create` refuse, and `.bot` hands the word back to the core. Building a bot's brain needs the engine config; if `aiplayerbot.conf` is missing or `AiPlayerbot.Enabled = 0`, the brain cannot be built and the bot keeps its basic behaviour (a bot with a master follows and assists; a masterless bot stands).
 Basic bots check all running ground walks in player-led dungeons and raids before the maps update, including native chase.
-The basic assistant tries a recorded crossing or a reachable attacker after braking and waits a second before retrying a refused chase.
+Braking restores the last supported point if the core stop leaves the bot off the floor.
+The basic assistant waits two seconds before retrying a refused follow or chase.
+For enemies over six yards above or below, basic assistants require a walkable route and look for reachable attackers when the route fails.
 
 ## 6. Command entry points
 
@@ -312,7 +314,7 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. Player scope separates ownership from the running-run gate and checks each target before queuing an order. |
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostAltGuild`, `TbHostCharterSign`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, the owner's invite and charter for an owned alt, the security-checked charter answer of every other bot (pool/free and hired), mail, order board, farm/craft/enchant/disenchant/fish services. |
 | Auction house | `TbHostAuction`, `TbHostAhMarket*`, `TbHostAhBot` | Market reads and supply, with a shared tick budget for the offline seller and buyer. |
-| Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. |
+| Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. An attack order cancels fishing through the host before the first swing and restores the displaced gear. |
 | Mail and trade gold | `TbHostMail`, `TbHostMailPure` | The `sendmail` and `trade <money>` whispers: a mailbox send through the core's mail handler, the item/money refusal rules (soulbound, conjured, guild-order stock, more than the purse), cash-on-delivery for an unclaimed pool bot's item, and the coins placed through the core's trade-gold handler. |
 | Group Finder fill and bot crews | `TbHostLfgFill`, `TbHostGroupFinder`, `TbHostBotLfg`, `TbHostLfgRoles` | The Classic Group Finder listing board and the dungeon fill: a listing starts a fill timer, a search posts bot-led listings through `GroupFinderListings`, and an Apply or invite joins the player to one. `TbHostLfgRoles` remembers the role a player picked in the Group Finder window or with `CMSG_SET_ROLE` (the core drops a solo player's role) so the fill counts it, and answers a party role poll for bots through the core's set-role handler. `TbHostBotLfg` also forms server-owned crews of four free bots from `ai_bot_lfg_plan`, advertises them in LookingForGroup and takes a whisperer into the open role. Nothing writes `sLFGMgr`. |
 | Open-world PvP | `TbHostWorldPvp` | Gives the seek role to a share of free bots and honours the core's PvP state. |
@@ -483,5 +485,7 @@ The run's ordinary move/come order parks its leader using stay. Tank assist inhe
 
 For a short swim to a plan move point, the host checks the water, sight line and doors at dispatch and before the queued move starts.
 The host checks the lead bot's breath hold again before any off-floor rescue teleport.
+
+For a partial revive in a bot-led dungeon, the host checks the actual navmesh path for shut doors, live packs and liquid before sending either walk.
 
 The host `attack`/`assist` order cancels queued movement and ends stay before dispatching its mark-based attack. Run-owned attacks on registered run leaders also remove restored follow from the non-combat and reaction engines (other members retain follow): a brief out-of-combat gap between event waves must not re-park the tank before it reaches the next awake unit. Autonomous attacks retain their existing movement rules. The compiled host-seam regression is `forever/tools/test_run_attack_release.py`; it covers repeated Keeper deaths and out-of-reach replacements, including the next leader-parking tick.

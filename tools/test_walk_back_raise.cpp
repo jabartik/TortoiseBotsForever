@@ -665,8 +665,28 @@ static void TestTheHostReadOfTheWay()
     CHECK(h.raisedWalkRead && !h.raisedWalkPathOk);
 }
 
+static void TestEntranceReviveUsesTheClearedWay()
+{
+    DungeonPlan plan = Plan();
+    plan.steps[0].y = kLeadY - 100;
+    Run r = Start(&plan, 2);
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    f.leadIsTank = f.reviveRouteReturn = f.reviveWalkHost = true;
+    f.members[0].healer = true;
+    f.members[0].y = kLeadY - 209.0f;
+    f.members[0].yd = 209;
+    r.deadCorpse.insert(f.members[0].name);
+    std::string order;
+    CHECK(ReviveBringTick(r, f, 1000, order) && order == "stay");
+    CHECK(ReviveBringTick(r, f, 1000, order) && order == "rest");
+    CHECK(ReviveBringTick(r, f, 1000, order) && order == WalkOrder(f.members[0].name, kStandX, kLeadY - 100, kStandZ));
+    f.members[0].yd = 15;
+    CHECK(!ReviveBringTick(r, f, 1000, order) && r.reviveBring.empty());
+}
+
 int main()
 {
+    TestEntranceReviveUsesTheClearedWay();
     TestTheFarLiveCaseWalks();
     TestTheLiveCaseWalks();
     TestNoWayTeleports();

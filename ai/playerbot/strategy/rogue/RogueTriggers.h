@@ -284,6 +284,7 @@ namespace ai
         {
             // Not while the party fights either: the rogue's own combat flag drops between two mobs of one fight.
             if (ai->HasAura("stealth", bot) ||
+                (bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && ai->IsOrderedRogueTarget(bot->GetVictim())) ||
                 !TortoiseBots::AutoStealthAllowed(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat()) ||
                 !sServerFacade.IsSpellReady(bot, 1784))
             {

@@ -56,6 +56,9 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertEqual(walk_range, 15)
         self.assertTrue(all(math.dist(arrival, step) <= walk_range for step in player_steps))
         self.assertIn("GroundFollowLeader(", recovery)
+        for check in (r"\bai::GroundFollowOnFoot\(leader\)", r"\bLiquidData liquid\{\};"):
+            with self.subTest(check=check):
+                self.assertRegex(recovery, check)
         self.assertIn("bot->IsInCombat()", recovery)
         self.assertIn("leader->IsInCombat()", recovery)
         self.assertIn("PathTurnPointOnMesh(bot, meshStart)", recovery)
@@ -72,7 +75,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         drop = limit(POLICY, "kGroundWalkCheckDz")
         self.assertTrue(all(start[2] - end[2] < drop for start, end in zip(samples, samples[1:])))
         self.assertGreater(samples[0][2] - samples[-1][2], drop)
-        guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        guard = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
         self.assertIn("GroundWalkLeader(ai, bot)", guard)
         self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("BrakeGroundFollow("))
         self.assertIn("NoteGroundFightBlocked(", guard)
@@ -87,7 +90,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assert_combat_drop_braked((
             (24.0, -589.5, 31.7), (24.4, -589.4, 30.4), (24.3, -589.2, 27.6), (24.1, -589.1, 24.8),
         ))
-        guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        guard = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
         self.assertIn("CHASE_MOTION_TYPE", guard)
         self.assertIn("GetChaseTarget(bot)", guard)
 
@@ -99,7 +102,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
             launch = body(MOVE, mover)
             self.assertIn("GroundWalkLeader(", launch)
             self.assertIn("GroundWalkSupported(", launch)
-        self.assertIn("followed == leader", body(MOVE, "bool ai::UpdatePlayerFollowWalk("))
+        self.assertIn("followed == leader", body(MOVE, "bool ai::BrakePlayerGroundWalk("))
         basic = body(MANAGER, "void BotMgr::CheckBasicFollowWalk(")
         self.assertIn("wasFollowing ? &guard.trail : nullptr", basic)
         self.assertIn("guard.blockedEnemy = enemy->GetGUID()", basic)
@@ -114,10 +117,51 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertLess(recovery.index("TryGroundGapHop("), recovery.index("attack.Attack("))
         self.assertLess(recovery.index("attack.Attack("), recovery.index("Follow(leader)"))
         self.assertNotIn("StepDownOffLedge(", recovery)
-        self.assertIn("kGroundFightRetryMs = 1000", POLICY)
+        self.assertIn("kGroundFightRetryMs = 2000", POLICY)
         guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         self.assertIn("now - fight.checkedMs >= kGroundFightRetryMs", guard)
         self.assertIn("return retryDue;", guard)
+
+    def test_twenty_short_follow_starts_preserve_deck_height(self):
+        brake = body(GROUND, "uint32 BrakeGroundFollow(")
+        floor_check = "GroundStopFloor" if "GroundStopFloor(" in brake else "GroundFollowFloor"
+        floor = body(GROUND, f"inline bool {floor_check}(")
+        tolerance = float(re.search(r"(?:height <= z \+ |std::fabs\(height - z\) <= )([\d.]+)f", floor)[1])
+        deck = z = 26.8
+        for _ in range(20):
+            previous = z
+            z -= 0.28
+            if deck > z + tolerance and deck <= previous + tolerance:
+                z = previous
+        self.assertEqual(z, deck)
+        self.assertLess(brake.index("LastGroundWalkPoint("), brake.index("stop();"))
+        self.assertLess(brake.index("stop();"), brake.index("NearTeleportTo("))
+        stop = body(AI, "void PlayerbotAI::StopMoving(")
+        self.assertLess(stop.index("BrakePlayerGroundWalk("), stop.index("bot->StopMoving()"))
+
+    def test_follow_retry_is_held_before_native_launch(self):
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertIn("move.gapBlockedMs = now", brake)
+        follow = body(MOVE, "bool MovementAction::GuardedFollow(")
+        self.assertLess(follow.index("kGroundFightRetryMs"), follow.index("MoveFollow("))
+        basic = body(MANAGER, "void BotMgr::Think(")
+        self.assertLess(basic.index("blockedFollowMs"), basic.index("MoveFollow("))
+
+    def test_height_difference_checks_the_route_before_chase(self):
+        route = body(GROUND, "inline bool GroundFightNeedsPath(")
+        self.assertIn("std::fabs(", route)
+        self.assertIn("> kGroundWalkCheckDz", route)
+        guard = body(MOVE, "bool ai::GroundFightApproachBlocked(")
+        self.assertIn("GroundFightNeedsPath(", guard)
+        self.assertIn("GroundFightReachable(", guard)
+        self.assertIn("NoteGroundFightBlocked(", guard)
+        self.assertIn("GroundFightApproachBlocked(ai, target)", body(REACH_H, "bool Execute(Event& event) final"))
+        chase = body(MOVE, "bool MovementAction::GuardedChase(")
+        self.assertLess(chase.index("GroundFightHeld("), chase.index("MoveChase("))
+        basic = body(MANAGER, "void BotMgr::Think(")
+        self.assertLess(basic.index("GroundFightReachable(me, target"), basic.index("MoveChase("))
+        recovery = body(MOVE, "bool MovementAction::RecoverGroundFight(")
+        self.assertIn("!melee && bot->IsWithinLOSInMap(target", recovery)
 
     def test_recorded_drops_need_ground_in_both_directions(self):
         drop = limit(POLICY, "kGroundWalkCheckDz")
@@ -125,11 +169,13 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for samples in DECK_DROPS:
             for start, end in zip(samples, samples[1:]):
                 self.assertGreater(abs(end[2] - start[2]), drop)
-        guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        guard = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
         self.assertIn("_currentSplineIdx()", guard)
         self.assertIn("kGroundWalkCheckMs = 300u", POLICY)
-        self.assertIn("gapRead.Due(", guard)
-        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("BrakeGroundFollow("))
+        self.assertIn("gapRead.Due(", update)
+        self.assertIn("BrakePlayerGroundWalk(ai, true)", update)
+        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("StopMoving(false)"))
         self.assertIn("UpdatePlayerFollowWalk(this)", body(AI, "void PlayerbotAI::UpdateAI("))
         self.assertIn("GroundSplineBlockedAt(", body(MANAGER, "void BotMgr::CheckBasicFollowWalk("))
         for name in ("MovementAction::DispatchMovement(", "MovementAction::LaunchLandWalk("):
@@ -241,15 +287,23 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertEqual(limit(POLICY, "kFollowDetourHoldYd"), 15)
 
     def test_follow_detour_reads_both_existing_routes(self):
-        tick = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
-        self.assertIn("spline.getPoint(i)", tick)
-        self.assertIn("FollowDetourReplacement(", tick)
+        swap = body(MOVE, "static bool SwapFollowDetour(")
+        self.assertIn("spline.getPoint(i)", swap)
+        self.assertIn("FollowDetourReplacement(", swap)
+        self.assertIn("SwapFollowDetour(", body(MOVE, "bool ai::UpdatePlayerFollowWalk("))
         for name in ("MovementAction::DispatchMovement(", "MovementAction::LaunchLandWalk("):
             launch = body(MOVE, name)
             self.assertLess(launch.index("FollowDetourReplacement("), launch.rindex("init.MovebyPath("))
         helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
         for query in ("CalculatePath(", "getPathStepFrom(", "GetPathTo("):
             self.assertNotIn(query, helper)
+
+    def test_the_ground_brake_never_stops_through_itself(self):
+        # PlayerbotAI::StopMoving() asks the brake first: a plain StopMoving() or a detour swap in it would never return.
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertNotRegex(brake, r"StopMoving\(\s*\)")
+        self.assertNotIn("SwapFollowDetour(", brake)
+        self.assertNotIn("FollowDetourReplacement(", brake)
 
     def test_follow_detour_tries_original_then_side_then_hold(self):
         helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")

@@ -443,6 +443,9 @@ namespace ai
         std::optional<uint32> gapRetryMs;
         std::optional<uint32> followStartProbeMs;
         ObjectGuid gapBlocked;
+        ObjectGuid gapBlockedFollow;
+        uint32 gapBlockedInstanceId = 0;
+        uint32 gapBlockedMs = 0;
         ObjectGuid gapWaitSaid;
         struct GroundFight
         {

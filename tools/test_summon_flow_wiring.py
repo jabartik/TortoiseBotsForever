@@ -87,14 +87,14 @@ class SummonFlowWiring(unittest.TestCase):
         self.assertIn("sPlayerbotAIConfig.nonGmFreeSummon", self.flow)
         self.assertIn("sPlayerbotAIConfig.summonAtInnkeepersEnabled", self.flow)
         self.assertIn("GAMEOBJECT_TYPE_MEETINGSTONE", self.flow)
-        self.assertIn("GAMEOBJECT_TYPE_RITUAL", self.flow)
         self.assertIn("BotsOfMaster(player->GetGUID())", self.flow,
             "only the clicking player's own bots answer a summoning object")
         self.assertIn("CheckHearthstone(", self.flow)
 
-    def test_clicks_served_by_the_enabled_ritual_fill_skip_summon_routes(self):
+    def test_only_meeting_stones_enter_the_summon_routes(self):
+        # Altars and portals belong to the ritual fill: a click on one gets no meeting-stone answer.
         click = self.flow.split("void ApplyClick(", 1)[1].split("\n}\n", 1)[0]
-        refusal = re.search(r"if \(ritualfill::HandlesObject\(go\)\)\s+return;", click)
+        refusal = re.search(r"if \(go->GetGoType\(\) != GAMEOBJECT_TYPE_MEETINGSTONE\)\s+return;", click)
         self.assertIsNotNone(refusal)
         self.assertLess(refusal.end(), click.index("SummonRoute("))
         fill = read("forever/src/host/TbHostRitualFill.cpp")

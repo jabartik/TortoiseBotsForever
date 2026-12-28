@@ -189,6 +189,21 @@ static void TestCombatDeckDrop(GroundPoint const (&points)[4])
     CHECK(FirstUnsupportedGroundLeg(points[0], 1, 4, at, floor, noDrop) == 4);
 }
 
+static void TestRepeatedDeckStops()
+{
+    GroundPoint const deck{22.2f, -588.9f, 26.8f};
+    auto const floor = [&](GroundPoint const& point) { return std::abs(point.z - deck.z) <= 0.1f; };
+    GroundPoint position = deck;
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        GroundPoint const advanced{position.x, position.y, position.z - 0.28f};
+        auto const safe = LastGroundWalkPoint(advanced, 0, 1, [&](int32_t) { return position; }, floor);
+        CHECK(safe.has_value());
+        position = *safe;
+        CHECK(position.z == deck.z);
+    }
+}
+
 int main()
 {
     TestRazorfenKraulFollowDetour();
@@ -198,6 +213,7 @@ int main()
         {24.3f, -589.2f, 27.6f}, {24.1f, -589.1f, 24.8f}};
     TestCombatDeckDrop(rogue);
     TestCombatDeckDrop(tank);
+    TestRepeatedDeckStops();
     auto const noFloor = [](float, float, float) { return false; };
     auto const floor = [](float, float, float) { return true; };
     CHECK(!GroundWalkLegSupported(14.8f, -588.9f, 27.1f, 17.4f, -585.5f, -17.8f, noFloor));

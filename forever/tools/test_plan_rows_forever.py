@@ -35038,7 +35038,7 @@ def test_city_of_dalaran_full7_stand_pull_1221():
         return [f'{os.path.basename(DAL_FULL7_STAND_MIG)} is missing']
     text = open(DAL_FULL7_STAND_MIG, encoding='utf-8').read()
     problems = []
-    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_FULL7_STAND_MIG))
+    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_FULL7_STAND_MIG), upto=DAL_FULL7_STAND_MIG)
     got, got_units = final_plan(name, upto=DAL_FULL7_STAND_MIG)
     pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
     if header_counts(DAL_FULL7_STAND_MIG, name) != (8, 175, pulls, len(got_units)):

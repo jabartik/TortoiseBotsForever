@@ -105,10 +105,12 @@ The hazard rest checks each candidate walk against the same door collision model
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
-Player-led dungeon and raid walks check the final route before launch when the module supplies it, and check active splines from every ground mover at most once every 300 ms per spline.
+Player-led dungeon and raid walks check the final route before launch when the module supplies it, and check active ground splines every 300 ms per spline and when the AI stops one.
 Floor reads apply to steep stretches over six yards in height, including stretches split into shorter steps.
 Only a walk following the player can use the player's latest recorded drop after the player walks on from the landing.
-Combat recovery uses the same safe crossing as follow, with a one-second retry when the bot waits for a reachable target.
+A brake keeps the last supported point and restores it if the stop leaves the bot off the floor.
+A refused native follow or chase waits at least two seconds before retrying the same unit.
+Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.
 
 Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.
@@ -358,4 +360,8 @@ Before pulling a boss with a marked door, a bot-led run checks the door state an
 It reads the boss's defeat on the approach and boss steps. Damage memory excludes idle bosses from self-defense
 during a running dungeon plan.
 
+Partial revive recovery uses the existing revive return to own movement until the party rejoins. It walks cleared plan points in either direction and keeps both refusal reasons for the bring event.
+
 Run combat orders release movement in the host order layer, before native attack dispatch. An event policy emitting an attack is not evidence that stay was released: host dispatch and the subsequent out-of-combat leader hook are both covered by `forever/tools/test_run_attack_release.py`. Only registered run leaders suppress restored follow; other members keep it after attack/assist orders. This does not change core movement or navigation.
+
+Ordered rogue openers use a single three-second clock per bot and target, checked before the next combat decision can sleep.

@@ -134,6 +134,10 @@ namespace ai
     inline bool ReachTargetInRange(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName,
         float range, bool meleeFallback = false, bool* belowMinRange = nullptr)
     {
+        if (belowMinRange)
+            *belowMinRange = false;
+        if (meleeFallback)
+            return bot->IsWithinMeleeRange(target);
         if (!spellName.empty())
         {
             uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", spellName)->Get();
@@ -141,9 +145,7 @@ namespace ai
             if (info)
                 return SpellInCastReach(ai, bot, target, spellName, range, info, belowMinRange);
         }
-        if (belowMinRange)
-            *belowMinRange = false;
-        return meleeFallback ? bot->IsWithinMeleeRange(target) : bot->GetDistance(target) <= range;
+        return bot->GetDistance(target) <= range;
     }
 
     class ReachTargetAction : public MovementAction, public Qualified
@@ -256,7 +258,7 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
-            if (GroundFightHeld(ai, target))
+            if (GroundFightApproachBlocked(ai, target))
                 return false;
             bool const water = InWaterForApproach(bot) || InWaterForApproach(target);
             if (water && SurfacingForBreath(ai))
@@ -1948,6 +1950,12 @@ namespace ai
         ReachMeleeAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach melee") {}
         bool RequiresAttackableTarget() const override { return true; }
         ObjectGuid ArrivalTarget() const override { return arrivalTarget; }
+        void Qualify(const std::string& qualifier) override
+        {
+            ReachTargetAction::Qualify(qualifier);
+            // The spell qualifier still supplies the target and cast check, but its listed range is not a chase offset.
+            range = 0.0f;
+        }
 
         // The boss movement owner first (MeleeReachHeld): this reach is also run directly, past the multipliers, by
         // AttackAction::Attack (kill-first, assist) and the target choosers.

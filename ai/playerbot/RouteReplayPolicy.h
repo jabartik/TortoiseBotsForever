@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ai
@@ -101,7 +102,7 @@ namespace ai
 
     inline constexpr float kGroundWalkCheckDz = 6.0f;
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
-    inline constexpr uint32_t kGroundFightRetryMs = 1000u;
+    inline constexpr uint32_t kGroundFightRetryMs = 2000u;
 
     inline constexpr float kFollowDetourSpotYd = 25.0f;
     inline constexpr float kFollowDetourRatio = 2.5f;
@@ -134,6 +135,20 @@ namespace ai
             return true;
         }
     };
+
+    template <typename Point, typename At, typename HasFloor>
+    std::optional<Point> LastGroundWalkPoint(Point current, int32_t begin, int32_t next, At at, HasFloor floor)
+    {
+        if (floor(current))
+            return current;
+        for (int32_t i = next; i > begin;)
+        {
+            Point const point = at(--i);
+            if (floor(point))
+                return point;
+        }
+        return std::nullopt;
+    }
 
     // Steeper than anybody can walk: more height than way.
     inline bool GroundWalkLegSteep(float ax, float ay, float az, float bx, float by, float bz)

@@ -12,6 +12,7 @@
 #include <string>
 
 class Player;
+class PlayerbotAI;
 
 namespace tbhost
 {
@@ -50,6 +51,7 @@ bool TakeCaught(Player* bot);
 
 void CancelErrand(Player const* bot);
 void ClearErrand(ObjectGuid const& botGuid);
+bool StopForCombat(PlayerbotAI* brain);
 
 // A pole left in the main hand after fishing (an errand that ended, or a
 // logout while one held it) makes the bot fight with a tool: put the best
