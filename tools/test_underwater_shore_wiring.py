@@ -17,6 +17,9 @@ Start with four bots within six yards. Check that they go only toward the dry ed
 and all four are beside the player under water within 10 seconds. Check that a fish holding combat alone does not
 interrupt the dive. Repeat with a real fight, a stay order, a shut door, and a blocked entry.
 
+Order a bot to follow a dry party member before you dive. In separate attempts, give the order while the bot walks to
+the edge and after it passes the edge. Check that it follows the named member each time and still dives when following you.
+
 Let a defeated enemy's ground effect cover a dry follower while the player enters nearby deep water. Block the walk to
 the dive edge and check that the follower completes its escape before trying to follow again. For shore probes, have
 the player stand on a flooded floor that does not count as swimming after leaving deep water. After three seconds,
@@ -88,7 +91,6 @@ class UnderwaterShoreWiring(unittest.TestCase):
         self.assertGreater(sum(map(math.dist, detour, detour[1:])), 1.5 * math.dist(tank, goal))
         self.assertLess(math.dist(edge, first_wet) + math.dist(first_wet, goal), 20.0)
         keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
-        self.assertIn("dungeon && (guideInLiquid || grounded)", keep)
         self.assertIn("trackedDive.Record(lead, guideInLiquid, now)", keep)
         launch = keep.index("LaunchTrackedDive(")
         for gate in ("trackedDive.Try(", "InSwimmableWater(bot)", 'HasStrategy("stay"', "BreathWatchDue(",
@@ -116,16 +118,29 @@ class UnderwaterShoreWiring(unittest.TestCase):
         self.assertLess(dispatch, launch.index("gapDropSpline = bot->movespline->GetId()"))
         self.assertIn("move.gapDropSpline == id", body(MOVES_CPP, "bool ai::UpdatePlayerFollowWalk("))
 
+    def test_dive_yields_to_a_different_follow_target(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        follow = body(FOLLOW, "bool FollowAction::Execute(Event&)")
+        self.assertIn('AI_VALUE(Unit*, "follow target")', follow)
+        self.assertIn('aiObjectContext->GetValue<Unit*>("follow target")->Get()', keep)
+        self.assertIn("bool const followingOther = followTarget && followTarget != guide;", keep)
+        other = body(keep, "if (followingOther)")
+        self.assertRegex(other, r"trackedDive = \{\};\s*if \(trackedShoreDiving\)\s*return release\(\);")
+        self.assertLess(keep.index("if (followingOther)"), keep.index("if (TrackedDiveFinishing())"))
+        self.assertRegex(keep, r"if \(dungeon && !followingOther && \(guideInLiquid \|\| grounded\)\)\s*"
+                               r"trackedDive\.Record\(lead, guideInLiquid, now\);")
+
     def test_dive_past_the_edge_keeps_its_spline_until_it_finishes(self):
         keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
-        self.assertIn("if (trackedShoreDiving)", keep, "the dive has no completion check")
-        hold = keep.index("if (trackedShoreDiving)")
+        finishing = "if (trackedShoreDiving)\n    {"
+        self.assertIn(finishing, keep, "the dive has no completion check")
+        hold = keep.index(finishing)
         self.assertLess(keep.index("!canTrack(bot)"), hold)
         self.assertLess(keep.index("guide->FindMap() != map"), hold)
         self.assertLess(keep.index("trackedShoreMap != map"), hold)
         for interrupt in ("diving != trackedShoreDiving", "bot->IsInCombat()", "LaunchTrackedDive("):
             self.assertLess(hold, keep.index(interrupt))
-        dive = body(keep, "if (trackedShoreDiving)")
+        dive = body(keep, finishing)
         self.assertRegex(dive, r"if \(!TrackedShoreRunning\(\) && !trackedDiveApproaching\)\s*return release\(\);")
         combat = body(AI, "void PlayerbotAI::OnCombatStarted(")
         self.assertRegex(combat, r"!TrackedDiveFinishing\(\) &&\s*!\(trackedShoreDiving && TrackedShoreRunning\(\) &&\s*"

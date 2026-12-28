@@ -158,6 +158,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - A flooded floor no longer replaces the last dry edge, even when the player briefly reads as out of the water.
  - Combat flags alone no longer block a dive. Recent hits or an enemy in reach still stop followers on land.
  - A follower past the edge finishes its dive at the checked landing spot if combat starts or you briefly leave the water.
+ - Bots skip or stop a dive after you when their follow target is another party member.
  - Followers finish stepping out of damaging ground effects before trying to dive after you.
  - Followers stop checking for your water exit on every update when three seconds pass without a dry landing.
  - A follower waits two seconds before retrying a follow route that was stopped because of a detour.
