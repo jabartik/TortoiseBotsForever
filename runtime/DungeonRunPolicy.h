@@ -30219,8 +30219,8 @@ inline bool RetryBodyPull(Run& r, const Facts& f, UnitFact const* unit, std::str
     ClearStandLeash(r);
     r.pullLosFailedGuid = 0;
     EnterPhase(r, Phase::AwaitPull);
-    r.closePullRetry = !far;
-    r.farBodyRetry = far;
+    r.closePullRetry = !farBody;
+    r.farBodyRetry = farBody;
     order = "pull " + std::to_string(r.pullGuid) + " body";
     r.bodyPullOrder = order; // a refusal of it leaves the unit out or looks for a stand, it does not pause the run
     r.note = "stepping closer to retry the pull at " + PulledUnitText(f, r.pullGuid);
