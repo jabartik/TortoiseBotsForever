@@ -316,6 +316,8 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     static Player* DungeonWipeLeader(Player* member);
     void NoteDungeonWipeRelease(Player* leader);
+    // True while the wipe release of the bot's group in its copy is still watched: the bot waits for it.
+    bool DungeonWipeReleasePending(Player* bot) const;
 #endif
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)

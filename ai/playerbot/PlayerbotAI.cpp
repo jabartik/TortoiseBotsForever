@@ -8968,7 +8968,7 @@ bool PlayerbotAI::PartyRaiserOnWay()
             member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId();
         PlayerbotAI* const other = candidate ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
         if (!other || (!other->InPlayerLedDungeon() && !other->InPlayerLedOutdoors()) ||
-            !other->PartyRaiseCanRaise() || !other->GetAiObjectContext())
+            !other->PartyRaiseCanRaise() || !other->GetAiObjectContext() || other->PartyReturnWaitMarked())
         {
             raiserApproachYd_.erase(memberKey);
             continue;
