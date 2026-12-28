@@ -191,6 +191,87 @@ def deleted_maps(text, table):
     return out
 
 
+def sql_statements(text):
+    """The SQL statements of a file, split on `;` outside single-quoted strings, line comments removed."""
+    text = strip_line_comments(text)
+    out, cur, quote, i = [], [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            cur.append(ch)
+            if ch == "'":
+                if i + 1 < len(text) and text[i + 1] == "'":
+                    cur.append(text[i + 1])
+                    i += 1
+                else:
+                    quote = False
+        elif ch == "'":
+            quote = True
+            cur.append(ch)
+        elif ch == ";":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    if "".join(cur).strip():
+        out.append("".join(cur))
+    return out
+
+
+TACTIC_DDL = (
+    "CREATE TABLE ai_boss_tactic (map INTEGER NOT NULL, boss_entry INTEGER NOT NULL, kind TEXT NOT NULL, "
+    "target_entry INTEGER NOT NULL DEFAULT 0, spell_id INTEGER NOT NULL DEFAULT 0, "
+    "priority INTEGER NOT NULL DEFAULT 0, param REAL NOT NULL DEFAULT 0, "
+    "burn_order TEXT NOT NULL DEFAULT '', hp_min INTEGER NOT NULL DEFAULT 0, "
+    "hp_max INTEGER NOT NULL DEFAULT 100, bot_aura INTEGER NOT NULL DEFAULT 0, "
+    "tactic_mode TEXT NOT NULL DEFAULT '', window_s INTEGER NOT NULL DEFAULT 7, "
+    "cycle_spell INTEGER NOT NULL DEFAULT 0, cycle_s INTEGER NOT NULL DEFAULT 0, "
+    "spot_x REAL NOT NULL DEFAULT 0, spot_y REAL NOT NULL DEFAULT 0, spot_z REAL NOT NULL DEFAULT 0, "
+    "healers INTEGER NOT NULL DEFAULT 0, comment TEXT NOT NULL DEFAULT '', "
+    "PRIMARY KEY (map, boss_entry, kind, target_entry, spell_id, hp_min, hp_max))")
+BOSS_TACTICS_DOC = ROOT / "docs/play/boss-tactics.md"
+
+
+def replay_tactic_counts(maps):
+    """Row counts per map after replaying every shipped `ai_boss_tactic` INSERT/DELETE in file-name order."""
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute(TACTIC_DDL)
+        for path in sorted(SQL_DIR.glob("*.sql")):
+            for statement in sql_statements(path.read_text()):
+                sql = statement.strip()
+                if not re.match(r"(?is)^(?:INSERT(?:\s+IGNORE)?\s+INTO|DELETE\s+FROM)\s+"
+                                r"`ai_boss_tactic`(?:\s|\()", sql):
+                    continue
+                if "@" in sql or re.search(r"\bFROM\s+DUAL\b", sql, re.I):
+                    continue
+                sql = re.sub(r"(?i)\bINSERT\s+IGNORE\s+INTO\b", "INSERT OR IGNORE INTO", sql)
+                db.execute(sql)
+        return {map_id: db.execute("SELECT count(*) FROM ai_boss_tactic WHERE map = ?",
+                                   (map_id,)).fetchone()[0] for map_id in maps}
+    finally:
+        db.close()
+
+
+def boss_tactics_table():
+    """{map: (dungeon, map cell, tactic cell, stand cell)} of the docs table of maps with rows."""
+    out = {}
+    for line in BOSS_TACTICS_DOC.read_text().splitlines():
+        match = re.match(r"^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$", line)
+        if match:
+            out[int(match.group(2))] = match.groups()
+    return out
+
+
+def policy_maps(name):
+    """The map ids of a `BossTacticsFiveManPolicy.h` switch, e.g. `FiveManMap` or `RaidTacticsMap`."""
+    policy = (ROOT / "ai/playerbot/BossTacticsFiveManPolicy.h").read_text()
+    source = policy[policy.index("inline bool %s(uint32_t map)" % name):]
+    source = source[:source.index("\n}\n")]
+    return {int(v) for v in re.findall(r"case\s+(\d+)\s*:", source)}
+
+
 def plan_bosses():
     """(map, plan, boss entry) for every `boss` step of a shipped plan."""
     out = []
@@ -507,6 +588,31 @@ class FiveManRows(unittest.TestCase):
             keys.add(key)
             have = anchors.setdefault((map_id, boss, anchor), (ax, ay, ar))
             self.assertEqual(have, (ax, ay, ar), "anchor %s disagrees with its first row" % (key,))
+
+
+class BossTacticsTableDocs(unittest.TestCase):
+    def test_tactic_row_counts_match_the_sql_replay(self):
+        counts = replay_tactic_counts((36, 70, 429))
+        table = boss_tactics_table()
+        self.assertEqual({map_id: table[map_id][2] for map_id in counts},
+                         {map_id: str(count) for map_id, count in counts.items()})
+        self.assertEqual(counts, {36: 6, 70: 18, 429: 6})
+
+    def test_hall_of_thanes_rows_are_marked_not_run_and_map_3065_is_not_armed(self):
+        cell = boss_tactics_table()[3065][2]
+        self.assertIn("not run", cell)
+        self.assertIn("4", cell)
+        self.assertNotIn(3065, policy_maps("FiveManMap"))
+        self.assertNotIn(3065, policy_maps("RaidTacticsMap"))
+
+    def test_kind_row_is_qualified_as_five_man_and_raid_kinds_stay_listed(self):
+        text = BOSS_TACTICS_DOC.read_text()
+        kind_row = next(line for line in text.splitlines() if line.startswith("| `kind` |"))
+        for kind in ("interrupt", "kill_first", "behind", "avoid_cast", "dispel_priority"):
+            self.assertIn("`%s`" % kind, kind_row)
+        self.assertIn("five-man", kind_row.lower())
+        self.assertIn("RaidKind", kind_row)
+        self.assertIn("The shared raid kinds read the same table:", text)
 
 
 class ArchaedasRows1163(unittest.TestCase):

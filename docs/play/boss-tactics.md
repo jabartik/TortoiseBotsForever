@@ -68,11 +68,11 @@ have no shipped boss rows.
 |:---|:---|:---|:---|
 | Ragefire Chasm | 389 | 9 | 1 (tank) |
 | Wailing Caverns | 43 | 20 | — |
-| The Deadmines | 36 | 7 | 45 |
+| The Deadmines | 36 | 6 | 45 |
 | The Stockade | 34 | 1 | — |
 | Shadowfang Keep | 33 | 1 | — |
 | Blackfathom Deeps | 48 | 2 | — |
-| Uldaman | 70 | 19 | 22 |
+| Uldaman | 70 | 18 | 22 |
 | Gnomeregan | 90 | 2 | — |
 | Sunken Temple | 109 | 1 | — |
 | Zul'Farrak | 209 | 9 | 9 |
@@ -80,9 +80,11 @@ have no shipped boss rows.
 | Scholomance | 289 | 11 | 30 |
 | Stratholme | 329 | 9 | 19 |
 | Dire Maul | 429 | 6 | — |
-| Hall of Thanes | 3065 | 4 | — |
+| Hall of Thanes | 3065 | 4 (not run: map 3065 is not a boss-tactics map) | — |
 | Ahn'Qiraj Temple | 531 | 7 | 28 |
 | Naxxramas | 533 | 24 | 27 |
+
+Rows run only on the maps in `BossTacticsFiveManPolicy.h` (`FiveManMap` and `RaidTacticsMap`); the four map 3065 rows ship but never arm the strategy.
 
 A map without a row plays exactly as before. Most of the five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations, and later migrations add and change rows.
@@ -128,7 +130,7 @@ Naxxramas' base rows are `forever/sql/world/2026_11_30_00_tortoisebots_boss_tact
 
 | Column | Meaning |
 |:---|:---|
-| `kind` | `interrupt`, `kill_first`, `behind`, `avoid_cast` or `dispel_priority` |
+| `kind` | The five-man kinds are `interrupt`, `kill_first`, `behind`, `avoid_cast` or `dispel_priority`. Raid rows also use the kinds listed in [Raids](#raids) and in `RaidKind` (`BossTacticsFiveManPolicy.h`); `FiveManMap` and `RaidTacticsMap` there give the exact maps each set runs on. |
 | `target_entry` | the add or caster the rule is about; 0 = the boss itself |
 | `spell_id` | interrupt/avoid_cast: the spell; dispel_priority: the aura to cleanse |
 | `priority` | kill_first and dispel_priority: lower comes first |
