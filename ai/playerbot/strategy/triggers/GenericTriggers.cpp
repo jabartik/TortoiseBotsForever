@@ -795,6 +795,12 @@ bool ai::BuffTriggerMountGated(Player* bot, PlayerbotAI* ai)
         hasOtherLeader && followsLeader, leaderMounted, leaderOrBotMoving);
 }
 
+bool BuffTrigger::needCheck()
+{
+    // A due check can be spent on the same turn as a heal or another cast. Check the main buffs again before drinking.
+    return (!bot->IsInCombat() && IsPrimaryPartyBuff(spell)) || Trigger::needCheck();
+}
+
 bool BuffTrigger::IsActive()
 {
     // Cheap gates first (perf): the old order ran GetTarget (a "self target"

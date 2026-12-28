@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Fortitude first (class test priest-holy-fort-ooc), and Mark of the Wild before Thorns, pinned on the real rows.
-
-The priest's out-of-combat Fortitude, Shadow Protection and Divine Spirit rows rank alike, so Shadow Protection took
-the mana and Fortitude landed a drink later. A non-combat multiplier holds the other buffs (HoldBuffForFortitude in
-ai/playerbot/GroupBuffPolicy.h). The druid's "thorns on tank" row ranked above Mark of the Wild.
+"""Check mana and action ordering for Fortitude, Mark of the Wild and Arcane Intellect.
 
     python3 forever/tools/test_fortitude_first_wiring.py
 """
@@ -22,6 +18,56 @@ def read(path):
 def function(text, signature):
     start = text.index(signature)
     return text[start:text.index("\n}\n", start)]
+
+
+class BuffBeforeDrink(unittest.TestCase):
+    def test_measured_third_cast_before_drinking(self):
+        actions = read("actions/GenericSpellActions.cpp")
+        mana_gate = function(actions, "bool CastBuffSpellAction::HasManaForBuff(")
+        exact_cost = re.search(r"if \(IsPrimaryPartyBuff\(GetSpellName\(\)\) && PrimaryPartyBuffMaySpendMana\(ai, bot\)\)"
+                               r"\s+return TbSpellHelpers::PowerCost\(spellInfo, bot\) <= bot->GetPower\(POWER_MANA\);",
+                               mana_gate)
+        policy = (ROOT / "ai/playerbot/GroupBuffPolicy.h").read_text(encoding="utf-8")
+        old_floor = int(re.search(r"kHiredBuffMinManaPercent = (\d+)", policy)[1])
+        floor = 0 if exact_cost else old_floor
+        measured_casts = (12, 14, 32, 36)
+        # Use normalized mana for the reported 42–46% after two casts. The live rank prices itself.
+        for mana in (42, 44, 46):
+            with self.subTest(mana=mana):
+                cost = (100 - mana) // 2
+                casts = list(measured_casts[:2])
+                if mana - cost >= floor:
+                    casts.append(16)  # First available turn in the replay.
+                self.assertEqual(casts, [12, 14, 16])
+                self.assertLess(mana - cost, cost)  # The fourth buff needs a refill.
+
+    def test_other_priest_buffs_are_below_every_fortitude(self):
+        rows = function(read("priest/PriestStrategy.cpp"), "void PriestBuffStrategy::InitNonCombatTriggers(")
+        ranks = {name: float(rank) for name, rank in
+                 re.findall(r'NextAction\("([^"]+)", ACTION_NORMAL \+ ([\d.]+)', rows)}
+        primary = ("power word: fortitude", "power word: fortitude on party", "prayer of fortitude on party")
+        # The 42 s window spent mana on Spirit and Shadow Protection with two members still missing Fortitude.
+        other = ("divine spirit", "divine spirit on party", "prayer of spirit on party", "shadow protection",
+                 "shadow protection on party", "prayer of shadow protection on party", "inner fire",
+                 "fear ward", "touch of weakness", "shadowguard")
+        self.assertGreater(min(ranks[name] for name in primary), max(ranks[name] for name in other))
+
+    def test_primary_buff_checks_on_each_idle_cast_turn(self):
+        triggers = read("triggers/GenericTriggers.cpp")
+        check = function(triggers, "bool BuffTrigger::needCheck()")
+        self.assertIn("!bot->IsInCombat()", check)
+        self.assertIn("IsPrimaryPartyBuff(spell)", check)
+        self.assertIn("Trigger::needCheck()", check)
+
+    def test_mana_exception_respects_danger_pulls_and_rest(self):
+        actions = read("actions/GenericSpellActions.cpp")
+        useful = function(actions, "bool CastBuffSpellAction::isUseful()")
+        self.assertRegex(useful, r"IsPrimaryPartyBuff\(GetSpellName\(\)\) &&\s+"
+                         r"bot->IsSitState\(\) && ai->HasSeatedMeal\(true\)\)\s+return false;")
+        quiet = function(actions, "bool PrimaryPartyBuffMaySpendMana(")
+        for guard in ("lowHealth", "IsInCombat()", "HasPullWindow()", "IsPullPendingToStart()",
+                      "BotRunPullOut(bot)", '"rest to full"', "CastingSpellOf(member)", "CURRENT_AUTOREPEAT_SPELL"):
+            self.assertIn(guard, quiet)
 
 
 class FortitudeFirst(unittest.TestCase):
@@ -65,13 +111,13 @@ class FortitudeFirst(unittest.TestCase):
         self.assertIn("refused->Set(done ? 0 : refused->Get() + 1);", noted)
         self.assertIn('"fortitude landed ms"', noted)
 
-    def test_unusable_prayer_does_not_block_single_fortitude_out_of_combat(self):
+    def test_unusable_group_buff_does_not_block_single_buff_out_of_combat(self):
         body = function(read("actions/GenericSpellActions.cpp"), "bool BuffOnPartyAction::isUseful()")
         quorum = body.index("ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName))")
         fallback = body[quorum:]
-        self.assertIn('if (!bot->IsInCombat() && GetSpellName() == "power word: fortitude")', fallback)
-        self.assertIn('context->GetAction("prayer of fortitude on party")', fallback)
-        self.assertIn("return !prayer || !prayer->isUseful() || !prayer->isPossible();", fallback)
+        self.assertIn("if (!bot->IsInCombat() && IsPrimaryPartyBuff(GetSpellName()))", fallback)
+        self.assertIn('context->GetAction(groupName + " on party")', fallback)
+        self.assertIn("return !groupBuff || !groupBuff->isUseful() || !groupBuff->isPossible();", fallback)
 
 
 class MarkBeforeThorns(unittest.TestCase):

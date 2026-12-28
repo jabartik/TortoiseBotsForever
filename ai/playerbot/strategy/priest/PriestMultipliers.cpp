@@ -92,8 +92,11 @@ float PriestLesserHealMultiplier::GetValue(Action* action)
 
 float PriestFortitudeFirstMultiplier::GetValue(Action* action)
 {
-    if (!action || !BuffFollowsFortitude(action->getName()) || bot->IsInCombat() ||
-        !ai->HasSpell("power word: fortitude"))
+    if (!action || !BuffFollowsFortitude(action->getName()) || bot->IsInCombat())
+        return 1.0f;
+    if (bot->IsSitState() && ai->HasSeatedMeal(true))
+        return 0.0f;
+    if (!ai->HasSpell("power word: fortitude"))
         return 1.0f;
 
     auto lacks = [this](Unit* unit)

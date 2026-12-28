@@ -101,7 +101,7 @@ With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), mages in a five
 - **Portal Follow:** When you step through a party mage's city portal, your bots follow on their own: each walks to the portal and uses it, out of combat and with the follow strategy, and a mage bot that cast it goes last (at least five seconds). If the portal closes first, or forty-five seconds pass, the bot asks for the summon to you instead.
 - **Mana Gems & Runes:** Uses the strongest mana gem held (Ruby down to Agate) below 40% mana and makes more between
   pulls. A [Dark Rune](overview.md#combat-mana-recovery) is an option when no ready gem is held.
-- **Party Buffs:** Maintains *Arcane Intellect* (and *Arcane Brilliance*), refreshing expiring buffs (under 15 seconds) and coordinating buff claims with other mages.
+- **Party Buffs:** During a safe pause, affordable *Arcane Intellect* or *Arcane Brilliance* goes to party members who use mana before the mage starts a drink. Mages refresh expiring buffs and coordinate claims to avoid duplicate casts.
 - **Defensive Wards:** Casts *Mana Shield* at low health (also requires mana above medium) and *Ice Block* at critical health.
 - **Decurse:** Casts *Remove Lesser Curse* on party members afflicted by debilitating curses.
 

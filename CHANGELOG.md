@@ -88,6 +88,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Priests check Fortitude each turn and give every affordable cast before other buffs and a new drink during a safe pause.
+ - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.
  - The install and update guides state the memory needed for one machine and how long startup and the first database import take.
  - The performance and log message guides explain a world stop after heavy swapping and what helps, in order.
  - The README lists the server memory requirement.

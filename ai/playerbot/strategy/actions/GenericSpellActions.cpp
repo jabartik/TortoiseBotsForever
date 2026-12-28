@@ -16,6 +16,7 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/policy/combat/InterruptRotationPolicy.h"
 #include "host/run/TbRunPlan.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/RaidTankHealing.h"
 #include "playerbot/GroupBuffPolicy.h"
 #include "playerbot/policy/item/MissingReagentPolicy.h"
@@ -23,6 +24,7 @@
 #include "playerbot/ForceRebuffPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WandPolicy.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/TotemSpellPolicy.h"
 #include "../../../../runtime/SpellSchoolImmunePolicy.h"
     // Follow-first (owner report 2026-11-01): cast-time upkeep buffs stand
@@ -41,6 +43,7 @@
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "DB2Stores.h"
@@ -1007,8 +1010,44 @@ bool CastRangedDebuffSpellAction::isUseful()
     return DotCastAtTarget(ai, GetTarget(), GetSpellID()) && CastAuraSpellAction::isUseful();
 }
 
+static bool PrimaryPartyBuffMaySpendMana(PlayerbotAI* ai, Player* bot)
+{
+    if (!bot->GetGroup() || bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT) ||
+        ai->HasPullWindow() || TortoiseBots::run::BotRunPullOut(bot) ||
+        ai->GetAiObjectContext()->GetValue<bool>("rest to full")->Get())
+        return false;
+
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || !member->IsInWorld() || member->GetMap() != bot->GetMap() || !member->IsAlive())
+            continue;
+        if (member->GetHealthPct() < sPlayerbotAIConfig.lowHealth || member->IsInCombat() || member->GetVictim())
+            return false;
+        if (PlayerbotAI* memberAI = PlayerbotAIStorage::Instance().GetAI(member))
+        {
+            PullStrategy const* pull = PullStrategy::Get(memberAI);
+            if (memberAI->HasPullWindow() || (pull && (pull->IsPullPendingToStart() || pull->HasTarget())))
+                return false;
+        }
+        else
+        {
+            if (uint32 castId = CastingSpellOf(member))
+                if (SpellInfo const* cast = sSpellMgr->GetSpellInfo(castId, DIFFICULTY_NONE); cast && !cast->IsPositive())
+                    return false;
+            Spell const* shot = member->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
+            if (shot && shot->getState() != SPELL_STATE_FINISHED)
+                return false;
+        }
+    }
+    return true;
+}
+
 bool CastBuffSpellAction::isUseful()
 {
+    if (!playerOrder && !bot->IsInCombat() && IsPrimaryPartyBuff(GetSpellName()) &&
+        bot->IsSitState() && ai->HasSeatedMeal(true))
+        return false;
+
     Unit* target = GetTarget();
 
     // Issue #T7: another bot already has this spell in flight for the target (or
@@ -1084,6 +1123,9 @@ bool CastBuffSpellAction::HasManaForBuff()
     // buffs - a hunter must stay able to switch them at any mana level.
     if (GetSpellName().find("aspect of ") == 0)
         return true;
+
+    if (IsPrimaryPartyBuff(GetSpellName()) && PrimaryPartyBuffMaySpendMana(ai, bot))
+        return TbSpellHelpers::PowerCost(spellInfo, bot) <= bot->GetPower(POWER_MANA);
 
     // Stances, stealth and the other zero-cost toggles are free. Percentage-cost
     // spells (Blessing of Salvation 8%, Dampen/Amplify Magic 6%) store manaCost 0
@@ -1174,10 +1216,10 @@ bool BuffOnPartyAction::isUseful()
     if (!ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName)))
         return true;
 
-    if (!bot->IsInCombat() && GetSpellName() == "power word: fortitude")
+    if (!bot->IsInCombat() && IsPrimaryPartyBuff(GetSpellName()))
     {
-        Action* prayer = context->GetAction("prayer of fortitude on party");
-        return !prayer || !prayer->isUseful() || !prayer->isPossible();
+        Action* groupBuff = context->GetAction(groupName + " on party");
+        return !groupBuff || !groupBuff->isUseful() || !groupBuff->isPossible();
     }
 
     return false;

@@ -609,6 +609,8 @@ int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& ne
     const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd,
     float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr);
 
+bool HazardPullOut(const Run& r);
+
 std::string PhaseText(const Run& r);
 
 StatusFields StatusParts(const Run& r);

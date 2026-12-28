@@ -480,6 +480,7 @@ namespace ai
 
     public:
 		virtual std::string GetTargetName() override { return "self target"; }
+        bool needCheck() override;
         virtual bool IsActive() override;
         virtual bool IsBuffTrigger() const override { return true; }
 

@@ -75,7 +75,8 @@ The bot verifies that the target does not have the *Weakened Soul* debuff before
 
 ## Utility & interrupts
 
-- **Party Buffs:** Maintains *Power Word: Fortitude*, *Divine Spirit*, and *Shadow Protection*. Replaces single-target casts with group prayers (*Prayer of Fortitude*, etc.) when trained and reagents are stocked. Out of combat Fortitude comes first: while a member in reach lacks it, *Shadow Protection*, *Divine Spirit* and *Inner Fire* wait when Fortitude can be cast, or when the priest is low enough to drink for it. They stop waiting after 10 seconds without a Fortitude going out, or after two refused casts, and Fortitude gets priority again a minute later.
+- **Party Buffs:** In a safe pause, the priest checks *Power Word: Fortitude* on each turn and uses the known rank's current mana cost. Healing comes first. The priest gives affordable Fortitude casts to members who need them before other buffs or a new drink. If the next cast costs more mana than the priest has, the priest can drink to finish the group. A drink already started finishes by the normal rule, and an upcoming pull keeps the usual mana reserve.
+- The priest uses group prayers when trained, stocked and usable. Other priest buffs can proceed after 10 seconds without a successful Fortitude cast or after two refused casts. The hold can start again a minute later.
 - Outside combat, priests can cast *Power Word: Fortitude* on individual allies while *Prayer of Fortitude* is unavailable.
 - In combat, priests cast *Power Word: Fortitude* and *Divine Spirit* on party members only with at least 80% mana, everyone at 90% health or higher, and no elite fighting the group in a dungeon or raid.
 - **Fear Ward:** Casts *Fear Ward* on the party tank first to prevent fear-based wipes, re-applying once the cooldown clears.
