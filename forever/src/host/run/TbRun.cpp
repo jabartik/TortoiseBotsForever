@@ -1388,11 +1388,11 @@ void ClearRunReturnPositions(RunRec& rec, ai::ReturnPositionEvent event)
 // The real players of a paused run's party as PlayerHoldBackWhilePaused reads them: where each stands against the lead bot, up,
 // online, fighting or not. A paused run reads no facts, so this is its one read for the player it waits for. A member slot with no
 // player object is counted unread (nobody is back past it), the binding's player among them as offline.
-void ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
+bool ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
 {
     Group* group = lead->GetGroup();
     if (!group)
-        return;
+        return false;
     f.leadZ = lead->GetPositionZ();
     f.anyInCombat = PartyInCombat(rec);
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
@@ -1426,6 +1426,7 @@ void ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
         }
         f.players.push_back(p);
     }
+    return true;
 }
 
 // Whether anything attacks a living member of the party or its pet.
@@ -3537,6 +3538,20 @@ void GuideCompanions(RunRec& rec, Player* player, Group* group)
         ChatHandler(player->GetSession()).SendSysMessage(line.c_str());
 }
 
+std::map<std::uint64_t, guide::WeakClock>& GuideWeakClocks()
+{
+    static std::map<std::uint64_t, guide::WeakClock> clocks;
+    return clocks;
+}
+
+void PruneGuideWeakClocks(uint32 nowMs)
+{
+    std::erase_if(GuideWeakClocks(), [nowMs](auto const& entry)
+    {
+        return nowMs - entry.second.seen > guide::kWeakSampleGapMs;
+    });
+}
+
 // The healer's and the weak members' clock runs with the guide's tick, for every enemy on them, not only for one a bot asks about.
 void GuideRunWeakClock(Group* group)
 {
@@ -4171,8 +4186,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         if (run.playerHoldPaused && lead && lead->IsInWorld() && !lead->IsBeingTeleported() && lead->GetMapId() == plan->map)
         {
             DungeonRun::Facts back;
-            ReadPlayersBack(rec, lead, back);
-            if (DungeonRun::PlayerHoldBackWhilePaused(run, back, dt))
+            if (ReadPlayersBack(rec, lead, back) && DungeonRun::PlayerHoldBackWhilePaused(run, back, dt))
             {
                 BaselineOrders(rec);
                 TellPlayer(rec, nowMs, playerwait::Told::Back, playerwait::BackLine());
@@ -5408,6 +5422,9 @@ void Update(uint32 diffMs)
     // run leaving the table is exactly when a pending clear must still be driven.
     if (tick)
     {
+        uint32 const nowMs = GameTime::GetGameTimeMS();
+        PruneGuideWeakClocks(nowMs);
+        hurtlog::PrunePlayerWatches(nowMs);
         RetryPendingCc();
         sneakrow::Retry();      // #1265: what a sneak row could not give back yet (a bot teleporting, a dead bot's pet), ended runs too
     }
@@ -5513,8 +5530,15 @@ void Update(uint32 diffMs)
     ForEachStillRegistered(live, findRec, [&](RunRec* rec)
     {
         auto const started = std::chrono::steady_clock::now();
+        ObjectGuid const leader = rec->leader;
         TickRun(*rec, nowMs);
-        TankStillNote(*rec, nowMs);
+        if (Find(leader) == rec)
+        {
+            TankStillNote(*rec, nowMs);
+            if (rec->pl.guide && stoppolicy::RemoveOnLeaderLogout(Ended(*rec), rec->releasePending) &&
+                !ObjectAccessor::FindConnectedPlayer(leader))
+                Remove(leader);
+        }
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
         TickTotals& totals = TickCostRw();
         ++totals.ticks;
@@ -7102,7 +7126,7 @@ bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs)
 
 std::uint32_t GuideOnWeakMs(Player* member, Unit* enemy)
 {
-    static std::map<std::uint64_t, guide::WeakClock> weak;     // world thread only, as the engines
+    auto& weak = GuideWeakClocks();
     std::uint64_t const key = GuidKeyCompat(enemy->GetGUID());
     Player* const victim = enemy->GetVictim() ? enemy->GetVictim()->ToPlayer() : nullptr;
     Group* const group = member->GetGroup();

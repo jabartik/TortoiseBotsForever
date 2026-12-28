@@ -51959,7 +51959,7 @@ static void TestPlayerHoldPauseResumesByItself()
         CHECK(!PlayerHoldBackWhilePaused(r, fight, 10000) && r.state == State::Paused);
         CHECK(!PlayerHoldBackWhilePaused(r, back, 5000) && PlayerHoldBackWhilePaused(r, back, 1));
     }
-    // Near but a floor below, offline, not up, a member slot unread, or nobody to read: not back.
+    // Near but a floor below, offline, not up, or a member slot unread: not back.
     {
         Run r = held(away);
         Facts below = back;
@@ -51970,7 +51970,7 @@ static void TestPlayerHoldPauseResumesByItself()
         dead.players.front().alive = false;
         Facts unread = back;
         unread.unreadMemberSlots = 1;
-        for (const Facts& f : {below, offline, dead, unread, Facts()})
+        for (const Facts& f : {below, offline, dead, unread})
             CHECK(!PlayerHoldBackWhilePaused(r, f, 60000) && r.state == State::Paused);
     }
     // Two players, one still away.
@@ -51981,6 +51981,16 @@ static void TestPlayerHoldPauseResumesByItself()
         CHECK(!PlayerHoldBackWhilePaused(r, two, 60000) && r.state == State::Paused);
         two.players.front().yd = 6.0f;
         CHECK(!PlayerHoldBackWhilePaused(r, two, 5000) && PlayerHoldBackWhilePaused(r, two, 1));
+    }
+    // The player left the party while the run was paused.
+    {
+        Run r = held(away);
+        Facts remaining;
+        remaining.unreadMemberSlots = 1;
+        CHECK(!PlayerHoldBackWhilePaused(r, remaining, 6000) && r.state == State::Paused);
+        remaining.unreadMemberSlots = 0;
+        CHECK(!PlayerHoldBackWhilePaused(r, remaining, 5000) && PlayerHoldBackWhilePaused(r, remaining, 1));
+        CHECK(r.state == State::Running && r.regroup);
     }
     // A pause for another reason at the same time: a dead or ghost player in the same hold, or any other pause after it.
     {

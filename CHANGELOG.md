@@ -128,6 +128,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - A bot-led run paused for a player can regroup once the player leaves the party and combat ends.
+ - The player-tank guide clears expired combat tracking.
+ - A finished player-tank guide releases its record when the bot it started with has logged out.
  - Walks up to a shut door check the shorter route for the stand boundary, ledge, side room, clouds, idle packs and exit.
  - Followers check the route they will use when switching to your trail or taking a shorter walk.
  - A follower waits for a fresh route if stopping its old walk moves it from the checked starting point.

@@ -335,6 +335,9 @@ does not repeat chat. While the tank or a party bot is dead, it clears those rec
 can repeat after recovery. A fallen companion gets one notice per death and the steps continue.
 The guide's combat check covers party members in the same instance. A bot checks for combat and deaths again before using
 the object.
+The world tick expires the guide's inactive attacker timers and player watches, including after the last guide ends.
+It retires a finished guide's record after the bot it started with has logged out.
+A bot-led run paused solely for a player can regroup after the roster confirms the player left and the party is out of combat.
 The guide and the mid-dungeon start use an open door as proof that a conversation which opens it is complete.
 
 ## Related boundaries
