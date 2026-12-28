@@ -363,3 +363,5 @@ during a running dungeon plan.
 Partial revive recovery uses the existing revive return to own movement until the party rejoins. It walks cleared plan points in either direction and keeps both refusal reasons for the bring event.
 
 Run combat orders release movement in the host order layer, before native attack dispatch. An event policy emitting an attack is not evidence that stay was released: host dispatch and the subsequent out-of-combat leader hook are both covered by `forever/tools/test_run_attack_release.py`. Only registered run leaders suppress restored follow; other members keep it after attack/assist orders. This does not change core movement or navigation.
+
+Ordered rogue openers use a single three-second clock per bot and target, checked before the next combat decision can sleep.

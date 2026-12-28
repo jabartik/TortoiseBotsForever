@@ -8213,7 +8213,8 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
                 (bot->GetName().c_str()), (obj->GetName().c_str()));
             return false;
         }
-        if (rearSlot && path.empty())
+        if (rearSlot && (path.empty() ||
+            targetPosition.distance(path.back()) >= bot->GetMeleeRange(chased)))
             return false;
         bool const hazardPath = GeneratePathAvoidingHazards(path);
         // The hazard-avoiding path inserts sideways points; under a live boss anchor every one must stay inside, or
@@ -8260,13 +8261,19 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
         sLog.outDetail("[BOT CHASE] %s -> %s: dist=%.1f endPos invalid, falling back", (bot->GetName().c_str()), (obj->GetName().c_str()), distanceToTarget);
     }
 
+    auto const keepChaseVictim = [&]()
+    {
+        bot->SetSelection(obj->GetGUID());
+        if (!ai->IsOrderedRogueTarget(chased) || bot->GetVictim() != chased ||
+            !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+            bot->Attack(chased, false);
+    };
     auto const keepChasing = [&]()
     {
         if (mm.GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE || bot->IsStopped() ||
             (behind && behindChaseTarget != obj->GetGUID()) || sServerFacade.GetChaseTarget(bot) != obj)
             return false;
-        bot->SetSelection(obj->GetGUID());
-        bot->Attack(chased, false);
+        keepChaseVictim();
         return true;
     };
     if (!rearSlot && keepChasing())
@@ -8295,8 +8302,7 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
     if (anchored && !InsideAnchor(anchor, obj->GetPositionX(), obj->GetPositionY()))
         return false;
 
-    bot->SetSelection(obj->GetGUID()); //Needed to keep chase going in combat.
-    bot->Attack((Unit*)obj, false); //Needed to keep chase going in combat.
+    keepChaseVictim();
 
     // #1265 ledge hold v3: the walk to the target is tested as the dispatch tests a route, before the sinking-floor MoveTo and the core
     // chase below (the chase is no dispatch, so the route test never sees it), in and out of combat. A refusal RETURNS: a refused
