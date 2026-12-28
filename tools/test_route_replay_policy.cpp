@@ -152,8 +152,29 @@ static void TestReplaySkipsWaterAndRewrites()
     CHECK(!RouteReplayApplies(true, true));
 }
 
+struct GroundPoint
+{
+    float x, y, z;
+};
+
+static void TestCombatDeckDrop(GroundPoint const (&points)[4])
+{
+    auto const at = [&](int32_t i) { return points[i]; };
+    auto const noFloor = [](float, float, float) { return false; };
+    auto const floor = [](float, float, float) { return true; };
+    auto const noDrop = [](GroundPoint const&, GroundPoint const&, int32_t) { return false; };
+    CHECK(FirstUnsupportedGroundLeg(points[0], 1, 4, at, noFloor, noDrop) == 1);
+    CHECK(FirstUnsupportedGroundLeg(points[0], 1, 4, at, floor, noDrop) == 4);
+}
+
 int main()
 {
+    GroundPoint const rogue[] = {{22.1f, -589.3f, 31.6f}, {21.3f, -589.1f, 29.3f},
+        {21.2f, -588.9f, 26.6f}, {21.2f, -588.7f, 24.2f}};
+    GroundPoint const tank[] = {{24.0f, -589.5f, 31.7f}, {24.4f, -589.4f, 30.4f},
+        {24.3f, -589.2f, 27.6f}, {24.1f, -589.1f, 24.8f}};
+    TestCombatDeckDrop(rogue);
+    TestCombatDeckDrop(tank);
     auto const noFloor = [](float, float, float) { return false; };
     auto const floor = [](float, float, float) { return true; };
     CHECK(!GroundWalkLegSupported(14.8f, -588.9f, 27.1f, 17.4f, -585.5f, -17.8f, noFloor));

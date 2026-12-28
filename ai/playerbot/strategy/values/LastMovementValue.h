@@ -439,9 +439,19 @@ namespace ai
         std::optional<uint32> blinkFloorRefusedLogMs;
         GroundFollowRead gapRead;
         std::optional<uint32> gapDropSpline;
+        std::optional<uint32> gapTrailSpline;
         std::optional<uint32> gapRetryMs;
         ObjectGuid gapBlocked;
         ObjectGuid gapWaitSaid;
+        struct GroundFight
+        {
+            ObjectGuid target;
+            uint32 instanceId = 0;
+            uint32 checkedMs = 0;
+            bool pending = false;
+            bool wakeAtRetry = false;
+            std::optional<uint32> hopSpline;
+        } groundFight;
         // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
         // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
         uint32 playerOrderMs = 0;

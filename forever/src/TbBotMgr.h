@@ -408,6 +408,9 @@ private:
             ObjectGuid leader;
             ai::GroundFollowRead read;
             uint32 hopSpline = 0;
+            ObjectGuid blockedEnemy;
+            uint32 blockedMs = 0;
+            bool findAlternate = false;
             bool waiting = false;
         };
         std::optional<BasicFollowWalk> basicFollowWalk;

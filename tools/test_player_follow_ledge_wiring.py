@@ -40,6 +40,57 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def assert_combat_drop_braked(self, samples):
+        drop = limit(POLICY, "kGroundWalkCheckDz")
+        self.assertTrue(all(start[2] - end[2] < drop for start, end in zip(samples, samples[1:])))
+        self.assertGreater(samples[0][2] - samples[-1][2], drop)
+        guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("GroundWalkLeader(ai, bot)", guard)
+        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("BrakeGroundFollow("))
+        self.assertIn("NoteGroundFightBlocked(", guard)
+
+    def test_rogue_combat_reach_brakes_the_deck_drop(self):
+        self.assert_combat_drop_braked((
+            (22.1, -589.3, 31.6), (21.3, -589.1, 29.3), (21.2, -588.9, 26.6), (21.2, -588.7, 24.2),
+        ))
+        self.assertIn("groundFight", body(REACH_H, "bool Execute(Event& event) final"))
+
+    def test_tank_native_chase_brakes_the_deck_drop(self):
+        self.assert_combat_drop_braked((
+            (24.0, -589.5, 31.7), (24.4, -589.4, 30.4), (24.3, -589.2, 27.6), (24.1, -589.1, 24.8),
+        ))
+        guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("CHASE_MOTION_TYPE", guard)
+        self.assertIn("GetChaseTarget(bot)", guard)
+
+    def test_all_player_led_walks_use_the_same_check(self):
+        leader = body(MOVE, "static Player* GroundWalkLeader(")
+        for requirement in ("IsDungeon()", "IsRaid()", "IsRealPlayer(player)", "OwnerRunRole::BotLed"):
+            self.assertIn(requirement, leader)
+        for mover in ("MovementAction::DispatchMovement(", "MovementAction::LaunchLandWalk(", "bool ai::RunDoorPoint("):
+            launch = body(MOVE, mover)
+            self.assertIn("GroundWalkLeader(", launch)
+            self.assertIn("GroundWalkSupported(", launch)
+        self.assertIn("followed == leader", body(MOVE, "bool ai::UpdatePlayerFollowWalk("))
+        basic = body(MANAGER, "void BotMgr::CheckBasicFollowWalk(")
+        self.assertIn("wasFollowing ? &guard.trail : nullptr", basic)
+        self.assertIn("guard.blockedEnemy = enemy->GetGUID()", basic)
+        moving = body(GROUND, "inline bool GroundFollowMoving(")
+        for exemption in ("isFalling()", "UNIT_STATE_JUMPING", "UNIT_STATE_CHARGING", "EFFECT_MOTION_TYPE"):
+            self.assertIn(exemption, moving)
+
+    def test_combat_recovery_hops_then_switches_or_returns_to_player(self):
+        recovery = body(MOVE, "bool MovementAction::RecoverGroundFight(")
+        self.assertIn("GroundFightHopTarget(bot, target)", recovery)
+        self.assertIn("kOwnerGapHopYd", body(GROUND, "inline bool GroundFightHopTarget("))
+        self.assertLess(recovery.index("TryGroundGapHop("), recovery.index("attack.Attack("))
+        self.assertLess(recovery.index("attack.Attack("), recovery.index("Follow(leader)"))
+        self.assertNotIn("StepDownOffLedge(", recovery)
+        self.assertIn("kGroundFightRetryMs = 1000", POLICY)
+        guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("now - fight.checkedMs >= kGroundFightRetryMs", guard)
+        self.assertIn("return retryDue;", guard)
+
     def test_recorded_drops_need_ground_in_both_directions(self):
         drop = limit(POLICY, "kGroundWalkCheckDz")
         self.assertEqual(drop, 6.0)
@@ -71,14 +122,16 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertEqual(hop, 15.0)
         before, after = (10.1, -590.9, 30.7), (22.2, -582.9, 30.9)
         self.assertLess(math.dist(before, after), hop)
-        cross = body(MOVE, "bool MovementAction::TryPlayerFollowGapHop(")
+        follow_hop = body(MOVE, "bool MovementAction::TryPlayerFollowGapHop(")
+        self.assertIn("gapWaitSaid", follow_hop)
+        self.assertIn("TryGroundGapHop(leader, leader)", follow_hop)
+        cross = body(MOVE, "bool MovementAction::TryGroundGapHop(")
         self.assertNotIn("sPlayerbotAIConfig.followOwnerSteps", cross)
         self.assertIn("OwnerGapLanding(", cross)
-        self.assertIn("gapWaitSaid", cross)
         self.assertIn("MoveTo2(", cross)
         record = body(AI, "void PlayerbotAI::UpdateOwnerSteps(")
         self.assertIn("TrimOwnerGapTrail(", record)
-        self.assertIn("recordSteps = stepsOn || (gapTrail &&", record)
+        self.assertIn("recordSteps = stepsOn || gapTrail", record)
         self.assertIn("if (stepsOn &&", record)
 
     def test_player_drop_stays_available(self):

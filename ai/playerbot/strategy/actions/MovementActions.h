@@ -33,6 +33,7 @@ namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
+    bool GroundFightHeld(PlayerbotAI* ai, Unit* target);
     class MovementAction;
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
@@ -234,6 +235,7 @@ namespace ai
     class MovementAction : public Action
     {
         friend class ::PlayerbotAI;
+        friend bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
         bool LaunchTrackedShore(Player* guide, TrackedShoreExit const& track, char const*& why);
         bool trackedShoreDispatch = false;
 
@@ -329,7 +331,7 @@ namespace ai
         // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
             char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
-            bool meshHoleChecked = false);
+            bool meshHoleChecked = false, Unit* fightTarget = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -401,7 +403,7 @@ namespace ai
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
             std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
-            bool swimLeg = false);
+            bool swimLeg = false, Unit* followTarget = nullptr);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -477,7 +479,10 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
+        Unit* groundFightTarget = nullptr;
         bool TryPlayerFollowGapHop(Player* leader);
+        bool TryGroundGapHop(Player* leader, Unit* target);
+        bool RecoverGroundFight(Player* leader, Unit* target);
         std::optional<bool> RecoverPlayerFollow(Unit* target);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
         virtual float MeshHoleSpellRange() const { return 0.0f; }

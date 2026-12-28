@@ -1887,6 +1887,9 @@ void PlayerbotAI::UpdateOwnerSteps()
         bool const ordered = aiObjectContext->GetValue<GuidPosition>("manual follow target")->Get().GetUnit(bot->GetInstanceId()) != nullptr;
         Player* const master = ordered ? nullptr : GetMaster();
         owner = master && master != bot && IsRealPlayer(master) ? master : nullptr;
+        if (!owner && !ordered && gapTrail)
+            if (Player* const lead = ObjectAccessor::FindPlayer(group->GetLeaderGUID()); lead && IsRealPlayer(lead))
+                owner = lead;
     }
     if (!owner || !owner->IsInWorld() || owner->GetGroup() != group || owner->FindMap() != map ||
         !OwnerFollowRoleAllowed(runRole = TortoiseBots::run::RunRoleOf(bot)))
@@ -1896,8 +1899,7 @@ void PlayerbotAI::UpdateOwnerSteps()
     }
     // The modes: the steps need the follow mode, the catch-up only that the player has not parked or freed the bot (stay, guard, free).
     stepsOn = stepsOn && OwnerStepsModeOk(HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
-    bool const recordSteps = stepsOn || (gapTrail &&
-        (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("follow", BotState::BOT_STATE_COMBAT)));
+    bool const recordSteps = stepsOn || gapTrail;
     catchUpOn = catchUpOn && OwnerCatchUpModeOk(HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT), HasStrategy("free", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));

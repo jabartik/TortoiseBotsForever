@@ -104,8 +104,10 @@ Turning both door settings off clears active waits and refusal clocks.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
-Player-group dungeon and raid walks check new splines and recheck them every 300 ms at most, with floor reads only on steep legs.
-The ground check can use the player's latest recorded drop even after the player walks on from the landing.
+Player-led dungeon and raid walks check the final route before launch when the module supplies it, and check active splines from every ground mover at most once every 300 ms per spline.
+Floor reads apply to steep stretches over six yards in height, including stretches split into shorter steps.
+Only a walk following the player can use the player's latest recorded drop after the player walks on from the landing.
+Combat recovery uses the same safe crossing as follow, with a one-second retry when the bot waits for a reachable target.
 
 Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.
