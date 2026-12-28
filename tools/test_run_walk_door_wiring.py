@@ -199,6 +199,19 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("if (launchGuard && !launchGuard(pointPath))", final_line)
         self.assertIn("if (ai::PathCrossesExit(bot, pointPath))", final_line)
 
+    def test_recorded_follow_after_path_failure_checks_shut_doors(self):
+        moves = read(MOVES)
+        recorded = function_body(moves, r"bool MovementAction::TryRecordedFollowWalk\(")
+        checked_route = "FollowDetourReplacement(ai, bot, leader, {}, false, nullptr)"
+        self.assertIn(checked_route, recorded)
+        self.assertLess(recorded.index(checked_route), recorded.index("MoveTo2("))
+        self.assertIn('"move_follow", &route, false, false, target, true)', recorded)
+        detour = function_body(moves, r"FollowDetourReplacement\(")
+        self.assertIn("if (points.size() == 1)", detour)
+        self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
+        self.assertIn("!ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot)",
+                      function_body(detour, r"auto const routeClear = "))
+
     def test_clear_point_keeps_native_path_fallbacks(self):
         point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
         self.assertIn("BotRunNearGates(bot, true)", point)

@@ -262,9 +262,9 @@ namespace ai
     }
 
     inline bool ShaftRefusalActive(ShaftRefusal const& r, std::uint32_t mapId, float x, float y, float z,
-        float fromX, float fromY, float fromZ, std::uint32_t nowMs)
+        float fromX, float fromY, float fromZ, std::uint32_t nowMs, std::uint32_t retryMs = kShaftRefusalMs)
     {
-        if (!r.set || static_cast<std::uint32_t>(nowMs - r.sinceMs) >= kShaftRefusalMs)
+        if (!r.set || static_cast<std::uint32_t>(nowMs - r.sinceMs) >= retryMs)
             return false;
         return r.mapId == mapId &&
             r.cellX == ShaftRefusalCell(x) && r.cellY == ShaftRefusalCell(y) && r.cellZ == ShaftRefusalCell(z) &&

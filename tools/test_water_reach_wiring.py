@@ -102,9 +102,9 @@ class WaterReachWiring(unittest.TestCase):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         self.assertIn("inWater && bot->GetMap() == followTarget->FindMap() && InWaterForApproach(followTarget)", rescue)
         self.assertIn("SwimRescueLegLimit(", rescue)
-        self.assertIn("followStallWatch.failedWalks", rescue)
+        self.assertIn("watch.failedWalks", rescue)
         self.assertLess(rescue.index("TrySwimLeg("), rescue.index("MoveTo2(destination,"))
-        self.assertIn("followStallWatch.Walked(nowMs, moved);", rescue)
+        self.assertIn("watch.Walked(nowMs, moved);", rescue)
         clear = body(MOVE, "bool MovementAction::SwimLegClear(")
         self.assertIn("bot->GetPhaseShift()", clear)
         self.assertIn("SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface, playerSwim)", clear)
@@ -116,7 +116,7 @@ class WaterReachWiring(unittest.TestCase):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         swim = body(rescue, 'if (auto const swim = TrySwimLeg(end, "move_follow", false, playerFollow))')
         self.assertIn("moved = *swim;", swim)
-        self.assertIn("followStallWatch.Walked(nowMs, moved);", swim)
+        self.assertIn("watch.Walked(nowMs, moved);", swim)
         self.assertIn("return true;", swim)
         self.assertRegex(rescue, r'MoveTo2\(destination, false, false, false, false, nullptr, "move_follow",')
         self.assertNotIn("destination = WorldPosition(start.", rescue)
@@ -125,7 +125,7 @@ class WaterReachWiring(unittest.TestCase):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         self.assertIn("BotSwimPolicy::IsDeep(", rescue)
         steps = body(rescue, "if (!deepWater)")
-        self.assertIn("StepUpToLeaderInDungeon(followTarget, moved)", steps)
+        self.assertIn("StepUpToLeaderInDungeon(followTarget, moved, watch)", steps)
         self.assertIn("StepDownOffLedge(followTarget)", steps)
 
     def test_surface_detour_prefers_checked_swim_using_the_existing_route(self):
@@ -168,7 +168,7 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("distance > startDistance", check)
         rescue = body(FOLLOW, "FollowAction::RescueStalledDungeonFollow(")
         self.assertLess(rescue.index("rescueSwim.Reconsider("), rescue.index("if (swimming && WaterMovementLive("))
-        self.assertLess(rescue.index("ai->StopMoving();"), rescue.index("followStallWatch.WalkDue("))
+        self.assertLess(rescue.index("ai->StopMoving();"), rescue.index("watch.WalkDue("))
         self.assertIn("SetDuration(kDungeonRescueSwimCheckMs)", rescue)
 
     def test_targetless_combat_reach_prefers_the_checked_swim(self):

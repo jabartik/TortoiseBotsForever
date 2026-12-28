@@ -25,6 +25,7 @@ namespace ai
     // party; the sight of one; the spots other members took), whether the player-led rule applies and the player's stand.
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<StandPullIdlePack>& out);
     bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
+    bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
@@ -456,18 +457,25 @@ namespace ai
     public:
         UpdateFollowTrigger(PlayerbotAI* ai) : NotNearMasterTrigger(ai, "update follow", 3) {}
 
+        bool needCheck() override
+        {
+            // The idle formation check runs every three seconds; ground rescue can retry sooner.
+            return NotNearMasterTrigger::needCheck() ||
+                ai::GroundFollowCatchUpNeeded(ai, bot, AI_VALUE(Unit*, "follow target"));
+        }
+
         virtual bool IsActive() override
         {
             if (ai->OwnerShoreReady())
                 return true;
-            if (!NotNearMasterTrigger::IsActive())
-                return false;
             if (ai->IsFollowDrinkHold())
                 return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget))
+                return true;
 
-            if (!followTarget || !ai->IsSafe(followTarget))
+            if (!NotNearMasterTrigger::IsActive() || !followTarget || !ai->IsSafe(followTarget))
                 return false;
 
             //We need to land or liftoff.

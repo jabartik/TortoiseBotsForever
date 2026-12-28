@@ -33,6 +33,7 @@ class Pet;
 namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
     bool BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix);
     bool GroundFightHeld(PlayerbotAI* ai, Unit* target);
@@ -491,6 +492,7 @@ namespace ai
         bool GuardedFollow(Unit* target, float distance, float angle);
         Unit* groundFightTarget = nullptr;
         bool TryFollowFromOffMesh(Unit* target);
+        bool TryRecordedFollowWalk(Unit* target);
         bool TryPlayerFollowGapHop(Player* leader);
         bool TryGroundGapHop(Player* leader, Unit* target);
         bool RecoverGroundFight(Player* leader, Unit* target);

@@ -35,6 +35,7 @@
 //
 // No core includes; tested in tools/test_dungeon_follow_stall_policy.cpp.
 
+#include <cmath>
 #include <cstdint>
 #include "FollowDeadZonePolicy.h"
 
@@ -68,6 +69,16 @@ namespace ai
 
     // ...and keep it off for this long before the watch may latch again.
     constexpr uint32_t kDungeonFollowGiveUpMs = 60000;
+    constexpr float kGroundFollowDistanceYd = 20.0f;
+    constexpr float kGroundFollowHeightYd = 6.0f;
+    constexpr float kGroundFollowProgressYd = 2.0f;
+    constexpr uint32_t kGroundFollowStallMs = 3000;
+    constexpr uint32_t kGroundFollowNoticeMs = 20000;
+
+    inline bool GroundFollowSeparated(float distance, float dz)
+    {
+        return distance > kGroundFollowDistanceYd || std::fabs(dz) > kGroundFollowHeightYd;
+    }
 
     // Inside a dungeon (raids included) and out of combat only: in a fight the
     // reach actions own positioning, and outside dungeons the core follow does
@@ -114,6 +125,10 @@ namespace ai
         uint32_t failedWalks = 0;
         bool givenUp = false;
         uint32_t givenUpMs = 0;
+        bool ground = false;
+        float groundDistance = 0.0f;
+        uint32_t groundSpline = 0;
+        bool noticeSent = false;
 
         void Reset() { *this = DungeonFollowStallWatch(); }
 
@@ -157,6 +172,33 @@ namespace ai
             return rescuing;
         }
 
+        bool ObserveGround(uint32_t nowMs, float distance, float dz, bool held)
+        {
+            if (!GroundFollowSeparated(distance, dz))
+            {
+                Reset();
+                return false;
+            }
+            if (!ground || held || groundDistance - distance >= kGroundFollowProgressYd)
+            {
+                ground = true;
+                groundDistance = distance;
+                anchorMs = nowMs;
+            }
+            else if (distance > groundDistance)
+                groundDistance = distance;
+            rescuing = !held && nowMs - anchorMs >= kGroundFollowStallMs;
+            return rescuing;
+        }
+
+        bool GroundNoticeDue(uint32_t nowMs)
+        {
+            if (!ground || !rescuing || noticeSent || nowMs - anchorMs < kGroundFollowNoticeMs)
+                return false;
+            noticeSent = true;
+            return true;
+        }
+
         // A follow beyond sight range (SightDistance, 60 yd) that could not
         // start moving: MovementAction::Follow's MoveTo fails silently there
         // (a partial path, the target past a navmesh hole), and the stand-still
@@ -177,6 +219,8 @@ namespace ai
 
         uint32_t WalkInterval() const
         {
+            if (ground)
+                return kDungeonFollowWalkIntervalMs;
             uint32_t interval = kDungeonFollowWalkIntervalMs;
             for (uint32_t i = 0; i < failedWalks && interval < kDungeonFollowWalkMaxIntervalMs; ++i)
                 interval *= 2;
@@ -195,6 +239,8 @@ namespace ai
         {
             walked = true;
             lastWalkMs = nowMs;
+            if (ground)
+                return;
             if (started)
             {
                 failedWalks = 0;

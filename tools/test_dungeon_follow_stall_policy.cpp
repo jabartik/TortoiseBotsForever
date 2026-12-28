@@ -1,4 +1,5 @@
 #include "../ai/playerbot/DungeonFollowStallPolicy.h"
+#include "../ai/playerbot/FormationStationPolicy.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -47,6 +48,56 @@ int main()
         CHECK(StandStill(watch, 12000, 12000, -257.1f, 95.5f, 35.0f));
         CHECK(watch.rescuing);
         std::cout << "  [PASS] stall: 2 s still while 35 yd behind\n";
+    }
+
+    {
+        float const dx = 772.8f - 783.3f, dy = -170.7f - (-192.0f), dz = -56.7f - (-75.4f);
+        float const distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        CHECK(ai::GroundFollowSeparated(distance, 0.0f));
+        CHECK(ai::GroundFollowSeparated(dz, dz));
+        CHECK(ai::GroundFollowSeparated(dz, -dz));
+        CHECK(!ai::GroundFollowSeparated(20.0f, 6.0f));
+
+        ai::FormationStationMemory station;
+        station.formation = 1;
+        station.slotFresh = station.walking = true;
+        DungeonFollowStallWatch formationWatch;
+        auto const formationKeeps = [&](uint32_t now, float yards, float height) {
+            return !formationWatch.ObserveGround(now, yards, height, false) && ai::FormationStationOwns(station, 1);
+        };
+        for (float const yards : {5.0f, 12.0f})
+        {
+            CHECK(!formationWatch.ObserveGround(0, yards, 0.0f, false));
+            CHECK(!formationWatch.ObserveGround(3000, yards, 0.0f, false));
+            CHECK(ai::FollowInPlace(yards, 0.0f, true, kRange));
+        }
+        // The ramp starts 8 yd below the leader. Every 2 yd closer gives the formation walk another three seconds.
+        CHECK(formationKeeps(0, 18.0f, -8.0f));
+        CHECK(formationKeeps(2500, 16.0f, -8.0f));
+        CHECK(formationKeeps(5000, 14.0f, -7.0f));
+        CHECK(formationKeeps(7500, 12.0f, -6.0f));
+        CHECK(!formationWatch.ground);
+
+        DungeonFollowStallWatch watch;
+        for (uint32_t t = 0; t <= 21000; t += 100)
+        {
+            bool const stalled = watch.ObserveGround(t, distance, dz, false);
+            CHECK(stalled == (t >= 3000));
+            if (watch.WalkDue(t))
+            {
+                CHECK((t - 3000) % 2000 == 0);
+                watch.Walked(t, false);
+            }
+            CHECK(watch.GroundNoticeDue(t) == (t == 20000));
+        }
+        CHECK(!watch.givenUp);
+        CHECK(!watch.GroundNoticeDue(22000));
+        watch.Reset();
+        CHECK(!watch.ObserveGround(23000, distance, dz, false));
+        CHECK(!watch.GroundNoticeDue(23000));
+        CHECK(!watch.ObserveGround(26000, distance, dz, true));
+        CHECK(!watch.ObserveGround(28999, distance, dz, false));
+        CHECK(watch.ObserveGround(29000, distance, dz, false));
     }
 
     // A bot that keeps walking behind its leader is not stalled.

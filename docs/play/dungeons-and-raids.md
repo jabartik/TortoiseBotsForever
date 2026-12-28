@@ -180,6 +180,11 @@ causes an unsafe change of route.
 - A bot that gets into a fight on the way to the portal can try again when the fight ends.
 - The notice tells you which followers are too far from an entrance, including bots away on an errand.
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
+- Between fights in a dungeon you lead, bots on foot try to catch up if they are over 20 yards away or over six yards
+  above or below you and have not come two yards closer in three seconds.
+- Bots keep walking to their formation places while making progress and finish gathering within their allowed range.
+- If the ground route fails, a follower tries your recent steps, checks that route for shut doors, and asks for a route again after two seconds.
+- A follower that makes no progress for 20 seconds tells you once, “I cannot get to you from here”.
 - With `TortoiseBots.Player.ReturnThroughPortal = 1` (off by default), living party bots that were moved to you outside can
   follow you back into the same five-player dungeon copy from beyond 40 yd. They wait for combat to end and use the portal
   that lands closest to you. Stay orders, other trips, guild orders and dungeon entry rules still apply.

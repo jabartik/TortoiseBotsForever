@@ -10,6 +10,7 @@
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
+#include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
@@ -448,6 +449,9 @@ namespace ai
         uint32 gapBlockedInstanceId = 0;
         uint32 gapBlockedMs = 0;
         ObjectGuid gapWaitSaid;
+        ai::DungeonFollowStallWatch groundFollowStall;
+        ObjectGuid groundFollowTarget;
+        uint32 groundFollowInstance = 0;
         struct GroundFight
         {
             ObjectGuid target;

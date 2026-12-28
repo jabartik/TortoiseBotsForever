@@ -162,7 +162,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     Formation* formation = AI_VALUE(Formation*, "formation");
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
-    bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);
+    bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation) &&
+        !ai::GroundFollowCatchUpNeeded(ai, bot, followTarget);
     if (followTarget && followTarget != bot && followTarget->IsInWorld() && followTarget->GetMapId() == bot->GetMapId())
     {
         float destX = followTarget->GetPositionX(), destY = followTarget->GetPositionY(), destZ = followTarget->GetPositionZ();
@@ -956,6 +957,8 @@ bool FollowAction::isUseful()
     // while it runs does not exist for a bot with no route.
     if (ai->OwnerShoreReady() || ai->OwnerStepsWalking())
         return true;
+    if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget))
+        return true;
     float distance = 0;
     Formation* formation = AI_VALUE(Formation*, "formation");
 
@@ -1057,6 +1060,12 @@ bool FollowAction::isUseful()
 // reads and one distance, and only inside a dungeon out of combat.
 bool FollowAction::ObserveDungeonFollowStall(Unit* followTarget)
 {
+    bool const catchUp = ai::GroundFollowCatchUpNeeded(ai, bot, followTarget);
+    if (AI_VALUE(LastMovement&, "last movement").groundFollowStall.ground)
+    {
+        followStallWatch.Reset();
+        return catchUp;
+    }
     Map* map = bot->GetMap();
     bool const inCombat = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
     if (!followTarget || followTarget == bot || !map || !followTarget->IsPlayer() ||
@@ -1071,6 +1080,12 @@ bool FollowAction::ObserveDungeonFollowStall(Unit* followTarget)
     bool const held = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
         bot->GetStandState() != UNIT_STAND_STATE_STAND || bot->IsNonMeleeSpellCast(true, false, true);
 
+    if (followStallTarget != followTarget->GetGUID() || followStallInstance != bot->GetInstanceId())
+    {
+        followStallWatch.Reset();
+        followStallTarget = followTarget->GetGUID();
+        followStallInstance = bot->GetInstanceId();
+    }
     return followStallWatch.Observe(WorldTimer::getMSTime(), bot->GetPositionX(), bot->GetPositionY(),
         bot->GetDistance(followTarget), ai->GetRange("follow"), held);
 }
@@ -1085,7 +1100,16 @@ bool FollowAction::ObserveDungeonFollowStall(Unit* followTarget)
 // nearby floor, then the ledge step-down, else the navmesh walk below.
 bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
 {
-    if (!ObserveDungeonFollowStall(followTarget))
+    bool const stalled = ObserveDungeonFollowStall(followTarget);
+    auto& groundWatch = AI_VALUE(LastMovement&, "last movement").groundFollowStall;
+    bool const ground = groundWatch.ground;
+    auto& watch = ground ? groundWatch : followStallWatch;
+    if (ground && watch.groundSpline && watch.groundSpline == bot->movespline->GetId() && !bot->movespline->Finalized())
+    {
+        moved = true;
+        return true;
+    }
+    if (!stalled)
         return false;
 
     bool const inWater = InWaterForApproach(bot);
@@ -1131,21 +1155,22 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         BotSwimPolicy::IsDeep(level, floor, bot->GetCollisionHeight());
     if (!deepWater)
     {
-        if (StepUpToLeaderInDungeon(followTarget, moved))
+        if (StepUpToLeaderInDungeon(followTarget, moved, watch))
             return true;
 
         // Own clock and throttle (LedgeStepDownPolicy.h): only fires on an island edge.
         if (StepDownOffLedge(followTarget))
         {
+            if (ground)
+                watch.groundSpline = bot->movespline->GetId();
             moved = true;
             return true;
         }
     }
 
-    // Between walks the normal follow runs (it does not re-issue a core
-    // follow that is already running).
-    if (!followStallWatch.WalkDue(nowMs))
-        return false;
+    // A failed ground rescue keeps the path request paced between walks.
+    if (!watch.WalkDue(nowMs))
+        return ground;
 
     // MoveTo2 walks the navmesh route, complete or partial, and clears the
     // stalled core follow when it launches. The destination is the leader's
@@ -1158,7 +1183,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
-        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1 && (!swimming || loc.mapId == bot->GetMapId()))
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1 && (!swimming || loc.mapId == bot->GetMapId()) &&
+            (!ground || ai::FormationStationSameFloor(followTarget->GetPositionZ(), loc.z)))
             destination = WorldPosition(loc);
     }
     auto const refused = [&](WorldPosition const& point)
@@ -1169,7 +1195,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
             ai->StopMoving();
         moved = false;
         if (swimming)
-            followStallWatch.Walked(nowMs, false);
+            watch.Walked(nowMs, false);
         return true;
     };
     if (swimming)
@@ -1177,7 +1203,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         WorldPosition const start(bot), leader(followTarget);
         WorldPosition const& slot = start.distance(destination) < sPlayerbotAIConfig.targetPosRecalcDistance ?
             leader : destination;
-        auto const failed = followStallWatch.failedWalks;
+        auto const failed = watch.failedWalks;
         WorldPosition const& goal = failed ? leader : slot;
         float const maxLeg = std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd);
         float const slotDistance = failed ? std::min(start.distance(slot), start.distance(leader)) : start.distance(slot);
@@ -1190,26 +1216,46 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         if (auto const swim = TrySwimLeg(end, "move_follow", false, playerFollow))
         {
             moved = *swim;
-            followStallWatch.Walked(nowMs, moved);
+            watch.Walked(nowMs, moved);
             watchSwim();
             ai::NoteFollowPlace(bot, followTarget, end.x, end.y, end.z, "follow-rescue");
             return true;
         }
     }
     auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);
-    if (doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot)
-        return false;
-    if (refused(destination))
-        return true;
+    bool const doorHeld = doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot;
+    if (doorHeld || refused(destination))
+    {
+        if (ground)
+            watch.Walked(WorldTimer::getMSTime(), false);
+        return !doorHeld;
+    }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
         nullptr, false, false, followTarget);
-    followStallWatch.Walked(nowMs, moved);
+    if (ground)
+    {
+        moved = moved && bot->movespline->GetId() != splineBefore && !bot->movespline->Finalized();
+        if (!moved)
+            moved = TryRecordedFollowWalk(followTarget);
+    }
+    else
+        watch.Walked(nowMs, moved);
     watchSwim();
     if (!moved)
+    {
         moved = RecoverPlayerFollow(followTarget).value_or(false);
+        if (!moved && watch.GroundNoticeDue(WorldTimer::getMSTime()))
+            ai->TellPlayerNoFacing(followTarget->ToPlayer(), "I cannot get to you from here");
+    }
     else
         ai->TellDebug(GetMaster(), "Core follow stood still in a dungeon - walking the path to you", "debug move");
+    if (ground)
+    {
+        if (moved)
+            watch.groundSpline = bot->movespline->GetId();
+        watch.Walked(WorldTimer::getMSTime(), moved);
+    }
     return true;
 }
 
@@ -1221,7 +1267,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
 // is only re-checked every kDungeonFollowStepRecheckMs and leaves the watch
 // alone: the ledge step-down and the navmesh walk below still run. True
 // only when a step launched; `moved` mirrors it.
-bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
+bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved, DungeonFollowStallWatch& watch)
 {
     moved = false;
     Map* map = bot->GetMap();
@@ -1232,7 +1278,7 @@ bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
         return false;
 
     uint32 const nowMs = WorldTimer::getMSTime();
-    if (!followStallWatch.WalkDue(nowMs) || nowMs - dungeonStepCheckedMs < ai::kDungeonFollowStepRecheckMs)
+    if (!watch.WalkDue(nowMs) || nowMs - dungeonStepCheckedMs < ai::kDungeonFollowStepRecheckMs)
         return false;
     dungeonStepCheckedMs = nowMs;
 
@@ -1281,12 +1327,14 @@ bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
     WorldPosition const stepPos(bot->GetMapId(), step.x, step.y, groundZ);
     float const startDist = bot->GetDistance(followTarget);
     if (!WalkChecked(stepPos))
-        return true; // stalled but the mesh refuses the step: keep watching
+        return false;
     moved = true;
-    followStallWatch.Walked(nowMs, true);
-    if (WorldPosition(bot->GetMapId(), step.x, step.y, groundZ).distance(WorldPosition(followTarget)) >
+    watch.Walked(nowMs, true);
+    if (watch.ground)
+        watch.groundSpline = bot->movespline->GetId();
+    else if (WorldPosition(bot->GetMapId(), step.x, step.y, groundZ).distance(WorldPosition(followTarget)) >
         startDist - ai::kDungeonFollowStepHeadwayYd)
-        followStallWatch.Reset();
+        watch.Reset();
     return true;
 }
 

@@ -17,6 +17,8 @@ TRAIL = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
 RAISE = (ROOT / "ai/playerbot/policy/death/PartyRaisePolicy.h").read_text()
 MANAGER = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
 GROUND = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
+STALL = (ROOT / "ai/playerbot/DungeonFollowStallPolicy.h").read_text()
+TRIGGERS = (ROOT / "ai/playerbot/strategy/triggers/RangeTriggers.h").read_text()
 
 # Anonymized samples rounded to a tenth of a yard.
 DECK_DROPS = (
@@ -41,6 +43,59 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def test_maraudon_ramp_can_override_formation_after_a_stall(self):
+        bot = (783.3, -192.0, -75.4)
+        player = (772.8, -170.7, -56.7)
+        self.assertAlmostEqual(math.dist(bot, player), 30.2, places=1)
+        self.assertAlmostEqual(abs(bot[2] - player[2]), 18.7, places=1)
+        useful = body(FOLLOW, "bool FollowAction::isUseful()")
+        catch_up = useful.index("GroundFollowCatchUpNeeded(")
+        for hold in ('HasStrategy("stay",', "IsFollowDrinkHold(", "FollowBlockedByCast(", "ai->PartyHoldFollow("):
+            self.assertLess(useful.index(hold), catch_up)
+        self.assertLess(catch_up, useful.index("FormationStationOwns("))
+        self.assertLess(catch_up, useful.index("FOLLOW_MOTION_TYPE"))
+        check = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
+        for condition in ("bot->GetExactDist(target)", "target->GetPositionZ()", "ObserveGround(",
+                          "GroundFollowLeader(", "BOT_STATE_COMBAT"):
+            self.assertIn(condition, check)
+        self.assertNotIn('GetRange("follow")', check)
+
+    def test_ground_catch_up_wakes_idle_follow_without_interrupting_free_move(self):
+        idle = TRIGGERS.split("class UpdateFollowTrigger", 1)[1].split("\n    };", 1)[0]
+        cadence, active = idle.split("bool IsActive()", 1)
+        self.assertIn("NotNearMasterTrigger::needCheck() ||", cadence)
+        self.assertIn("GroundFollowCatchUpNeeded(", cadence)
+        catch_up = active.index("GroundFollowCatchUpNeeded(")
+        self.assertLess(active.index("IsFollowDrinkHold("), catch_up)
+        self.assertLess(catch_up, active.index("NotNearMasterTrigger::IsActive()"))
+        self.assertLess(catch_up, active.index("FormationStationOwns("))
+        urgent = TRIGGERS.split("class OutOfFreeMoveRangeTrigger", 1)[1]
+        self.assertIn('return !AI_VALUE(bool, "can free move");', urgent)
+        self.assertNotIn("GroundFollowCatchUpNeeded(", urgent)
+
+    def test_player_ground_rescue_rechecks_and_reports_once(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertLess(rescue.index("TryRecordedFollowWalk("), rescue.index("GroundNoticeDue("))
+        self.assertEqual(rescue.count('"I cannot get to you from here"'), 1)
+        notice = STALL.split("bool GroundNoticeDue(", 1)[1].split("\n        }", 1)[0]
+        self.assertIn("noticeSent", notice)
+        self.assertIn("kGroundFollowNoticeMs = 20000", STALL)
+        self.assertRegex(STALL, r"if \(ground\)\s*return kDungeonFollowWalkIntervalMs;")
+        self.assertIn("kDungeonFollowWalkIntervalMs = 2000", STALL)
+        self.assertIn("ai::kDungeonFollowWalkIntervalMs : ai::kShaftRefusalMs", MOVE)
+        self.assertRegex(rescue, r"if \(!watch\.WalkDue\(nowMs\)\)\s*return ground;")
+
+    def test_failed_ground_route_tries_the_checked_player_walk(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertLess(rescue.index("moved = MoveTo2(destination"), rescue.index("TryRecordedFollowWalk("))
+        trail = body(MOVE, "bool MovementAction::TryRecordedFollowWalk(")
+        self.assertIn("FollowDetourReplacement(", trail)
+        self.assertIn("MoveTo2(", trail)
+        self.assertIn("dispatchLaunched", trail)
+        self.assertNotIn("followOwnerSteps", trail)
+        move_to = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("!recheckRecordedRoute && ai::ShaftRefusalActive(", move_to)
+
     def test_gnomeregan_follow_recovers_from_the_unmeshed_start(self):
         arrival = (-329.1, -3.2, -152.9)
         tank_start = (-328.6, -2.0, -152.3)

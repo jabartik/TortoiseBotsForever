@@ -10,6 +10,7 @@ from test_water_reach_wiring import ACTIONS, FOLLOW, MOVE, ROOT, body
 
 FIXTURE = r"""
 #include "ai/playerbot/DungeonFollowStallPolicy.h"
+#include "ai/playerbot/FormationStationPolicy.h"
 #include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/SwimPathPolicy.h"
 #include "ai/playerbot/policy/combat/LeaderFightJoinPolicy.h"
@@ -158,11 +159,10 @@ struct TravelPath
     void ClipPath(struct PlayerbotAI*, Unit*, bool, PackHoldResult*) {}
     void ClipBeforePack(struct PlayerbotAI*, Unit*, bool, PackHoldResult&, bool) {}
 };
-enum class FormationSlotRead { Clear, Replaced, Waiting, NoSpot };
-struct FormationStationMemory { FormationSlotRead slotRead = FormationSlotRead::Clear; int formation = 1; };
 struct LastMovement
 {
     FormationStationMemory formationStation;
+    DungeonFollowStallWatch groundFollowStall;
     struct { uint32 splineId = 0; } playerDungeonDoors;
     uint32 directFollowerSplineId = 0;
 };
@@ -212,6 +212,7 @@ struct PlayerbotAI
             movingBot->spline.finalized = true;
     }
     void TellDebug(Unit*, char const*, char const*) {}
+    void TellPlayerNoFacing(Unit*, char const*) {}
     template<class T> T value()
     {
         if constexpr (std::is_same_v<T, Formation*>)
@@ -297,7 +298,6 @@ bool RunLeadLineBlocked(PlayerbotAI*, Unit* bot, bool, WorldPosition const&, Wor
 bool RunSwimWaterOfData(LiquidData const& liquid) { return liquid.type_flags == kLiquidTypeWater; }
 bool FightTetherAllowsPoint(PlayerbotAI*, Unit*, float, float, float) { return true; }
 
-enum class StandLeashSource { Follow };
 struct LeashSourceScope { LeashSourceScope(class MovementAction&, StandLeashSource) {} };
 struct MovementAction
 {
@@ -330,6 +330,7 @@ struct MovementAction
             !ai->botLed && !ai->combat && !bot->fighting && !target->fighting;
     }
     std::optional<bool> RecoverPlayerFollow(Unit*) { return std::nullopt; }
+    bool TryRecordedFollowWalk(Unit*) { return false; }
     bool MoveTo2(WorldPosition const& end, bool, bool, bool noPath, bool, void*, char const* site,
         std::vector<WorldPosition> const* exactRoute, bool, bool, Unit* followed,
         bool fixedSpline = false, bool swim = false)
@@ -385,7 +386,7 @@ struct FollowAction : MovementAction
     unsigned steps = 0, rescueCalls = 0, followCalls = 0;
     bool observeStall = true, usualMoved = false;
     bool ObserveDungeonFollowStall(Unit*) { ++rescueCalls; return observeStall; }
-    bool StepUpToLeaderInDungeon(Unit*, bool& moved)
+    bool StepUpToLeaderInDungeon(Unit*, bool& moved, DungeonFollowStallWatch&)
     {
         ++steps;
         return moved = bot->wading;
