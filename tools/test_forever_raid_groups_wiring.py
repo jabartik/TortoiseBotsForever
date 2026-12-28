@@ -50,7 +50,8 @@ class RaidGroupsWiring(unittest.TestCase):
         self.assertIn("inInstance = PartyInFivePlayerInstance(group);", login)
         self.assertIn("isRaid, members, inInstance)", login)
         self.assertIn("PartyInFivePlayerInstance(group) || InFivePlayerInstance(bot)", join)
-        self.assertIn("group->GetMembersCount(), inInstance)", join)
+        self.assertIn("player::MembersCountingOwnPlace(group->GetMembersCount(), saved)", join)
+        self.assertIn("raidgroups::PlanJoin(raidsEnabled, group->isRaidGroup(), members, inInstance)", join)
         self.assertIn('plan.code == "party-in-instance"', login)
         self.assertIn('plan.code == "party-in-instance"', join)
 

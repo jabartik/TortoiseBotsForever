@@ -15499,10 +15499,15 @@ def test_uldaman_scorpid_approach():
         sql = migration.read()
     table = read_plan(ULD_PLAN)
     base = {(int(row['leg']), int(row['seq'])): dict(row) for row in table['ai_dungeon_step'][1]}
-    rows = uldaman_galgann_apply(base, sql)
+    for row in base.values():
+        row.setdefault('door', 0)
+    units = [dict(u) for u in table['ai_dungeon_step_unit'][1]]
+    rows, after_units = apply_migration(base, units, sql, 'uldaman')
     if rows.keys() != base.keys() or [key for key in rows if rows[key] != base[key]] != [(7, 4)]:
         return ['the migration must change only the approach move']
-    if uldaman_galgann_apply(rows, sql) != rows:
+    if after_units != units:
+        return ['the migration must not change unit rows']
+    if apply_migration(rows, after_units, sql, 'uldaman') != (rows, after_units):
         return ['the migration is not idempotent']
     stand = rows[(7, 4)]
     point = tuple(stand[axis] for axis in 'xyz')

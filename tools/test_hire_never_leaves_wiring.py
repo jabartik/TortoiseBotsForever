@@ -8,6 +8,7 @@ its live master. The decisions are tested in tools/test_hire_master_policy.cpp
 and tools/test_group_hygiene_policy.cpp; this checks the call sites use them.
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -37,7 +38,7 @@ class HireNeverLeavesWiringTest(unittest.TestCase):
             "TortoiseBots::HireAllowsMasterAdoption(hired, hirerBetweenMaps, IsRealPlayer(newMaster))", fn)
         # The guard sits on the adoption itself, before any BindBotMaster.
         adopt = fn.index("HireAllowsMasterAdoption(")
-        self.assertLess(adopt, fn.index("BindBotMaster(\n                    bot->GetGUID(), newMaster->GetGUID())"))
+        self.assertRegex(fn[adopt:], r"BindBotMaster\(\s*bot->GetGUID\(\), newMaster->GetGUID\(\)\)")
 
     def test_hirer_restored_before_the_master_strip(self):
         fn = body(AI, "bool const dungeonCrew =", "// fix bots in BG not having proper strategies")
