@@ -30127,7 +30127,9 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
 
 inline bool RetryClosePull(Run& r, const Facts& f, UnitFact const* unit, std::string& order)
 {
-    if (!unit || !unit->attackable || r.closePullRetry || !ActiveRowPull(r, unit->guid) || GateBlocksPull(f) ||
+    // A step that spent its one body pull (a refused shot's retry) has walked up already: its own next way out follows.
+    if (!unit || !unit->attackable || r.closePullRetry || r.bodyPullStep == r.step || !ActiveRowPull(r, unit->guid) ||
+        GateBlocksPull(f) ||
         (f.dead && !InEvent(r)) ||
         UnitDeepUnderWater(f, *unit) ||
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z) > kClosePullRetryYd)
