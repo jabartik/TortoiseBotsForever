@@ -119,6 +119,8 @@ void TestUnevenEntranceDescent()
     }
     ai::ApproachPoint const resumed{-5894.2f, -1006.6f, 10.8f};
     ai::ApproachPoint const landing{-5892.5f, -1008.2f, 10.8f};
+    for (std::uint32_t atMs = 24500; atMs <= 25300; atMs += 200)
+        trail.NoteFoot(atMs, descent.back(), true, ai::RunFollowFootRead::Standing);
     note(25500, resumed);
     note(26000, landing);
     auto const floor = [](ai::ApproachPoint const& p) { return p.z == 10.8f; };
@@ -139,6 +141,92 @@ void TestUnevenEntranceDescent()
     CHECK(join && join->distance > 4.0f && join->distance < 6.0f);
     CHECK(!ai::FindRunFollowJoin(legacy, 27300, start));
     CHECK(ai::RunFollowGroundRoute(trail, 27300, start, lead, safe, clear, floor).size() > 2);
+}
+
+void TestTrailKeepsTheFootOfTheSlope()
+{
+    using ai::RunFollowFootRead;
+    constexpr ai::ApproachPoint beforeStepEnd{-5896.7f, -1003.1f, 16.6f};
+    constexpr ai::ApproachPoint stepEnd{-5895.8f, -1004.5f, 14.1f};
+    constexpr ai::ApproachPoint belowStepEnd{-5894.8f, -1006.0f, 11.3f};
+    constexpr ai::ApproachPoint foot{-5894.6f, -1006.3f, 10.8f};
+    constexpr ai::ApproachPoint nextLeg{-5890.6f, -1012.3f, 10.8f};
+    ai::RunFollowTrail trail;
+    auto const walk = [&](std::uint32_t begin, std::uint32_t duration, ai::ApproachPoint const& from,
+                          ai::ApproachPoint const& to)
+    {
+        for (std::uint32_t offset : {50u, 100u, duration - 100u, duration})
+        {
+            if (begin + offset == 14400)
+            {
+                trail.NoteFoot(14400, std::nullopt);
+                continue;
+            }
+            float const t = static_cast<float>(offset) / duration;
+            trail.NoteFoot(begin + offset, ai::ApproachPoint{from.x + t * (to.x - from.x),
+                from.y + t * (to.y - from.y), from.z + t * (to.z - from.z)});
+        }
+    };
+    trail.NoteFoot(5000, slope.front());
+    for (std::size_t i = 1; i <= 16; ++i)
+        walk(5000 + 500 * static_cast<std::uint32_t>(i - 1), 500, slope[i - 1], slope[i]);
+    walk(13000, 600, slope[16], beforeStepEnd);
+    walk(13600, 400, beforeStepEnd, stepEnd);
+    walk(14000, 500, stepEnd, belowStepEnd);
+    trail.NoteFoot(15000, foot, true, RunFollowFootRead::Standing);
+    CHECK(trail.samples.back().linked && ai::RunFollowDistance(trail.samples.back().point, foot) == 0.0f);
+    CHECK(!trail.samples.back().rested);
+
+    constexpr std::array<ai::ApproachPoint, 2> starts{{
+        {-5909.6f, -982.5f, 57.0f}, {-5900.6f, -997.3f, 27.1f}
+    }};
+    for (auto const& start : starts)
+    {
+        auto const route = ai::RunFollowGroundRoute(trail, 15000, start, foot, safe, clear, noFloor);
+        CHECK(route.size() > 2 && ai::RunFollowDistance(route.back(), foot) <= 1.5f);
+    }
+
+    for (std::uint32_t atMs = 15200; atMs <= 17000; atMs += 200)
+    {
+        trail.NoteFoot(atMs, foot, true, RunFollowFootRead::Standing);
+        CHECK(trail.samples.back().rested == (atMs >= 16000));
+    }
+    ai::ApproachPoint const midway{-5892.6f, -1009.3f, 10.8f};
+    walk(17000, 500, foot, midway);
+    walk(17500, 500, midway, nextLeg);
+    for (auto const& start : starts)
+    {
+        auto const route = ai::RunFollowGroundRoute(trail, 18000, start, nextLeg, safe, clear, noFloor);
+        CHECK(route.size() > 2 && ai::RunFollowDistance(route.back(), foot) == 0.0f);
+    }
+}
+
+void TestFootRouteRefusals()
+{
+    constexpr ai::ApproachPoint start{1.0f, 1.0f, 0.0f}, lead{100.0f, 0.0f, 0.0f};
+    ai::RunFollowRouteFailure failure;
+    ai::RunFollowTrail trail;
+    trail.NoteFoot(100, ai::ApproachPoint{0.0f, 0.0f, 0.0f});
+    trail.NoteFoot(400, ai::ApproachPoint{2.0f, 0.0f, 0.0f});
+    CHECK(ai::RunFollowGroundRoute(trail, 400, start, lead, safe, clear, noFloor, &failure).empty());
+    CHECK(std::string_view(failure.reason) == "no-floor");
+
+    auto teleported = trail;
+    teleported.NoteFoot(500, ai::ApproachPoint{12.0f, 0.0f, 0.0f});
+    CHECK(ai::RunFollowGroundRoute(teleported, 500, start, lead, safe, clear, noFloor, &failure).empty());
+    CHECK(std::string_view(failure.reason) == "link");
+    CHECK(failure.fromZ == 0.0f && failure.toZ == 0.0f && failure.gapYd == 10.0f && failure.gapMs == 100);
+
+    auto charged = trail;
+    charged.NoteFoot(450, std::nullopt, true, ai::RunFollowFootRead::Break);
+    charged.NoteFoot(500, ai::ApproachPoint{3.0f, 0.0f, 0.0f});
+    CHECK(ai::RunFollowGroundRoute(charged, 500, start, lead, safe, clear, noFloor, &failure).empty());
+    CHECK(std::string_view(failure.reason) == "link" && failure.gapYd == 1.0f);
+
+    for (std::uint32_t i = 2; i <= 43; ++i)
+        trail.NoteFoot(100 + i * 300, ai::ApproachPoint{2.0f * i, 0.0f, 0.0f});
+    CHECK(ai::RunFollowGroundRoute(trail, 13000, start, lead, safe, clear, noFloor, &failure).empty());
+    CHECK(std::string_view(failure.reason) == "too-long");
 }
 
 void TestTrackLiquidHeight()
@@ -226,18 +314,18 @@ void TestUnsafeTrackRefused()
     trail.samples[13].linked = true;
     trail.samples[13].point.z -= 20.0f;
     CHECK(ai::RunFollowGroundRoute(trail, now, start, slope.back(), safe, clear, noFloor).empty());
-    trail.samples[13].point = slope[13];
-    trail.samples[13].atMs = trail.samples[12].atMs + 1; // same positions, too quick to walk
+    trail.samples[13].point.z = slope[12].z + 1.1f;
     CHECK(ai::RunFollowGroundRoute(trail, now, start, slope.back(), safe, clear, noFloor).empty());
-    trail.samples[13].atMs = trail.samples[12].atMs + 1200;
+    trail.samples[13].point = slope[13];
+    trail.samples[13].atMs = trail.samples[12].atMs + 1501;
     CHECK(ai::RunFollowGroundRoute(trail, now, start, slope.back(), safe, clear, noFloor).empty());
 }
 
 void TestJoinsAndLandings()
 {
     ai::RunFollowTrail trail;
-    for (std::uint32_t i = 0; i <= 4; ++i)
-        trail.Note(i * 1000, ai::ApproachPoint{7.0f * i, 0.0f, 0.0f});
+    for (std::uint32_t i = 0; i <= 8; ++i)
+        trail.NoteFoot(i * 500, ai::ApproachPoint{3.5f * i, 0.0f, 0.0f});
 
     ai::ApproachPoint const start{3.5f, 3.9f, 0.0f}, above{3.5f, 0.0f, 4.1f}, lead{28.0f, 0.0f, 0.0f};
     auto const join = ai::FindRunFollowJoin(trail, 5000, start);
@@ -250,8 +338,8 @@ void TestJoinsAndLandings()
     CHECK(!ai::FindRunFollowJoin(trail, 5000, {3.5f, 0.0f, 2.51f}));
     auto const floor = [](ai::ApproachPoint const&) { return true; };
     auto const route = ai::RunFollowGroundRoute(trail, 5000, start, lead, safe, clear, floor);
-    CHECK(route.size() == 4);
-    CHECK(route.back().x == 14.0f); // 3.5 yd to the first sample and 10.5 yd to the second
+    CHECK(route.size() == 5);
+    CHECK(route.back().x == 14.0f);
 
     CHECK(ai::RunFollowRequiresFoot(trail, 5000, start, true, false, floor));
     CHECK(ai::RunFollowRequiresFoot(trail, 5000, start, false, true, noFloor));
@@ -294,7 +382,7 @@ void TestTrailContinuity()
     }
     ai::RunFollowTrail airborne;
     airborne.NoteFoot(0, ai::ApproachPoint{0.0f, 0.0f, 0.0f});
-    airborne.NoteFoot(50, std::nullopt);
+    airborne.NoteFoot(50, std::nullopt, true, ai::RunFollowFootRead::Break);
     airborne.NoteFoot(100, ai::ApproachPoint{1.0f, 0.0f, 0.0f});
     CHECK(airborne.samples.size() == 2 && !airborne.samples.back().linked);
 }
@@ -304,6 +392,8 @@ int main()
 {
     TestRecordedEntranceDescent();
     TestUnevenEntranceDescent();
+    TestTrailKeepsTheFootOfTheSlope();
+    TestFootRouteRefusals();
     TestTrackLiquidHeight();
     TestTrackStallSurvivesGapBetweenFollowActions();
     TestTrackRefusalEvent();

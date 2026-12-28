@@ -181,7 +181,10 @@ All notable changes to TortoiseBotsForever are documented here.
  - The Shaper's Terrace uses its original entrance route after the two added moves stalled the party above the pool.
  - In dungeons run by bots alone, a follower stalled or standing without floor near the lead's trail stays on foot.
  - These followers can join the lead's trail within six yards and with at most 2.5 yards of height difference.
- - Uneven movement updates and brief stops no longer break the trail when the lead's steps still connect.
+ - A missed movement update or a short drop no longer cuts off the trail in dungeons run by bots alone.
+ - The trail keeps the lead's stopping point even where the floor check fails.
+ - Run traces distinguish a broken link, a walk that is too long and a trail that ends without a safe stopping point.
+ - Mounting clears the lead's trail, and starting a mount cast restarts the follower's stall clock.
  - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
  - For routes over 2.5 times the straight distance that add more than 20 yards, bots try a clear straight walk, then a spot beside you on your floor.
  - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.

@@ -6814,7 +6814,8 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
     if (!target || !target->IsInWorld() || !map || map != target->FindMap() || !map->IsNonRaidDungeon() ||
         target->GetGUID() != TortoiseBots::BotCommands::BotLedRunLead(bot))
         return std::nullopt;
-    auto const refuse = [&](char const* check, uint32 moveFailure = 0) -> std::optional<bool>
+    auto const refuse = [&](char const* check, uint32 moveFailure = 0,
+        ai::RunFollowRouteFailure const* failure = nullptr) -> std::optional<bool>
     {
         if (!sPlayerbotAIConfig.runTrace)
             return std::nullopt;
@@ -6826,10 +6827,17 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
         if (!trail || trail->samples.empty() || !ai::RunFollowSampleFresh(now, trail->samples.back()))
             return std::nullopt;
         ai::ApproachPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+        std::string details;
         if (moveFailure)
             check = ai::MoveFailReasonName(moveFailure);
-        else if (!check)
-            check = ai::FindRunFollowJoin(*trail, now, here) ? "landing" : "join-missing";
+        else if (failure && std::string_view(check) == "link")
+        {
+            using TortoiseBots::RunTrace::FixedStr;
+            details = std::string(check) + " from-z " + FixedStr(failure->fromZ, 1) +
+                " to-z " + FixedStr(failure->toZ, 1) + " gap-yd " + FixedStr(failure->gapYd, 1) +
+                " gap-ms " + std::to_string(failure->gapMs);
+            check = details.c_str();
+        }
         trace.NoteFollowPlace(bot, target, here.x, here.y, here.z, TortoiseBots::RunTrace::kRunTrackRefused, check);
         return std::nullopt;
     };
@@ -6908,10 +6916,11 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
             blocked = "join-height";
         return false;
     };
+    ai::RunFollowRouteFailure failure;
     auto const points = ai::RunFollowGroundRoute(
-        *trail, now, startPoint, {lead.x, lead.y, lead.z}, safePoint, clearJoin, floor);
+        *trail, now, startPoint, {lead.x, lead.y, lead.z}, safePoint, clearJoin, floor, &failure);
     if (points.empty())
-        return refuse(blocked);
+        return refuse(blocked ? blocked : failure.reason, 0, &failure);
 
     std::vector<WorldPosition> route;
     route.reserve(points.size());

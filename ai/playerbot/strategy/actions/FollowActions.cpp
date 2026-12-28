@@ -20,11 +20,13 @@
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
+#include "playerbot/policy/move/RunFollowTrailPolicy.h"
 #include "playerbot/policy/move/UnderwaterShorePolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "host/run/TbRunPlan.h"      // RunRoleOf
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTuning.h"
 #include "ObjectAccessor.h"
 #include "Map.h"
@@ -1118,6 +1120,13 @@ bool FollowAction::RunTrackStalled(Unit const* target) const
         followStallWatch.TrackStalled(WorldTimer::getMSTime()) &&
         std::hypot(bot->GetPositionX() - followStallWatch.anchorX, bot->GetPositionY() - followStallWatch.anchorY) <=
             ai::kDungeonFollowStallMoveYd;
+}
+
+void FollowAction::RestartRunTrackStall()
+{
+    auto const* trail = TortoiseBots::run::BotRunStalledFollowTrail(bot);
+    if (trail && trail->botsOnly)
+        followStallWatch.trackAnchorMs = WorldTimer::getMSTime();
 }
 
 // Inside a dungeon the core follow can stand still for good: with a partial

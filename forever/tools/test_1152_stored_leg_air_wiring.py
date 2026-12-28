@@ -64,7 +64,7 @@ class StoredLegAirGuard(unittest.TestCase):
         start = MOVE.index("MovementAction::WalkStalledRunFollow(Unit* target)")
         stalled = MOVE[start:MOVE.index("\n}\n", start)]
         floor = stalled.index("return RunFollowFloorSupported(bot, position(p));")
-        route = stalled.index("safePoint, clearJoin, floor);")
+        route = stalled.index("safePoint, clearJoin, floor")
         self.assertLess(floor, route)
         self.assertLess(route, stalled.index("MoveTo2(route.back()"))
         air = after_replay[air_trim:after_replay.index("\n    }", air_trim)]

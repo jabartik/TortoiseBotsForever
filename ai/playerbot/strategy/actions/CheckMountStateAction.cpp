@@ -7,6 +7,7 @@
 #include "playerbot/playerbot.h"
 #include "host/TbSpellHelpers.h"
 #include "CheckMountStateAction.h"
+#include "FollowActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/MountValues.h"
@@ -608,6 +609,8 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
 
         if (didMount)
         {
+            if (auto* follow = dynamic_cast<FollowAction*>(ai->GetAiObjectContext()->GetAction("follow")))
+                follow->RestartRunTrackStall();
             if (DebugMount())
                 ai->TellPlayerNoFacing(requester, "Mounting.");
 
