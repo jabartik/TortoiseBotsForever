@@ -1613,6 +1613,23 @@ bool PlayerbotAI::TrackedShoreRunning() const
     return trackedShore.spline && !bot->movespline->Finalized() && *trackedShore.spline == bot->movespline->GetId();
 }
 
+bool PlayerbotAI::TrackedDiveFinishing()
+{
+    Map* const map = bot->FindMap();
+    if (!trackedShoreDiving || !TrackedShoreRunning() || !map || map != trackedShoreMap ||
+        !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported())
+        return false;
+
+    if (!trackedDivePastEdge)
+    {
+        float const z = bot->GetPositionZ();
+        float const floor = map->GetHeight(bot->GetPhaseShift(), bot->GetPositionX(), bot->GetPositionY(),
+            z + 0.5f, true, 2.5f);
+        trackedDivePastEdge = floor <= INVALID_HEIGHT || floor > z + 0.5f || z - floor > 2.0f;
+    }
+    return trackedDivePastEdge;
+}
+
 bool PlayerbotAI::KeepTrackedShore()
 {
     auto const release = [&]
@@ -1624,6 +1641,7 @@ bool PlayerbotAI::KeepTrackedShore()
         trackedShore.spline.reset();
         trackedShore.accepted = false;
         trackedShoreDiving = false;
+        trackedDivePastEdge = false;
         return false;
     };
     auto const canTrack = [](Player* player)
@@ -1680,13 +1698,21 @@ bool PlayerbotAI::KeepTrackedShore()
     if (dungeon && (guideInLiquid || grounded))
         trackedDive.Record(lead, guideInLiquid, now);
     bool const diving = guideInLiquid && trackedDive.firstWet;
-    if (trackedShore.spline && diving != trackedShoreDiving)
-        release();
     bool const ashore = !guideWet && !guide->IsFalling() && (grounded || trackedShore.firstDry);
     if (guideWet || ashore)
         trackedShore.Record(lead, guideWet, now);
     else
         trackedShore.RecordAir(lead, now);
+    if (trackedShoreDiving)
+    {
+        if (!TrackedShoreRunning())
+            return release();
+        // Stopping the spline over open water leaves the bot in midair.
+        if (TrackedDiveFinishing())
+            return true;
+    }
+    if (trackedShore.spline && diving != trackedShoreDiving)
+        release();
     bool const underwater = bot->IsUnderWater();
     bool const wet = underwater || ai::InWaterForApproach(bot);
     auto const& shore = diving ? trackedDive.lastDry : trackedShore.firstDry;
@@ -2714,7 +2740,9 @@ void PlayerbotAI::OnCombatStarted()
 
         // Stop follow movement on combat start
         if (!(HasStrategy("follow", BotState::BOT_STATE_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_COMBAT)) &&
-            (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
+            (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
+                HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
+            !TrackedDiveFinishing())
         {
             StopMoving();
         }

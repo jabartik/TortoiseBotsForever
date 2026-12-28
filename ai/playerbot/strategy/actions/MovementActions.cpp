@@ -1124,7 +1124,13 @@ static bool SwapFollowDetour(PlayerbotAI* ai, Player* bot, LastMovement& move)
             {
                 bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
                 ai->StopMoving();
-                if (!replacement->empty() && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
+                if (replacement->empty())
+                {
+                    move.gapBlockedFollow = followed->GetGUID();
+                    move.gapBlockedInstanceId = bot->GetInstanceId();
+                    move.gapBlockedMs = WorldTimer::getMSTime();
+                }
+                else if (ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
                 {
                     bot->GetMotionMaster()->Update(0);
                     Movement::MoveSplineInit init(bot);
@@ -5897,6 +5903,10 @@ bool MovementAction::LaunchTrackedDive(Player* guide, TrackedShoreEntry const& t
     bool slime = false;
     why = "dive refused: liquid hazard on the walk";
     if (RouteEntersLiquidHazard(bot, start, land, hazardAt, true, slime))
+        return false;
+    auto const landPoints = start.toPointsArray(route);
+    why = "dive refused: idle pack";
+    if (ai::HealSightWalkWakes(ai, bot, edge, &landPoints))
         return false;
 
     WorldPosition const surface(mapId, wet.x, wet.y, BotSwimPolicy::SwimZ(water.level, height));
