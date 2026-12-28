@@ -499,7 +499,7 @@ class Wiring(unittest.TestCase):
         for signal in ("RitualReady(go)", "CompletionSpellCast(", "objuse::Users(facts) >= target.casters"):
             with self.subTest(signal=signal):
                 self.assertIn(signal, finish)
-        self.assertIn("ritualfill::NoteSpellCast(player, spell->GetSpellInfo()->Id)", src["scripts"])
+        self.assertIn("ritualfill::NoteSpellCast(player, spell)", src["scripts"])
         self.assertIn("watch.casts.Record(", service)
         self.assertIn("target.completionSpell = go->GetGOInfo()->ritual.spell", service)
         count = service.split("FillFacts CountUsers(", 1)[1].split("\n}\n", 1)[0]
@@ -533,8 +533,10 @@ class Wiring(unittest.TestCase):
         self.assertIn("target.owned && FindObject(FindPlayer(target.owner)", prune)
         self.assertIn("it = Targets().erase(it);", prune)
         scan = service.split("void ScanOwnedRituals()", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("if (target.endReason)", scan)
-        self.assertNotIn("endReason =", scan)
+        self.assertIn("TrackOwnedRitual(ritual, caster, initiator,", scan)
+        track = service.split("Target& TrackOwnedRitual(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (target.endReason)", track)
+        self.assertNotIn("endReason =", track)
         click = service.split("void DrainClicks()", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("if (target.endReason)", click)
         self.assertIn("target.owned || click.ms <= target.endedMs", click)
@@ -606,6 +608,55 @@ class Wiring(unittest.TestCase):
         use = service.split("bool CanUseRitual(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("GetGameObjectIfCanInteractWith(", use)
         self.assertNotIn("LOS", use)
+
+    def test_summoning_portal_excludes_the_target_captured_at_cast(self):
+        src = sources()
+        service = strip_comments(src["service"])
+        self.assertIn("ritualfill::NoteSpellCast(player, spell)", src["scripts"])
+        cast = service.split("void NoteSpellCast(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("spell->m_targets.GetUnitTargetGUID()", cast)
+        self.assertIn("player->GetTarget()", cast)
+        self.assertIn("spell->m_castId", cast)
+        recipient = service.split("ObjectGuid RitualRecipient(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("channel->m_castId", recipient)
+        self.assertNotIn("GetTarget()", recipient)
+        pick = service.split("PickList BuildPickList(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("member->GetGUID() == recipient", pick.split("Candidate candidate", 1)[0])
+
+    def test_portal_uses_core_reach_and_only_altars_walk(self):
+        service = strip_comments(sources()["service"])
+        pick = service.split("PickList BuildPickList(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("target.owned && !CanUseRitual(member, go)", pick.split("Candidate candidate", 1)[0])
+        fill = service.split("void FillTarget(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("!target.owned && !CanUseRitual(bot, go) && !WalkToRitual", fill)
+        step = service.split("void StepHolds()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("hold.owned && !CanUseRitual(bot, go)", step.split("SendGameObjectUse", 1)[0])
+        self.assertIn("else if (!hold.owned && facts.objectPresent", step)
+
+    def test_portal_click_budget_and_one_whisper_survive_refusal(self):
+        src = sources()
+        service = strip_comments(src["service"])
+        pure = strip_comments(src["pure"])
+        users = pure.split("std::uint32_t Users(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (facts.ownedRitual)\n        return facts.uniqueUses;", users)
+        missing = pure.split("std::uint32_t MissingUsers(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("Users(facts) + facts.walking + facts.refusedUses", missing)
+        count = service.split("FillFacts CountUsers(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("facts.uniqueUses = go->GetUniqueUseCount();", count)
+        self.assertIn("facts.refusedUses = target ? target->refusedUses : 0;", count)
+        step = service.split("void StepHolds()", 1)[1].split("\n}\n", 1)[0]
+        before, after = step.split("SendGameObjectUse(bot, go)", 1)
+        self.assertIn("users + target->second.refusedUses >= hold.casters", before)
+        self.assertIn("used.insert(hold.bot).second", before)
+        self.assertIn("count.uniqueUses <= users", after)
+        self.assertIn("++target->second.refusedUses;", after)
+        self.assertIn('ReleaseHold(it++, "refused");', after)
+        assign = service.split("void AssignHold(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("!std::exchange(Targets().at(go->GetGUID()).announced, true)", assign)
+        off = service.split("void ReleaseAutomatic(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (!it->second.owned)", off)
+        prune = service.split("void PruneTargets(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if ((target.owned && go) ||", prune)
 
     def test_automatic_fill_starts_only_on_supported_objects(self):
         service = strip_comments(sources()["service"])

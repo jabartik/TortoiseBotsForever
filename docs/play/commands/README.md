@@ -30,7 +30,7 @@ This page is the index of the command surfaces the Forever build actually has. E
 | **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. A player may also use `.tb order`, `.tb role`, `.tb lfg`, `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` for their own bots, and `.tb los`; other `.tb` words answer GameMaster-only. |
 
 Automatic ritual help is on by default. Use the altar yourself to start it. Help ends when the ritual finishes or a group
-member enters combat. See [Filling an object you use](whispers.md#filling-an-object-you-use).
+member enters combat. Summoning portals use nearby helpers and exclude the summon target. See [Filling an object you use](whispers.md#filling-an-object-you-use).
 
 When enabled, `say it` in whisper or party chat has a separate 10-second cooldown per bot. Repeats during that cooldown are rejected before selecting a chat reaction. See [Whisper Commands](whispers.md).
 

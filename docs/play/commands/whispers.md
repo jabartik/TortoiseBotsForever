@@ -400,9 +400,14 @@ A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in par
 ### Filling an object you use
 
 When you use an altar that needs several people, such as either Uldaman altar or the Blackrock Altar in UBRS, your own group
-bots within 30 yards can join. They also help with a summoned ritual while its caster channels. The fill sends only as many
-bots as needed and uses tanks and healers only if there are too few damage dealers. Each bot whispers `using <object name>`
-when it is sent. Bots wait for a clear route past doors and idle enemies, and give priority to dungeon runs and player orders.
+bots within 30 yards can join. Each bot whispers `using <object name>` when it is sent to an altar. The fill sends only as many
+bots as needed and uses tanks and healers only if there are too few damage dealers. Altar walks wait for a clear route past
+doors and idle enemies. Automatic help gives priority to dungeon runs and player orders, including `stay`.
+
+- A summoning portal excludes the group member chosen when the ritual began.
+- Helpers must already be within the portal's interaction reach and the configured range.
+- The game counts the participants, and helpers attempt only the missing number of clicks.
+- A bot tries the portal once even if the click is refused. The portal sends at most one `using <object name>` whisper.
 
 Help ends when the ritual casts its final spell, the object becomes unusable, enough users have joined, or any member of
 the group enters combat. Bots stop walking to the object and return to their usual actions. An altar needs another player
@@ -426,6 +431,7 @@ when you order the bot `follow`, `stay` or `attack`.
 - `not-yours` is the answer to anyone who is neither the bot's master nor its commander, a party member included.
 - `in-run` is the answer while a dungeon run drives the bot: the run owns its next move, so it is not held.
 - An object that already has all its users answers `the <object> has all its users`.
+- A summoning portal can only be used by a helper already in reach. An ineligible helper answers `busy`.
 - No object within 30 yards answers `no '<word>' within 30 yards of me`, unless the bot carries an item of that name: then the line is the bot's own `use <item>` word.
 - The bot walks there, uses it once and stands still until an order frees it — you say `follow`, `stay` or `attack` to it by whisper or in party chat, or send it a `.bot follow`/`stay`/`attack` (the hold ends once the order is queued) — or until the object is done, gone or no longer ready, it drifts more than 30 yards from the object, it fights, dies or changes map, you leave the group or the map or log out, you are no longer its owner, or the hold runs out. `busy` means it is already held for another object or by a commander order.
 

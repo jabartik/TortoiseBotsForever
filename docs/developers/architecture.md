@@ -309,8 +309,10 @@ Rest rows wait for the real combat flags to clear for up to 60 seconds before ca
 ## Run rituals
 
 For player-started rituals, the module checks the starter's group and bot ownership before assigning any bot.
-The fill yields to active runs and player orders. Automatic walks check the route for shut doors and idle enemies.
+The fill yields to active runs and player orders. Automatic altar walks check the route for shut doors and idle enemies.
 Only spawned multi-user ritual objects in dungeons, supported scripted altars and spell-created rituals qualify.
+Summoning portals exclude the recipient recorded for the channel and require the core's interaction check before assigning a helper.
+Portal completion uses the core's participant count. Refused clicks consume a helper slot, and the portal keeps its attempts and whisper state until it disappears.
 Group combat, an unusable object, the final ritual spell or enough counted users ends the target and releases its holds.
 A new real-player click can start an altar again. The channel scan keeps a completed portal closed until the object is gone.
 
