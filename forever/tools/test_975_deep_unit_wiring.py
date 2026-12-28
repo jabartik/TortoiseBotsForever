@@ -59,6 +59,14 @@ class DeepUnitWiring(unittest.TestCase):
         self.assertEqual(tick.count("u.seriousWaterHarm"), 2)
         self.assertNotIn("u.hurtPartyRecently", tick)
 
+    def test_resetting_water_enemy_does_not_need_the_calm_depth_or_reach_gate(self):
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text(encoding="utf-8")
+        tick = policy.split("inline void CalmWaterTick(", 1)[1].split("inline bool StepFightRecordHolds(", 1)[0]
+        self.assertIn("ResetWaterPlace(f, u)", tick)
+        self.assertNotIn("canReset = place", tick)
+        self.assertIn("u.health == u.maxHealth", tick)
+        self.assertIn("e.health == e.maxHealth", read("host/run/TbRunFacts.cpp"))
+
     def test_the_log_is_guarded_for_map_threads(self):
         wrapper = read("host/run/TbRunHurtLog.cpp")
         self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(LogMutex());"), 9)
