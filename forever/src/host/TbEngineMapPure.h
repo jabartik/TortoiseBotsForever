@@ -23,12 +23,13 @@ inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bo
     return alive && ((inInstance && partyHere) || rideHoldsMove || (!inInstance && inCombat));
 }
 
-// A DEAD bot outside its master's map keeps (or gets) its dead engine inside an instance its own party stands in: the dead
-// kit answers a resurrection offered by a living member of the group (a healer who stays inside while the player is a ghost
-// or on the way back), which must run even though the master is on another map.
-inline bool DeadEngineKeptOnOtherMap(bool dead, bool inInstance, bool partyHere)
+// A DEAD bot outside its master's map keeps (or gets) its dead engine inside an instance its own party stands in (the
+// dead kit answers a resurrection offered by a living member of the group) and outdoors too while its master is a real
+// player still in the bot's group: the dead kit releases the body by the normal rule and accepts the party's
+// resurrection. A bot master, a commander outside the group or a bot without a master passes false.
+inline bool DeadEngineKeptOnOtherMap(bool dead, bool inInstance, bool partyHere, bool realMasterInGroup)
 {
-    return dead && inInstance && partyHere;
+    return dead && ((inInstance && partyHere) || realMasterInGroup);
 }
 
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in

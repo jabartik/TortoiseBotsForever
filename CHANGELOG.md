@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- A dead party bot left on another map than its real player master keeps its brain and releases by the normal rule.
 - In a bot-led dungeon run, a member outside a fight does not start a long way to a near tank: he stands, tries again every 2 seconds, and walks as before after 20 seconds without a change.
 - The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
 - The Uldaman route updates keep a party's own changes to those route rows and skip themselves instead.

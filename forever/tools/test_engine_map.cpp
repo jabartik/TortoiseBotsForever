@@ -293,11 +293,23 @@ int main()
 
     // A dead bot of a party in its dungeon keeps its dead engine while its master is on another map (a released ghost, or
     // the walk back in): the dead kit answers a party member's resurrection offered to the body while the player is away.
-    Check(DeadEngineKeptOnOtherMap(true, true, true), "dead, in its party's instance: the dead engine stays");
-    Check(!DeadEngineKeptOnOtherMap(true, true, false),
+    Check(DeadEngineKeptOnOtherMap(true, true, true, false), "dead, in its party's instance: the dead engine stays");
+    Check(DeadEngineKeptOnOtherMap(true, true, true, true),
+        "dead, in its party's instance, real master in group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, true, false, false),
         "dead, alone in the instance: no party to raise it, the engine goes");
-    Check(!DeadEngineKeptOnOtherMap(true, false, true), "dead, open world with the party there: not this rule");
-    Check(!DeadEngineKeptOnOtherMap(false, true, true), "alive: not the dead-engine rule");
+    Check(DeadEngineKeptOnOtherMap(true, true, false, true),
+        "dead, alone in another copy, real master in its group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, false, true, false), "dead, open world with the party there: not this rule");
+    // A dead bot of a real player's own party keeps its dead engine outdoors too, when the player is on another map:
+    // the dead kit releases it by the normal rule and accepts the party's resurrection.
+    Check(DeadEngineKeptOnOtherMap(true, false, false, true),
+        "dead, open world, master a real player in its group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, false, false, false),
+        "dead, open world, no real master in its group (or a bot master / outside commander passed as false): goes");
+    Check(!DeadEngineKeptOnOtherMap(false, true, true, true), "alive, instance, real master: not the dead-engine rule");
+    Check(!DeadEngineKeptOnOtherMap(false, false, false, true), "alive, open world, real master: not the dead-engine rule");
+    Check(!DeadEngineKeptOnOtherMap(false, true, true, false), "alive: not the dead-engine rule");
 
     // A ride order holds the bot's movement across the map flip: the engine stays so the ride's own dock end runs
     // (the ride is ticked by the bot pass, but the brain must not be dropped while the bot is still aboard).
