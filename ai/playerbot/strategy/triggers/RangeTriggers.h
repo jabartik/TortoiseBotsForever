@@ -765,18 +765,28 @@ namespace ai
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
                 sServerFacade.isMoving(bot), nowMs, sServerFacade.isMoving(followTarget),
                 [&](float& x, float& y, float& z, bool leaderStands) {
-                    auto const read = readSlot(x, y, z, leaderStands);
-                    if (!doorNearby || read == FormationSlotRead::NoSpot || read == FormationSlotRead::Waiting)
+                    auto read = readSlot(x, y, z, leaderStands);
+                    if (read == FormationSlotRead::NoSpot || read == FormationSlotRead::Waiting)
                         return read;
                     WorldPosition spot(bot->GetMapId(), x, y, z);
-                    auto const doorRead = PlayerDungeonFollowSpot(ai, bot, spot, true);
-                    if (doorRead == FormationSlotRead::Replaced)
+                    if (doorNearby)
                     {
-                        x = spot.x;
-                        y = spot.y;
-                        z = spot.z;
+                        auto const doorRead = PlayerDungeonFollowSpot(ai, bot, spot, true);
+                        if (doorRead == FormationSlotRead::NoSpot || doorRead == FormationSlotRead::Waiting)
+                            return doorRead;
+                        if (doorRead == FormationSlotRead::Replaced)
+                            read = doorRead;
                     }
-                    return doorRead == FormationSlotRead::Clear ? read : doorRead;
+                    if (PlayerDungeonFormationSpot(ai, bot, followTarget, spot, true))
+                    {
+                        if (doorNearby && PlayerDungeonFollowSpot(ai, bot, spot, false) != FormationSlotRead::Clear)
+                            return FormationSlotRead::NoSpot;
+                        read = FormationSlotRead::Replaced;
+                    }
+                    x = spot.x;
+                    y = spot.y;
+                    z = spot.z;
+                    return read;
                 }, apartYd);
             memory.doorRevision = doorRevision;
             ai::NoteFollowPlace(bot, followTarget, memory.slotX, memory.slotY, memory.slotZ,

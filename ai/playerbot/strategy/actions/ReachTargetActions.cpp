@@ -51,6 +51,7 @@
 #include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbGuidKey.h"
+#include "host/TbGroundFollowWalk.h"
 #include "host/TbPerfGuard.h"
 #include "MotionMaster.h"
 #include "Pet.h"
@@ -3432,6 +3433,50 @@ bool ai::RunFormationStationRouteClear(Player* bot, LastMovement const& memory, 
     WorldPosition const goal(bot->GetMapId(), x, y, z);
     float const length = route.front().GetPathLength(route) + route.back().distance(goal);
     return FormationStationRouteShort(directYd, length) && !RouteCrossesShutDoor(bot, route, goal);
+}
+
+bool ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal, bool station)
+{
+    if (!followed || goal.GetMapId() != bot->GetMapId() || !bot->GetMap()->IsNonRaidDungeon())
+        return false;
+    Player* const leader = GroundFollowLeader(ai, bot, followed);
+    if (!leader || !GroundFollowOnFoot(leader) || leader->IsFalling() ||
+        FormationStationSameFloor(leader->GetPositionZ(), goal.z))
+        return false;
+
+    WorldPosition const player(leader);
+    auto& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    auto& read = station ? movement.stationReturn : movement.followReturn;
+    uint32 const now = WorldTimer::getMSTime();
+    auto const hasReturn = [&] {
+        if (read && read->leader == leader->GetGUID() && read->slot.GetMapId() == goal.GetMapId() &&
+            read->instance == bot->GetInstanceId() && read->transition == ai->GetTransitionGeneration())
+        {
+            uint32 const age = now - read->ms;
+            if (age < 2000u && goal.distance(read->slot) <= kFormationStationReaimYd &&
+                player.distance(read->player) <= kFormationStationReaimYd)
+                return read->clear;
+            // A moving slot must not spend a path search on every position update: on stairs the last answer holds until then.
+            if (age < kFormationStationReaimMs)
+                return read->clear;
+        }
+
+        PathGenerator path(bot);
+        bool const found = path.CalculatePath(goal.x, goal.y, goal.z, player.x, player.y, player.z, false);
+        auto const& points = PathPointsCompat(path);
+        G3D::Vector3 const start(goal.x, goal.y, goal.z), end(player.x, player.y, player.z);
+        bool const clear = found && points.size() >= 2 &&
+            FormationStationReturnShort(PathIsCompleteCompat(path), goal.distance(player), PathLengthCompat(path),
+                (points.front() - start).length(), (PathActualEndCompat(path) - end).length()) &&
+            !PlayerDungeonShutDoorOnWay(ai, bot, goal.fromPointsArray(points), followed);
+        read = LastMovement::FormationReturnRead{goal, player, now, bot->GetInstanceId(), ai->GetTransitionGeneration(),
+            leader->GetGUID(), clear};
+        return clear;
+    };
+    if (hasReturn())
+        return false;
+    goal = player;
+    return true;
 }
 
 DoorVeto::FollowWalk ai::RunFollowDoorWalk(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> path,

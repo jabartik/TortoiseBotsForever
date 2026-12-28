@@ -283,6 +283,14 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
                 else if (checkedStation && (!ai::FormationStationSameFloor(followTarget->GetPositionZ(), loc.z) ||
                     (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())))
                     moved = Follow(followTarget, 0.0f, 0.0f);
+                else if (ai::PlayerDungeonFormationSpot(ai, bot, followTarget, loc))
+                {
+                    LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                        ai->StopMoving();
+                    moved = MoveTo2(loc, false, false, false, false, nullptr, "move_follow",
+                        nullptr, false, false, followTarget);
+                }
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                 {
                     // The spot behind a standing player asks the same pack check, also from far behind him: with no free
@@ -1193,7 +1201,10 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1 && (!swimming || loc.mapId == bot->GetMapId()) &&
             (!ground || ai::FormationStationSameFloor(followTarget->GetPositionZ(), loc.z)))
+        {
             destination = WorldPosition(loc);
+            ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination);
+        }
     }
     CorrectRunFollowGoal(followTarget, destination.x, destination.y, destination.z);
     auto const refused = [&](WorldPosition const& point)
@@ -1519,7 +1530,10 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
+        {
             destination = WorldPosition(loc);
+            ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination);
+        }
     }
     auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);
     if (doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot)

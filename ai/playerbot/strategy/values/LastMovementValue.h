@@ -214,6 +214,8 @@ namespace ai
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            stationReturn = other.stationReturn;
+            followReturn = other.followReturn;
             underwaterClimb = other.underwaterClimb;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
@@ -534,6 +536,15 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        struct FormationReturnRead
+        {
+            WorldPosition slot, player;
+            uint32 ms, instance;
+            uint64 transition;
+            ObjectGuid leader;
+            bool clear;
+        };
+        std::optional<FormationReturnRead> stationReturn, followReturn;
         // The running underwater climb-out (UnderwaterShorePolicy.h): its spline, start and attempt watch.
         // clear() leaves it alone: a move's clear must not end a climb-out or restart the retry clock.
         ai::UnderwaterClimbMemory underwaterClimb;
