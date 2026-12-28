@@ -5177,10 +5177,13 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         // Bring it in like the summon on leaving a dungeon brings it out.
         bool const exitHeld = bot->GetMap()->IsDungeon() && bot->GetMap() != master->GetMap() &&
             TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot);
+        // A bot the player just added and has not placed yet is brought in by BotMgr::Think once per login (with its own
+        // refusal line and party-fight/bench checks): the engine's 20 s retry stays out of it.
         if (!runLeadHeld && !exitHeld && group && group == master->GetGroup() && master->GetMap()->IsDungeon() &&
             bot->GetMapId() != master->GetMapId() && HasActivePlayerMaster() &&
             HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
-            time(nullptr) >= m_dungeonCatchUpAt && TortoiseBots::BotMgr::AutomaticCatchUp(bot).allowCatchUp)
+            time(nullptr) >= m_dungeonCatchUpAt && TortoiseBots::BotMgr::AutomaticCatchUp(bot).allowCatchUp &&
+            !TortoiseBots::BotMgr::Instance().AddedBotNotPlaced(bot->GetGUID()))
         {
             m_dungeonCatchUpAt = time(nullptr) + 20;
             if (TortoiseBots::PlayerConvenience::Instance().RequestSummon(master, bot))

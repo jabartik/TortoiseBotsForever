@@ -67,6 +67,8 @@
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
 #include "host/player/TbAddedAltPure.h"
+#include "host/player/TbSavedPartyPure.h"
+#include "host/TbAddedDungeonJoinPure.h"
 #include "host/cmd/TbArena.h"      // arena::Holds
 #include "host/TbHostPartyChat.h"
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
@@ -548,6 +550,33 @@ bool PartyInFivePlayerInstance(Group* group)
 }
 }
 
+bool BotMgr::GroupHolds(Group const* group, ObjectGuid characterGuid)
+{
+    if (!group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.guid == characterGuid)
+            return true;
+    return false;
+}
+
+bool BotMgr::InOtherGroup(ObjectGuid characterGuid, Group const* exceptGroup) const
+{
+    for (auto const& entry : sGroupMgr->GetGroupStore())
+    {
+        Group* const group = entry.second;
+        if (group && group != exceptGroup && GroupHolds(group, characterGuid))
+            return true;
+    }
+    return false;
+}
+
+bool BotMgr::AddedBotNotPlaced(ObjectGuid characterGuid) const
+{
+    auto const itr = _bots.find(characterGuid);
+    return itr != _bots.end() && itr->second.owned && !itr->second.placed && !itr->second.master.IsEmpty();
+}
+
 std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool, bool owned, bool engine, bool allowRaid)
 {
     if (!_enabled)
@@ -645,13 +674,22 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
         uint32 members = 1;
         bool isRaid = false;
         bool inInstance = false;
+        Group* group = nullptr;
         if (Player* leader = ObjectAccessor::FindPlayer(master))
-            if (Group* group = leader->GetGroup())
-            {
-                isRaid = group->isRaidGroup();
-                members = group->GetMembersCount();
-                inInstance = PartyInFivePlayerInstance(group);
-            }
+            group = leader->GetGroup();
+        // A bot that holds a place in another player's saved party is never pulled out of it: the login is refused
+        // before the bot enters the world, so no failed join can log it out and take that place away.
+        if (InOtherGroup(characterGuid, group))
+            return "the bot holds a place in another party: it must leave that party before it can join yours";
+        if (group)
+        {
+            isRaid = group->isRaidGroup();
+            inInstance = PartyInFivePlayerInstance(group);
+            // A bot that is already a member of its player's saved party reclaims its own member slot: it adds no
+            // member and needs no free place (host/player/TbSavedPartyPure.h).
+            player::SavedPlaceFacts const saved{ GroupHolds(group, characterGuid), InOtherGroup(characterGuid, group) };
+            members = player::MembersCountingOwnPlace(group->GetMembersCount(), saved);
+        }
         for (auto const& [guid, other] : _bots)
             if (other.wantParty && other.master == master)
                 ++members;
@@ -733,9 +771,14 @@ std::string BotMgr::JoinParty(Player* bot, Player* master, bool allowRaid)
             return "the master is not the leader of its party";
         // Counted here and not through Group::IsFull, which is the raid's 40 for a raid and the party's five otherwise.
         // The newcomer is not in the group yet, so its own map counts too: a bot logging in inside a five-player instance must
-        // not turn an outside party into a raid either.
+        // not turn an outside party into a raid either. A saved member of this party reclaims its own member slot.
         bool const inInstance = PartyInFivePlayerInstance(group) || InFivePlayerInstance(bot);
-        raidgroups::JoinPlan const plan = raidgroups::PlanJoin(raidsEnabled, group->isRaidGroup(), group->GetMembersCount(), inInstance);
+        player::SavedPlaceFacts const saved{ GroupHolds(group, bot->GetGUID()),
+            Instance().InOtherGroup(bot->GetGUID(), group) };
+        if (saved.inAnotherGroup)
+            return "the bot is already in another party (use .tb ungroup first)";
+        uint32 const members = player::MembersCountingOwnPlace(group->GetMembersCount(), saved);
+        raidgroups::JoinPlan const plan = raidgroups::PlanJoin(raidsEnabled, group->isRaidGroup(), members, inInstance);
         if (plan.code == "party-full")
             return Instance().RaidsEnabled()
                 ? Trinity::StringFormat("the party is full ({} members at most; this join keeps 5-man parties: .tb group or .tb party make it a raid)", uint32(MAX_GROUP_SIZE))
@@ -4171,6 +4214,57 @@ tbhost::catchup::CatchUpMovement BotMgr::AutomaticCatchUp(Player const* bot, boo
     return tbhost::catchup::PlanCatchUpMovement(portalWalk, inPvPMap, TortoiseBots::arena::Holds(bot->GetGUID()));
 }
 
+// A party bot of a real player that was just added (`.bot add`) and waits for its placement: when the player stands in a
+// dungeon, bring it into the player's copy once per login by the shared summon (PlayerConvenience::RequestSummon, which
+// runs the group, level, lockout, place-free and owning-copy checks). When the rules do not allow it, one chat line names
+// the reason and what to do; the bot keeps its controller where it stands (host/TbAddedDungeonJoinPure.h).
+void BotMgr::TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool sameMap)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!bot.owned || bot.addedBy != master->GetGUID() || bot.placed || bot.addedDungeonDecided)
+        return;
+    Group* const group = me->GetGroup();
+    bool const inParty = group && group == master->GetGroup() && group->IsMember(master->GetGUID()) &&
+        master->GetSession() && !master->GetSession()->IsBot();
+    bool const pvp = me->InBattleground() || (me->GetMap() && me->GetMap()->IsBattlegroundOrArena()) ||
+        master->InBattleground() || (master->GetMap() && master->GetMap()->IsBattlegroundOrArena());
+    tbhost::addedjoin::Facts facts;
+    facts.justAdded = true;
+    facts.placed = bot.placed;
+    facts.inPartyOfRealPlayer = inParty;
+    facts.masterInDungeon = master->GetMap() && master->GetMap()->IsDungeon();
+    facts.sameCopy = sameMap;
+    facts.ready = me->IsInWorld() && master->IsInWorld() && !me->IsBeingTeleported() &&
+        !master->IsBeingTeleported() && !bot.entry.active;
+    facts.battlegroundOrArena = pvp;
+    facts.benchFight = TortoiseBots::arena::Holds(me->GetGUID());
+    facts.partyFighting = PartyInFight(master);
+    tbhost::addedjoin::Action const action = tbhost::addedjoin::Decide(facts);
+    if (action == tbhost::addedjoin::Action::None || action == tbhost::addedjoin::Action::Wait)
+        return;
+    bot.addedDungeonDecided = true;
+    bool summonStarted = false;
+    std::string summonText, summonCode;
+    if (action == tbhost::addedjoin::Action::Summon)
+    {
+        PlayerConvenience::SummonOutcome const summon = PlayerConvenience::Instance().RequestSummon(master, me);
+        summonStarted = summon.started;
+        summonText = summon.text;
+        summonCode = summon.code;
+        if (summonStarted)
+            TC_LOG_INFO("tortoisebots", "BotMgr: {} is brought into the dungeon after its added master {}",
+                me->GetName(), master->GetName());
+    }
+    tbhost::addedjoin::Outcome const result =
+        tbhost::addedjoin::Resolve(action, summonStarted, summonText, summonCode, me->GetName());
+    if (result.message)
+    {
+        bot.addedDungeonRefused = true;
+        TellStaysOutside(master, me, result.reason);
+    }
+#endif
+}
+
 void BotMgr::Think(Bot& bot, Player* me)
 {
     uint32 const elapsed = std::exchange(bot.thinkMs, 0u);
@@ -4281,6 +4375,11 @@ void BotMgr::Think(Bot& bot, Player* me)
         return;
     }
 #endif
+
+    // A party bot of a real player that was just added and waits for its placement: once per login, bring it into the
+    // player's dungeon or say why not (host/TbAddedDungeonJoinPure.h).
+    if (master->IsInWorld())
+        TryAddedDungeonJoin(bot, me, master, sameMap);
 
     // N2 (package N): the catch-up teleport has brakes. A bound bot is put next to its master only in the open world: never while the bot or the
     // master is in combat, dead, being teleported or changing maps; never into or inside an instance map and never between instances (a bot gets into
@@ -4535,6 +4634,10 @@ void BotMgr::Think(Bot& bot, Player* me)
                     rideHoldsMove = tbhost::ride::HoldsMovement(me);
 #endif
                     kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());
+                    // A bot that was just added and could not be brought into the player's dungeon keeps its controller
+                    // where it stands (host/TbAddedDungeonJoinPure.h).
+                    if (bot.owned && bot.addedDungeonRefused && !bot.placed)
+                        kept = true;
                 }
                 if (!me->IsAlive() && (IsCommandedHere(bot, me) || DungeonCorpseForReturn(me, master)))
                 {
