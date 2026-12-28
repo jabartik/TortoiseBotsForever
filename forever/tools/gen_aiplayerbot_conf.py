@@ -107,6 +107,8 @@ UNSET_DEFAULTS = {
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.DungeonRunPackClearRepulls":
+        "Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step.",
     "AiPlayerbot.HireMinAccountSecurity":
         "0 lets every player hire. Higher values set the minimum account security level.",
     "AiPlayerbot.HireFreeMinSecurity":
@@ -199,6 +201,8 @@ TEMPLATE_NOTES = {
 
 # Keys whose behaviour the census cannot show in a "consumed by" column, and that a reader needs in words.
 DOC_NOTES = {
+    "AiPlayerbot.DungeonRunPackClearRepulls":
+        "Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step",
     "AiPlayerbot.XPRate": "a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); "
                           "a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server "
                           "rate, and `1` turns it off",

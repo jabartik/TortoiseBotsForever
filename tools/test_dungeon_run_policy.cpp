@@ -52939,7 +52939,7 @@ static void TestResidueOutOfReachUnitNeverHolds()
     Tick(r, f);
     CHECK(r.step == 1 && r.state == State::Running);
     CHECK(Has(r.note, "pack cleared") && Has(r.note, "out of the party's reach (6212 0x0000000000000103"));
-    CHECK(Has(r.note, "flying, 3 re-pulls did not bring it down"));
+    CHECK(Has(r.note, "flying, 3 re-pulls without a kill"));
 }
 
 // The hold's own pull refused unreachable (PullbackRefusedUnreachable): the survivor is marked for the step and the row
@@ -58698,8 +58698,92 @@ static void TestPackResidueCapPauses()
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Paused);
     CHECK(r.note == "pack left alive: 11368 hp not read 0x000000000000c001 23.2 yd, 11368 hp not read "
-        "0x000000000000bfff 24.0 yd (2 left within 40.0 yd of the pull centre; 3 re-pulls did not clear it): "
+        "0x000000000000bfff 24.0 yd (2 left within 40.0 yd of the pull centre; 3 re-pulls without a kill): "
         "clear it, then .bot run resume, or .bot run skip");
+}
+
+static void TestPackRepullProgressAndHardLimit()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(100.0f, {246600, 246664, 246890, 247003});
+    pull.radius = 18.2f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 110.0f)};
+    Facts f = Party(100.0f);
+    f.packClearRepulls = 3;
+    f.packClearMarginYd = 10.0f;
+    f.minHealthPct = 96;
+    f.packResidue = {Residue(1000, 246890, 21.5f, 21.5f, 121.5f, 0.0f, 0.0f),
+                     Residue(1001, 246890, 25.4f, 25.4f, 125.4f, 0.0f, 0.0f)};
+
+    auto fight = [&](Run& r, const std::vector<UnitFact>& killed)
+    {
+        Facts in = f;
+        in.packResidue.clear();
+        in.anyInCombat = in.engagedRead = true;
+        in.engagedUnits = killed;
+        Tick(r, in);
+        CHECK(r.fighting);
+        Facts after = f;
+        for (UnitFact& u : after.packResidue)
+            u.stealthed = true; // Leave the next dispatch to the test's explicit re-pull tick.
+        after.ownFightRead = after.stepFightRead = true;
+        for (const UnitFact& u : killed)
+        {
+            OwnUnitFact dead = Held(u.guid, u.entry, 0, OwnUnitState::Dead);
+            dead.x = u.x;
+            dead.y = u.y;
+            dead.z = u.z;
+            after.ownFightUnits.push_back(dead);
+            after.stepFightUnits.push_back(dead);
+        }
+        Tick(r, after);
+        CHECK(!r.fighting && r.fightShape.kills == killed.size());
+        r.restDue = false;
+        r.phase = Phase::Begin;
+    };
+
+    auto repull = [&](Run& r, const std::vector<UnitFact>& killed)
+    {
+        Facts read = f;
+        read.packResidue = killed;
+        std::string order;
+        CHECK(PackResidueTick(r, read, pull, kTickMs, order));
+        CHECK(r.state == State::Running && Has(order, "pullback "));
+        CHECK(r.packRepulls == 1);
+        fight(r, killed);
+        CHECK(r.packRepulls == 0);
+    };
+
+    {
+        Run r = Start(&plan);
+        fight(r, {Residue(1002, 246664, 12.0f, 12.0f, 112.0f, 0.0f, 0.0f)});
+        std::uint64_t guid = 1003;
+        for (int kills : {1, 2, 1, 3})
+        {
+            std::vector<UnitFact> group;
+            for (int i = 0; i < kills; ++i)
+                group.push_back(Residue(guid++, 246890, 20.0f + i, 20.0f + i, 120.0f + i, 0.0f, 0.0f));
+            repull(r, group);
+        }
+        repull(r, f.packResidue);
+        Facts cleared = f;
+        cleared.packResidue.clear();
+        Tick(r, cleared);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.packRepullsTotal == 0);
+    }
+    {
+        Run r = Start(&plan);
+        for (std::uint64_t guid = 1100; guid < 1112; ++guid)
+            repull(r, {Residue(guid, 246890, 21.5f, 21.5f, 121.5f, 0.0f, 0.0f)});
+        f.packResidue = {Residue(1112, 246890, 25.4f, 25.4f, 125.4f, 0.0f, 0.0f)};
+        std::string order;
+        CHECK(PackResidueTick(r, f, pull, kTickMs, order));
+        CHECK(order.empty() && r.state == State::Paused && Has(r.note, "12 re-pulls in this step"));
+        CHECK(Resume(r));
+        CHECK(PackResidueTick(r, f, pull, kTickMs, order));
+        CHECK(order.empty() && r.state == State::Paused && Has(r.note, "12 re-pulls in this step"));
+    }
 }
 
 // --- Zul'Gurub walk 5 (2026-10-30, run.log 352-367 and 592-614): Bloodseeker Bats (11368) hovering over the centre's
@@ -58801,7 +58885,7 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Running && r.step == 1);
     CHECK(r.note == "pack cleared; 1 left within 30.5 yd out of the party's reach (11368 0x000000000000c001: "
-                    "flying, 3 re-pulls did not bring it down)");
+                    "flying, 3 re-pulls without a kill)");
     // With a ground unit left too, the cap pauses for the ground unit only.
     {
         Run m = Start(&plan);
@@ -58816,7 +58900,7 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
         CHECK(Tick(m, mf).empty());
         CHECK(m.state == State::Paused);
         CHECK(m.note == "pack left alive: 11368 hp not read 0x000000000000bfff 24.0 yd (1 left within 40.0 yd of the "
-            "pull centre; 3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+            "pull centre; 3 re-pulls without a kill): clear it, then .bot run resume, or .bot run skip");
     }
     // Two fliers: the nearest takes all three re-pulls; the other, never pulled, is not waived: the cap pauses for
     // it (Codex review of the walk 5 fix).
@@ -58832,7 +58916,7 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
         CHECK(Tick(m, mf).empty());
         CHECK(m.state == State::Paused);
         CHECK(m.note == "pack left alive: 11368 hp not read 0x000000000000c004 22.0 yd (1 left within 40.0 yd of the "
-            "pull centre; 3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+            "pull centre; 3 re-pulls without a kill): clear it, then .bot run resume, or .bot run skip");
         CHECK(m.residueOutOfReach.count(0xc001) && !m.residueOutOfReach.count(0xc004));
     }
 }
@@ -59387,7 +59471,7 @@ static void TestPullRowLeftAliveBlocksTheStep()
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Paused);
     CHECK(r.note == "pack left alive: 11368 13% 0x000000000000abc1 35.0 yd (1 left within 40.0 yd of the pull centre; "
-        "3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+        "3 re-pulls without a kill): clear it, then .bot run resume, or .bot run skip");
 }
 
 // An earlier row's survivor, damaged and dragged out of its own row's radius: the plan's ownership is its spawn's,
@@ -127168,6 +127252,7 @@ static void TestBrdLyceumDeferredOpenReturnsAtAnyStep()
         r.restDue = false;
         r.pulls = 2;
         r.packRepulls = 1;
+        r.packRepullsTotal = 5;
         r.fruitlessPulls = 1;
         r.pullTries[9] = 2;
         r.stepDeadSpawns[77] = 5;
@@ -127198,6 +127283,7 @@ static void TestBrdLyceumDeferredOpenReturnsAtAnyStep()
         NextStep(r, "open 174744: done");
         CHECK(r.step == 2 && !r.deferredOpen.active);
         CHECK(r.pulls == 2 && r.packRepulls == 1 && r.fruitlessPulls == 1 && r.pullTries.count(9) && r.pullTries[9] == 2);
+        CHECK(r.packRepullsTotal == 5);
         CHECK(r.stepDeadSpawns.count(77) == 1 && r.pullCapStartMs != 0);
         CHECK(BrdHasEvent(r, "deferred-open-done"));
     }
@@ -133236,6 +133322,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestPackResidueIsPulledBeforePackCleared)
     RUN_CASE(TestGatherTicksAreNoRepulls)
     RUN_CASE(TestPackResidueCapPauses)
+    RUN_CASE(TestPackRepullProgressAndHardLimit)
     RUN_CASE(TestRefusedResidueFlierIsLeftNotPaused)
     RUN_CASE(TestStepUnitRefusalAfterResiduePullKeepsTheApproach)
     RUN_CASE(TestAloftResidueAtTheCapIsLeftNotPaused)

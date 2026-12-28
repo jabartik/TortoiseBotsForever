@@ -262,6 +262,7 @@ AiPlayerbot.DungeonRunAggroWalkRing = 0
 AiPlayerbot.DungeonRunPackClearMarginYd = 10.0
 
 # AiPlayerbot.DungeonRunPackClearRepulls  (int, PlayerbotAIConfig.cpp:244)
+#   Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step.
 #   Re-read on .reload config.
 AiPlayerbot.DungeonRunPackClearRepulls = 3
 
