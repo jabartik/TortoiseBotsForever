@@ -220,7 +220,9 @@ own records when the table is available. See [resistance gear recovery](../play/
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
-The ground walk check starts the core's height search two yards above the walking line and accepts ground within two and a half yards of it.
+Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
+The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
+Stopping a ground walk restores supported footing if the stop moves the bot below the floor.
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).

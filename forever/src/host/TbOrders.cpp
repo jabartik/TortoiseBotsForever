@@ -2467,6 +2467,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
                 route.push_back(landing);
             if (ai::RunWalkDoorVetoed(ai, bot, route, "move-direct"))
                 return "fail:shut-door";
+            if (ai::PlayerGroundRouteBlocked(ai, bot, route))
+                return "fail:no-path";
             ai->DropQueuedMovementOrders();
             // The stay at the landing is the run's, only for a follower on its lift list on a marked drop over 3 yd; every
             // other direct row (a short or upward row, or a person's own order) gives follow as before.

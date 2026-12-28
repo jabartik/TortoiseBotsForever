@@ -105,12 +105,13 @@ The hazard rest checks each candidate walk against the same door collision model
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
-Player-led dungeon and raid walks check the final route before launch when the module supplies it, and check active ground splines every 300 ms per spline and when the AI stops one.
-Floor reads apply to steep stretches over six yards in height, including stretches split into shorter steps.
+Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
+Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
 Only a walk following the player can use the player's latest recorded drop after the player walks on from the landing.
-A brake keeps the last supported point and restores it if the stop leaves the bot off the floor.
+A stop checks the recent floor and corrects any run-out below it.
 A refused native follow or chase waits at least two seconds before retrying the same unit.
 Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.
+Off-mesh follow checks floor, sight, doors and hazards again for each leg of up to 15 yards.
 
 Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.

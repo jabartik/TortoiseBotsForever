@@ -8881,7 +8881,10 @@ void PlayerbotAI::StopMoving(bool checkGround)
     if (checkGround && ai::BrakePlayerGroundWalk(this, false))
         return;
 
-    bot->StopMoving();
+    if (checkGround)
+        ai::StopPlayerGroundWalk(this);
+    else
+        bot->StopMoving();
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType())
     {
         bot->GetMotionMaster()->Clear();

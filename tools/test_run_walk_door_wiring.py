@@ -115,8 +115,7 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_inventory_of_direct_engine_launches(self):
         checked = {
-            # The two extra splines escape a mesh hole and replace a player's follow route.
-            MOVES: {"Launch": 9, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
+            MOVES: {"Launch": 10, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
                     "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
             REACH: {"Launch": 2},
@@ -128,9 +127,9 @@ class RunWalkDoorWiring(unittest.TestCase):
             ACTIONS + "/MoveToTravelTargetAction.cpp": {"LaunchMoveSpline": 1, "MovePoint": 1},
             ACTIONS + "/RpgCampAction.cpp": {"MovePoint": 1},
             ACTIONS + "/GenericActions.cpp": {"MoveFollow": 1},
-            "forever/src/TbBotMgr.cpp": {"MovePoint": 5, "MoveChase": 2, "MoveFollow": 1, "Launch": 1},
+            "forever/src/TbBotMgr.cpp": {"MovePoint": 5, "MoveChase": 2, "MoveFollow": 1, "Launch": 2},
             "forever/src/host/TbActionHelpers.h": {"MovePoint": 1, "MoveFollow": 1, "MoveChase": 2, "Launch": 1},
-            "forever/src/host/TbGroundFollowWalk.h": {"Launch": 1},
+            "forever/src/host/TbGroundFollowWalk.h": {"Launch": 2},
             "forever/src/host/TbHostAhMarket.cpp": {"MovePoint": 3},
             "forever/src/host/TbHostCapitalErrands.cpp": {"MovePoint": 3},
             "forever/src/host/TbHostDowntime.cpp": {"MovePoint": 1},
@@ -184,7 +183,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         call = "FollowDetourReplacement(ai, bot, followLeader, points, true, &cloudGuard)"
         self.assertIn("WalkCloudLandingRefused(ai, bot, line.back())", swap[:swap.index(call)])
         self.assertLess(swap.index(call), swap.index("init.MovebyPath(*replacement)"))
-        land = function_body(moves, r"MovementAction::LaunchLandWalk\(")
+        land = function_body(moves, r"bool MovementAction::LaunchLandWalk\(")
         final_land = land[land.index("points = std::move(*replacement);"):land.index("init.MovebyPath(points)")]
         self.assertRegex(final_land, r"if \(launchGuard && !\(\*launchGuard\)\(points\)\)\s*return false;")
         self.assertIn("|| ai::PathCrossesExit(bot, points)", final_land)
@@ -200,14 +199,16 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("if (ai::PathCrossesExit(bot, pointPath))", final_line)
 
     def test_clear_point_keeps_native_path_fallbacks(self):
-        point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
+        scoped, point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(").split("if (RunWalkDoorGate(", 1)
+        self.assertIn("if (GroundWalkLeader(ai, bot))", scoped)
+        self.assertRegex(scoped, r"if \(generatePath\)\s*return MovementAction::LaunchLandWalk\(")
+        self.assertLess(scoped.index("PlayerGroundRouteBlocked("), scoped.index("init.Launch("))
+        self.assertLess(scoped.index("RunWalkDoorVetoed("), scoped.index("init.Launch("))
         self.assertIn("BotRunNearGates(bot, true)", point)
         self.assertLess(point.index("BotRunNearGates("), point.index("CalculatePath("))
         self.assertRegex(point, r"if \(path.CalculatePath\(x, y, z\) && !\(path.GetPathType\(\) & PATHFIND_NOPATH\)\)")
         self.assertNotRegex(point, r"PATHFIND_(NORMAL|INCOMPLETE|SHORTCUT)")
-        self.assertEqual(point.count("return false;"), 2)
-        self.assertRegex(point, r"if \(!generatePath && ai && GroundWalkLeader\(ai, bot\) &&\s*"
-                                r"!GroundWalkSupported\([^\n]+\)\)\s*return false;")
+        self.assertEqual(point.count("return false;"), 1)
         self.assertRegex(point, r"if \(RunWalkDoorVetoed\([^;]+\)\)\s*return false;")
         self.assertIn("points.assign(path.GetPath().begin(), path.GetPath().end());", point)
         self.assertRegex(point, r"mm\.MovePoint\(id, x, y, z, generatePath, \{\}, \{\}, mode\);\s*return true;")
@@ -222,7 +223,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("return PointMovementGenerator::Initialize(owner);", generator)
         for name in ("LaunchLandWalk", "DispatchMovement"):
             self.assertNotIn("RunWalkDoorGate(",
-                             function_body(moves, rf"MovementAction::{name}\("))
+                             function_body(moves, rf"bool MovementAction::{name}\("))
 
     def test_jump_queues_clear_point_runs(self):
         jump = function_body(read(MOVES), r"JumpAction::DoJump\(")
@@ -232,7 +233,7 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_point_and_spline_launches(self):
         for path, name, launch in (
             (MOVES, "ai::RunDoorPoint", "mm.MovePoint("),
-            (MOVES, "MovementAction::LaunchLandWalk", "init.Launch("),
+            (MOVES, "bool MovementAction::LaunchLandWalk", "init.Launch("),
             (MOVES, "MovementAction::DispatchMovement", "init.Launch("),
             (MOVES, "MovementAction::SwimHandoff", "init.Launch("),
             (MOVES, "MovementAction::ChaseNearTarget", "init.Launch("),
@@ -291,7 +292,7 @@ class RunWalkDoorWiring(unittest.TestCase):
                       function_body(moves, r"MovementAction::DispatchMovement\("))
 
     def test_failed_land_walk_keeps_its_refusal(self):
-        walk = function_body(read(MOVES), r"MovementAction::LaunchLandWalk\(")
+        walk = function_body(read(MOVES), r"bool MovementAction::LaunchLandWalk\(")
         self.assertRegex(walk, r"ai::LandWalkVerdict::Walk\)\s*return false;")
         self.assertNotIn("RunFollowDoorWalk(", walk)
 
