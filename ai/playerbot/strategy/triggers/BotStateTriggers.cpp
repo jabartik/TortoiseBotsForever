@@ -89,15 +89,17 @@ namespace
     // groupmate counts, as does an explicit order the bot is still walking
     // to (in order range, bot moving). Everything else - far, idle,
     // unreachable, evading - is stale and must not veto combat end.
-    bool CombatOrderEngaged(Player* bot, Unit* target, ObjectGuid const& attackGuid)
+    bool CombatOrderEngaged(PlayerbotAI* ai, Player* bot, Unit* target, ObjectGuid const& attackGuid)
     {
         if (!target)
             return false;
-        if (Creature* creature = dynamic_cast<Creature*>(target))
-        {
-            if (creature->IsInEvadeMode() || creature->CanNotReachTarget())
-                return false;
-        }
+        Creature* const creature = target->ToCreature();
+        if (creature && creature->IsInEvadeMode())
+            return false;
+        if (ai->OrderedRogueTargetInReach(target))
+            return true;
+        if (creature && creature->CanNotReachTarget())
+            return false;
         if (target->GetVictim() == bot)
             return true;
         if (target->GetThreatManager().GetThreat(bot) > 0.0f)
@@ -192,10 +194,10 @@ bool CombatEndTrigger::IsActive()
         Unit* attackTarget = attackGuid.IsEmpty() ? nullptr : ai->GetUnit(attackGuid);
         bool orderHolds = CombatOrderHolds(
             currentTarget && sServerFacade.IsAlive(currentTarget) && sServerFacade.IsHostileTo(currentTarget, bot),
-            currentTarget && CombatOrderEngaged(bot, currentTarget, attackGuid)) ||
+            currentTarget && CombatOrderEngaged(ai, bot, currentTarget, attackGuid)) ||
             CombatOrderHolds(
                 attackTarget && sServerFacade.IsAlive(attackTarget) && sServerFacade.IsHostileTo(attackTarget, bot),
-                attackTarget && CombatOrderEngaged(bot, attackTarget, attackGuid));
+                attackTarget && CombatOrderEngaged(ai, bot, attackTarget, attackGuid));
 
         // The bot's own orders come back as "attackers" while they resolve,
         // so only the rest can veto: those are the fights of a groupmate,

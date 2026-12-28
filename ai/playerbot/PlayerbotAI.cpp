@@ -127,8 +127,10 @@
 #include "strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/strategy/actions/FishAction.h"
+#include "host/TbHostFishing.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/SeekWalkoutPolicy.h"
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -1007,28 +1009,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     bool isCasting = bot->IsNonMeleeSpellCast(true);
     if (sServerFacade.IsInCombat(bot))
     {
-        // Attacked while fishing: the Fishing channel has no damage interrupt flag, so the bot
-        // stood channelling for up to twenty seconds while it was hit, and afterwards fought
-        // with the fishing pole in hand (23 % of all deaths, warriors first). The moment combat
-        // starts the channel is dropped and the weapon comes back before anything else.
-        if (!inCombat)
-        {
-            if (Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-                if (channel->m_spellInfo && std::string(TbSpellHelpers::SpellName(channel->m_spellInfo)).find("Fishing") == 0)
-                {
-                    ai::LogCastCancel(this, "fishing", CURRENT_CHANNELED_SPELL);
-                    bot->InterruptSpell(CURRENT_CHANNELED_SPELL);
-                    isCasting = bot->IsNonMeleeSpellCast(true);
-                }
-            if (Item* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
-                if (ItemTemplate const* tpl = mainHand->GetTemplate())
-                    if (tpl->GetClass() == ITEM_CLASS_WEAPON && tpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
-                        DoSpecificAction("equip upgrades", Event("fishing pole recovery"), true);
-            // Combat ends any open-water fishing session at once: the spot is
-            // dropped (no walk-back after the fight) and the hourly cooldown
-            // starts now, so the bot levels instead of re-casting.
-            ai::EndFishingSession(this, "combat");
-        }
+        if (!inCombat && tbhost::fishing::StopForCombat(this))
+            isCasting = bot->IsNonMeleeSpellCast(true);
         if (!inCombat && !isCasting && !isWaiting)
         {
             ResetAIInternalUpdateDelay();
@@ -1413,6 +1395,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     UpdatePlayerPull();
     StartPlayerPullSwing();
+    UpdateOrderedRogueOpener();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA
@@ -2655,6 +2638,61 @@ void PlayerbotAI::StartPlayerPullSwing()
     aiObjectContext->GetValue<bool>("invalid target", "current target")->Reset();
 }
 
+bool PlayerbotAI::IsOrderedRogueTarget(Unit const* target) const
+{
+    return bot->GetClass() == CLASS_ROGUE && target &&
+        aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID();
+}
+
+bool PlayerbotAI::OrderedRogueTargetInReach(Unit* target) const
+{
+    return IsOrderedRogueTarget(target) && bot->IsValidAttackTarget(target) && bot->IsWithinMeleeRange(target) &&
+        bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+}
+
+void PlayerbotAI::BeginOrderedRogueOpener(ObjectGuid const& target)
+{
+    if (orderedRogueOpenerTarget_ == target)
+        return;
+    orderedRogueOpenerTarget_ = target;
+    orderedRogueOpenerStartedMs_ = WorldTimer::getMSTime();
+}
+
+bool PlayerbotAI::OrderedRogueOpenerExpired(ObjectGuid const& target) const
+{
+    return !target.IsEmpty() && orderedRogueOpenerTarget_ == target &&
+        WorldTimer::getMSTime() - orderedRogueOpenerStartedMs_ >= ai::kStealthHoldTimeoutMs;
+}
+
+void PlayerbotAI::UpdateOrderedRogueOpener()
+{
+    if (orderedRogueOpenerTarget_.IsEmpty())
+        return;
+
+    Unit* const target = aiObjectContext->GetValue<Unit*>("current target")->Get();
+    if (!IsOrderedRogueTarget(target) || target->GetGUID() != orderedRogueOpenerTarget_ || !bot->IsAlive() ||
+        (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING)))
+    {
+        orderedRogueOpenerTarget_.Clear();
+        return;
+    }
+    // The ordinary melee row can be filtered out by the stealthed strategy or delayed by a positioning move.
+    if (!OrderedRogueOpenerExpired(target->GetGUID()) || WaitForAttackStrategy::ShouldWait(this) ||
+        ai::GuideHoldsTarget(this) || ai::ThreatWipeHolds(bot, target) ||
+        aiObjectContext->GetValue<bool>("invalid target", "current target")->Get())
+        return;
+
+    MeleeAction attack(this);
+    if (HasStrategy("threat", BotState::BOT_STATE_COMBAT) && ThreatMultiplier(this).GetValue(&attack) == 0.0f)
+        return;
+    Event event("ordered rogue opener timeout");
+    if (attack.isPossible() && attack.Execute(event) && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+    {
+        orderedRogueOpenerTarget_.Clear();
+        ClearActionClock();
+    }
+}
+
 void PlayerbotAI::OnCombatStarted()
 {
     if (TortoiseBots::run::WalkingPastHeldFight(bot) && !SelfDefenceTarget())
@@ -2744,6 +2782,7 @@ void PlayerbotAI::StartFightStartHold()
 
 void PlayerbotAI::OnCombatEnded()
 {
+    orderedRogueOpenerTarget_.Clear();
     recoveringPets.clear();
     playerChaseHits.clear();
     playerChaseRunners.clear();
@@ -4370,6 +4409,7 @@ void PlayerbotAI::Reset(bool full)
     context->GetValue<Unit*>("pull target")->Set(nullptr);
     context->GetValue<ObjectGuid>("attack target")->Set(ObjectGuid());
     context->GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());
+    orderedRogueOpenerTarget_.Clear();
     RESET_AI_VALUE(GuidPosition,"rpg target");
     RESET_AI_VALUE(LootObject,"loot target");
     RESET_AI_VALUE(time_t,"combat start time");

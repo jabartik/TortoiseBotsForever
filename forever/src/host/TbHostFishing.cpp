@@ -10,6 +10,9 @@
 #include "host/TbHostGuildOrderFish.h"
 #include "host/TbFishingStore.h"
 #include "host/TbLootViewCompat.h"
+#include "playerbot/CastCancelLog.h"
+#include "playerbot/PlayerbotAI.h"
+#include "PlayerbotAIStorage.h"
 #include "runtime/GuildOrderFishingPolicy.h"
 #include "runtime/policy/hire/HireStockPolicy.h"
 
@@ -81,9 +84,8 @@ struct Errand
     bool bobberUsed = false;
     std::uint8_t lootTries = 0;
     std::uint32_t itemsGained = 0;
-    // The weapon the pole displaced, put back when the errand ends. A pole
-    // left in hand is a tool the bot then fights with (see RestoreWeapon).
     ObjectGuid previousMainHand;
+    ObjectGuid previousOffHand;
 };
 
 struct IdleSession
@@ -382,9 +384,8 @@ bool ApplyLure(Player* bot, Item* pole)
     return true;
 }
 
-bool IsChannelingFishing(Player* bot)
+bool IsFishingSpell(Spell const* spell)
 {
-    Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
     SpellInfo const* info = spell ? spell->GetSpellInfo() : nullptr;
     char const* name = info && info->SpellName ? info->SpellName->Str[LOCALE_enUS] : nullptr;
     return name && std::string(name).compare(0, 7, "Fishing") == 0;
@@ -690,16 +691,15 @@ bool IsMainHandWeaponType(InventoryType inventoryType)
         inventoryType == INVTYPE_WEAPONMAINHAND;
 }
 
-bool EquipMainHand(Player* bot, Item* item)
+bool EquipWeapon(Player* bot, Item* item, uint8 slot)
 {
     if (!bot || !item)
         return false;
     std::uint16_t dest = 0;
-    if (bot->CanEquipItem(EQUIPMENT_SLOT_MAINHAND, dest, item, true) != EQUIP_ERR_OK ||
-        (dest & 0xFF) != EQUIPMENT_SLOT_MAINHAND)
+    if (bot->CanEquipItem(slot, dest, item, true) != EQUIP_ERR_OK || (dest & 0xFF) != slot)
         return false;
-    bot->SwapItem(item->GetPos(), std::uint16_t((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_MAINHAND));
-    return !IsFishingPole(MainHand(bot));
+    bot->SwapItem(item->GetPos(), dest);
+    return bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == item;
 }
 
 // The best carried melee weapon the core accepts in the main hand, a pole
@@ -726,7 +726,7 @@ bool EquipBestCarriedWeapon(Player* bot)
     if (best < 0)
         return false;
     Item* item = items[std::size_t(best)];
-    if (!EquipMainHand(bot, item))
+    if (!EquipWeapon(bot, item, EQUIPMENT_SLOT_MAINHAND))
         return false;
     TC_LOG_INFO("tortoisebots", "[W9] fish weapon back bot={} item={} weapon={}", bot->GetName(),
         kBaseFishingPoleItemId, item->GetEntry());
@@ -741,15 +741,16 @@ void RestoreWeapon(Player* bot, Errand const& errand)
 {
     if (!bot || !bot->IsInWorld() || !bot->IsAlive())
         return;
-    if (!IsFishingPole(MainHand(bot)))
-        return;
+    if (IsFishingPole(MainHand(bot)))
+    {
+        Item* const previous = bot->GetItemByGuid(errand.previousMainHand);
+        if (!EquipWeapon(bot, previous, EQUIPMENT_SLOT_MAINHAND))
+            EquipBestCarriedWeapon(bot);
+    }
 
-    if (!errand.previousMainHand.IsEmpty())
-        if (Item* previous = bot->GetItemByGuid(errand.previousMainHand))
-            if (previous != MainHand(bot) && EquipMainHand(bot, previous))
-                return;
-
-    EquipBestCarriedWeapon(bot);
+    if (!IsFishingPole(MainHand(bot)) && !errand.previousOffHand.IsEmpty() &&
+        !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+        EquipWeapon(bot, bot->GetItemByGuid(errand.previousOffHand), EQUIPMENT_SLOT_OFFHAND);
 }
 
 void Finish(Player* bot, Errand& errand, char const* reason, Facts const* facts = nullptr)
@@ -800,6 +801,37 @@ bool RepairPoleInHand(Player* bot)
     return EquipBestCarriedWeapon(bot);
 }
 
+bool StopForCombat(PlayerbotAI* brain)
+{
+    Player* const bot = brain->GetBot();
+    bool stopped = false;
+    for (CurrentSpellTypes slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+    {
+        if (!IsFishingSpell(bot->GetCurrentSpell(slot)))
+            continue;
+        ai::LogCastCancel(brain, "fishing", slot);
+        bot->InterruptSpell(slot);
+        stopped = true;
+    }
+
+    auto const it = Errands().find(bot->GetGUID());
+    if (it != Errands().end() && it->second.active)
+    {
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+            brain->StopMoving();
+        Finish(bot, it->second, "combat");
+        stopped = true;
+    }
+    EndIdleSession(bot, "combat");
+    return RepairPoleInHand(bot) || stopped;
+}
+
+static bool HasAttackOrder(Player* bot)
+{
+    PlayerbotAI* const brain = PlayerbotAIStorage::Instance().GetAI(bot);
+    return brain && !brain->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+}
+
 bool CanFishOrder(Player* bot, std::uint32_t itemId)
 {
     if (!bot || !itemId)
@@ -841,6 +873,11 @@ bool EnsureOrderFishing(Player* bot, std::uint32_t itemId)
 
 bool StartOrderErrand(Player* bot, std::uint32_t itemId, std::string& outReason)
 {
+    if (bot && (bot->IsInCombat() || HasAttackOrder(bot)))
+    {
+        outReason = "combat";
+        return false;
+    }
     if (!bot || !itemId || !guild_order_fish::IsOpenWaterFishingSource(itemId) ||
         !EnsureOrderFishing(bot, itemId))
     {
@@ -925,7 +962,7 @@ static void TickActive(Player* bot, std::uint32_t diffMs)
     facts.inCombat = bot->IsInCombat();
     facts.hasSpot = errand.hasSpot;
     facts.dryStand = errand.idle;
-    facts.channelingFishing = IsChannelingFishing(bot);
+    facts.channelingFishing = IsFishingSpell(bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL));
     facts.hasBobber = bobber != nullptr;
     facts.bobberReady = bobber && bobber->getLootState() == GO_READY;
     facts.bobberUsed = errand.bobberUsed;
@@ -959,8 +996,13 @@ static void TickActive(Player* bot, std::uint32_t diffMs)
     auto cast = [&]()
     {
         Item* const before = MainHand(bot);
-        if (before && !IsFishingPole(before) && errand.previousMainHand.IsEmpty())
-            errand.previousMainHand = before->GetGUID();
+        if (!IsFishingPole(before))
+        {
+            if (before)
+                errand.previousMainHand = before->GetGUID();
+            if (Item* offHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+                errand.previousOffHand = offHand->GetGUID();
+        }
         if (!EnsurePoleEquipped(bot, errand.zoneSkill))
         {
             Finish(bot, errand, "no-pole");
@@ -1150,6 +1192,8 @@ void TickIdle(Player* bot, std::uint32_t diffMs, bool enabled)
             EndIdleSession(bot, bot->IsInCombat() ? "combat" : (!bot->IsAlive() ? "dead" : "not-in-world"));
         return;
     }
+    if (HasAttackOrder(bot))
+        return;
     if (bot->isMoving() || bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) || bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
         return;
     if (session.startMs == 0 && !IdleSessionStartable(0, session.endMs, 0, now))

@@ -106,6 +106,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - An attack order ends fishing immediately and puts the bot's weapons back.
+ - An ordered rogue starts fighting without a stealth opener if it cannot open within three seconds.
+ - Ordered rogues keep their swing ready while closing in and take a direct approach if the path behind an enemy ends outside melee reach.
+ - An ordered rogue keeps an enemy it can reach when that enemy cannot path to its own target.
  - Chase safety is on by default in five-player dungeons you lead. Tanks can leave a marked enemy to pick up adds. Bots can shoot or interrupt a caster in reach while waiting for a clear route.
  - Only bots on follow, stay or guard retrace your exit from the water.
  - A follow order given during a climb out of the water takes effect when the climb ends.

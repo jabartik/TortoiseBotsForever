@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbGuidKey.h"
+#include "host/TbHostFishing.h"
 #include "host/TbPetHelpers.h"
 #include "host/run/TbRunTuning.h"
 #include "host/run/TbRunHooks.h"
@@ -702,6 +703,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
     if (IsTargetValid(requester, target, maxDistance))
     {
+        if (acceptCurrentVictim && tbhost::fishing::StopForCombat(ai))
+            ai->ClearActionClock();
         SC_LOG("attack-cmd valid-tgt bot=%s tgt=%s mounted=%d range=%.1f",
                (bot ? bot->GetName() : "(null)").c_str(),
                (target ? target->GetName() : "(null)").c_str(),
@@ -760,6 +763,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         // Pounce/Ravage rows get a tick. The idle "melee" action re-arms the
         // swing once the opener has spent the aura.
         const bool stealthedStrategy = ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT);
+        const bool rogueInStealth = bot->GetClass() == CLASS_ROGUE && ai->HasAura("stealth", bot);
         StealthOpenerFacts openerFacts;
         if (bot->GetClass() == CLASS_DRUID)
         {
@@ -781,14 +785,15 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         }
         else if (bot->GetClass() == CLASS_ROGUE)
         {
-            openerFacts.hasStealthKit = stealthedStrategy || ai->HasStrategy("stealth", BotState::BOT_STATE_COMBAT);
+            openerFacts.hasStealthKit = rogueInStealth || stealthedStrategy ||
+                ai->HasStrategy("stealth", BotState::BOT_STATE_COMBAT);
             if (openerFacts.hasStealthKit)
             {
                 openerFacts.knowsOpener = KnowsStealthOpener(StealthOpenerClass::Rogue,
                     [this](char const* spell) { return ai->HasSpell(spell); });
                 openerFacts.hasProwlSpell = ai->HasSpell("stealth");
                 openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 1784);
-                openerFacts.hasAura = ai->HasAura("stealth", bot) || stealthedStrategy;
+                openerFacts.hasAura = rogueInStealth || stealthedStrategy;
                 openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
                 openerFacts.hasFightTarget = target != nullptr;
                 openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
@@ -818,10 +823,12 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             stealthHoldSinceMs = nowMs ? nowMs : 1;
         }
         openerFacts.holdElapsedMs = stealthHoldSinceMs ? nowMs - stealthHoldSinceMs : 0;
+        if (ai->OrderedRogueOpenerExpired(guid))
+            openerFacts.holdElapsedMs = kStealthHoldTimeoutMs;
 
         const bool stealthOpenerPending = HoldsSwingForStealth(openerFacts);
         const bool stealthHoldActive = KeepsStealthHold(openerFacts);
-        if (stealthedStrategy && !stealthHoldActive)
+        if ((stealthedStrategy || rogueInStealth) && !stealthHoldActive)
         {
             // No known opener, or the hold timed out: leave stealth and let the
             // normal rotation and swing take over.
@@ -890,6 +897,15 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
         if (result)
         {
+            if (acceptCurrentVictim && bot->GetClass() == CLASS_ROGUE && stealthHoldActive)
+            {
+                ai->BeginOrderedRogueOpener(guid);
+                if (rogueInStealth && !stealthedStrategy)
+                {
+                    ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
+                    ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_NON_COMBAT);
+                }
+            }
             // Force change combat state to have a faster reaction time
             ai->OnCombatStarted();
         }

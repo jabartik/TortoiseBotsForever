@@ -28,6 +28,9 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 - Automatically enters *Stealth* out of combat when a nearby target is present and Stealth is ready, never while the party fights. A rogue that stealthed on its own and is still stealthed when the party is attacked opens or leaves *Stealth* within 3 seconds; one you ordered into *Stealth* stays.
 - Manoeuvres behind targets to open with *Ambush* (with main-hand daggers) or *Garrote* (bleed, no weapon requirement).
 - Uses *Cheap Shot* as a fallback opener or when lockdown stuns are required.
+- An attack order gives the rogue up to three seconds to land a stealth opener before it starts fighting in the open.
+- If the route behind the enemy ends outside melee reach, the rogue tries a direct approach and keeps its swing ready as it closes.
+- A reachable enemy stays selected when it cannot path to its own target. Enemies that are evading are dropped.
 - The openers are tried only while the rogue is stealthed. Each spec uses its own combo point builders in open combat.
 - When *Stealth* ends, the rogue resumes its usual actions in and out of combat, even if automatic *Stealth* is off.
 - **Pre-pull Sap:** When assigned a crowd control mark on an unpulled humanoid, a rogue with a live-client master stealths forward and casts *Sap* before combat begins. With the setting on (off by default), the approach keeps clear of the other mobs in the pack and is skipped when no safe route exists ([`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack)).

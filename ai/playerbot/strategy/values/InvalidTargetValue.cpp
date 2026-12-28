@@ -51,11 +51,9 @@ bool InvalidTargetValue::Calculate()
         return true;
     }
 
-    // Same for the window before the walk home: the core flags a creature it cannot
-    // path to after 3 s (IsEvadeBecauseTargetNotReachable), a full 21 s before the
-    // evade reset. A held order in that window only ever misses, so drop it now and
-    // let the reach give-up blacklist the guid instead of holding a ghost.
-    if (creature && creature->CanNotReachTarget())
+    // The creature's path failure describes its own victim. An ordered rogue already in reach can still try it.
+    if (creature && creature->CanNotReachTarget() &&
+        (qualifier != "current target" || !ai->OrderedRogueTargetInReach(target)))
     {
         return true;
     }

@@ -1163,6 +1163,10 @@ public:
 
     void OnCombatStarted();
     void OnCombatEnded();
+    bool IsOrderedRogueTarget(Unit const* target) const;
+    bool OrderedRogueTargetInReach(Unit* target) const;
+    void BeginOrderedRogueOpener(ObjectGuid const& target);
+    bool OrderedRogueOpenerExpired(ObjectGuid const& target) const;
     void OnDeath();
     void OnResurrected();
     uint32 DeathSerial() const { return deathSerial_; }
@@ -1640,6 +1644,9 @@ protected:
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
     void StartPlayerPullSwing();
+    void UpdateOrderedRogueOpener();
+    ObjectGuid orderedRogueOpenerTarget_;
+    uint32 orderedRogueOpenerStartedMs_ = 0;
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;
