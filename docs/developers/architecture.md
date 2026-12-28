@@ -309,7 +309,8 @@ A stalled or unsupported standing follower near that trail stays on foot in a pa
 A follower on confirmed floor with a complete path to the lead still uses ordinary follow.
 The checked route keeps recorded heights in one walk to a sample within 1.5 yards of the lead
 or the first supported sample at least eight yards along the trail.
-With only bots, a recorded stop of at least one second also counts as an end, even if the height check finds no floor.
+With only bots, a seated or standing stop of at least one second also counts as an end.
+A dry resting place after a recorded step down of more than one yard needs a floor reading at that point.
 For a party of bots alone, checked shallow water also counts as an end once the lead has moved on or rested there.
 Once the walk finishes, ordinary follow or stalled swimmer recovery takes over.
 The short join allows up to 2.5 yards of height change and skips static sight through the slope model.

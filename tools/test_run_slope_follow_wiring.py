@@ -66,6 +66,15 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertNotIn("MOVEMENTFLAG_MASK_MOVING", record)
         self.assertRegex(record, r"if \(botsOnly && lead && lead->IsMounted\(\).*\)\s+rec.stalledFollowTrail =")
 
+    def test_only_bot_parties_record_a_seated_lead_as_resting(self):
+        record = body(HOST, "static void NoteStalledFollowTrail(")
+        on_foot = record.index("if (!forced && ai::GroundFollowOnFoot(")
+        grounded = record.index("if (!lead->IsFalling()", on_foot)
+        seated = r"if \(splineDone && botsOnly && lead->IsSitState\(\)\)\s+read = ai::RunFollowFootRead::Sitting;"
+        self.assertRegex(record[grounded:], seated)
+        self.assertLess(record.index("!lead->IsBeingTeleported()"), on_foot)
+        self.assertLess(record.index("EFFECT_MOTION_TYPE"), on_foot)
+
     def test_only_bot_parties_record_shallow_water_on_the_foot_track(self):
         record = body(HOST, "static void NoteStalledFollowTrail(")
         for check in ("botsOnly && lead->GetLiquidStatus()", "RunFollowLiquidAt(*lead,",
@@ -232,7 +241,8 @@ class RunSlopeFollowTest(unittest.TestCase):
         route = body(TRAIL, "std::vector<ApproachPoint> RunFollowGroundRoute(")
         self.assertIn("FindRunFollowJoin(", route)
         self.assertIn("RunFollowFootLink(", route)
-        self.assertIn("walked >= kRunFollowLandingYd && floor(next.point)", route)
+        self.assertIn("rested && from.point.z - next.point.z <= 1.0f", route)
+        self.assertIn("(rested || walked >= kRunFollowLandingYd) && floor(next.point)", route)
 
     def test_the_same_recovery_spline_runs_until_landing_or_a_safety_stop(self):
         walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")

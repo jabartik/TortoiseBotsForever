@@ -5426,6 +5426,8 @@ static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
                 point = here;
                 if (splineDone && lead->GetStandState() == UNIT_STAND_STATE_STAND)
                     read = ai::RunFollowFootRead::Standing;
+                else if (splineDone && botsOnly && lead->IsSitState())
+                    read = ai::RunFollowFootRead::Sitting;
             }
         }
     }

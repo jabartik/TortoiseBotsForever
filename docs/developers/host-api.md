@@ -505,7 +505,9 @@ Deep water, dives more than three yards below the surface and harmful liquids br
 The same recorder keeps a separate swim trail through the first dry step, with wet samples available for 30 seconds.
 In a party of bots alone, consecutive points can link across a missing update or a short fall.
 The gap can be at most 1.5 seconds and four yards in 3D, with at most one yard of rise.
-The clock for the next link starts at the last reading of a stop. A stop becomes a valid end after one second.
+The clock for the next link starts at the last reading of a seated or standing stop.
+After one second, the stop can be used as an end. If the previous step dropped more than one yard onto dry ground,
+the stop needs a floor reading.
 Teleports, jumps, charges, knockbacks and other travel off foot break links. Mounting clears the bots-only trail.
 Parties with a player use the one-second limit and four-yard join.
 The follower in a bots-only party can join within six yards in 3D and 2.5 yards in height.

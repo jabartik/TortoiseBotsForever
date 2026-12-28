@@ -303,6 +303,66 @@ void TestShallowWaterRest()
     CHECK(ai::RunFollowLiquidOf(0x18, -0.01f, 3.0f, 0.0f, true) == RunFollowLiquid::Refused);
 }
 
+void TestMealKeepsTrailLinked()
+{
+    using ai::RunFollowFootRead;
+    constexpr ai::ApproachPoint start{0.0f, 0.0f, 0.0f}, meal{4.0f, 0.0f, 0.0f}, lead{8.0f, 0.0f, 0.0f};
+    ai::RunFollowTrail trail;
+    trail.NoteFoot(0, start);
+    trail.NoteFoot(500, ai::ApproachPoint{2.0f, 0.0f, 0.0f});
+    trail.NoteFoot(1000, meal, true, RunFollowFootRead::Sitting);
+    trail.NoteFoot(1999, meal, true, RunFollowFootRead::Sitting);
+    CHECK(!trail.samples.back().rested);
+    trail.NoteFoot(2000, meal, true, RunFollowFootRead::Sitting);
+    CHECK(trail.samples.back().rested);
+    for (std::uint32_t atMs = 2500; atMs <= 21000; atMs += 500)
+        trail.NoteFoot(atMs, meal, true, RunFollowFootRead::Sitting);
+    CHECK(trail.samples.size() == 3 && trail.samples.back().stoodAtMs == 21000u);
+
+    auto interrupted = trail;
+    interrupted.NoteFoot(21100, std::nullopt, true, RunFollowFootRead::Break);
+    interrupted.NoteFoot(21200, ai::ApproachPoint{5.0f, 0.0f, 0.0f}, true, RunFollowFootRead::Sitting);
+    CHECK(!interrupted.samples.back().linked);
+    interrupted.NoteFoot(21500, lead);
+    CHECK(interrupted.samples.back().linked);
+    ai::RunFollowRouteFailure failure;
+    CHECK(ai::RunFollowGroundRoute(interrupted, 21500, meal, lead, safe, clear, noFloor, &failure).empty());
+    CHECK(std::string_view(failure.reason) == "link");
+
+    trail.NoteFoot(21500, ai::ApproachPoint{6.0f, 0.0f, 0.0f});
+    trail.NoteFoot(22000, lead);
+    for (std::size_t i = 1; i < trail.samples.size(); ++i)
+        CHECK(ai::RunFollowFootLink(22000, trail.samples[i - 1], trail.samples[i], trail.botsOnly));
+    auto const toMeal = ai::RunFollowGroundRoute(trail, 22000, start, lead, safe, clear, noFloor);
+    CHECK(toMeal.size() == 3 && ai::RunFollowDistance(toMeal.back(), meal) == 0.0f);
+    auto const toLead = ai::RunFollowGroundRoute(trail, 22000, meal, lead, safe, clear, noFloor);
+    CHECK(toLead.size() == 3 && ai::RunFollowDistance(toLead.back(), lead) == 0.0f);
+}
+
+void TestRestAfterDropRequiresFloorOrShallowWater()
+{
+    using ai::RunFollowFootRead;
+    using ai::RunFollowLiquid;
+    constexpr ai::ApproachPoint start{0.0f, 0.0f, 2.0f}, rest{4.0f, 0.0f, 0.0f}, lead{10.0f, 0.0f, 0.0f};
+    ai::RunFollowTrail dry;
+    dry.NoteFoot(0, start);
+    dry.NoteFoot(500, ai::ApproachPoint{2.0f, 0.0f, 2.0f});
+    auto wet = dry;
+    for (std::uint32_t atMs : {1000u, 1500u, 2000u})
+    {
+        dry.NoteFoot(atMs, rest, true, RunFollowFootRead::Standing);
+        wet.NoteFoot(atMs, rest, true, RunFollowFootRead::Sitting, RunFollowLiquid::Shallow);
+    }
+
+    CHECK(dry.samples.back().rested);
+    CHECK(ai::RunFollowGroundRoute(dry, 2000, start, lead, safe, clear, noFloor).empty());
+    auto const floorAtRest = [&](ai::ApproachPoint const& p) { return ai::RunFollowDistance(p, rest) == 0.0f; };
+    auto const dryRoute = ai::RunFollowGroundRoute(dry, 2000, start, lead, safe, clear, floorAtRest);
+    CHECK(dryRoute.size() == 3 && ai::RunFollowDistance(dryRoute.back(), rest) == 0.0f);
+    auto const wetRoute = ai::RunFollowGroundRoute(wet, 2000, start, lead, safe, clear, noFloor);
+    CHECK(wetRoute.size() == 3 && ai::RunFollowDistance(wetRoute.back(), rest) == 0.0f);
+}
+
 void TestFootRouteRefusals()
 {
     constexpr ai::ApproachPoint start{1.0f, 1.0f, 0.0f}, lead{100.0f, 0.0f, 0.0f};
@@ -497,6 +557,8 @@ int main()
     TestTrailKeepsTheFootOfTheSlope();
     TestShallowEntrancePool();
     TestShallowWaterRest();
+    TestMealKeepsTrailLinked();
+    TestRestAfterDropRequiresFloorOrShallowWater();
     TestFootRouteRefusals();
     TestTrackLiquidHeight();
     TestTrackStallSurvivesGapBetweenFollowActions();
