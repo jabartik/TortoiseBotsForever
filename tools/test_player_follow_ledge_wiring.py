@@ -50,7 +50,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("_currentSplineIdx()", guard)
         self.assertIn("kGroundWalkCheckMs = 300u", POLICY)
         self.assertIn("gapRead.Due(", guard)
-        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("StopMoving()"))
+        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("BrakeGroundFollow("))
         self.assertIn("UpdatePlayerFollowWalk(this)", body(AI, "void PlayerbotAI::UpdateAI("))
         self.assertIn("GroundSplineBlockedAt(", body(MANAGER, "void BotMgr::CheckBasicFollowWalk("))
         for name in ("MovementAction::DispatchMovement(", "MovementAction::LaunchLandWalk("):
@@ -144,6 +144,44 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("kPlayerPartyDetourYd", body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor("))
         self.assertIn("kPlayerPartyDetourYd", REACH_H)
         self.assertIn("ledge || playerDetour ? &nearestSegment", REACH_H)
+
+    def test_razorfen_kraul_follow_detour_exceeds_both_limits(self):
+        start = (2135, 1721, 51)
+        spot = (2130, 1732, 52)
+        lower_floor = ((2134, 1761, 46), (2133, 1782, 46))
+        walked = math.dist(start, lower_floor[0]) + math.dist(*lower_floor)
+        straight = math.dist(start, spot)
+        self.assertEqual(limit(POLICY, "kFollowDetourSpotYd"), 25)
+        self.assertEqual(limit(POLICY, "kFollowDetourRatio"), 2.5)
+        self.assertEqual(limit(POLICY, "kFollowDetourExtraYd"), 20)
+        self.assertLess(straight, 25)
+        self.assertGreater(walked, straight * 2.5)
+        self.assertGreater(walked - straight, 20)
+        self.assertEqual(limit(POLICY, "kFollowDetourHoldYd"), 15)
+
+    def test_follow_detour_reads_both_existing_routes(self):
+        tick = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("spline.getPoint(i)", tick)
+        self.assertIn("FollowDetourReplacement(", tick)
+        for name in ("MovementAction::DispatchMovement(", "MovementAction::LaunchLandWalk("):
+            launch = body(MOVE, name)
+            self.assertLess(launch.index("FollowDetourReplacement("), launch.rindex("init.MovebyPath("))
+        helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        for query in ("CalculatePath(", "getPathStepFrom(", "GetPathTo("):
+            self.assertNotIn(query, helper)
+
+    def test_follow_detour_tries_original_then_side_then_hold(self):
+        helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        self.assertLess(helper.index("straightClear(points.back())"), helper.index("SameLevelFloorHeight("))
+        self.assertLess(helper.index("SameLevelFloorHeight("), helper.index("FollowDetourHoldNear("))
+        self.assertLess(helper.index("FollowDetourHoldNear("), helper.index("HealSightWalkWakes(ai, bot, goal, &points)"))
+        self.assertIn("bot->IsWithinLOSInMap(leader)", helper)
+        self.assertIn("GroundFollowFloor(", helper)
+        self.assertIn("MapLineOfSight(", helper)
+        self.assertIn("HealSightWalkWakes(ai, bot, spot, &line)", helper)
+        gate = body(MOVE, "static bool CanJudgeFollowDetour(")
+        for check in ("bot->IsInCombat()", "InWaterForApproach(bot)", "InWaterForApproach(leader)", "OwnerShoreReady()"):
+            self.assertIn(check, gate)
 
 
 if __name__ == "__main__":

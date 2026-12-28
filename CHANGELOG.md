@@ -109,6 +109,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
+ - For routes over 2.5 times the straight distance that add more than 20 yards, bots try a clear straight walk, then a spot beside you on your floor.
+ - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.
  - A pool reset leaves out bots claimed into a guild after the reset was planned.
  - A pool prune preview leaves registry rows and tables untouched.
  - Mail and trade refuse gold amounts with repeated or out-of-order units or digits without a final unit.

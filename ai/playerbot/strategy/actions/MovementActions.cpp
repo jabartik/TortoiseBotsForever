@@ -950,6 +950,83 @@ static bool GroundWalkSupported(PlayerbotAI* ai, Player* bot, Player* leader, in
     return ai::GroundWalkBlockedAt(bot, FollowWalkTrail(ai, bot, leader), first, end, at) == end;
 }
 
+static bool CanJudgeFollowDetour(PlayerbotAI* ai, Player* bot, Player* leader)
+{
+    return leader && !bot->IsMounted() && !bot->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        !ai->OwnerShoreReady() && !ai->TrackedShoreRunning() &&
+        !ai::InWaterForApproach(bot) && !ai::InWaterForApproach(leader);
+}
+
+// An empty replacement means stop. A missing replacement keeps the route the pathfinder already found.
+static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI* ai, Player* bot, Player* leader,
+    Movement::PointsArray const& points)
+{
+    if (points.size() < 3)
+        return std::nullopt;
+    G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    float const straight = (points.back() - start).length();
+    if (straight > ai::kFollowDetourSpotYd)
+        return std::nullopt;
+    float walked = (points[1] - start).length();
+    for (std::size_t i = 2; i < points.size(); ++i)
+        walked += (points[i] - points[i - 1]).length();
+    if (!ai::IsFollowDetour(straight, walked))
+        return std::nullopt;
+
+    uint32 const mapId = bot->GetMapId();
+    Map* const map = bot->GetMap();
+    TerrainInfo const* const terrain = map->GetTerrain();
+    auto const& hazards = ai->GetAiObjectContext()->GetValue<std::list<HazardPosition>>("hazards")->Get();
+    auto const straightClear = [&](G3D::Vector3 const& end)
+    {
+        float const distance = (end - start).length();
+        if (distance < sPlayerbotAIConfig.targetPosRecalcDistance || distance > ai::kFollowDetourSpotYd)
+            return false;
+        float const eye = bot->GetCollisionHeight();
+        if (!MapLineOfSight(map, start.x, start.y, start.z + 0.5f, end.x, end.y, end.z + 0.5f) ||
+            !MapLineOfSight(map, start.x, start.y, start.z + eye, end.x, end.y, end.z + eye))
+            return false;
+        int const samples = static_cast<int>(std::ceil(distance));
+        for (int i = 1; i <= samples; ++i)
+        {
+            auto const p = start + (end - start) * (static_cast<float>(i) / samples);
+            if (!ai::GroundFollowFloor(bot, p.x, p.y, p.z) ||
+                (terrain && (static_cast<uint32>(TerrainLiquidStatus(terrain, p.x, p.y, p.z + 0.5f)) & ai::kLiquidInBits)))
+                return false;
+            WorldPosition const sample(mapId, p.x, p.y, p.z);
+            for (auto const& hazard : hazards)
+                if (sample.distance(hazard.first) <= hazard.second)
+                    return false;
+        }
+        WorldPosition const spot(mapId, end.x, end.y, end.z);
+        Movement::PointsArray const line{start, end};
+        return !ai::PathCrossesExit(bot, line) && !ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot) &&
+            !ai::HealSightWalkWakes(ai, bot, spot, &line);
+    };
+    if (straightClear(points.back()))
+        return Movement::PointsArray{start, points.back()};
+
+    float const orientation = leader->GetOrientation();
+    for (float const offset : {M_PI_F / 2.0f, -M_PI_F / 2.0f, M_PI_F})
+    {
+        float const x = leader->GetPositionX() + 2.0f * std::cos(orientation + offset);
+        float const y = leader->GetPositionY() + 2.0f * std::sin(orientation + offset);
+        float const leaderZ = leader->GetPositionZ();
+        float z = leaderZ;
+        if (SameLevelFloorHeight(map, x, y, leaderZ, z, 1.5f) && straightClear({x, y, z}))
+            return Movement::PointsArray{start, {x, y, z}};
+    }
+
+    if (ai::FollowDetourHoldNear(WorldPosition(bot).distance(WorldPosition(leader)), bot->IsWithinLOSInMap(leader)))
+        return Movement::PointsArray{};
+
+    auto const& end = points.back();
+    WorldPosition const goal(mapId, end.x, end.y, end.z);
+    if (ai::HealSightWalkWakes(ai, bot, goal, &points))
+        return Movement::PointsArray{};
+    return std::nullopt;
+}
+
 bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
 {
     Player* const bot = ai->GetBot();
@@ -968,6 +1045,31 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     auto const& spline = bot->movespline->_Spline();
     int32 const first = std::max(0, bot->movespline->_currentSplineIdx()) + 1;
     int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
+    if (follows && first < end && CanJudgeFollowDetour(ai, bot, leader))
+    {
+        G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        if ((spline.getPoint(end - 1) - start).length() <= kFollowDetourSpotYd)
+        {
+            Movement::PointsArray points{start};
+            for (int32 i = first; i < end; ++i)
+                points.push_back(spline.getPoint(i));
+            if (auto const replacement = FollowDetourReplacement(ai, bot, leader, points))
+            {
+                bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
+                ai->StopMoving();
+                if (!replacement->empty() && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
+                {
+                    bot->GetMotionMaster()->Update(0);
+                    Movement::MoveSplineInit init(bot);
+                    init.MovebyPath(*replacement);
+                    init.SetWalk(walk);
+                    if (init.Launch() > 0)
+                        move.directFollowerSplineId = bot->movespline->GetId();
+                }
+                return true;
+            }
+        }
+    }
     int32 const blocked = GroundSplineBlockedAt(bot, FollowWalkTrail(ai, bot, leader), first, end);
     if (blocked == end)
         return false;
@@ -1750,7 +1852,7 @@ bool MovementAction::MoveNear(uint32 mapId, float x, float y, float z, float dis
 // real path the bot does not move. The point generator under the spline only
 // marks a walk in flight and re-paths in the core when the bot's speed changes.
 bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested, bool walk, uint32* pathTypeOut,
-    char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard, bool meshHoleChecked)
+    char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard, bool meshHoleChecked, Player* followLeader)
 {
     PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
     if (!botAi || !botAi->GetAiObjectContext())
@@ -1839,23 +1941,39 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
         }
     }
 
-    if (launchGuard)
-    {
-        std::vector<G3D::Vector3> judged = points; // as launched below
-        SmoothGroundPathTurns(bot, judged);
-        if (!(*launchGuard)(judged))
-            return false;
-    }
-
     SmoothGroundPathTurns(bot, points);
+    auto replacement = followLeader ? FollowDetourReplacement(botAi, bot, followLeader, points) : std::nullopt;
+    if (replacement)
+    {
+        lastMove.setPath(TravelPath());
+        if (replacement->empty())
+        {
+            botAi->StopMoving();
+            lastMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
+            return false;
+        }
+        points = std::move(*replacement);
+    }
+    if (launchGuard && !(*launchGuard)(points))
+        return false;
+
     if (Player* const leader = ai::GroundFollowLeader(botAi, bot))
         if (!GroundWalkSupported(botAi, bot, leader, 1, points.size(), [&](int32 i) { return points[i]; }))
             return false;
     if (ai::RunWalkDoorVetoed(botAi, bot, points, actionName) || ai::PathCrossesExit(bot, points))
         return false;
 
-    bot->GetMotionMaster()->Add(new DispatchedPathPointGenerator(endPos.GetMapId(), reachedX, reachedY, reachedZ,
-        walk ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun));
+    if (replacement)
+    {
+        botAi->StopMoving();
+        bot->GetMotionMaster()->Update(0);
+        reachedX = points.back().x;
+        reachedY = points.back().y;
+        reachedZ = points.back().z;
+    }
+    else
+        bot->GetMotionMaster()->Add(new DispatchedPathPointGenerator(endPos.GetMapId(), reachedX, reachedY, reachedZ,
+            walk ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun));
     LogMovementReason(botAi, bot, actionName, "MovePoint", endPos.GetMapId(), reachedX, reachedY, reachedZ);
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
@@ -1864,13 +1982,16 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
     if (launchMsOut)
         *launchMsOut = launchMs;
     lastMove.splineId = bot->movespline->GetId();
+    if (replacement && launchMs > 0)
+        lastMove.directFollowerSplineId = lastMove.splineId;
     lastMove.splineWalk = walk;
     lastMove.splineTravel = false;
-    return true;
+    return !replacement || launchMs > 0;
 }
 
 // Water, transports, flight and ghosts keep their own movement.
-bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud, bool meshHoleChecked)
+bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud, bool meshHoleChecked,
+    Player* followLeader)
 {
     if (!ai->CanMove(false, WalkPurpose()) || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || !bot->IsAlive() ||
@@ -1901,10 +2022,11 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
     uint32 type = 0;
     int32 launchMs = 0;
     auto const* guard = clouds ? &checkedLanding : (launchGuard ? &launchGuard : nullptr);
-    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard, meshHoleChecked))
+    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard, meshHoleChecked, followLeader))
     {
         LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
-        lastMove.moveFailReason = cloudRefused ? MOVE_FAIL_GROUND_CLOUD : MOVE_FAIL_NO_LAND_PATH;
+        if (!followLeader || lastMove.moveFailReason != MOVE_FAIL_LEAD_UNREACHABLE)
+            lastMove.moveFailReason = cloudRefused ? MOVE_FAIL_GROUND_CLOUD : MOVE_FAIL_NO_LAND_PATH;
         lastMove.movePathType = type;
         return false;
     }
@@ -2495,7 +2617,7 @@ static void StandLeashRecordHandoffLaunch(Player* bot, LastMovement& lastMove, c
 
 bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute,
     bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored,
-    std::vector<AoeHazardCircle> const* clouds, bool leadTrackPath, bool fixedSpline, bool swimLeg)
+    std::vector<AoeHazardCircle> const* clouds, bool leadTrackPath, bool fixedSpline, bool swimLeg, Player* followLeader)
 {
     MotionMaster& mm = *bot->GetMotionMaster();
     LastMovement& dispatchMove = AI_VALUE(LastMovement&, "last movement");
@@ -2698,7 +2820,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 ai::StandLeashRouteExempt(bot);
             return true;
         }
-        if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK, clouds != nullptr, true))
+        if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK, clouds != nullptr, true, followLeader))
         {
             dispatchMove.setPath(TravelPath());
             return false;
@@ -3015,6 +3137,23 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
 
     if (!swimLeg)
         SmoothGroundPathTurns(bot, pointPath);
+    bool followDetourReplaced = false;
+    if (followLeader)
+    {
+        if (auto replacement = FollowDetourReplacement(ai, bot, followLeader, pointPath))
+        {
+            dispatchMove.setPath(TravelPath());
+            if (replacement->empty())
+            {
+                ai->StopMoving();
+                dispatchMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
+                return false;
+            }
+            pointPath = std::move(*replacement);
+            followDetourReplaced = true;
+            fixedSpline = true;
+        }
+    }
     if (groundLeader && !GroundWalkSupported(ai, bot, groundLeader, 1, pointPath.size(),
             [&](int32 i) { return pointPath[i]; }))
     {
@@ -3156,13 +3295,15 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     dispatchLaunched = launchMs > 0;
     if (launchMs > 0 && bot->movespline)
     {
+        if (followDetourReplaced)
+            dispatchMove.directFollowerSplineId = bot->movespline->GetId();
         dispatchMove.plannedRouteSplineId = bot->movespline->GetId();
         float launchEndX = 0.0f, launchEndY = 0.0f, launchEndZ = 0.0f;
         if (StandLeashSplineEnd(bot, launchEndX, launchEndY, launchEndZ))
         {
             dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);
             dispatchMove.plannedRouteSplineEndSet = true;
-            dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;
+            dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor && !followDetourReplaced;
         }
     }
     // dmn-r10: the guarded route is the spline just launched, dispatched unchanged. The point generator left under it re-paths in the core
@@ -4682,8 +4823,13 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool const prevShaftSet = lastMove.shaftRefusal.set;
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
     bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;
+    bool const ordinaryFollow = followWalk && !exactPath && !swimLeg && !leadTrackPath && !playerOrdered &&
+        totalDistance <= ai::kFollowDetourSpotYd && !(packHold && packHold->hold) &&
+        !(castCancelSite && std::strcmp(castCancelSite, "move_raise") == 0);
+    Player* const followLeader = ordinaryFollow ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg))
+            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg,
+            CanJudgeFollowDetour(ai, bot, followLeader) ? followLeader : nullptr))
     {
         if (playerDoorBlocked)
             lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
