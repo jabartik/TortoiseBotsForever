@@ -11,6 +11,10 @@ track switch off. Check that the ``follow tracked shore`` event replaces any run
 the player reaching dry ground. Check that all four bots swim out without teleporting and reach 20 yards of the player
 in under 20 seconds. Repeat while the player stays wet, in a bot-led run, during a fight, behind a shut door and where
 the route to the recorded exit is blocked. Check that those moves use the existing rules.
+
+Then enter from (-741, -103, -29) and swim to (-753, -112, -36). With a player leading and no fight or stay order,
+check that dry bots take the recorded entry and all four bots are beside the player under water within 10 seconds.
+Repeat with a stay order, a shut door, and a blocked entry. Look for the corresponding ``dive refused:`` reasons.
 """
 import math
 import os
@@ -68,6 +72,40 @@ class UnderwaterShoreWiring(unittest.TestCase):
         for signature in ("void PlayerbotAI::Reset(", "void PlayerbotAI::ChangeStrategy(",
                           "size_t PlayerbotAI::DropQueuedMovementOrders("):
             self.assertIn("deferredFollow.reset()", body(AI, signature))
+
+    def test_tracked_entry_takes_over_the_blackfathom_detour(self):
+        edge = (-741.4, -103.5, -29.8)
+        first_wet = (-745.9, -107.1, -31.6)
+        goal = (-753.0, -112.0, -36.0)
+        tank = (-742.2, -104.6, -29.3)
+        detour = (tank, (-722.0, -81.0, -36.0), (-710.0, -27.0, -36.0), (-698.0, -21.0, -36.0))
+        self.assertGreater(sum(map(math.dist, detour, detour[1:])), 1.5 * math.dist(tank, goal))
+        self.assertLess(math.dist(edge, first_wet) + math.dist(first_wet, goal), 20.0)
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertIn("dungeon && (guideInLiquid || grounded)", keep)
+        self.assertIn("trackedDive.Record(lead, guideInLiquid, now)", keep)
+        launch = keep.index("LaunchTrackedDive(")
+        for gate in ("trackedDive.Try(", "InSwimmableWater(bot)", 'HasStrategy("stay"', "BreathWatchDue(",
+                     "OwnerFollowRoleAllowed(", "IsInCombat()"):
+            with self.subTest(gate=gate):
+                self.assertLess(keep.index(gate), launch)
+
+    def test_tracked_entry_checks_the_route_before_dispatch(self):
+        self.assertIn("bool MovementAction::LaunchTrackedDive(", MOVES_CPP)
+        launch = body(MOVES_CPP, "bool MovementAction::LaunchTrackedDive(")
+        dispatch = launch.index("MoveTo2(")
+        for check in ("kPlayerFollowSwimPathRatio", "isPathTo(", "GetAreaId()", "SafeDrop(", "IsDeep(",
+                      "RunSwimWaterOfData(", "PlayerDungeonShutDoorOnWay(", "TrackedShoreLineClear(",
+                      "ShoreSwimLine(", "SwimLegClear(surface, goal", "RouteEntersLiquidHazard("):
+            with self.subTest(check=check):
+                self.assertLess(launch.index(check), dispatch)
+        self.assertLess(launch.index("route.push_back(edge)"), launch.index("route.push_back(surface)"))
+        self.assertLess(launch.index("route.push_back(surface)"), launch.index("route.push_back(goal)"))
+        sight = body(MOVES_CPP, "static bool TrackedShoreLineClear(")
+        for check in ("sees(0.5f)", "sees(bot->GetCollisionHeight())", "LINEOFSIGHT_ALL_CHECKS"):
+            self.assertIn(check, sight)
+        self.assertIn('"dive refused: ', launch)
+        self.assertNotIn("Teleport", launch)
 
     def test_tracked_shore_owns_the_recorded_rejoin_moves(self):
         move = body(MOVES_CPP, "bool MovementAction::MoveTo2(")

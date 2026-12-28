@@ -1560,6 +1560,9 @@ private:
     ai::OwnerShoreTrail ownerShore;
     ai::TrackedShoreExit trackedShore;
     std::optional<Event> deferredFollow;
+    ai::TrackedShoreEntry trackedDive;
+    bool trackedShoreDiving = false;
+    uint32 trackedGroundMs = 0;
     Map const* trackedShoreMap = nullptr;
     ObjectGuid trackedShoreGuide;
     char const* trackedShoreWhy = nullptr;

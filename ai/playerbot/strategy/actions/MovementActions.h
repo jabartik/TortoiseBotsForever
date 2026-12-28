@@ -235,6 +235,7 @@ namespace ai
     {
         friend class ::PlayerbotAI;
         bool LaunchTrackedShore(Player* guide, TrackedShoreExit const& track, char const*& why);
+        bool LaunchTrackedDive(Player* guide, TrackedShoreEntry const& track, char const*& why);
         bool trackedShoreDispatch = false;
 
     public:

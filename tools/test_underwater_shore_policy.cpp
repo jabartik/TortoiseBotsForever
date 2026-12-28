@@ -275,6 +275,37 @@ static void TestTrackedBlackfathomExit()
     CHECK(!TrackedShoreExit{}.Try(true, 31100));
 }
 
+static void TestTrackedBlackfathomEntry()
+{
+    FollowTrailPoint const shore{-741.4f, -103.5f, -29.8f};
+    FollowTrailPoint const entry{-745.9f, -107.1f, -31.6f};
+    FollowTrailPoint const player{-753.0f, -112.0f, -36.0f};
+    FollowTrailPoint const tank{-742.2f, -104.6f, -29.3f};
+    TrackedShoreEntry trail;
+    trail.Record(shore, false, 600077);
+    CHECK(!trail.Try(600077));
+    trail.Record(entry, true, 601079);
+    trail.Record(player, true, 603168);
+    CHECK(trail.lastDry && trail.lastDry->x == shore.x);
+    CHECK(trail.firstWet && trail.firstWet->x == entry.x);
+    CHECK(trail.Nearby(tank, player));
+    CHECK(!trail.Nearby({-698.0f, -21.0f, -36.0f}, player));
+    CHECK(trail.Try(603168));
+    CHECK(!trail.Try(604167));
+    CHECK(trail.Try(604168));
+    CHECK(!trail.Try(618077));
+    trail.Record(shore, false, 620000);
+    trail.Record(player, true, 623001);
+    CHECK(!trail.firstWet);
+    trail.Record(shore, false, 624000);
+    trail.Record({-780.0f, -112.0f, -36.0f}, true, 624500);
+    CHECK(!trail.firstWet);
+    CHECK(TrackedShoreEntry::SafeDrop(shore.z, -31.77f));
+    CHECK(TrackedShoreEntry::SafeDrop(-17.0f, -31.0f));
+    CHECK(!TrackedShoreEntry::SafeDrop(-16.99f, -31.0f));
+    CHECK(!TrackedShoreEntry::SafeDrop(-32.0f, -31.0f));
+}
+
 int main()
 {
     TestRecordedDetour();
@@ -284,4 +315,5 @@ int main()
     TestAttemptBudgetAndRetry();
     TestClimbHold();
     TestTrackedBlackfathomExit();
+    TestTrackedBlackfathomEntry();
 }
