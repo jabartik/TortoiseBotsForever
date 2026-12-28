@@ -5448,6 +5448,16 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
     return wetLine && !RunLeadLineBlocked(ai, bot, false, start, end);
 }
 
+static bool TrackedShoreLineClear(PlayerbotAI* ai, Player* bot, WorldPosition const& from, WorldPosition const& to)
+{
+    auto const sees = [&](float h)
+    {
+        return bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + h, to.x, to.y, to.z + h,
+            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    return sees(0.5f) && sees(bot->GetCollisionHeight()) && !RunLeadLineBlocked(ai, bot, false, from, to);
+}
+
 bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& track, char const*& why)
 {
     Map* const map = bot->GetMap();
@@ -5480,11 +5490,6 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
         route.emplace_back(mapId, track.overWater->x, track.overWater->y, track.overWater->z);
     route.push_back(edge);
 
-    auto const sees = [&](WorldPosition const& a, WorldPosition const& b, float h)
-    {
-        return map->isInLineOfSight(bot->GetPhaseShift(), a.x, a.y, a.z + h, b.x, b.y, b.z + h,
-            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
-    };
     why = "shore refused: long or a shut door";
     if (start.GetPathLength(route) > 70.0f || ai::PlayerDungeonShutDoorOnWay(ai, bot, route, guide))
         return false;
@@ -5493,8 +5498,7 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
     for (std::size_t i = 1; i < route.size(); ++i)
     {
         why = legs[std::min<std::size_t>(i, 4) - 1];
-        if (!sees(route[i - 1], route[i], 0.5f) || !sees(route[i - 1], route[i], bot->GetCollisionHeight()) ||
-            RunLeadLineBlocked(ai, bot, false, route[i - 1], route[i]))
+        if (!TrackedShoreLineClear(ai, bot, route[i - 1], route[i]))
             return false;
     }
     TravelPath line;
@@ -5514,6 +5518,119 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
         return false;
     why = nullptr;
     ai::NoteFollowPlace(bot, guide, edge.x, edge.y, edge.z, "follow tracked shore");
+    return true;
+}
+
+bool MovementAction::LaunchTrackedDive(Player* guide, TrackedShoreEntry const& track, char const*& why)
+{
+    Map* const map = bot->GetMap();
+    TerrainInfo const* const terrain = map->GetTerrain();
+    uint32 const mapId = bot->GetMapId();
+    WorldPosition const start(bot), goal(guide);
+    auto const& dry = *track.lastDry;
+    auto const& wet = *track.firstWet;
+    float const height = bot->GetCollisionHeight();
+    float const straight = start.distance(goal);
+    why = "dive refused: different area";
+    if (!bot->InSamePhase(guide) || bot->GetAreaId() != guide->GetAreaId())
+        return false;
+    why = "dive refused: far";
+    if (straight > std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd))
+        return false;
+
+    float floor = 0.0f;
+    why = "dive refused: no dry edge";
+    if (!terrain || !SameLevelFloorHeight(map, dry.x, dry.y, dry.z, floor, 1.0f))
+        return false;
+    WorldPosition const edge(mapId, dry.x, dry.y, floor);
+    LiquidData water{}, atGoal{};
+    why = "dive refused: no water";
+    if (map->GetLiquidStatus(bot->GetPhaseShift(), wet.x, wet.y, wet.z, {}, &water) == LIQUID_MAP_NO_WATER ||
+        map->GetLiquidStatus(bot->GetPhaseShift(), goal.x, goal.y, goal.z, {}, &atGoal) == LIQUID_MAP_NO_WATER ||
+        goal.z > atGoal.level)
+        return false;
+    why = "dive refused: liquid hazard";
+    if (!RunSwimWaterOfData(water) || !RunSwimWaterOfData(atGoal))
+        return false;
+    why = "dive refused: shallow water";
+    if (!BotSwimPolicy::IsDeep(water.level, water.depth_level, height) ||
+        !BotSwimPolicy::IsDeep(atGoal.level, atGoal.depth_level, height))
+        return false;
+    why = "dive refused: unsafe drop";
+    if (!TrackedShoreEntry::SafeDrop(edge.z, water.level))
+        return false;
+    LiquidData atEdge{};
+    why = "dive refused: edge under water";
+    if (map->GetLiquidStatus(bot->GetPhaseShift(), edge.x, edge.y, edge.z, {}, &atEdge) != LIQUID_MAP_NO_WATER &&
+        atEdge.level > edge.z)
+        return false;
+
+    auto const usual = goal.getPathStepFrom(start, bot, true);
+    why = "dive refused: ordinary route is short";
+    if (WorldPosition::LastPathStepType() == kPathTypeNormal && usual.size() >= 2 && goal.isPathTo(usual, 2.0f, 3.0f) &&
+        start.distance(usual.front()) + start.GetPathLength(usual) <= kPlayerFollowSwimPathRatio * straight)
+        return false;
+
+    std::vector<WorldPosition> route{start};
+    if (start.distance(edge) > 0.5f)
+    {
+        auto const walk = edge.getPathStepFrom(start, bot, true);
+        why = "dive refused: no walk to the edge";
+        if (WorldPosition::LastPathStepType() != kPathTypeNormal || walk.size() < 2 || !edge.isPathTo(walk, 1.0f, 1.0f))
+            return false;
+        route.insert(route.end(), walk.begin() + 1, walk.end() - 1);
+    }
+    if (route.back().distance(edge) > 0.05f)
+        route.push_back(edge);
+    TravelPath land;
+    land.addPath(route);
+    WorldPosition hazardAt;
+    bool slime = false;
+    why = "dive refused: liquid hazard on the walk";
+    if (RouteEntersLiquidHazard(bot, start, land, hazardAt, true, slime))
+        return false;
+
+    WorldPosition const surface(mapId, wet.x, wet.y, BotSwimPolicy::SwimZ(water.level, height));
+    route.push_back(surface);
+    std::size_t const entry = route.size() - 1;
+    if (surface.distance(goal) > 0.05f)
+        route.push_back(goal);
+    why = "dive refused: long route";
+    if (start.GetPathLength(route) > 70.0f)
+        return false;
+    why = "dive refused: shut door";
+    if (ai::PlayerDungeonShutDoorOnWay(ai, bot, route, guide))
+        return false;
+    why = "dive refused: blocked walk or entry";
+    for (std::size_t i = 1; i <= entry; ++i)
+        if (route[i - 1].distance(route[i]) > 0.05f && !TrackedShoreLineClear(ai, bot, route[i - 1], route[i]))
+            return false;
+    why = "dive refused: unsafe water entry";
+    if (!ShoreSwimLine(edge, surface, [&](float x, float y, float z)
+    {
+        LiquidData liquid{};
+        if (TerrainLiquidStatus(terrain, x, y, z, &liquid) == LIQUID_MAP_NO_WATER || z > liquid.level)
+            return ShoreSample::Dry;
+        if (!RunSwimWaterOfData(liquid))
+            return ShoreSample::Refuse;
+        return BotSwimPolicy::IsDeep(liquid.level, liquid.depth_level, height) ? ShoreSample::Water : ShoreSample::Dry;
+    }))
+        return false;
+    why = "dive refused: blocked swim";
+    if (!SwimLegClear(surface, goal, false, true))
+        return false;
+
+    why = "dive refused: the move did not start";
+    uint32 const before = bot->movespline->GetId();
+    LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+    trackedShoreDispatch = true;
+    bool const moved = MoveTo2(goal, false, false, true, false, nullptr, "move_follow", &route,
+        false, false, nullptr, true, true);
+    trackedShoreDispatch = false;
+    if (!moved || bot->movespline->Finalized() || bot->movespline->GetId() == before)
+        return false;
+    why = nullptr;
+    ai::NoteFollowPlace(bot, guide, edge.x, edge.y, edge.z, "follow tracked dive");
     return true;
 }
 

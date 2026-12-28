@@ -1633,6 +1633,7 @@ bool PlayerbotAI::KeepTrackedShore()
             ResetAIInternalUpdateDelay();
         trackedShore.spline.reset();
         trackedShore.accepted = false;
+        trackedShoreDiving = false;
         return false;
     };
     auto const canTrack = [](Player* player)
@@ -1650,6 +1651,7 @@ bool PlayerbotAI::KeepTrackedShore()
     {
         trackedShore.lastWet.reset();
         trackedShore.firstDry.reset();
+        trackedDive = {};
         trackedShoreMap = nullptr;
         return release();
     }
@@ -1658,6 +1660,8 @@ bool PlayerbotAI::KeepTrackedShore()
         release();
         trackedShore.lastWet.reset();
         trackedShore.firstDry.reset();
+        trackedDive = {};
+        trackedShoreWhy = nullptr;
         trackedShoreMap = map;
         trackedShoreGuide = guide->GetGUID();
     }
@@ -1665,42 +1669,58 @@ bool PlayerbotAI::KeepTrackedShore()
     uint32 const now = WorldTimer::getMSTime();
     FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
     bool const guideWet = ai::InWaterForApproach(guide);
+    bool const guideInLiquid = guide->IsInWater() || guide->IsUnderWater();
+    bool const dungeon = map->IsDungeon() && !map->IsRaid();
     // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
-    bool const ashore = !guideWet && !guide->IsFalling() && (trackedShore.firstDry || [&]
+    bool const grounded = !guideInLiquid && !guide->IsFalling() && (dungeon || !trackedShore.firstDry) && [&]
     {
         float const ground = guide->GetMap()->GetHeight(guide->GetPhaseShift(), lead.x, lead.y, lead.z + 2.0f, true, 4.0f);
         return ground > INVALID_HEIGHT && std::fabs(ground - lead.z) <= 1.0f;
-    }());
-    if (guideWet)
+    }();
+    if ((!guideInLiquid && trackedDive.firstWet) || (guideWet && !trackedDive.firstWet))
         trackedShoreWhy = nullptr;
+    if (dungeon && (guideInLiquid || grounded))
+        trackedDive.Record(lead, guideInLiquid, now);
+    bool const diving = guideInLiquid && trackedDive.firstWet;
+    if (trackedShore.spline && diving != trackedShoreDiving)
+        release();
+    bool const ashore = !guideWet && !guide->IsFalling() && (grounded || trackedShore.firstDry);
     if (guideWet || ashore)
         trackedShore.Record(lead, guideWet, now);
     else
         trackedShore.RecordAir(lead, now);
     bool const underwater = bot->IsUnderWater();
     bool const wet = underwater || ai::InWaterForApproach(bot);
-    if (!TrackedShoreRunning() && (!wet || !trackedShore.Recent(now)))
+    auto const& shore = diving ? trackedDive.lastDry : trackedShore.firstDry;
+    if (!shore)
         return release();
-    // The trace names what kept a bot from the player's way out, once per reason.
+    if (!TrackedShoreRunning())
+    {
+        if (diving ? (!trackedDive.Recent(now) || bot->IsInWater() || underwater || ai::InSwimmableWater(bot)) :
+                (!wet || !trackedShore.Recent(now)))
+            return release();
+    }
     auto const refuse = [&](char const* why)
     {
         if (trackedShoreWhy != why)
-            ai::NoteFollowPlace(bot, guide, trackedShore.firstDry->x, trackedShore.firstDry->y, trackedShore.firstDry->z, why);
+            ai::NoteFollowPlace(bot, guide, shore->x, shore->y, shore->z, why);
         trackedShoreWhy = why;
         return release();
     };
     FollowTrailPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (!trackedShore.Nearby(here, lead))
-        return refuse("shore refused: far");
+    if (!(diving ? trackedDive.Nearby(here, lead) : trackedShore.Nearby(here, lead)))
+        return refuse(diving ? "dive refused: far" : "shore refused: far");
     if (bot->IsInCombat() || guide->IsInCombat() || IsStateActive(BOT_STATE_COMBAT))
-        return refuse("shore refused: combat");
+        return refuse(diving ? "dive refused: combat" : "shore refused: combat");
     if (ai::SurfacingForBreath(this) || LiquidEscapeRunning())
-        return refuse("shore refused: surfacing or escaping");
+        return refuse(diving ? "dive refused: surfacing or escaping" : "shore refused: surfacing or escaping");
     if (!ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot)) || tbhost::ride::HoldsMovement(bot) ||
         IsJumping() || !CanMove() || PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
         !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty())
-        return refuse("shore refused: held");
+        return refuse(diving ? "dive refused: held" : "shore refused: held");
 
+    if (diving && HasStrategy("stay", BOT_STATE_NON_COMBAT))
+        return refuse("dive refused: stay");
     char const* const anchor = HasStrategy("stay", BOT_STATE_NON_COMBAT) ? "stay" :
         (HasStrategy("guard", BOT_STATE_NON_COMBAT) ? "guard" : nullptr);
     if (anchor)
@@ -1708,11 +1728,11 @@ bool PlayerbotAI::KeepTrackedShore()
         auto const& positions = aiObjectContext->GetValue<PositionMap&>("position")->Get();
         auto const at = positions.find(anchor);
         if (at == positions.end() || !at->second.valueSet || at->second.mapId != bot->GetMapId())
-            return release();
+            return diving ? refuse("dive refused: held") : release();
         FollowTrailPoint const goal{at->second.x, at->second.y, at->second.z};
         if (TrackedShoreExit::Distance(here, goal) <= GetRange("follow") ||
             TrackedShoreExit::Distance(lead, goal) > TrackedShoreExit::kGuideDriftYd)
-            return release();
+            return diving ? refuse("dive refused: held") : release();
     }
 
     LastMovement const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
@@ -1721,10 +1741,24 @@ bool PlayerbotAI::KeepTrackedShore()
         !(breath < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)) &&
         BotSwimPolicy::BreathWatchDue(underwater, breath, now, movement.breathUnderwaterSinceMs,
             movement.breathSurfaceSinceMs, movement.breathRetrySinceMs))
-        return refuse("shore refused: breath");
+        return refuse(diving ? "dive refused: breath" : "shore refused: breath");
     if (TrackedShoreRunning())
         return true;
     trackedShore.spline.reset();
+    if (diving)
+    {
+        if (!trackedDive.Try(now))
+            return false;
+        MovementAction dive(this, "follow tracked dive");
+        char const* why = nullptr;
+        if (!dive.LaunchTrackedDive(guide, trackedDive, why))
+            return refuse(why);
+        trackedShoreWhy = nullptr;
+        trackedShoreDiving = true;
+        trackedShore.spline = bot->movespline->GetId();
+        ResetAIInternalUpdateDelay();
+        return true;
+    }
     if (!trackedShore.Try(wet, now))
     {
         if (trackedShore.accepted && !bot->movespline->Finalized())

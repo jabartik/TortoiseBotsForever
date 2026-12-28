@@ -1555,6 +1555,8 @@ private:
     ai::PlayerSwimTrail playerSwimTrail;
     ai::OwnerShoreTrail ownerShore;
     ai::TrackedShoreExit trackedShore;
+    ai::TrackedShoreEntry trackedDive;
+    bool trackedShoreDiving = false;
     Map const* trackedShoreMap = nullptr;
     ObjectGuid trackedShoreGuide;
     char const* trackedShoreWhy = nullptr;

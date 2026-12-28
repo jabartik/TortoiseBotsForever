@@ -65,6 +65,48 @@ namespace ai
         }
     };
 
+    struct TrackedShoreEntry
+    {
+        std::optional<FollowTrailPoint> lastDry, firstWet;
+        std::optional<std::uint32_t> lastCheck;
+        std::uint32_t dryMs = 0;
+
+        void Record(FollowTrailPoint const& point, bool wet, std::uint32_t now)
+        {
+            if (!wet)
+            {
+                lastDry = point;
+                dryMs = now;
+                firstWet.reset();
+            }
+            else if (lastDry && !firstWet)
+            {
+                if (now - dryMs <= 3000 && TrackedShoreExit::Distance(*lastDry, point) <= 20.0f)
+                    firstWet = point;
+                else
+                    lastDry.reset();
+            }
+        }
+
+        bool Nearby(FollowTrailPoint const& bot, FollowTrailPoint const& guide) const
+        {
+            return firstWet && TrackedShoreExit::Distance(bot, *lastDry) <= 60.0f &&
+                TrackedShoreExit::Distance(*lastDry, guide) <= TrackedShoreExit::kGuideDriftYd;
+        }
+
+        bool Recent(std::uint32_t now) const { return firstWet && now - dryMs < 18000; }
+
+        bool Try(std::uint32_t now)
+        {
+            if (!Recent(now) || (lastCheck && now - *lastCheck < 1000))
+                return false;
+            lastCheck = now;
+            return true;
+        }
+
+        static bool SafeDrop(float edgeZ, float level) { return edgeZ >= level && edgeZ - level <= 14.0f; }
+    };
+
     struct OwnerShoreTrail
     {
         std::vector<FollowTrailPoint> points;
