@@ -102,16 +102,23 @@ bool Active(std::uint32_t nowMs)
     return Gate().Active(nowMs);
 }
 
-void Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs)
+void Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs, facts::PartyDamage const& damage)
 {
     std::lock_guard<std::mutex> lock(LogMutex());
-    Log().Note(instance, attacker, nowMs);
+    Log().Note(instance, attacker, nowMs, damage);
 }
 
 bool Within(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs)
 {
     std::lock_guard<std::mutex> lock(LogMutex());
     return Log().Within(instance, attacker, nowMs);
+}
+
+bool SeriousHarm(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs,
+    std::vector<std::uint64_t> const& party)
+{
+    std::lock_guard<std::mutex> lock(LogMutex());
+    return Log().SeriousHarm(instance, attacker, nowMs, party);
 }
 
 } // namespace hurtlog

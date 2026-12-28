@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <list>
 #if __cplusplus >= 202002L
@@ -2851,6 +2852,7 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
 // instance: the run's facts read arms the instance (Watch) on every tick and the arm lapses after kHurtWatchMs. The log is keyed on
 // (instance id, creature guid): creature guids are per map, so two copies of a dungeon share them.
 constexpr std::uint32_t kHurtPartyWindowMs = 5000;
+constexpr std::uint32_t kSeriousHarmWindowMs = 60000;
 constexpr std::uint32_t kHurtWatchMs = 10000;
 constexpr std::uint32_t kHurtPruneEveryMs = 1000;
 
@@ -2884,13 +2886,59 @@ struct HurtGate
     }
 };
 
+struct PartyDamage
+{
+    std::uint64_t victim = 0;
+    std::uint32_t amount = 0;
+    std::uint64_t health = 0, maxHealth = 0;
+    bool player = false;
+};
+
 struct HurtLog
 {
+    struct DamageWindow
+    {
+        std::deque<std::pair<std::uint32_t, std::uint64_t>> damage;
+        std::uint64_t total = 0;
+        std::uint32_t seriousAt = 0;
+        bool serious = false;
+
+        void Note(std::uint32_t nowMs, PartyDamage const& hit)
+        {
+            while (!damage.empty() && nowMs - damage.front().first > kSeriousHarmWindowMs)
+            {
+                total -= damage.front().second;
+                damage.pop_front();
+            }
+            if (!damage.empty() && damage.back().first == nowMs)
+                damage.back().second += hit.amount;
+            else
+                damage.emplace_back(nowMs, hit.amount);
+            total += hit.amount;
+            if (hit.player || (hit.maxHealth && (hit.health < hit.maxHealth - hit.maxHealth / 2 ||
+                total >= hit.maxHealth / 10 + (hit.maxHealth % 10 != 0))))
+            {
+                serious = true;
+                seriousAt = nowMs;
+            }
+        }
+    };
     struct Hit
     {
         std::uint32_t instance;
         std::uint64_t attacker;
         std::uint32_t ms;
+        std::unordered_map<std::uint64_t, DamageWindow> harm;
+
+        void NoteDamage(std::uint32_t nowMs, PartyDamage const& hit)
+        {
+            if (!hit.amount)
+                return;
+            if (harm.count(hit.victim) == 0)
+                for (auto it = harm.begin(); it != harm.end();)
+                    it = nowMs - it->second.damage.back().first > kSeriousHarmWindowMs ? harm.erase(it) : std::next(it);
+            harm[hit.victim].Note(nowMs, hit);
+        }
     };
     struct KeyHash
     {
@@ -2915,7 +2963,7 @@ struct HurtLog
     void Prune(std::uint32_t nowMs)
     {
         lastPruneMs = nowMs;
-        while (!order.empty() && static_cast<std::uint32_t>(nowMs - order.front().ms) > kHurtPartyWindowMs)
+        while (!order.empty() && nowMs - order.front().ms > kSeriousHarmWindowMs)
         {
             index.erase({order.front().instance, order.front().attacker});
             order.pop_front();
@@ -2925,7 +2973,7 @@ struct HurtLog
     }
     // Notes a hit in a watched instance; false when it did not (an unwatched instance). At the cap the OLDEST hit goes, so a new
     // attacker is never dropped; the prune of what the window passed runs on a timer (kHurtPruneEveryMs), never per note.
-    bool Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs)
+    bool Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs, PartyDamage const& damage = {})
     {
         if (!Watching(instance, nowMs))
             return false;
@@ -2935,6 +2983,7 @@ struct HurtLog
         if (known != index.end())
         {
             known->second->ms = nowMs;
+            known->second->NoteDamage(nowMs, damage);
             order.splice(order.end(), order, known->second);
             return true;
         }
@@ -2943,7 +2992,8 @@ struct HurtLog
             index.erase({order.front().instance, order.front().attacker});
             order.pop_front();
         }
-        order.push_back({instance, attacker, nowMs});
+        order.push_back({instance, attacker, nowMs, {}});
+        order.back().NoteDamage(nowMs, damage);
         index[{instance, attacker}] = std::prev(order.end());
         return true;
     }
@@ -2951,6 +3001,20 @@ struct HurtLog
     {
         auto const it = index.find({instance, attacker});
         return it != index.end() && static_cast<std::uint32_t>(nowMs - it->second->ms) <= kHurtPartyWindowMs;
+    }
+    bool SeriousHarm(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs,
+        std::vector<std::uint64_t> const& party) const
+    {
+        auto const it = index.find({instance, attacker});
+        if (it == index.end())
+            return false;
+        auto const& harm = it->second->harm;
+        return std::any_of(party.begin(), party.end(), [&](std::uint64_t member)
+        {
+            auto const victim = harm.find(member);
+            return victim != harm.end() && victim->second.serious &&
+                nowMs - victim->second.seriousAt <= kSeriousHarmWindowMs;
+        });
     }
 };
 
@@ -2991,6 +3055,7 @@ struct EngagedObs
     bool immobile = false;          // rooted or stunned (UnitFact::immobile)
     bool reachesTarget = false;     // it is within melee reach of that victim, or casts a spell at a party bot or pet (UnitFact::reachesTarget)
     bool hurtPartyRecently = false;
+    bool seriousWaterHarm = false;
     bool hitting = false;           // it hits its victim now: in melee reach of it, or casting at it from where it stands (UnitFact::hitting)
     bool castingAtRange = false;    // it hurts the party only from range (casting or a recent ranged hit), not in melee reach of its victim
     bool caster = false;
@@ -3041,6 +3106,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.immobile = e.immobile;
     u.reachesTarget = e.reachesTarget;
     u.hurtPartyRecently = e.hurtPartyRecently;
+    u.seriousWaterHarm = e.seriousWaterHarm;
     u.hitting = e.hitting;
     u.castingAtRange = e.castingAtRange;
     u.caster = e.caster;

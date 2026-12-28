@@ -23,6 +23,8 @@
 #include "host/run/TbRunHurtLog.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include <algorithm>
+
 namespace tbhost
 {
 namespace botai
@@ -61,7 +63,7 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
                 tankAI->NotePlayerPull(player, victim);
 }
 
-void NoteDamager(Unit* victim, Unit* attacker)
+void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage)
 {
     // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
     // dummy's script takes it to zero). No lock unless the rule is looking at some creature.
@@ -82,7 +84,19 @@ void NoteDamager(Unit* victim, Unit* attacker)
         if (TortoiseBots::run::hurtlog::Active(nowMs) &&
             TortoiseBots::run::facts::HurtNoteWanted(true, victim && (victim->IsPlayer() || victim->IsPet()), attacker && attacker != victim,
                 victim && victim->GetMap() && (victim->GetMap()->IsDungeon() || victim->GetMap()->IsRaid())))
-            TortoiseBots::run::hurtlog::Note(victim->GetInstanceId(), GuidKeyCompat(attacker->GetGUID()), nowMs);
+        {
+            TortoiseBots::run::facts::PartyDamage hit;
+            if (Player* const member = victim->ToPlayer(); member && damage)
+            {
+                std::uint64_t const health = victim->GetHealth();
+                hit.victim = GuidKeyCompat(member->GetGUID());
+                hit.amount = static_cast<std::uint32_t>(std::min<std::uint64_t>(damage, health));
+                hit.health = health - hit.amount;
+                hit.maxHealth = member->GetMaxHealth();
+                hit.player = member->GetSession() && !member->GetSession()->IsBot();
+            }
+            TortoiseBots::run::hurtlog::Note(victim->GetInstanceId(), GuidKeyCompat(attacker->GetGUID()), nowMs, hit);
+        }
     }
     if (!victim || !victim->IsPlayer())
         return;

@@ -317,6 +317,8 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Dashboard/observability | `TbDashboard`, `dash/TbDashLink`, `dash/TbDashRuns`, `host/TbDashboardLauncher` | Dashboard state, UDP feed (including the plan row’s `x`, `y` and `z` for each reported run step), run summaries, and the one dashboard program the server starts and stops itself (its decisions are the core-free `host/TbDashboardAutostartPure.h`, the busy-port check is the core-free `host/TbDashboardProbe.h`, and `host/TbDashboardWorkerThread.h` joins the start worker on every exit path). |
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
 
+The run's hit log keeps a 60-second damage window for each attacker and recipient in watched instances. Only tracked water enemies add a damage history check to a fight read, with one attacker lookup and up to one lookup per party member per enemy read.
+
 Guild orders and guild bank access wait for verified database reads before changing held value or rights. The world
 update retries unreadable snapshots after 30 seconds. After a bank tab purchase, it checks for missing bot-rank
 rights on all stored tabs at two, six and twenty seconds.

@@ -213,6 +213,7 @@ struct Ctx
     FactsReport& R() { return report ? *report : local; }
     bool autoCc = false;            // AiPlayerbot.DungeonRunAutoCc this tick: the families the run reads beyond Polymorph
     std::unordered_set<ObjectGuid> partyGuids;      // all group members (bots and humans) and their pets
+    std::vector<std::uint64_t> waterHarmParty;
     std::vector<Player*> partyPlayers;              // living group members in the world on the lead's map
     std::vector<Player*> bots;                      // living bots in the world on the lead's map (lead first)
     fx::LeadObs lo;                                 // the lead's own facts, written by ReadLead and ReadGuard, applied once
@@ -2289,6 +2290,16 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.maxHealth = other->GetMaxHealth();
     auto const& policy = c.rec->run;
     auto const water = policy.calmWater.find(e.handle);
+    // The first water read starts the watch; it takes more reads before the policy can leave a resetting enemy alone.
+    if (water != policy.calmWater.end() && !water->second.hurt)
+    {
+        if (c.waterHarmParty.empty())
+            for (ObjectGuid const& member : c.partyGuids)
+                if (member.IsPlayer())
+                    c.waterHarmParty.push_back(GuidKeyCompat(member));
+        e.seriousWaterHarm = run::hurtlog::SeriousHarm(c.lead->GetInstanceId(), GuidKeyCompat(other->GetGUID()),
+            GameTime::GetGameTimeMS(), c.waterHarmParty);
+    }
     if (policy.plan && c.map && e.spawnId && water != policy.calmWater.end() && water->second.jumps == 1 &&
         e.health > water->second.low && std::uint64_t(e.health - water->second.low) * 20 >= e.maxHealth)
         if (auto const plan = CheckPlanOnMap(policy.plan->name, c.map, false))

@@ -893,7 +893,7 @@ public:
 #endif
         TortoiseBots::arena::OnDamage(attacker, victim, damage);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        tbhost::botai::NoteDamager(victim, attacker);
+        tbhost::botai::NoteDamager(victim, attacker, damage);
         if (damage)
             tbhost::botai::NoteDungeonPullHit(attacker, victim);
 #endif

@@ -1816,6 +1816,7 @@ struct UnitFact
     // is true of a crab 10 yd under the water that only targets a bot it cannot reach; UnitDeepUnderWater lets a unit go only without it.
     bool reachesTarget = false;
     bool hurtPartyRecently = false;
+    bool seriousWaterHarm = false;
     bool resetWaterPlanSpawn = false;
     // Kill-first candidates (Facts::killFirst): in combat with a party member,
     // or summoned / owned (a healing ward) by a unit that is.
@@ -6914,7 +6915,7 @@ struct Run
         bool byReach = false;           // it passed by the stalled path of no reach (UnitStalledOutOfReach), not out of reach in the liquid
     };
     std::unordered_map<std::uint64_t, WaterRelease> waterReleased;
-    // An enemy in water the current pull row does not list: how long it has stood without hurting anybody or being hit
+    // An enemy in water the current pull row does not list: how long it has stood without serious harm or being hit
     // while the party can hit it, and its last hp read. The 20 s calm rule lets the group walk on instead of pausing.
     struct CalmWater
     {
@@ -43047,7 +43048,7 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
 }
 
 // An engaged enemy in water (the surface band under a dry party) that the current pull row does not list and that is
-// not a boss or hold unit: its 20 s calm clock runs while it hurts nobody and is not hit while the party can hit it.
+// not a boss or hold unit: its 20 s calm clock runs without serious harm or a hit while the party can hit it.
 // It uses the water release guard (WaterReleaseAllowed and EngagedPlanBossOrHold): a living player in a fight starts
 // the clock again and wins his own fight. Blackfathom Deeps step 346: Threshfin 4827 at z -31.4 under the party's
 // ledge (lead -24.7, surface -31.8) held two 180 s pauses while its health reset every few seconds; the group walks on
@@ -43061,7 +43062,9 @@ inline bool StepOwnEngagedUnit(const Run& r, const Facts& f, const UnitFact& u);
 inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
 {
     const PlanStep* const s = Current(r);
-    if (r.playerLed || PartyInTheWater(f) || !u.guid || !u.hostile || u.reachesTarget || !f.leadAlive || !s ||
+    // A recent hit can mark a distant enemy as in reach for the other combat rules.
+    bool const reachesNow = u.reachesTarget && (u.hitting || !u.hurtPartyRecently);
+    if (r.playerLed || PartyInTheWater(f) || !u.guid || !u.hostile || reachesNow || !f.leadAlive || !s ||
         s->kind == PlanStepKind::Boss || InEvent(r) || EscortEventOn(r))
         return false;
     if (u.coreBoss || u.engagedCoreBoss || PlanBossOrHoldEntry(r, u.entry) || IsStepTarget(*s, u.entry) ||
@@ -43124,7 +43127,7 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
         auto const noteHits = [&](const std::vector<UnitFact>& units)
         {
             for (const UnitFact& u : units)
-                if (u.hurtPartyRecently)
+                if (u.seriousWaterHarm)
                     r.calmWater[u.guid].hurt = true;
         };
         noteHits(f.engagedUnits);
@@ -43154,7 +43157,7 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
     {
         auto const had = r.calmWater.find(u.guid);
         Run::CalmWater st = had == r.calmWater.end() ? Run::CalmWater{} : had->second;
-        st.hurt = st.hurt || u.hurtPartyRecently;
+        st.hurt = st.hurt || u.seriousWaterHarm;
         bool const place = open && CalmWaterPlace(r, f, u);
         if (!place && !st.hurt && !st.dropAtMs)
             continue;
@@ -43758,7 +43761,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
-            : CalmWaterFish(r, f, u) ? "a fish in the water that hurts nobody"
+            : CalmWaterFish(r, f, u) ? "a calm enemy in the water"
             : IdleFish(r, f, u) ? "a fish in the water that hurts nobody"
             : "left for the step";
         if (list.size() < 200)

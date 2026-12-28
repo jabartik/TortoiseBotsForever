@@ -48,13 +48,13 @@ class StaleEvadeWiring(unittest.TestCase):
         judge = self.body[self.body.index("!ai::StaleCombatMobCandidate(f)"):self.body.index("ai::StaleCombatMobEvades(f)")]
         for token in ("ai::StaleCombatLookAgain(f, look, ", "ai::StaleHits().Watch(creature->GetInstanceId(),", "now), now);"):
             self.assertIn(token, judge)
-        hook = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NoteDamager(Unit* victim, Unit* attacker)")
+        hook = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NoteDamager(Unit* victim, Unit* attacker,")
         for token in ("::ai::StaleHits().Watching(hitMs)", "{ attacker, victim }", "unit->IsCreature()",
                       "::ai::StaleHits().Note(unit->GetInstanceId(), TortoiseBots::guid::Key(unit->GetGUID()));"):
             self.assertIn(token, hook, "the damage hook does not count the hit")
         # counted before the hook returns for a victim that is no player
         self.assertLess(hook.index("StaleHits().Note("), hook.index("if (!victim || !victim->IsPlayer())"))
-        self.assertIn("tbhost::botai::NoteDamager(victim, attacker);",
+        self.assertIn("tbhost::botai::NoteDamager(victim, attacker, damage);",
                       (ROOT / "forever/src/TbScripts.cpp").read_text(encoding="utf-8"))
 
 if __name__ == "__main__":

@@ -7689,8 +7689,8 @@ static void TestHurtLogIsKeyedOnTheInstanceAndNeedsAWatch()
     CHECK(full.Note(7, 50, 100700) && full.Size() == fx::kHurtLogKeep);
     CHECK(full.Note(7, 99999, 100701) && full.Within(7, 50, 100702) && !full.Within(7, 51, 100702));
     // The window passed: the timer prune drops the old hits from the old end.
-    full.Watch(7, 107000);
-    CHECK(full.Note(7, 9999, 107000 + fx::kHurtPartyWindowMs + 100) && full.Size() == 1);
+    full.Watch(7, 101000 + fx::kSeriousHarmWindowMs);
+    CHECK(full.Note(7, 9999, 101001 + fx::kSeriousHarmWindowMs) && full.Size() == 1);
 }
 
 // r17: with no dungeon run armed the damage hook does nothing, so it takes no lock and touches no map (a hit costs one atomic load);
@@ -129711,7 +129711,7 @@ static void TestCalmWaterFishIsNoFightAfter20s()
         CHECK(r.state == State::Running && r.step == 0 && !r.unattackableFight);
         Tick(r, f);
         CHECK(r.state == State::Running && r.step == 1 && r.unattackableFight);
-        CHECK(Has(r.note, "pack cleared") && Has(r.note, "4827") && Has(r.note, "a fish in the water that hurts nobody"));
+        CHECK(Has(r.note, "pack cleared") && Has(r.note, "4827") && Has(r.note, "a calm enemy in the water"));
         for (int i = 0; i < 4; ++i)
             Tick(r, f);
         CHECK(r.state == State::Running && r.step == 1 && !r.ceilingPaused);
@@ -129911,6 +129911,88 @@ static void TestCalmWaterAfterTwoHealthJumps()
     }
 }
 
+static void TestCalmWaterBitesAndHarm()
+{
+    namespace fx = TortoiseBots::run::facts;
+    std::uint32_t const instance = 1;
+    std::uint64_t const tank = 11, healer = 12;
+    std::vector<std::uint64_t> const party = {tank, healer};
+    for (unsigned kind = 0; kind < 6; ++kind)
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        UnitFact& fish = f.engagedUnits[0];
+        fx::HurtLog log;
+        auto const bite = [&](std::uint32_t ms, std::uint32_t amount, std::uint64_t member = 11,
+                              std::uint32_t health = 2400, bool player = false)
+        {
+            log.Watch(instance, ms);
+            CHECK(log.Note(instance, fish.guid, ms, {member, amount, health, 2400, player}));
+        };
+        auto const read = [&](std::uint32_t ms, unsigned hp)
+        {
+            fish.health = f.stepFightUnits[0].health = hp;
+            fish.hurtPartyRecently = fish.reachesTarget = log.Within(instance, fish.guid, ms);
+            fish.seriousWaterHarm = log.SeriousHarm(instance, fish.guid, ms, party);
+            Tick(r, f);
+        };
+        if (kind == 0)
+            bite(266000, 74);
+        if (kind == 1)
+            bite(207000, 166); // exactly 10% with the bite at the inclusive 60-second boundary
+        if (kind == 2 || kind == 5)
+            bite(240000, 80);
+        read(263000, 100);
+        read(264000, 86);
+        read(265000, 100);
+        read(266000, 83);
+        if (kind == 1)
+        {
+            bite(267000, 74, healer);
+            CHECK(!log.SeriousHarm(instance, fish.guid, 267000, party));
+            bite(267000, 74);
+        }
+        else if (kind == 2 || kind == 5)
+        {
+            bite(265000, 79);
+            bite(267000, kind == 2 ? 81 : 80);
+        }
+        else if (kind == 3)
+        {
+            bite(267000, 1, tank, 1200);
+            CHECK(!log.SeriousHarm(instance, fish.guid, 267000, party));
+            bite(267000, 1, tank, 1199);
+        }
+        else if (kind == 4)
+            bite(267000, 1, healer, 2400, true);
+        read(267000, 100);
+        bool const calm = kind == 0 || kind == 5;
+        CHECK(AvoidResetWaterTarget(r, fish.guid) == calm);
+        CHECK(r.step == (calm ? 1u : 0u));
+        if (kind == 0)
+        {
+            for (std::uint32_t ms : {327000u, 386000u, 448000u})
+            {
+                bite(ms, 74);
+                read(ms, 100);
+                CHECK(r.state == State::Running && AvoidResetWaterTarget(r, fish.guid));
+                CHECK(r.combatDrops.empty() && r.resetWaterDropBlocked);
+            }
+        }
+        if (kind == 5)
+        {
+            bite(268000, 1);
+            f.engagedRead = false;
+            read(268000, 100);
+            CHECK(!AvoidResetWaterTarget(r, fish.guid) && r.calmWater.at(fish.guid).hurt);
+            f.engagedRead = true;
+            read(329000, 100);
+            CHECK(!CalmWaterFish(r, f, fish) && !WalkPastHeldFight(r, f));
+        }
+    }
+}
+
 static void TestCalmWaterStartsFreshAfterPause()
 {
     DungeonPlan plan = CalmFishPlan();
@@ -129926,7 +130008,7 @@ static void TestCalmWaterStartsFreshAfterPause()
     CHECK(AvoidResetWaterTarget(r, fish.guid) && r.resetWaterDropBlocked);
 
     Pause(r, "player order");
-    fish.hurtPartyRecently = fish.reachesTarget = true;
+    fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = true;
     CHECK(r.state == State::Paused && !AvoidResetWaterTarget(r, fish.guid) && !r.resetWaterDropBlocked);
 
     CHECK(Resume(r));
@@ -129948,12 +130030,12 @@ static void TestCalmWaterRemembersDamageFromACutRead()
     }
     CHECK(AvoidResetWaterTarget(r, fish.guid));
     f.engagedRead = false;
-    fish.hurtPartyRecently = fish.reachesTarget = true;
+    fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = true;
     CalmWaterTick(r, f, kTickMs);
     CHECK(r.calmWater.at(fish.guid).hurt && !AvoidResetWaterTarget(r, fish.guid));
 
     f.engagedRead = true;
-    fish.hurtPartyRecently = fish.reachesTarget = false;
+    fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = false;
     CalmWaterTick(r, f, kCalmWaterMs);
     CHECK(!CalmWaterFish(r, f, fish));
 }
@@ -129972,7 +130054,7 @@ static void TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe()
         for (std::size_t i = 0; i < std::size(health); ++i)
         {
             fish.health = f.stepFightUnits[0].health = kind == 3 && i == 4 ? 87 : health[i];
-            fish.hurtPartyRecently = fish.reachesTarget = kind == 0 && i == 0;
+            fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = kind == 0 && i == 0;
             if (kind == 1 && i == 4)
             {
                 PlayerFact player;
@@ -132085,6 +132167,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestCalmWaterStopsForALivingPlayerInCombat)
     RUN_CASE(TestCalmWaterMixedGroupWaitsTheGrace)
     RUN_CASE(TestCalmWaterAfterTwoHealthJumps)
+    RUN_CASE(TestCalmWaterBitesAndHarm)
     RUN_CASE(TestCalmWaterStartsFreshAfterPause)
     RUN_CASE(TestCalmWaterRemembersDamageFromACutRead)
     RUN_CASE(TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe)

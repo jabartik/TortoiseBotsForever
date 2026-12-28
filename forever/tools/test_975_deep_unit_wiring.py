@@ -21,9 +21,10 @@ def read(rel):
 class DeepUnitWiring(unittest.TestCase):
     def test_the_damage_hook_notes_the_hurt_log_and_the_spell_hook_does_not(self):
         feed = read("host/TbHostBehaviourFeed.cpp")
-        body = feed[feed.index("void NoteDamager(Unit* victim, Unit* attacker)"):feed.index("void NoteKiller")]
+        body = feed[feed.index("void NoteDamager(Unit* victim, Unit* attacker"):feed.index("void NoteKiller")]
         # The core fires OnDamageSpell and then OnDamage in the same call: only OnDamage (NoteDamager) notes.
-        self.assertEqual(body.count("hurtlog::Note(victim->GetInstanceId(), GuidKeyCompat(attacker->GetGUID()), nowMs);"), 1)
+        self.assertEqual(body.count("hurtlog::Note("), 1)
+        self.assertIn("std::min<std::uint64_t>(damage, health)", body)
         # No run armed: the hook returns before the pure rule, the log and its lock.
         self.assertLess(body.index("hurtlog::Active(nowMs)"), body.index("HurtNoteWanted("))
         self.assertLess(body.index("HurtNoteWanted("), body.index("hurtlog::Note("))
@@ -35,7 +36,7 @@ class DeepUnitWiring(unittest.TestCase):
         self.assertNotIn("hurtlog", spell_hook)
         self.assertNotIn("NoteHurtParty", scripts)
         self.assertNotIn("NoteDamager", spell_hook)
-        self.assertEqual(scripts.count("tbhost::botai::NoteDamager(victim, attacker);"), 1)
+        self.assertEqual(scripts.count("tbhost::botai::NoteDamager(victim, attacker, damage);"), 1)
 
     def test_the_run_arms_the_instance_and_the_read_is_keyed_on_it(self):
         facts = read("host/run/TbRunFacts.cpp")
@@ -47,9 +48,20 @@ class DeepUnitWiring(unittest.TestCase):
         self.assertIn("{CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL}", facts)
         self.assertIn("e.reachesTarget = fx::UnitReachesTarget(inMeleeReach, castsAtParty,", facts)
 
+    def test_water_harm_is_read_for_tracked_enemies_and_reaches_the_policy(self):
+        facts = read("host/run/TbRunFacts.cpp")
+        self.assertRegex(facts, r"if \(water != policy.calmWater.end\(\) && !water->second.hurt\)\s*\{")
+        self.assertIn("e.seriousWaterHarm = run::hurtlog::SeriousHarm(", facts)
+        pure = read("host/run/TbRunFactsPure.h")
+        self.assertIn("u.seriousWaterHarm = e.seriousWaterHarm;", pure)
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text(encoding="utf-8")
+        tick = policy.split("inline void CalmWaterTick(", 1)[1].split("inline bool StepFightRecordHolds(", 1)[0]
+        self.assertEqual(tick.count("u.seriousWaterHarm"), 2)
+        self.assertNotIn("u.hurtPartyRecently", tick)
+
     def test_the_log_is_guarded_for_map_threads(self):
         wrapper = read("host/run/TbRunHurtLog.cpp")
-        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(LogMutex());"), 8)   # 3 of the hurt log, 5 of the guide's hits
+        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(LogMutex());"), 9)
         # Active is the lock-free gate: an atomic load, no lock.
         active = wrapper[wrapper.index("bool Active("):wrapper.index("void Note(")]
         self.assertNotIn("lock_guard", active)
