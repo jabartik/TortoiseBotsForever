@@ -469,17 +469,23 @@ bool CastSpellAction::Execute(Event& event)
 
 bool ResurrectPartyMemberAction::isUseful()
 {
-    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::isUseful();
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::isUseful();
 }
 
 bool ResurrectPartyMemberAction::isPossible()
 {
-    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::isPossible();
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::isPossible();
 }
 
 bool ResurrectPartyMemberAction::Execute(Event& event)
 {
-    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::Execute(event);
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::Execute(event);
 }
 
 bool CastInterruptSpellAction::Execute(Event& event)

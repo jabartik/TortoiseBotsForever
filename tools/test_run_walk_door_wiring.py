@@ -129,7 +129,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             ACTIONS + "/GenericActions.cpp": {"MoveFollow": 1},
             "forever/src/TbBotMgr.cpp": {"MovePoint": 5, "MoveChase": 2, "MoveFollow": 1, "Launch": 2},
             "forever/src/host/TbActionHelpers.h": {"MovePoint": 1, "MoveFollow": 1, "MoveChase": 2, "Launch": 1},
-            "forever/src/host/TbGroundFollowWalk.h": {"Launch": 2},
+            "forever/src/host/TbGroundFollowWalk.h": {"Launch": 3},
             "forever/src/host/TbHostAhMarket.cpp": {"MovePoint": 3},
             "forever/src/host/TbHostCapitalErrands.cpp": {"MovePoint": 3},
             "forever/src/host/TbHostDowntime.cpp": {"MovePoint": 1},
@@ -203,7 +203,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         recorded = function_body(moves, r"MovementAction::RecoverPlayerFollow\(")
         checked_route = "FollowDetourReplacement(ai, bot, guide, {}, false, nullptr, trail)"
         self.assertLess(recorded.index(checked_route), recorded.index("LaunchFollowRecovery("))
-        self.assertIn("FollowRouteClear(ai, bot, line)", recorded)
+        self.assertIn("FollowRouteClear(ai, bot, line, leader)", recorded)
         launch = function_body(moves, r"bool MovementAction::LaunchFollowRecovery\(")
         self.assertIn("savedGuard(launched)", launch)
         self.assertIn('"move_follow",\n        &route, true, true, leader, true)', launch)
@@ -308,7 +308,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_failed_land_walk_keeps_its_refusal(self):
         walk = function_body(read(MOVES), r"bool MovementAction::LaunchLandWalk\(")
-        self.assertRegex(walk, r"ai::LandWalkVerdict::Walk\)\s*return false;")
+        self.assertRegex(walk, r"ai::LandWalkVerdict::Walk \|\| \(dropGoal && pathReaches\);\s*"
+                              r"if \(!landPath\)\s*return false;")
         self.assertNotIn("RunFollowDoorWalk(", walk)
 
     def test_unseen_hop_checks_the_route_for_shut_doors(self):

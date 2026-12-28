@@ -214,6 +214,8 @@ static void TestLowerBlackrockSpireDeck()
     {
         auto const deck = starts[i];
         auto const lower = ends[i];
+        CHECK(!GroundDropAllowed(deck, lower, player, 3.0f, 0.0f, true, true));
+        CHECK(!GroundDropAllowed(deck, lower, lower, 3.0f, 0.0f, true, true));
         auto const floor = [&](GroundPoint const& point) -> std::optional<float>
         {
             if (std::abs(point.z - deck.z) <= 0.5f)
@@ -247,6 +249,39 @@ static void TestLowerBlackrockSpireDeck()
         return p.z >= 9.9f ? 10.0f : 7.0f;
     };
     CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return lowerFloor; }, twoFloors) == 0);
+}
+
+static void TestRazorfenKraulDrop()
+{
+    GroundPoint const start{2129.7f, 1557.2f, 81.5f}, landing{2140.0f, 1540.4f, 74.1f};
+    GroundPoint const leader{2144.0f, 1545.6f, 76.3f};
+    GroundPoint const healer{2128.0f, 1555.1f, 81.6f}, body{2144.0f, 1546.0f, 76.1f};
+    GroundPoint const fightStart{2130.0f, 1557.0f, 81.2f}, enemy{2137.0f, 1551.0f, 76.4f};
+    auto const floor = [&](GroundPoint const& point) -> std::optional<float>
+    {
+        if (point.x <= start.x)
+            return 81.52f;
+        if (point.x >= landing.x)
+            return 74.17f;
+        return std::nullopt;
+    };
+    CHECK(FirstGroundDeparture(start, 0, 1, [&](int32_t) { return landing; }, floor) == 0);
+    CHECK(GroundDropAllowed(start, landing, leader, 19.7f, 0.07f, true, true));
+    CHECK(GroundDropAllowed(healer, body, body, 18.4f, 0.0f, true, true));
+    CHECK(GroundDropAllowed(fightStart, enemy, enemy, 9.2f, 0.0f, true, true));
+    CHECK(GroundDropPathReaches(kLandPathIncomplete, 0.0f));
+    CHECK(GroundDropPathReaches(kLandPathIncomplete, 0.4f));
+    CHECK(!GroundDropPathReaches(kLandPathIncomplete, 1.5f));
+    CHECK(!GroundDropPathReaches(kLandPathShortcut, 0.0f));
+    CHECK(!GroundDropAllowed(start, landing, leader, 20.1f, 0.07f, true, true));
+    CHECK(!GroundDropAllowed(start, landing, leader, 19.7f, 1.51f, true, true));
+    CHECK(!GroundDropAllowed(start, landing, leader, 19.7f, 0.07f, false, true));
+    CHECK(!GroundDropAllowed(start, landing, leader, 19.7f, 0.07f, true, false));
+    CHECK(!GroundDropAllowed(landing, start, start, 19.7f, 0.0f, true, true));
+    GroundPoint const upper{2142.0f, 1544.0f, 81.5f};
+    CHECK(!GroundDropAllowed(start, landing, upper, 19.7f, 0.07f, true, true));
+    GroundPoint const behind{2126.0f, 1557.2f, 74.1f};
+    CHECK(!GroundDropAllowed(start, landing, behind, 19.7f, 0.07f, true, true));
 }
 
 static void TestStratholmeRefusedFollow()
@@ -286,6 +321,7 @@ static void TestStratholmeRefusedFollow()
 int main()
 {
     TestRazorfenKraulFollowDetour();
+    TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();
     GroundPoint const rogue[] = {{22.1f, -589.3f, 31.6f}, {21.3f, -589.1f, 29.3f},
         {21.2f, -588.9f, 26.6f}, {21.2f, -588.7f, 24.2f}};

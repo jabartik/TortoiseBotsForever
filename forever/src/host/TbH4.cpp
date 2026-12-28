@@ -8,24 +8,29 @@
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 
+#include "AreaTriggerDataStore.h"
+#include "AreaTriggerTemplate.h"
 #include "Chat.h"
+#include "DB2Stores.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 
+#include <algorithm>
 #include <cctype>
+#include <limits>
 #include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/run/TbRun.h"
 
-#include "AreaTriggerDataStore.h"
-#include "AreaTriggerTemplate.h"
 #include "ConditionMgr.h"
 #include "Config.h"
 #include "Creature.h"
 #include "CreatureData.h"
-#include "DB2Stores.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -45,23 +50,22 @@
 #include "ai/playerbot/policy/move/TeleportTaxiCleanupPolicy.h"
 #include "playerbot/SummonPetFollowPolicy.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <limits>
 #include <set>
-#include <string_view>
-#include <variant>
-#include <vector>
+#endif
 
 namespace TortoiseBots
 {
 namespace h4
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 using namespace h3;
+#endif
 
 namespace
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool ParseU32(std::string const& word, uint32& out)
 {
     if (word.empty() || word.size() > 9)
@@ -101,6 +105,7 @@ uint32 TriggerIdOf(AreaTriggerTeleport const* entry)
             return at->ID;
     return 0;
 }
+#endif
 
 // The destination-map index of the server-side entrances: one entry per map, ids only (a reload of areatrigger_template
 // replaces the template store, so a template or spawn pointer kept here would dangle). Built once at load; the scan is
@@ -129,6 +134,7 @@ void CollectServerAtCandidates(std::vector<enterpure::AtCandidate>& candidates)
     });
 }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 // The entrance to `map` from the index. The build normally happens at world start; the fallback covers a module that
 // loads later, and a request after it never scans (the index is rebuilt only when the store itself is).
 WorldSafeLocsEntry const* FindServerAtEntry(uint32 mapId, uint32& spawnId)
@@ -159,6 +165,7 @@ char const* ServerAtGateText(std::string_view code)
         return "the trigger's own conditions refuse this bot";
     return "the trigger does not act on this bot";
 }
+#endif
 
 // A static spawn's real shape in the core's own terms (AreaTriggerShapeInfo): its values at shape progress 0 (a static
 // spawn with duration -1 never starts the scale or shape clocks, so its progress stays 0), with the scale and morph
@@ -258,6 +265,7 @@ bool BuildServerAtShape(AreaTriggerSpawn const& spawn, enterpure::AtShape& shape
     return false;
 }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 char const* ShapeName(AreaTriggerEntry const* at)
 {
     switch (at->GetShapeType())
@@ -267,6 +275,7 @@ char const* ShapeName(AreaTriggerEntry const* at)
         default: return "other";
     }
 }
+#endif
 
 }
 
@@ -300,6 +309,7 @@ bool InExitTrigger(uint32 mapId, float x, float y, float z, float reach)
     return false;
 }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool ExitTriggerWithin(uint32 mapId, float x, float y, float reach, float unitReach)
 {
     if (!g_serverAtIndexBuilt)
@@ -1576,15 +1586,8 @@ bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         handler->SetSentErrorMessage(true);
     return player->IsGameMaster() == on;
 }
-}
-}
-
 #else   // not built with the slice: the same refusal the slice-3 stub gives (TbH3Off.cpp)
 
-namespace TortoiseBots
-{
-namespace h4
-{
 namespace
 {
 std::string TokenOf(std::string_view tail)
@@ -1642,10 +1645,6 @@ bool HandleTravel(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { re
 bool HandleRevive(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { return NotBuilt(handler, args, "revive"); }
 bool HandleKill(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { return NotBuilt(handler, args, "kill"); }
 bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { return NotBuilt(handler, args, "gm"); }
-// This build has no entry job that walks or teleports (the command above answers engine-not-built): nothing to index, and
-// the gate refuses, so the always-compiled BotMgr::StartEntryAt cannot start a teleport either.
-void BuildServerAtIndex() { }
-bool InExitTrigger(uint32, float, float, float, float) { return false; }
 bool ExitTriggerWithin(uint32, float, float, float, float) { return false; }
 bool ResolveServerAtEntry(uint32, uint32& spawnId, uint32& safeLocId)
 {
@@ -1661,7 +1660,6 @@ AtShapeAnswer ServerAtShape(Player*, uint32)
 {
     return { "no-trigger", "the engine is not built in (this build has no server-side entrances)" };
 }
-}
-}
-
 #endif
+}
+}

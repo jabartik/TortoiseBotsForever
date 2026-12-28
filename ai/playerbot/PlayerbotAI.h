@@ -43,6 +43,7 @@
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/move/WalkRefusalRetry.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyGhostPolicy.h"
 #include "playerbot/policy/death/ReclaimMovementPolicy.h"
@@ -921,7 +922,10 @@ public:
     bool PartyRaiseManaHoldActive(Unit* target);
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
     TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
-    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); raiseWalkRefusals_.clear(); }
+    void PartyRaiseNoteWalkRefused(Unit* target);
+    bool PartyRaiseWalkRetryHeld(Unit* target);
+    bool PartyRaiseDropMoving(Unit* target);
     TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     bool PartyRaiseBlocked(Unit* target);
     std::uint32_t PartyRaiseUnreadMs(Unit* target); // since its refused way was last read; never judged: the largest
@@ -1372,6 +1376,7 @@ public:
     // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
     // one-line-per-body notes; R3 the entrance return mark.
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    std::map<TortoiseBots::partyraise::RaiseTargetKey, ai::WalkRefusalRetry> raiseWalkRefusals_;
     TortoiseBots::partyraise::Ways partyWays_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
     TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;

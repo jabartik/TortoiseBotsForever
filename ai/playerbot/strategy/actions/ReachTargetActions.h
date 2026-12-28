@@ -2545,13 +2545,22 @@ namespace ai
         bool ExecuteReach(Event& event) override
         {
             Unit* const target = GetTarget();
+            if (ai->PartyRaiseWalkRetryHeld(target) || ai->PartyRaiseDropMoving(target))
+                return false;
             WorldObject* const body = ai->PartyRaiseBody(target);
             if (body && !target->IsAlive() && ai::OwnStepShutDoorPathVetoed(ai, bot,
                 body->GetPositionX(), body->GetPositionY(), body->GetPositionZ(), "raise walk"))
+            {
+                ai->PartyRaiseNoteWalkRefused(target);
                 return false;
+            }
             if (ai->UsesPartyRaiseRoute(target))
                 return MoveIntoRange(target, range);
-            return ReachTargetAction::ExecuteReach(event);
+            uint32 const tries = AI_VALUE(LastMovement&, "last movement").moveTries;
+            bool const moved = ReachTargetAction::ExecuteReach(event);
+            if (!moved && tries != AI_VALUE(LastMovement&, "last movement").moveTries)
+                ai->PartyRaiseNoteWalkRefused(target);
+            return moved;
         }
 
         // Check the available route before walking any leg. A refusal holds until the scene changes or the next read is due.
@@ -2559,7 +2568,7 @@ namespace ai
         {
             Unit* const target = GetTarget();
             WorldObject* const body = ai->PartyRaiseBody(target);
-            if (!body)
+            if (!body || ai->PartyRaiseWalkRetryHeld(target) || ai->PartyRaiseDropMoving(target))
                 return false;
             bool const released = body != target;
             if (released && (bot->IsInCombat() || ai->HasStrategy("stay", ai->GetState()) ||
@@ -2717,12 +2726,16 @@ namespace ai
                     ai->NotePartyRaiseWalkGoal(goal);
                     SetDuration(sPlayerbotAIConfig.reactDelay);
                 }
-                else if (!blockers.empty())
+                else if (!moved)
                 {
-                    float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance,
-                        0.0f);
-                    ai->PartyRaiseNoteBlocked(target, rangeYd, blockers, false);
-                    ai->PartyRaiseSayEnemiesOnce(target, blockers);
+                    if (!blockers.empty())
+                    {
+                        float const rangeYd = std::max(
+                            RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, blockers, false);
+                        ai->PartyRaiseSayEnemiesOnce(target, blockers);
+                    }
+                    ai->PartyRaiseNoteWalkRefused(target);
                 }
                 return moved;
             }

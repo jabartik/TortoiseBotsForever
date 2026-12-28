@@ -1,5 +1,7 @@
 #include "../ai/playerbot/DungeonFollowStallPolicy.h"
 #include "../ai/playerbot/FormationStationPolicy.h"
+#include "../ai/playerbot/RouteReplayPolicy.h"
+#include "../ai/playerbot/policy/move/WalkRefusalRetry.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -62,10 +64,26 @@ int main()
         // A connected ramp with the same endpoints and a short walk is a safe station.
         CHECK(ai::FormationStationReturnShort(true, direct, 6.0f, 0.2f, 0.3f));
 
+        struct Point { float x, y, z; };
+        Point const start{1956.5f, 1589.3f, 82.1f}, player{1956.5f, 1589.3f, 82.4f};
+        Point const slot{1959.0f, 1588.0f, 78.4f}, lower{1959.0f, 1588.0f, 73.9f};
+        CHECK(!ai::GroundDropAllowed(start, slot, player, 2.8f, 0.0f, true, true));
+        CHECK(!ai::GroundDropAllowed(start, lower, player, 2.8f, 0.0f, true, true));
+
         DungeonFollowStallWatch watch;
         CHECK(!watch.ObserveGround(82500, 12.2f, 71.9f - 82.4f, false));
         CHECK(watch.ObserveGround(85500, 12.2f, 71.9f - 82.4f, false));
         CHECK(!watch.ObserveGround(220366, 12.9f, 77.1f - 82.4f, false));
+    }
+
+    {
+        using Retry = ai::WalkRefusalRetry;
+        Retry const retry{10000, {2128.0f, 1555.0f, 81.6f}, {2144.0f, 1546.0f, 76.1f}};
+        CHECK(!retry.Due(11999, retry.mover, retry.target));
+        CHECK(retry.Due(12000, retry.mover, retry.target));
+        CHECK(!retry.Due(10001, {2129.9f, 1555.0f, 81.6f}, retry.target));
+        CHECK(retry.Due(10001, {2130.0f, 1555.0f, 81.6f}, retry.target));
+        CHECK(retry.Due(10001, retry.mover, {2144.0f, 1546.0f, 78.1f}));
     }
 
     {

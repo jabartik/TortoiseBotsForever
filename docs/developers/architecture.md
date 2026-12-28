@@ -108,9 +108,11 @@ Each dungeon run tick uses the existing combat facts and queued guard actions to
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
 Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
-Only a walk following the player can use the player's latest recorded drop after the player walks on from the landing.
+A walk following the player can use the player's latest recorded drop after the player walks on from the landing.
+In a player-led group, follow, fight, heal and raise walks can take a short drop to a checked mesh landing.
 A stop checks the recent floor and corrects any run-out below it.
 A refused native follow or chase waits at least two seconds before retrying the same unit.
+A refused raise walk and its cast share a two-second retry. A two-yard move by the healer or body wakes it earlier.
 Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.
 Off-mesh follow checks floor, sight, doors and hazards again for each leg of up to 15 yards.
 
