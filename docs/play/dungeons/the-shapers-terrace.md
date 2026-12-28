@@ -35,7 +35,7 @@ and all 172 pulls, killed all six plan bosses, and ended with 0 deaths, 0 wipes,
 - **Recommended level:** 60. The full run and the segment both ran a level-60 party, trained, specced and geared for 60.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GM commander. The run of 19 December had a
   protection warrior tank, a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
-- **Plan:** `the_shapers_terrace` (6 legs, 199 steps, 172 pulls, 6 boss steps, 341 unit rows).
+- **Plan:** `the_shapers_terrace` (6 legs, 197 steps, 172 pulls, 6 boss steps, 341 unit rows).
 
 ## If you lead yourself
 
@@ -53,8 +53,8 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## Before you start
 
-The commands below are for GameMasters. The plan has no door, key or item row: its 199 steps are 172 pulls, 6 boss steps
-and 21 moves, so the run needs no key and no player hand. What it does need is the party in the instance, ready:
+The commands below are for GameMasters. The plan has 172 pulls, 6 boss steps and 19 moves, with no door, key or item
+rows. Bring the party into the instance before starting the run.
 
 1. **Enter the instance.** The instance table lists a server-side entrance for map 3001 and no client one, so a GM
    teleports the party to the ledge above the landing pool (-5914.0 -977.2 z 64.9), just above the first step at z 63.38:
@@ -71,8 +71,8 @@ and 21 moves, so the run needs no key and no player hand. What it does need is t
 .tb run start <LeadBot> the_shapers_terrace
 ```
 
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). Step 0 leads to the entrance ledge. Steps 1 and 2 follow
-the lead bot's sampled descent to the pool at step 3. Step 4 leaves the pool with swimming enabled.
+`AiPlayerbot.DungeonSelfClear` must be on (default `1`). Step 0 leads to the entrance ledge, step 1 goes to the landing
+pool and step 2 leaves the pool with swimming enabled.
 Keep the commander's own engine off during the run: in both proof runs it wandered away from the party onto the high
 ground, and in the segment it pulled packs of its own.
 
@@ -82,7 +82,7 @@ The plan is six legs, one per boss, and the run plays them in order. Steps, pull
 
 | Leg | Name | Steps | Pulls | Unit rows | What it covers |
 | :---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | `torrel_and_izharel` | 80 | 74 | 157 | The ledge drop, the landing pool, 74 pulls, then Tor'Rel with Izha'Rel (boss step at seq 79, -5628.3 -1223.8 33.8). |
+| 0 | `torrel_and_izharel` | 78 | 74 | 157 | The ledge drop, the landing pool, 74 pulls, then Tor'Rel with Izha'Rel (boss step at seq 77, -5628.3 -1223.8 33.8). |
 | 1 | `venomridge` | 32 | 21 | 48 | The tar-pit walks (dry points only, see below), 21 pulls, then Venomridge (seq 31, -5908.8 -1192.2 6.8). |
 | 2 | `thunderhoof` | 28 | 24 | 38 | 24 pulls, then Thunderhoof (seq 27, -5952.4 -1463.5 8.6). |
 | 3 | `king_op` | 31 | 29 | 62 | 29 pulls, then King Op with his gorillas (seq 30, -6107.1 -1971.4 43.6). |
@@ -93,24 +93,23 @@ The plan uses only `move`, `pull` and `boss` rows. The row that leaves the landi
 
 ### Entrance descent
 
-On 28 December the lead bot reached the pool at `(-5894.60, -1006.30, 10.81)` via the two descent points below.
-The rogue reached the pool via `(-5896.09, -1002.91, 16.85)`. The healer descended
-via `(-5905.24, -989.87, 34.10)` and `(-5904.12, -993.47, 18.24)`. The mage and hunter stopped at
-`(-5905.44, -985.44, 49.29)` and `(-5904.53, -987.01, 46.33)`. Those heights are 15.19 and 12.23 yards above the
-healer's intermediate point, beyond the 8-yard limit for a single automatic step down. The run paused before the first
-pull, resumed, then brought both followers. A walking-map check is still needed to establish whether a gap contributed.
+Two added walking points were withdrawn after the second point stalled the entire party above the pool.
+The 28 December trace of the original route sampled positions every half second.
 
-| Old step | New step | Route point (x, y, z) |
-| ---: | ---: | :--- |
-| 0 | 0 | Entrance ledge `(-5914.01, -977.20, 63.38)` |
-| — | 1 | Upper descent `(-5912.46, -979.51, 59.21)` |
-| — | 2 | Lower descent `(-5901.19, -996.42, 28.67)` |
-| 1 | 3 | Pool landing `(-5894.65, -1006.33, 9.60)` |
-| 2 | 4 | Swim out `(-5837.515, -1043.37, 12.99)` |
-| 3–77 | 5–79 | The remaining leg 0 rows, including every fight |
+- The tank descended through `(-5903.8, -992.5, 35.8)` at 7 s to the pool at `(-5894.6, -1006.3, 10.8)` at 11.5 s.
+- The rogue followed a parallel line through `(-5903.2, -986.6, 45.9)` at 19 s to `(-5892.5, -1006.1, 10.8)` at 25 s.
+- The priest stopped at `(-5905.2, -989.9, 34.1)` from 20.5 to 37 s, then reached `(-5898.8, -998.8, 12.0)` at 41 s
+  and followed the party out of the pool.
+- The mage and hunter tried to follow, then stopped at `(-5905.4, -985.4, 49.3)` at 14 s and
+  `(-5904.5, -987.0, 46.3)` at 16 s.
+  Follow attempts failed, including attempts to catch up to the tank near the pool. The run paused at the first pull
+  and later brought the two bots from 93 and 91 yards away.
 
-The live check is three bot-led runs through steps 0 to 5, with every member descending and gathering for the first
-pull without a bring.
+The tank and rogue kept descending after the trace stopped marking them as moving at 7.5 s and 19.5 s. The trace
+records no fall flag, fall refusal, movement hold or water depth. Both stopped bots were more than 35 yards above the
+tank's pool landing. Direct run drops allow 14 yards, and automatic ledge recovery allows 8.
+Live verification still needs three bot-led runs through steps 0 to 5, with all five bots reaching the pool on their own
+within 60 seconds and gathering for the first pull.
 
 ## The bosses
 
@@ -121,7 +120,7 @@ picks each boss up and the party fights with its ordinary class AI.
 
 | Encounter | Leg / step | What to watch |
 | :--- | :---: | :--- |
-| Tor'Rel (261811) with Izha'Rel (253218) | 0 / seq 79 | Pulled together. Tor'Rel claws the tank with Fiery Talons and goes Berserk 19.4 s in; Izha'Rel casts Chilled at a non-tank and Frost Shock at the party (Chilled's timing is inferred). |
+| Tor'Rel (261811) with Izha'Rel (253218) | 0 / seq 77 | Pulled together. Tor'Rel claws the tank with Fiery Talons and goes Berserk 19.4 s in; Izha'Rel casts Chilled at a non-tank and Frost Shock at the party (Chilled's timing is inferred). |
 | Venomridge (261813) | 1 / seq 31 | Poison Bolt Volley around him and Tendon Rip on the tank; timers from the 1 Dec 2026 live capture. |
 | Thunderhoof (261812) | 2 / seq 27 | Thunderclap, Shock and Chain Lightning at the party. Lightning Cloud at a player. |
 | King Op (261993) | 3 / seq 30 | Shock at the party; the gorillas around him (262299, 262300, 262301) join the fight. Timers are inferred. |
