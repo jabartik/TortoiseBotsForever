@@ -105,7 +105,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dungeon reference](play/dungeon-reference.md) | Shipped plans, Forever creature IDs, boss order and run status. |
 | [Gnomeregan guide](play/dungeons/gnomeregan.md) | The 81-pull route, its four bosses and what the earlier level-34 run proved. |
 | [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits. |
-| [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 100 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
+| [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 102 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
 | [Razorfen Downs guide](play/dungeons/razorfen-downs.md) | The proven route, the three bosses and the level-40 proof's limits. |
 | [Razorfen Kraul guide](play/dungeons/razorfen-kraul.md) | The proven route, six bosses and the level-30 proof's limits. |
 | [Zul'Farrak guide](play/dungeons/zulfarrak.md) | The proven route, seven bosses, the pyramid event and the level-48 proof's limits. |

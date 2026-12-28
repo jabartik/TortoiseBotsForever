@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- The Sunken Temple route pulls the leg 2 group 7 pack on its own floor, walks the west stairs way after the west protectors on foot with a pull for the 8318 wanderer, and walks the long floor moves on existing stair and ring route points.
 - A dead party bot left behind in a dungeon copy releases after the usual wait even after you leave that copy, once nobody in the party is fighting.
 - A bot with the order to open a gate is not held by the shut-door check of that gate: it walks up to the gate and opens it while the party waits on the near side.
 - A single companion hire into a party now requires the party leader, and a companion that is still mustering holds its party seat; other characters receive `not-leader` or `group-full`.
