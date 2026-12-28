@@ -104,6 +104,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.Player.BossPlans` | `1` | You can set how your bots fight a boss. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.KeepClearOfIdle` | `1` | In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you. | Opt-in. | Set `0`. |
 | `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.RitualFill.Enable` | `1` | Bots click multi-user objects you use. | needed: Uldaman's altars with a player leading; owner 28 Dec 2026 | Set `0`. |
 | `TortoiseBots.Run.HazardWalkOutFirm` | `1` | Bots move promptly out of ground hazards. | Bots leave dangerous ground even when casting or resting would delay them. | Set `0`. |
@@ -216,7 +217,6 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.PartyChat.Enable` | `0` | Bots report drinks, readiness, deaths and items in party chat. | Keeps chat quiet. | Set `1`. |
 | `TortoiseBots.PartyChat.LeaveQuestItems` | `0` | Bots leave quest items and keys for players. | Bots normally loot at once. | Set `1`. |
 | `TortoiseBots.Player.HunterDeadZone` | `0` | Trial: in five-player dungeons you lead, hunter bots too close to shoot try more ways out, or use melee. | Opt-in. | Set `1`. |
-| `TortoiseBots.Player.KeepClearOfIdle` | `1` | In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you. | On by default. | Set `0` to turn it off. |
 | `TortoiseBots.Player.ReturnThroughPortal` | `0` | Bots follow you through portals from farther away. | Opt-in. | Set `1`. |
 | `TortoiseBots.Player.RunnerGuard` | `0` | Bots hold back when chasing could pull another pack. | Keeps the usual chase rules. | Set `1`. |
 | `TortoiseBots.Raid.Enable` | `0` | You can add bots to a raid. | Opt-in. | Set `1`. |
