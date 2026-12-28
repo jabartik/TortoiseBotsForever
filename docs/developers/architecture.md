@@ -269,6 +269,7 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
+The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
 The bot with the order to open a gate is not held by the shut-door check of that gate.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.

@@ -80,6 +80,13 @@ class OffFloorRescueWiring(unittest.TestCase):
         self.assertIn("f.leadFalling = l.falling;", self.facts_pure)
         self.assertIn("lo.falling = lead->IsFalling();", self.facts)
 
+    def test_a_lead_bot_holding_above_water_for_breath_is_not_rescued(self):
+        read = body_of(self.facts, "fx::LeadGround ReadLeadGroundOf(")
+        self.assertIn("ai::SurfacingForBreath(", read)
+        rescue = body_of(self.orders, "OrderAnswer DoRescue(Party const& ctx")
+        guard = body_of(rescue, "if (ctx.runRec && ctx.runRec->run.strandOffFloor && !p.skip)")
+        self.assertRegex(guard, r'if \(ai::SurfacingForBreath\(ai\)\)\s+return Refuse\("not-off-floor"')
+
     def test_the_policy_writes_the_order_from_the_spot_and_guards_the_send(self):
         send = body_of(self.policy, "inline void SendRescue(")
         self.assertIn("RescueSpotOf(&f, tx, ty, tz)", send)
