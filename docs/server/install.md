@@ -27,7 +27,8 @@ For what the settings mean, see [How configuration works](configuration.md).
 Measured on our test servers with the shipped settings:
 
 - **Memory:** at least 12 GB of RAM for the world server and its database on one machine, 16 GB recommended.
-  The database needs 1.0 to 3.1 GB more, most right after the first import. On less memory the machine swaps
+  The world server takes 6 to 7.5 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
+  **restart the database once after the first import**, before the bots spread over the world. On less memory the machine swaps
   heavily and the world server can stop; see [Memory and swapping](settings/performance.md#memory-and-swapping).
 - **Time:** the server reaches `ready` in 7 to 8 minutes; the first database import takes about 50 minutes
   on a small machine.

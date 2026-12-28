@@ -132,8 +132,8 @@ When memory is short, this helps, in this order:
 3. Restart the database after the first import.
 4. Lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0` to stop the pool.
 
-Free bots are only a small part of the memory use (about 20 to 300 MB for 12, measured on our test servers), and
-setting `TortoiseBots.Pool.Enable = 0` alone does not solve it. Keep the core's low-memory defaults `GridUnload = 1` and
+The world itself takes about 6 GB. The shipped 20 free bots add up to about 1.8 GB (measured on our test servers), so
+`TortoiseBots.Pool.Enable = 0` helps, but alone does not make a small server large enough. Keep the core's low-memory defaults `GridUnload = 1` and
 `BaseMapLoadAllGrids = 0`; keeping all base maps loaded (`GridUnload = 0` with `BaseMapLoadAllGrids = 1`) costs
 more memory, not less. See [Memory and swapping](settings/performance.md#memory-and-swapping).
 

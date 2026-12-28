@@ -30,15 +30,17 @@ Measured on our test servers with nobody logged in. World server memory is RAM a
 | :--- | :---: | :---: |
 | Last release, 12 free bots | 5971 MB | 6251 MB |
 | New version, 12 free bots | 6020 MB | not measured |
-| New version, no free bots | 6002 MB | 5332 MB |
+| New version, no free bots | 5884 to 6002 MB | 5332 to 5361 MB |
+| New version, 10 free bots | 6104 MB | 6394 MB |
+| New version, 20 free bots (shipped) | 5762 to 5808 MB | 7139 to 7302 MB |
 
 - A server with 6.4 GB of RAM and 4 GB of swap ran the last release at its limit; with the new version it swapped
   so much that the world stopped itself (`World Thread hangs ... forcing a crash!`) a few minutes after the start.
-- A server with 9 GB of RAM, a fresh database and the shipped 20 free bots stopped answering soon after its
-  first start.
-- The free bots' own share is small: about 20 to 300 MB for 12. Lowering the bot count helps only at the margin,
-  and `TortoiseBots.Pool.Enable = 0` alone does not solve it: without free bots the world still measured 6002 MB
-  at `ready` (5332 MB after 10 minutes), plus the database's 1.0 to 3.1 GB.
+- A server with 9 GB of RAM and the shipped 20 free bots stopped answering soon after its first start, while the
+  database still held 3.1 GB from the import. After a restart of the database (1.5 to 1.6 GB) the same server came
+  through two more first starts, with 0.7 to 0.9 GB left and its swap full.
+- The world itself takes most of the memory. Free bots add to it once they have spread over the world: about 1 GB for
+  10 and about 1.8 GB for 20 after 10 minutes.
 
 What helps, in this order:
 
@@ -47,11 +49,10 @@ What helps, in this order:
 2. Move the database to another machine.
 3. Restart the database after the first import.
 4. Fewer free bots: lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0`
-   to stop the pool. This is the smallest gain of the four.
+   to stop the pool. That saves up to about 1.8 GB; the world without free bots still needs about 6 GB.
 
 `World Thread hangs ... forcing a crash!` with the machine swapping means the world thread did not finish within
-the core's 60-second freeze limit because RAM was exhausted, and the core stopped the server. It is not a bot
-engine fault.
+the core's 60-second freeze limit because RAM was exhausted, and the core stopped the server.
 
 The core's low-memory defaults are [`GridUnload = 1`](#gridunload--basemaploadallgrids) and
 [`BaseMapLoadAllGrids = 0`](#gridunload--basemaploadallgrids): unused grids are unloaded. Setting `GridUnload = 0`
