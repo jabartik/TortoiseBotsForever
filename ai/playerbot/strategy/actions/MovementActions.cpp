@@ -1002,6 +1002,20 @@ bool ai::GroundFightHeld(PlayerbotAI* ai, Unit* target)
             WorldTimer::getMSTime() - fight.checkedMs < kGroundFightRetryMs) && GroundWalkLeader(ai, bot);
 }
 
+bool ai::GroundFightApproachBlocked(PlayerbotAI* ai, Unit* target)
+{
+    if (GroundFightHeld(ai, target))
+        return true;
+    Player* const bot = ai->GetBot();
+    if (!target || !GroundFightNeedsPath(bot, target) || target->FindMap() != bot->FindMap() ||
+        !target->IsAlive() || !bot->IsValidAttackTarget(target) || !GroundWalkLeader(ai, bot) || !ai->CanMove() ||
+        GroundFightReachable(bot, target, true, sPlayerbotAIConfig.sightDistance))
+        return false;
+    auto* const context = ai->GetAiObjectContext();
+    NoteGroundFightBlocked(AI_VALUE(LastMovement&, "last movement"), bot, target, WorldTimer::getMSTime());
+    return true;
+}
+
 static bool GroundFightBlocksDrop(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     if (bot->GetPositionZ() - target->GetPositionZ() <= ai::kTrailArriveDz)
@@ -1088,6 +1102,44 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
     return std::nullopt;
 }
 
+// Only the timed check swaps a detour. Stopping also asks BrakePlayerGroundWalk, so a swap in there would call itself.
+static bool SwapFollowDetour(PlayerbotAI* ai, Player* bot, LastMovement& move)
+{
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+        return false;
+    Unit* const followed = sServerFacade.GetChaseTarget(bot);
+    Player* const followLeader = followed ? ai::GroundFollowLeader(ai, bot, followed) : nullptr;
+    auto const& spline = bot->movespline->_Spline();
+    int32 const first = std::max(0, bot->movespline->_currentSplineIdx()) + 1;
+    int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
+    if (followLeader && first < end && CanJudgeFollowDetour(ai, bot, followLeader))
+    {
+        G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        if ((spline.getPoint(end - 1) - start).length() <= ai::kFollowDetourSpotYd)
+        {
+            Movement::PointsArray points{start};
+            for (int32 i = first; i < end; ++i)
+                points.push_back(spline.getPoint(i));
+            if (auto const replacement = FollowDetourReplacement(ai, bot, followLeader, points))
+            {
+                bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
+                ai->StopMoving();
+                if (!replacement->empty() && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
+                {
+                    bot->GetMotionMaster()->Update(0);
+                    Movement::MoveSplineInit init(bot);
+                    init.MovebyPath(*replacement);
+                    init.SetWalk(walk);
+                    if (init.Launch() > 0)
+                        move.directFollowerSplineId = bot->movespline->GetId();
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
 {
     Player* const bot = ai->GetBot();
@@ -1121,53 +1173,50 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     uint32 const id = bot->movespline->GetId();
     if (move.gapDropSpline == id || !move.gapRead.Due(id, now))
         return retryDue;
+    return SwapFollowDetour(ai, bot, move) || BrakePlayerGroundWalk(ai, true) || retryDue;
+}
+
+bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
+{
+    Player* const bot = ai->GetBot();
+    auto* const context = ai->GetAiObjectContext();
+    auto const* map = bot->FindMap();
+    if (!map || !(map->IsDungeon() || map->IsRaid()) || !context || !bot->GetGroup() || !GroundFollowMoving(bot))
+        return false;
+    auto& move = AI_VALUE(LastMovement&, "last movement");
+    uint32 const id = bot->movespline->GetId();
+    if (move.gapDropSpline == id)
+        return false;
+
     auto const motion = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
     bool const follows = motion == FOLLOW_MOTION_TYPE;
     Unit* const followed = follows ? sServerFacade.GetChaseTarget(bot) : nullptr;
     Player* const followLeader = followed ? GroundFollowLeader(ai, bot, followed) : nullptr;
     Player* const leader = followLeader ? followLeader : GroundWalkLeader(ai, bot);
     if (!leader)
-        return retryDue;
+        return false;
     auto const& spline = bot->movespline->_Spline();
     int32 const first = std::max(0, bot->movespline->_currentSplineIdx()) + 1;
     int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
-    if (followLeader && first < end && CanJudgeFollowDetour(ai, bot, followLeader))
-    {
-        G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        if ((spline.getPoint(end - 1) - start).length() <= kFollowDetourSpotYd)
-        {
-            Movement::PointsArray points{start};
-            for (int32 i = first; i < end; ++i)
-                points.push_back(spline.getPoint(i));
-            if (auto const replacement = FollowDetourReplacement(ai, bot, followLeader, points))
-            {
-                bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
-                ai->StopMoving();
-                if (!replacement->empty() && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
-                {
-                    bot->GetMotionMaster()->Update(0);
-                    Movement::MoveSplineInit init(bot);
-                    init.MovebyPath(*replacement);
-                    init.SetWalk(walk);
-                    if (init.Launch() > 0)
-                        move.directFollowerSplineId = bot->movespline->GetId();
-                }
-                return true;
-            }
-        }
-    }
     auto const* trail = followed == leader || move.gapTrailSpline == id ? FollowWalkTrail(ai, bot, leader) : nullptr;
     int32 const blocked = GroundSplineBlockedAt(bot, trail, first, end);
     if (blocked == end)
-        return retryDue;
+        return false;
 
+    uint32 const now = WorldTimer::getMSTime();
     Unit* const target = motion == CHASE_MOTION_TYPE ? sServerFacade.GetChaseTarget(bot) :
         (move.playerChaseWait.reachSplineId == id ? ai->GetUnit(move.playerChaseWait.reachTarget) : nullptr);
+    if (followed)
+    {
+        move.gapBlockedFollow = followed->GetGUID();
+        move.gapBlockedInstanceId = bot->GetInstanceId();
+        move.gapBlockedMs = now;
+    }
     if (followLeader || move.gapTrailSpline == id)
         move.gapBlocked = leader->GetGUID();
     else
         NoteGroundFightBlocked(move, bot, target, now);
-    uint32 const prefix = BrakeGroundFollow(bot, first, blocked, true, [&] { ai->StopMoving(); });
+    uint32 const prefix = BrakeGroundFollow(bot, first, blocked, keepPrefix, [&] { ai->StopMoving(false); });
     move.moveFailReason = MOVE_FAIL_NO_LAND_PATH;
     if (prefix && follows)
         move.directFollowerSplineId = prefix;
@@ -5935,6 +5984,10 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
+    auto& movement = AI_VALUE(LastMovement&, "last movement");
+    if (target && movement.gapBlockedFollow == target->GetGUID() && movement.gapBlockedInstanceId == bot->GetInstanceId() &&
+        WorldTimer::getMSTime() - movement.gapBlockedMs < ai::kGroundFightRetryMs && GroundWalkLeader(ai, bot))
+        return false;
     if (target && ai->KeepTrackedShore())
         return true;
     if (target && target->GetMap() == bot->GetMap() && ai::PlayerDungeonHasShutDoor(ai, bot))
@@ -5978,7 +6031,6 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
     }
     if (auto const result = MeshHoleUnitWalk(target, distance, 0.0f, true))
         return *result;
-    auto& movement = AI_VALUE(LastMovement&, "last movement");
     if (Player* const leader = movement.gapBlocked.IsEmpty() ? nullptr : ai::GroundFollowLeader(ai, bot, target);
         leader && movement.gapBlocked == leader->GetGUID())
     {
@@ -6055,6 +6107,8 @@ bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
         ai->HasStrategy("stay", ai->GetState()) || ai->HasStrategy("guard", ai->GetState()))
         return false;
     bool const melee = ai->IsTank(bot) || (!ai->IsRanged(bot) && !ai->IsHeal(bot));
+    if (!melee && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return false;
     if (melee && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
         return false;
     if (melee && ai->CanMove() && !ai::BossOwnerHoldsMeleeReach(ai, bot, target) &&

@@ -4318,12 +4318,14 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
 
     Unit* const enemy = type == CHASE_MOTION_TYPE ? me->GetVictim() : nullptr;
     guard.hopSpline = ai::BrakeGroundFollow(me, first, blocked, wasFollowing, [&] {
+        me->StopMoving();
         motion.Clear();
         motion.Clear(MOTION_SLOT_DEFAULT);
-        me->StopMoving();
         motion.MoveIdle();
     });
     bot.following = false;
+    if (wasFollowing)
+        guard.blockedFollowMs = now;
     if (enemy)
     {
         guard.blockedEnemy = enemy->GetGUID();
@@ -4820,7 +4822,18 @@ void BotMgr::Think(Bot& bot, Player* me)
     if (bot.basicFollowWalk)
     {
         auto& guard = *bot.basicFollowWalk;
-        if (target && guard.blockedEnemy == target->GetGUID() && getMSTime() - guard.blockedMs < ai::kGroundFightRetryMs)
+        uint32 const now = getMSTime();
+        bool held = target && guard.blockedEnemy == target->GetGUID() && now - guard.blockedMs < ai::kGroundFightRetryMs;
+        if (target && !held && target->IsAlive() && me->IsValidAttackTarget(target) && ai::GroundFollowOnFoot(me) &&
+            !me->IsFalling() && ai::GroundFightNeedsPath(me, target) &&
+            !ai::GroundFightReachable(me, target, true))
+        {
+            guard.blockedEnemy = target->GetGUID();
+            guard.blockedMs = now;
+            guard.findAlternate = true;
+            held = true;
+        }
+        if (held)
         {
             target = me->GetVictim();
             if (target && (target->GetGUID() == guard.blockedEnemy || !target->IsAlive()))
@@ -4859,6 +4872,10 @@ void BotMgr::Think(Bot& bot, Player* me)
         me->AttackStop();
         me->SetSelection(ObjectGuid::Empty);
     }
+
+    if (bot.basicFollowWalk && bot.basicFollowWalk->blockedFollowMs &&
+        getMSTime() - *bot.basicFollowWalk->blockedFollowMs < ai::kGroundFightRetryMs && ai::GroundFollowOnFoot(me))
+        return;
 
     // Far behind and out of combat: walk the master's own path instead of a straight line (the same rule and numbers
     // as the Turtle build, from the shared FollowTrailPolicy.h).

@@ -1113,7 +1113,7 @@ public:
     // A dungeon run is bringing this bot back (or it was revived far from the run): it stands still
     // (ai::ReturnHoldPolicy, the run leader's mark "return hold until ms").
     bool ReturnHeld();
-    void StopMoving();
+    void StopMoving(bool checkGround = true);
     // Before a cast on a game object (Opening, Mining, Herb Gathering): a bot
     // still moving - by its movement flags or by a server spline its flags do
     // not show - is stopped and true comes back; the caller casts on a later

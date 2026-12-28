@@ -8751,12 +8751,15 @@ bool PlayerbotAI::StopForObjectCast()
     return true;
 }
 
-void PlayerbotAI::StopMoving()
+void PlayerbotAI::StopMoving(bool checkGround)
 {
     if (bot->IsInFlight())
         return;
 
     if (bot->IsBeingTeleportedFar())
+        return;
+
+    if (checkGround && ai::BrakePlayerGroundWalk(this, false))
         return;
 
     bot->StopMoving();

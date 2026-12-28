@@ -246,7 +246,9 @@ The scan that classifies every bot also pushes the core's 4 s login pet resummon
 
 The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged in, `.tb login`/`.tb create` refuse, and `.bot` hands the word back to the core. Building a bot's brain needs the engine config; if `aiplayerbot.conf` is missing or `AiPlayerbot.Enabled = 0`, the brain cannot be built and the bot keeps its basic behaviour (a bot with a master follows and assists; a masterless bot stands).
 Basic bots check all running ground walks in player-led dungeons and raids before the maps update, including native chase.
-The basic assistant tries a recorded crossing or a reachable attacker after braking and waits a second before retrying a refused chase.
+Braking restores the last supported point if the core stop leaves the bot off the floor.
+The basic assistant waits two seconds before retrying a refused follow or chase.
+For enemies over six yards above or below, basic assistants require a walkable route and look for reachable attackers when the route fails.
 
 ## 6. Command entry points
 

@@ -256,7 +256,7 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
-            if (GroundFightHeld(ai, target))
+            if (GroundFightApproachBlocked(ai, target))
                 return false;
             bool const water = InWaterForApproach(bot) || InWaterForApproach(target);
             if (water && SurfacingForBreath(ai))
