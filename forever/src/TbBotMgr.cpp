@@ -3005,15 +3005,15 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     {
         if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(me))
         {
-            if (ai->InPlayerLedDungeon() && DungeonWipeLeader(me) &&
+            if (ai->InPlayerLedDungeon() && DungeonWipeLeader(me) && master && master->FindMap() == map &&
                 (bot.move.On(me->GetMapId()) == "stay" || ai->PartyPlayerComingToRaise()))
                 return;
             TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in {}'s party: it releases (the bounded wait)",
                 me->GetName(), bot.deadMs / 1000, master->GetName());
             ai->DoSpecificAction("release", Event("tb order", std::string(), master), true);
             bot.deadMs = 0;
+            return;
         }
-        return;
     }
 #endif
     TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in map {} (instance {}) with nothing raising it: it releases (the bounded wait); it comes back at the entrance",

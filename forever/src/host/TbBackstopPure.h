@@ -2,9 +2,9 @@
 
 // #1265: the bounded wait for a dead bot in a real player's own party (test: forever/tools/test_run_stop_policy.cpp). A bot whose
 // commander stands outside the party keeps its own rule (BotMgr::IsCommandedHere); here the bot's master is a real player in its
-// group and instance: after the wait, with nothing raising it and kPartyQuietMs without a fight (the wait includes the fight; a
-// raise gets its time after it), it releases and comes back at the entrance. Not during a boss encounter, not in a raid (only a
-// non-raid release comes back inside).
+// group: after the wait, even when the master is on another map or in another copy, with nothing raising it and kPartyQuietMs
+// without a fight (the wait includes the fight; a raise gets its time after it), it releases and comes back at the entrance. Not
+// during a boss encounter, not in a raid (only a non-raid release comes back inside).
 
 #include <cstdint>
 
@@ -26,7 +26,7 @@ struct PartyBackstopFacts
 
 inline bool PlayerPartyReleaseDue(PartyBackstopFacts const& f)
 {
-    return f.deadMs >= f.limitMs && f.quietMs >= kPartyQuietMs && f.masterInGroup && !f.masterIsBot && f.sameInstance &&
+    return f.deadMs >= f.limitMs && f.quietMs >= kPartyQuietMs && f.masterInGroup && !f.masterIsBot &&
         !f.encounter && !f.raid && !f.raisePending;
 }
 } // namespace tbhost
