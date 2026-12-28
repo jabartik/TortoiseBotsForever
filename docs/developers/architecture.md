@@ -307,7 +307,9 @@ within six yards in 3D. Bot-led parties with a player use four yards.
 Gaps between follow actions preserve the track's stall time while the follower stays in place.
 A stalled or unsupported standing follower near that trail stays on foot in a party of bots alone.
 A follower on confirmed floor with a complete path to the lead still uses ordinary follow.
-The checked route keeps the recorded heights in one spline to the first supported sample at least eight yards along the trail or a sample at the lead's level.
+The checked route keeps recorded heights in one walk to a sample within 1.5 yards of the lead
+or the first supported sample at least eight yards along the trail.
+With only bots, a recorded stop of at least one second also counts as an end, even if the height check finds no floor.
 The short join allows up to 2.5 yards of height change and skips static sight through the slope model.
 The crossing checks damaging liquid at the recorded walking height and still respects doors, exits, clouds and run holds.
 Automatic meals can wait up to eight seconds while a follower is stopped without floor support within join range

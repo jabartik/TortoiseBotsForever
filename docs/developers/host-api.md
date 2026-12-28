@@ -499,11 +499,13 @@ For key doors outside the leg's rules, the host reads the door that refused the 
 The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
 In running bot-led five-player dungeons, the host checks the lead's position every update and keeps two minutes of on-foot
 points for stalled followers. A paused run, a missing lead or movement off foot breaks the connection between points.
-Samples are kept at least 1.5 yards apart within a continuous stretch.
+The recorder usually spaces samples 1.5 yards apart and keeps the lead's exact stop in parties of bots alone.
 The same recorder keeps a separate swim trail through the first dry step, with wet samples available for 30 seconds.
-In a party of bots alone, the ground track allows 1.5 extra yards above 8 yd/s for uneven updates.
-A gap of over one and up to three seconds between updates can link only within 1.5 yards.
-Jumps, falls, knockbacks and travel off foot break links. Parties with a player use the one-second limit and four-yard join.
+In a party of bots alone, consecutive points can link across a missing update or a short fall.
+The gap can be at most 1.5 seconds and four yards in 3D, with at most one yard of rise.
+The clock for the next link starts at the last reading of a stop. A stop becomes a valid end after one second on foot.
+Teleports, jumps, charges, knockbacks and other travel off foot break links. Mounting clears the bots-only trail.
+Parties with a player use the one-second limit and four-yard join.
 The follower in a bots-only party can join within six yards in 3D and 2.5 yards in height.
 The whole route gets a shut-door check.
 The route checks liquid against the recorded walking height before dispatch.

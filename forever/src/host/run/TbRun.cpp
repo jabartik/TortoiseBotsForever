@@ -92,6 +92,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "host/TbGuidKey.h"
@@ -5398,14 +5399,32 @@ static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
         ObjectAccessor::FindPlayer(rec.leader) : nullptr;
     Group* const group = lead ? lead->GetGroup() : nullptr;
     bool const botsOnly = group ? !PartyHasPlayer(group) : rec.stalledFollowTrail.botsOnly;
+    if (botsOnly && lead && lead->IsMounted() && !rec.stalledFollowTrail.samples.empty())
+        rec.stalledFollowTrail = {};
+
     std::optional<ai::ApproachPoint> point;
+    auto read = ai::RunFollowFootRead::Break;
     if (lead && lead->IsInWorld() && lead->FindMap() && lead->GetMap()->IsNonRaidDungeon() &&
         ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec.run.plan->map, rec.instanceId) &&
-        group && !group->isRaidGroup() && ai::GroundFollowOnFoot(lead) && !lead->IsMounted() && !lead->IsFalling() &&
-        !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) &&
-        (!botsOnly || lead->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE))
-        point = ai::ApproachPoint{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
-    rec.stalledFollowTrail.NoteFoot(nowMs, point, botsOnly);
+        group && !group->isRaidGroup() && !lead->IsBeingTeleported() && ai::GroundFollowOnFoot(lead) &&
+        !lead->IsMounted() && !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+    {
+        bool const splineDone = !lead->movespline || lead->movespline->Finalized();
+        bool const fallSpline = lead->movespline && lead->movespline->isFalling();
+        bool const forced = botsOnly && !fallSpline &&
+            lead->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE;
+        if (!forced)
+        {
+            read = ai::RunFollowFootRead::Moving;
+            if (!lead->IsFalling() && (!botsOnly || splineDone || !fallSpline))
+            {
+                point = ai::ApproachPoint{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+                if (splineDone && lead->GetStandState() == UNIT_STAND_STATE_STAND)
+                    read = ai::RunFollowFootRead::Standing;
+            }
+        }
+    }
+    rec.stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read);
 }
 
 static void NoteStalledSwimTrail(RunRec& rec, uint32 nowMs)

@@ -169,9 +169,11 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   within six yards and 2.5 yards of height difference, even where the height check finds no floor.
   Bot-led parties with a player use four yards.
 - Near that trail, a stalled follower or one standing without floor support stays on foot and dismounts before following.
-- The trail can continue through brief stops and uneven movement updates.
+- With only bots, the trail keeps the lead's stopping point and can continue through a short drop or a missed update.
 - A stalled follower checks for a wall before joining the lead's track. A clear higher sight line allows the step on a slope.
-- The follower takes one walk to the first confirmed floor at least eight yards along the route or to the lead's level. Shut doors, exits, magma and damaging clouds still block the walk.
+- The follower walks to the first confirmed floor at least eight yards along the route or to within 1.5 yards of the lead.
+  In a party of bots alone, a point where the lead stood for one second can also end the walk.
+  Shut doors, exits, magma and damaging clouds still block the walk.
 - Automatic meals can wait up to eight seconds while a follower is stopped near the lead's recent trail
   where the height check finds no floor.
 - In a bot-led five-player run, if magma blocks a stalled follower's catch-up walk, it tries a checked walk to the lead.

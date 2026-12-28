@@ -50,11 +50,28 @@ class RunSlopeFollowTest(unittest.TestCase):
 
     def test_foot_recording_handles_update_jitter_and_a_short_rest(self):
         note = TRAIL[TRAIL.index("void NoteFoot("):TRAIL.index("std::optional<ApproachPoint> lastFootPoint;")]
-        self.assertIn("kRunFollowFootSlackYd", note)
-        self.assertIn("kRunFollowRestMs", note)
+        self.assertIn("RunFollowFootRead::Break", note)
+        self.assertIn("RunFollowFootRead::Standing", note)
         self.assertIn("kRunFollowSampleSpacingYd", note)
-        link = body(TRAIL, "inline bool RunFollowFootLink(")
-        self.assertIn("std::min(elapsed, kRunFollowLinkMs)", link)
+        link = body(TRAIL, "inline bool RunFollowFootGap(")
+        for check in ("kRunFollowFootLinkMs", "kRunFollowFootGapYd", "kRunFollowFootRiseYd"):
+            self.assertIn(check, link)
+
+    def test_foot_track_distinguishes_a_short_fall_from_forced_movement(self):
+        record = body(HOST, "static void NoteStalledFollowTrail(")
+        for check in ("RunFollowFootRead::Break", "RunFollowFootRead::Standing", "IsBeingTeleported()",
+                      "UNIT_STATE_JUMPING | UNIT_STATE_CHARGING", "EFFECT_MOTION_TYPE",
+                      "movespline->isFalling()", "movespline->Finalized()"):
+            self.assertIn(check, record)
+        self.assertNotIn("MOVEMENTFLAG_MASK_MOVING", record)
+        self.assertRegex(record, r"if \(botsOnly && lead && lead->IsMounted\(\).*\)\s+rec.stalledFollowTrail =")
+
+    def test_mount_cast_restarts_the_bots_only_track_clock(self):
+        mount = body(MOUNT, "bool CheckMountStateAction::Mount(")
+        self.assertLess(mount.index("if (didMount)"), mount.index("RestartRunTrackStall("))
+        reset = body(FOLLOW, "void FollowAction::RestartRunTrackStall(")
+        self.assertIn("trail->botsOnly", reset)
+        self.assertIn("followStallWatch.trackAnchorMs =", reset)
 
     def test_grounded_slot_keeps_the_leads_level(self):
         samples = ((-5909.2, -988.2, 12.0, 48.8), (-5908.6, -989.2, 12.0, 47.1),
@@ -163,9 +180,13 @@ class RunSlopeFollowTest(unittest.TestCase):
     def test_track_refusal_traces_the_first_check_at_most_once_per_bot_in_five_seconds(self):
         walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
         for check in ("foot", "falling", "jumping", "exit-latch", "stand-leash", "normal-path",
-                      "liquid", "exit", "cloud", "join-height", "join-object", "join-missing",
-                      "landing", "progress", "door"):
+                      "liquid", "exit", "cloud", "join-height", "join-object", "progress", "door"):
             self.assertIn(f'"{check}"', walk)
+        self.assertNotIn('"landing"', walk)
+        for check in ("join-missing", "link", "too-long", "no-floor"):
+            self.assertIn(f'"{check}"', TRAIL)
+        for field in ("from-z", "to-z", "gap-yd", "gap-ms"):
+            self.assertIn(field, walk)
         self.assertIn("MoveFailReasonName(", walk)
         self.assertLess(walk.index("sPlayerbotAIConfig.runTrace"), walk.index("RunFollowSampleFresh("))
         self.assertIn("kRunTrackRefused, check", walk)
@@ -178,7 +199,7 @@ class RunSlopeFollowTest(unittest.TestCase):
     def test_link_proof_is_required_at_join_and_on_each_later_leg(self):
         link = body(TRAIL, "inline bool RunFollowFootLink(")
         for check in ("to.linked", "RunFollowSampleFresh(nowMs, from)", "RunFollowSampleFresh(nowMs, to)",
-                      "to.atMs - from.atMs", "kRunFollowMaxFootYds"):
+                      "to.atMs - from.stoodAtMs.value_or(from.atMs)", "kRunFollowMaxFootYds"):
             self.assertIn(check, link)
         self.assertIn("RunFollowDistance(from.point, to.point)", link)
         join = body(TRAIL, "inline std::optional<RunFollowJoin> FindRunFollowJoin(")
@@ -244,7 +265,7 @@ class RunSlopeFollowTest(unittest.TestCase):
         for check in ("State::Running", "IsPlayerLed(rec)", "IsNonRaidDungeon()", "InRunInstance(",
                       "GroundFollowOnFoot(", "IsMounted()", "IsFalling()", "isRaidGroup()"):
             self.assertIn(check, record)
-        self.assertIn("stalledFollowTrail.NoteFoot(nowMs, point, botsOnly)", record)
+        self.assertIn("stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read)", record)
         self.assertIn("EFFECT_MOTION_TYPE", record)
         update = body(HOST, "void Update(uint32 diffMs)")
         self.assertRegex(update, r"NoteStalledFollowTrail\(rec, doorNowMs\);\n        if \(doorWatchTick\)")
