@@ -67,7 +67,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - Party bots resume playing when they arrive in a battleground, arena or test fight.
  - Bots in those fights stop any dungeon portal walk and skip automatic dungeon entry and catch-up teleports.
  - Living bots stay inside a five-player dungeon after their leader dies, for up to ten minutes once the leader is alive outside.
- - A healer can offer to raise the released leader at their body in the dungeon when the spell allows it.
+ - After you release in a five-player dungeon you lead, walk back into the dungeon while the healer raises fallen bots inside.
  - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
  - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
  - The SQL catalog lists every shipped characters database update.
@@ -135,7 +135,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A run can guide you as the tank: you pull, the bots follow and heal. It is off by default.
 - When you die, a healer walks back to raise you and tells you if the way is blocked.
 - In dungeons you lead, a healer keeps walking to the same fallen party member between legs of a safe route.
-- In a five-player dungeon you lead, dead bots can still wait for a raise while you are alive. After a wipe they release within two seconds of your release, subject to your wait orders.
+ - In a five-player dungeon you lead, dead bots can still wait for a raise while you are alive. After you release, bots get two seconds to release once the wipe is confirmed; they wait while a member is still fighting and give a fallen member up to 30 seconds from your release to use their own resurrection. If the group recovers or 15 minutes pass, the usual individual waits apply.
 - Bots that release after a wipe revive at the entrance inside your dungeon copy, including dungeons with an outdoor graveyard.
 - Bots already alive at the graveyard follow you into the same copy within 60 seconds of your return. If entry fails, each bot tells you why once. Use `.bot summon` to bring it in.
 - Bots wait for you after a death or a wipe, and stay in your dungeon copy for a short time while you are a ghost.

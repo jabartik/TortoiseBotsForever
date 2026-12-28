@@ -2187,7 +2187,9 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     {
         if (e.wipeInsideSince)
         {
-            if (!engine::InFlight(bot.brain.get()))
+            if (!me->IsFalling() && !me->IsInFlight() &&
+                me->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE &&
+                !engine::InFlight(bot.brain.get()))
             {
                 me->GetMotionMaster()->Clear();
                 me->StopMoving();
@@ -2717,7 +2719,6 @@ void BotMgr::UpdateDungeonWipeReleases()
             release.outside.clear();
             bool memberHolds = false;
             bool encounter = false;
-            bool recovered = false;
             uint32 const elapsed = now - release.window.requestedAt;
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
@@ -2750,16 +2751,11 @@ void BotMgr::UpdateDungeonWipeReleases()
                 if (!member->IsAlive())
                     continue;
 
-                if (here && !member->IsInCombat() && partychat::MemberKnowsRaiseSpell(member))
-                {
-                    recovered = true;
-                    break;
-                }
+                PlayerbotAI* const ai = isBot ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
+                if (!WipeScanLivingHolds(isBot, here, member->IsInCombat(), ai && ai->PartyReturnWaitMarked()))
+                    continue;
                 if (isBot)
                 {
-                    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member);
-                    if (here && !member->IsInCombat() && ai && ai->PartyReturnWaitMarked())
-                        continue;
                     Bot const& bot = managed->second;
                     if (!member->GetMap()->Instanceable() &&
                         bot.dungeonDeathCopy.Matches(release.copy.map, release.copy.instance))
@@ -2775,11 +2771,6 @@ void BotMgr::UpdateDungeonWipeReleases()
                     }
                 }
                 memberHolds = true;
-            }
-            if (recovered)
-            {
-                it = _dungeonWipeReleases.erase(it);
-                continue;
             }
             if (!WipeRelease(true, leader->IsAlive(), ghost, memberHolds, encounter))
             {
