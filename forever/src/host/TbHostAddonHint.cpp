@@ -316,6 +316,13 @@ void Forget(ObjectGuid guid)
     s.seen.erase(key);
 }
 
+void ForgetDeleted(ObjectGuid guid)
+{
+    State& s = Store();
+    std::lock_guard<std::mutex> lock(s.seenMutex);
+    s.seenThisRun.erase(guid.GetCounter());
+}
+
 bool HandleCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 {
     if (!handler)

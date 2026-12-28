@@ -110,6 +110,22 @@ def check_seen_after_prefix():
         raise AssertionError("NoteAddonSeen must run after the TBM prefix check")
 
 
+def check_deleted_character_releases_fallback_record():
+    scripts = strip_comments(read(SRC / "TbScripts.cpp"))
+    deletion = body_after(scripts, "void OnDelete(ObjectGuid guid,").split("\n    }", 1)[0]
+    guarded_call(deletion, "addonhint::ForgetDeleted(guid);", "OnDelete")
+    if deletion.index("if (guid.IsPlayer())") > deletion.index("addonhint::ForgetDeleted(guid);"):
+        raise AssertionError("only character deletion should clear the fallback record")
+
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    logout = body_after(host, "void Forget(ObjectGuid guid)").split("\n}", 1)[0]
+    if "seenThisRun.erase" in logout:
+        raise AssertionError("the chat fallback should still work across logout")
+    deletion = body_after(host, "void ForgetDeleted(ObjectGuid guid)").split("\n}\n", 1)[0] + "\n}"
+    if "s.seenThisRun.erase(guid.GetCounter());" not in lock_block(deletion, 0):
+        raise AssertionError("character deletion must remove the fallback record under the observation lock")
+
+
 def check_tick_after_drain():
     channel = strip_comments(read(HOST / "TbAddonChannel.cpp"))
     body = body_after(channel, "class tortoisebots_addon_tick")
@@ -389,6 +405,7 @@ def main():
     check_slice_guards()
     check_login_skips_bots()
     check_seen_after_prefix()
+    check_deleted_character_releases_fallback_record()
     check_tick_after_drain()
     check_system_message()
     check_decision_under_seen_lock()
