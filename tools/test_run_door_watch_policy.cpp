@@ -338,6 +338,45 @@ void TestDoorOpenStand()
     ++cases;
 }
 
+// Gnomeregan 142207 (live 28 December, step 180): the gate box is 4.01 yd thick, 24.96 yd wide and 20.52 yd high,
+// turned 165 degrees. The old stand, 1.5 yd from the gate's position toward the bot at -647.59 696.65 -326.70,
+// lies inside the leaf, so the walk to it hit the gate at both heights. The stand before the leaf is within reach.
+void TestThickGateOpenStand()
+{
+    float const deg = 3.14159265358979323846f / 180.0f;
+    float const thick = 4.01f, width = 24.96f, height = 20.52f;
+    DoorBox const gate = Door(-618.608f, 691.118f, -327.049f, 165.0f * deg,
+        -thick / 2.0f, -width / 2.0f, -2.0f, thick / 2.0f, width / 2.0f, height - 2.0f);
+    CHECK(!PlaneUsable(gate)); // the watch keeps the two rays for this thick gate
+    CHECK(OpenStandBoxUsable(gate));
+    Spot const bot = At(-647.59f, 696.65f, -326.70f);
+    float const len = std::hypot(bot.x - gate.x, bot.y - gate.y);
+    Spot const old = At(gate.x + (bot.x - gate.x) * 1.5f / len,
+        gate.y + (bot.y - gate.y) * 1.5f / len, gate.z);
+    CHECK(RayTouches(gate, bot, old));
+    Spot stand;
+    CHECK(DoorOpenStand(gate, bot, 1.5f, stand, 4.5f));
+    float const botOff = DoorPlaneOffset(gate, bot.x, bot.y, bot.z);
+    float const standOff = DoorPlaneOffset(gate, stand.x, stand.y, stand.z);
+    CHECK(botOff * standOff > 0.0f);
+    CHECK(std::fabs(standOff) > thick / 2.0f);
+    CHECK(std::hypot(stand.x - gate.x, stand.y - gate.y) <= 4.5f + 0.001f);
+    CHECK(!PlaneCrossed(gate, bot, stand));
+    CHECK(!RayTouches(gate, bot, stand));
+    // A gate whose near face is beyond the reach keeps the stand at the reach, inside the leaf: the opener may walk there.
+    DoorBox const deep = Door(0.0f, 0.0f, 0.0f, 0.0f, -6.0f, -12.0f, -2.0f, 6.0f, 12.0f, 16.0f);
+    Spot const sideBot = At(20.0f, 0.0f, 0.0f);
+    Spot const reachStand = [&] {
+        Spot out;
+        CHECK(DoorOpenStand(deep, sideBot, 1.5f, out, 4.5f));
+        return out;
+    }();
+    CHECK(std::hypot(reachStand.x - deep.x, reachStand.y - deep.y) <= 4.5f + 0.001f);
+    CHECK(DoorPlaneOffset(deep, reachStand.x, reachStand.y, reachStand.z) > 0.0f);
+    CHECK(RayTouches(deep, sideBot, reachStand));
+    ++cases;
+}
+
 // Stands for the host's two rays: a segment that touches the model box, its near face too.
 bool RayTouches(DoorBox const& box, Spot const& from, Spot const& to)
 {
@@ -633,6 +672,7 @@ int main()
     TestOncePerMemberAndDoor();
     TestLeaderApproachPoint();
     TestDoorOpenStand();
+    TestThickGateOpenStand();
     TestRealEventsTable();
     TestPlaneSampleTable();
     TestSideBySideAndBoxShapes();

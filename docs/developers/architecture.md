@@ -265,7 +265,8 @@ Forever raid groups are module-only: the host converts and seats through the cor
 ## Dungeon run movement
 
 Short swims to a plan point use the existing move order, arrival check and follower orders.
-The walk made to open a door ends before the leaf, on the side the opener stands on.
+The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
+The bot with the order to open a gate is not held by the shut-door check of that gate.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Each retry checks the approach again.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.

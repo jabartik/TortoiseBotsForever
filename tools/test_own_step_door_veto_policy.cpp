@@ -44,6 +44,26 @@ Sighting Open(bool low, bool high)
     return s;
 }
 
+void TestOpenGateExemptTable()
+{
+    struct Row { const char* name; bool hasOpen; std::uint64_t openHi, openLo, doorHi, doorLo; bool want; };
+    Row const rows[] = {
+        {"the same gate is exempt", true, 1, 99, 1, 99, true},
+        {"another gate of the same entry is not", true, 1, 99, 1, 100, false},
+        {"another instance is not", true, 1, 99, 2, 99, false},
+        {"no open order: no exemption", false, 1, 99, 1, 99, false},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        if (OpenGateExempt(row.hasOpen, row.openHi, row.openLo, row.doorHi, row.doorLo) != row.want)
+        {
+            std::printf("FAIL open gate %s\n", row.name);
+            ++failures;
+        }
+    }
+}
+
 void TestRouteTable()
 {
     Gate const on{true, true};
@@ -228,6 +248,7 @@ int main()
 {
     TestEnemyWayTable();
     TestRouteTable();
+    TestOpenGateExemptTable();
     TestFollowWalkTable();
     TestRefusalTable();
     TestLogAndEventTable();

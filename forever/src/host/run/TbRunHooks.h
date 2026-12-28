@@ -47,6 +47,8 @@ void Update(uint32_t diffMs);
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
 float BotRunDoorOpeningYd(Player* lead, uint32_t door);          // how near the run opens this door
+// The game object an active `open` order of this bot targets (empty: none): the shut-door veto skips that gate for the opener.
+ObjectGuid BotRunOpenGateTarget(Player* bot);
 bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path);
 bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
 bool AvoidHeldTarget(Player* bot, Unit const* target);

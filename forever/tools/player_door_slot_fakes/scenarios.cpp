@@ -184,6 +184,7 @@ namespace run
 ai::OwnerRunRole RunRoleOf(Player*) { return gRunningBotLed ? ai::OwnerRunRole::BotLed : ai::OwnerRunRole::None; }
 bool BotInRunningRun(Player*) { return gRunningBotLed; }
 std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool) { return nullptr; }
+ObjectGuid BotRunOpenGateTarget(Player*) { return {}; }
 bool PlainClickGate(GameObject*) { return false; }
 void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) {}
 void NoteClickGateVeto(Player*, DoorWatch::NearDoor const&) {}

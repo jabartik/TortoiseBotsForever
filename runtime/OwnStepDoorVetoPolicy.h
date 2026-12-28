@@ -64,6 +64,14 @@ inline bool RouteVetoed(Gate const& gate, std::vector<Sighting> const& sightings
     return false;
 }
 
+// The bot with the order to open a gate is not held by the veto of that same gate. The open task names the
+// gate's guid; any other shut gate, or a bot without such an order, still vetoes.
+inline bool OpenGateExempt(bool hasOpenGate, std::uint64_t openHi, std::uint64_t openLo,
+    std::uint64_t doorHi, std::uint64_t doorLo)
+{
+    return hasOpenGate && openHi == doorHi && openLo == doorLo;
+}
+
 enum class FollowWalk { Keep, TakeTrack, Refuse };
 
 // The path has already been shortened. The spline starts at the bot, and ends at the last path point,
