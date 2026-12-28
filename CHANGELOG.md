@@ -108,6 +108,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Bot-led dungeon runs can walk to a standing pack after a failed pull even if a leftover combat flag stays on.
  - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
  - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.
  - During a pause, bots routinely check these buffs at most once a second in player groups and bot-led runs, and every four seconds elsewhere.

@@ -113573,12 +113573,16 @@ static void TestStandPullStillPack()
 {
     TuningGuard guard;
     SetTuning(RunTuning{});
-    for (int variant = 0; variant < 6; ++variant)
+    for (int variant = 0; variant < 11; ++variant)
     {
         bool const moves = variant == 1;
         bool const blocked = variant == 2;
         bool const noWalk = variant == 3;
         bool const incomplete = variant == 4;
+        bool const stale = variant >= 6 && variant <= 7;
+        bool const fighting = variant == 7 || variant == 10;
+        bool const calmWater = variant == 8;
+        bool const standingEngaged = variant == 9 || variant == 10;
         DungeonPlan plan = PatrolPullPlan();
         plan.steps[0].x = -816.0f;
         plan.steps[0].y = -86.0f;
@@ -113623,10 +113627,47 @@ static void TestStandPullStillPack()
         r.standHoldStep = r.step;
         r.pullGuid = body.guid;
         r.pullEntry = body.entry;
-        r.pullTries[body.guid] = variant == 5 ? 2 : 1;
+        std::uint32_t const priorTries = variant == 5 || stale ? 2 : 1;
+        r.pullTries[body.guid] = priorTries;
         r.pulls = 1 + r.pullTries[body.guid];
+        if (stale || calmWater || standingEngaged)
+        {
+            f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+            f.members.resize(f.alive);
+            for (MemberFact& member : f.members)
+            {
+                member.x = f.leadX;
+                member.y = f.leadY;
+                member.z = f.leadZ;
+                member.inCombat = member.engagedRead = true;
+            }
+            f.staleCombat = stale && !fighting;
+        }
+        if (calmWater)
+        {
+            UnitFact fish = Unit(27, 4827, 45.0f);
+            fish.x = f.leadX + 45.0f;
+            fish.y = f.leadY;
+            fish.z = -32.0f;
+            fish.hostile = true;
+            fish.maxHealth = fish.health = 100;
+            fish.engaged = true;
+            f.pointLiquidSurfaceZ = [](float, float, float) { return -32.0f; };
+            f.engagedUnits = {fish};
+            r.calmWater[fish.guid].ms = kCalmWaterMs;
+        }
+        if (standingEngaged || fighting)
+        {
+            UnitFact enemy = standingEngaged ? f.units.front() : Unit(28, 4813, 5.0f);
+            enemy.hitsParty = true;
+            enemy.hitting = fighting;
+            enemy.maxHealth = enemy.health = 100;
+            enemy.engaged = true;
+            f.engagedUnits.push_back(enemy);
+        }
         std::string order;
-        for (std::uint32_t ms = 0; ms < kPullNoFightMs + 8 * kTickMs && order.empty(); ms += kTickMs)
+        std::uint32_t const limit = kPullNoFightMs + (stale ? kStaleCombatGraceMs : 0) + 8 * kTickMs;
+        for (std::uint32_t ms = 0; ms < limit && (order.empty() || fighting); ms += kTickMs)
         {
             if (moves)
                 f.standPullOwnBodies.front().x += 1.0f;
@@ -113635,16 +113676,35 @@ static void TestStandPullStillPack()
             f.standPullAwayLocatePathOk = !incomplete;
             f.standPullAwayLocateBlocked = blocked;
             order = Tick(r, f);
-            if (ms + kTickMs < kPullNoFightMs)
+            if (!fighting && ms + kTickMs < kPullNoFightMs)
                 CHECK(order.empty() && r.standPullAwayLocateWanted == 0);
-            if (moves || noWalk)
+            if (moves || noWalk || fighting)
                 CHECK(r.standPullAwayLocateWanted == 0);
+            else if (r.standPullAwayLocateWanted && !f.standPullAwayLocateRead)
+                CHECK(r.standPullMs > 0);
+            if (fighting)
+                CHECK(order != "pull 99 body" && !r.standPullAwayPullGuid);
         }
-        if (variant == 0 || variant == 5)
+        if (fighting)
+            continue;
+        if (variant == 0 || variant == 5 || stale || calmWater || standingEngaged)
         {
             CHECK(order == "pull 99 body");
-            CHECK(r.pullGuid == body.guid && r.pullTries.at(body.guid) == (variant == 5 ? 3u : 2u));
+            CHECK(r.pullGuid == body.guid && r.pullTries.at(body.guid) == priorTries + 1);
             CHECK(Tick(r, f).empty() && r.standPullAwayLocateWanted == body.formation);
+            if (stale)
+            {
+                CHECK(r.staleRunMs > kStaleCombatGraceMs);
+                CHECK(Tick(r, f).empty() && r.standPullAwayPullGuid == body.guid);
+                CHECK(Tick(r, f).empty() && r.standPullAwayLocateWanted == body.formation);
+                UnitFact enemy = PatrolUnit(28, 4813, 5.0f, body.formation);
+                enemy.hitsParty = enemy.hitting = true;
+                f.staleCombat = false;
+                f.engagedUnits = {enemy};
+                CHECK(Tick(r, f) != "pull 99 body");
+                CHECK(!r.standPullAwayPullGuid && !r.standPullAwayLocateWanted);
+                continue;
+            }
             f.standPullAwayLocateBlocked = true;
             CHECK(Tick(r, f) == "stay");
             CHECK(r.state == State::Running && r.step == 1);

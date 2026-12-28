@@ -1419,15 +1419,15 @@ class StandPullAdoptWiringTest(unittest.TestCase):
     CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
     CONFIG_DOC = (ROOT / "docs/server/configuration.md").read_text()
     FN = "inline void StandPullArrivalAdopt(Run& r, const Facts& f)\n{"
-    TICK = "inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{"
+    TICK = RUN_POLICY.rindex("inline std::string TickBody(")
     WALK = "BodyPullWalkTick(r, f, dt, order);"
     CALL = "StandPullArrivalAdopt(r, f);"
 
     def test_policy_function_is_defined_before_tick_body(self):
-        self.assertLess(RUN_POLICY.index(self.FN), RUN_POLICY.index(self.TICK))
+        self.assertLess(RUN_POLICY.index(self.FN), self.TICK)
 
     def test_tick_body_calls_it_right_after_the_body_walk_in_the_combat_branch(self):
-        tick = body(RUN_POLICY, self.TICK, "\n}\n")
+        tick = RUN_POLICY[self.TICK:RUN_POLICY.index("\n}\n", self.TICK)]
         self.assertEqual(tick.count(self.CALL), 1)
         combat = tick.index("if (f.anyInCombat && !objectDone && !ownFightOver)")
         walk = tick.index(self.WALK, combat)

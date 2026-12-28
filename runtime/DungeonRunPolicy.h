@@ -40190,12 +40190,8 @@ TB_RUN_FN bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const Sta
     return Pullable(r, f, u);
 }
 
-inline const StandPullOwnBody* StandPullStillBody(Run& r, const Facts& f, std::uint32_t dt)
+inline void RememberStandPullStillAttempt(Run& r)
 {
-    const PlanStep* const s = Current(r);
-    if (r.playerLed || f.raid.on || !f.players.empty() || !f.leadAlive || f.anyInCombat || !StandPullPullRow(r) ||
-        StandPullNoWalk(*s) || r.standPullNoWalkAsked)
-        return nullptr;
     auto& still = r.standPullStill;
     if (r.phase == Phase::AwaitPull && r.standHoldStep == r.step && r.pullGuid && !r.pullHop &&
         r.pullGuid != r.standPullAwayPullGuid && r.pullGuid != still.guid)
@@ -40203,6 +40199,16 @@ inline const StandPullOwnBody* StandPullStillBody(Run& r, const Facts& f, std::u
         still = {};
         still.guid = r.pullGuid;
     }
+}
+
+inline const StandPullOwnBody* StandPullStillBody(Run& r, const Facts& f, std::uint32_t dt)
+{
+    const PlanStep* const s = Current(r);
+    if (r.playerLed || f.raid.on || !f.players.empty() || !f.leadAlive || !StandPullPullRow(r) ||
+        StandPullNoWalk(*s) || r.standPullNoWalkAsked || (f.anyInCombat && !f.staleCombat))
+        return nullptr;
+    RememberStandPullStillAttempt(r);
+    auto& still = r.standPullStill;
     if (!still.guid || still.tried)
         return nullptr;
     for (const StandPullOwnBody& b : f.standPullOwnBodies)
@@ -43230,6 +43236,27 @@ inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
 {
     const UnitFact* const e = EngagedHostile(f, u.guid);
     return e && CalmWaterFish(r, f, *e);
+}
+
+TB_RUN_FN bool StandPullStillCombatQuiet(const Run& r, const Facts& f)
+{
+    if (!f.anyInCombat || !f.engagedRead || r.playerLed || f.raid.on || !f.players.empty() || !f.leadAlive ||
+        !StandPullPullRow(r) || StandPullNoWalk(*Current(r)) || r.standPullNoWalkAsked || InEvent(r) || EscortEventOn(r))
+        return false;
+    if (f.engagedUnits.empty())
+        return f.staleCombat && r.staleRunMs > kStaleCombatGraceMs;
+    bool const standOrder = r.phase == Phase::AwaitPull && r.standHoldStep == r.step && r.pullGuid && !r.pullHop;
+    std::uint64_t const guid = standOrder ? r.pullGuid : r.standPullStill.guid;
+    return std::all_of(f.engagedUnits.begin(), f.engagedUnits.end(), [&](const UnitFact& u)
+    {
+        if (u.hitting || u.seriousWaterHarm)
+            return false;
+        if (CalmWaterFish(r, f, u))
+            return true;
+        return guid && u.guid == guid && !u.partyHits && !u.reachesTarget && !u.hurtPartyRecently && !u.polymorphed &&
+            std::any_of(f.standPullOwnBodies.begin(), f.standPullOwnBodies.end(),
+                [&](const StandPullOwnBody& b) { return b.guid == guid && b.formation && !PlanBossEntry(r, b.entry); });
+    });
 }
 
 inline bool ResetWaterPartyClear(const Facts& f, const UnitFact& u)
@@ -65599,9 +65626,18 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
     return true;
 }
 
-inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
+inline std::string TickBody(Run& r, const Facts& input, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
 {
     std::string order;
+    bool const standPullQuiet = StandPullStillCombatQuiet(r, input);
+    std::optional<Facts> quiet;
+    if (standPullQuiet)
+    {
+        quiet.emplace(input);
+        quiet->anyInCombat = quiet->leadInCombat = quiet->staleCombat = false;
+        RememberStandPullStillAttempt(r);
+    }
+    const Facts& f = quiet ? *quiet : input;
     DeadLeadClockReset(r, f); // #1265: before any rule below can end the tick
     // TortoiseBots.Run.HazardRest: a member standing in a hostile ground effect is walked out of it, in every phase.
     HazardRestSuspend(r, f, lines);
@@ -65877,23 +65913,26 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // combat and a wait step is finished over it only when it stands unbroken.
     // They end with the combat (any early return below included), not with a
     // step finished over the flag.
-    if (!f.anyInCombat)
+    if (!input.anyInCombat)
     {
         r.staleMs = 0;
         r.staleRunMs = 0;
-        r.ownFightGuids.clear(); // the fight is over: the next one reads its own units afresh
-        r.ownFightSeen = false;
-        r.ownFightStep = static_cast<std::size_t>(-1);
-        r.ownFightCleared = false;
-        r.fightReentry = false;
     }
-    else if (f.staleCombat)
+    else if (input.staleCombat)
     {
         r.staleMs += dt;
         r.staleRunMs += dt;
     }
     else
         r.staleRunMs = 0;
+    if (!f.anyInCombat)
+    {
+        r.ownFightGuids.clear(); // the fight is over: the next one reads its own units afresh
+        r.ownFightSeen = false;
+        r.ownFightStep = static_cast<std::size_t>(-1);
+        r.ownFightCleared = false;
+        r.fightReentry = false;
+    }
 
     // A hold whose event is done ends on any tick (HoldDoneNote): in a fight,
     // a regroup, a rest or an approach too, the spot in sight or not.
@@ -66952,6 +66991,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // Fights are the bots' own; the run only bounds them.
     if (f.anyInCombat && !objectDone && !ownFightOver)
     {
+        if (f.staleCombat && r.phase == Phase::AwaitPull)
+            StandPullStillBody(r, f, dt); // the stationary watch can run during the grace without sending a pull
+        if (r.standPullStill.tried && r.standPullAwayPullGuid && r.standPullAwayPullGuid == r.standPullStill.guid)
+            StandPullAwayPullTick(r, f, dt, order);
         // kPlanFlagStandPullBody: a body pull's sight walk that drew a fight adopts it as the row's pull.
         BodyPullWalkTick(r, f, dt, order);
         // TortoiseBots.Run.StandPullAdoptArrival: a stand-pull row's fight that opened at the stand before its pullback is the row's pull.
@@ -67652,6 +67695,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         return order;
     if (r.fighting)
     {
+        // A leftover flag can open the fight block before its grace is spent. Keep the unanswered stand order's clock.
+        bool const awaitStand = standPullQuiet && !r.fightFought && r.phase == Phase::AwaitPull && r.pullGuid &&
+            r.pullGuid == r.standPullStill.guid;
         // The pull/rest/fight-end loop (FruitlessFightsTick): a non-wipe fight that killed nothing counts, whatever
         // held it (the row's own pack, an other-step or leashed unit, a pet's target, an empty engaged list) and
         // whether or not the party was hurt. Only a fight that hit nothing is the phantom a threat list holds (#830
@@ -67865,8 +67911,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // buff may be on the way).
         if (const PlanStep* const due = Current(r); due && due->kind == PlanStepKind::Rest && RestRowSettles(*due, false))
             r.stepRested = false;
-        r.pullGuid = 0;
-        r.pullLosFailedGuid = 0;
+        if (!awaitStand)
+        {
+            r.pullGuid = 0;
+            r.pullLosFailedGuid = 0;
+        }
         DropFocus(r);
         DropStaleFocusIcon(r);
         r.focusRefused.clear();
@@ -67931,7 +67980,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         ResetExact(r);
         r.exactProved = static_cast<std::size_t>(-1);
         r.lootAhead.scanCooldownMs = 0;
-        if (r.phase != Phase::AwaitTask && r.phase != Phase::Wait)
+        if (!awaitStand && r.phase != Phase::AwaitTask && r.phase != Phase::Wait)
             EnterPhase(r, Phase::Begin);
     }
 
