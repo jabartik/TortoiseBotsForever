@@ -6742,6 +6742,14 @@ bool BotRunNoDrink(Player* bot, uint32_t manaPct)
     return rec && DungeonRun::GatherNoDrink(rec->run, manaPct);
 }
 
+bool BotRunPullOut(Player* bot)
+{
+    RunRec const* rec = RunOfBot(bot);
+    return rec && rec->run.state == State::Running && rec->run.plan &&
+        ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) &&
+        DungeonRun::HazardPullOut(rec->run);
+}
+
 bool BotRunPullShotStop(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);

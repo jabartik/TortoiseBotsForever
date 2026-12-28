@@ -64701,7 +64701,7 @@ inline bool HazardRowUnderWay(const Run& r)
     return s.kind == PlanStepKind::MoveDirect || s.exactLaunch || ai::LedgeHoldFromText(s.ledge, line);
 }
 
-inline bool HazardPullOut(const Run& r)
+TB_RUN_FN bool HazardPullOut(const Run& r)
 {
     return r.phase == Phase::AwaitPull || r.standPullShotGuid != 0 || (r.bodyWalkGuid != 0 && r.bodyWalkStep == r.step);
 }

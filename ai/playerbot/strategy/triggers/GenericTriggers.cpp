@@ -795,6 +795,49 @@ bool ai::BuffTriggerMountGated(Player* bot, PlayerbotAI* ai)
         hasOtherLeader && followsLeader, leaderMounted, leaderOrBotMoving);
 }
 
+BuffTrigger::BuffTrigger(PlayerbotAI* ai, std::string spell, int checkInterval, bool checkIsOwner)
+    : SpellTrigger(ai, spell, checkInterval), checkIsOwner(checkIsOwner), primaryPartyBuff(IsPrimaryPartyBuff(spell))
+{
+}
+
+bool BuffTrigger::needCheck()
+{
+    if (!primaryPartyBuff)
+        return Trigger::needCheck();
+
+    if (Trigger::needCheck())
+    {
+        lastPrimaryBuffPollMs = WorldTimer::getMSTime();
+        return true;
+    }
+
+    Group* const group = bot->GetGroup();
+    if (!group || bot->IsInCombat())
+        return false;
+
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (nowMs - lastPrimaryBuffPollMs < 1000)
+        return false;
+    lastPrimaryBuffPollMs = nowMs;
+
+    bool hasPlayer = false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (ai->IsRealPlayer(member))
+        {
+            hasPlayer = true;
+            break;
+        }
+    }
+
+    if (!hasPlayer && TortoiseBots::run::RunRoleOf(bot) != OwnerRunRole::BotLed)
+        return false;
+
+    // An early poll also starts the ordinary interval.
+    lastCheckTime = time(nullptr);
+    return true;
+}
+
 bool BuffTrigger::IsActive()
 {
     // Cheap gates first (perf): the old order ran GetTarget (a "self target"

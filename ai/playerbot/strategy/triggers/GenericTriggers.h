@@ -476,15 +476,20 @@ namespace ai
     class BuffTrigger : public SpellTrigger
     {
     public:
-        BuffTrigger(PlayerbotAI* ai, std::string spell, int checkInterval = 1, bool checkIsOwner = false) : SpellTrigger(ai, spell, checkInterval) { this->checkIsOwner = checkIsOwner; }
+        BuffTrigger(PlayerbotAI* ai, std::string spell, int checkInterval = 1, bool checkIsOwner = false);
 
     public:
 		virtual std::string GetTargetName() override { return "self target"; }
+        bool needCheck() override;
         virtual bool IsActive() override;
         virtual bool IsBuffTrigger() const override { return true; }
 
     protected:
         bool checkIsOwner;
+
+    private:
+        bool const primaryPartyBuff;
+        uint32 lastPrimaryBuffPollMs = 0;
     };
 
     class MyBuffTrigger : public BuffTrigger
