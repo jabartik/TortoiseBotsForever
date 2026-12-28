@@ -8,6 +8,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - A cancelled pull can wait briefly for a wandering enemy and try again, with up to 30 seconds to find a safe opening.
 - Cancelled pulls identify a nearby pack that blocks the approach and use the route's listed enemies to tell packs apart.
 - Dungeon wipe recovery waits for the fight to end and gives bots two seconds to release once the wipe is confirmed.
+- A healer who already released at the entrance does not count as a raiser for the dead bots left at their bodies.
+- After you release in a five-player dungeon you lead, the wipe release still starts when you are already back inside alive.
 - Bots still follow their own living player inside the dungeon, and a follow order ends the wait before leaving.
 - A second player with a self-resurrection ready gets up to 30 seconds before the bots release together.
 - Bots skip automatic dungeon summons during battlegrounds, arenas and test fights.

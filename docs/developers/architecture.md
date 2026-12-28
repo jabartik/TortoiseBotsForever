@@ -199,8 +199,10 @@ the party, logs out, or spends ten minutes alive outside. A leader change or rai
 exit permission. Bots can still follow their living owner in the same copy. The corpse walk uses the stored copy to find
 a bot's body from outside. Healers raise fallen members inside while a released player walks back.
 The world tick retains the release request for up to 15 minutes while checking for a wipe or recovery. A surviving raiser
-out of combat inside the copy or the leader returning alive ends the pending request. A dead member with a self-raise
-gets up to 30 seconds from the release request, and the two-second bot release window starts when the wipe is confirmed.
+out of combat inside the copy ends the pending request; the leader returning alive does not, and the release starts even
+when the leader is already inside again. A healer revived at the entrance by a release does not count as a raiser. A dead
+member with a self-raise gets up to 30 seconds from the release request, and the two-second bot release window starts
+when the wipe is confirmed.
 It treats bots already returning from a death in that copy as part of the recovery. The core's normal entrance revive
 is used when the script has an inside safe location. The portal's own landing can also be used for a same-copy revive.
 An outside survivor returning from a death in that copy uses the existing checked portal entry. The 60-second entry

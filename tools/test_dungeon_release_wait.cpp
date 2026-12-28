@@ -46,6 +46,24 @@ static void TestHealerWhoFallsLaterReleases()
     assert(window.Expired(1000 + tbhost::dungeonwait::kWipeRequestMs));
 }
 
+// Recorded Zul'Farrak wipe: the healer released first and stands alive at the entrance (marked),
+// the player dies 9 s after the bots, releases at 29 s and is back inside at 81 s. A healer marked
+// at the entrance is no living hold; another raiser (druid, paladin, shaman) still lying dead at
+// the bodies with an own raise ready holds the joint release for 30 s from the player's release,
+// then falls in.
+static void TestWipeReleaseWithTheHealerReleasedFirst()
+{
+    using tbhost::dungeonwait::WipeSelfRaiseHolds;
+    bool const healerHolds = WipeScanLivingHolds(true, true, false, true);
+    assert(!healerHolds);
+    assert(WipeRelease(true, false, true, healerHolds, false));     // at 29 s, the player a ghost
+    assert(WipeRelease(true, true, false, healerHolds, false));     // at 81 s, the player alive inside
+    bool const selfRaiseHolds = WipeSelfRaiseHolds(true, 29999);
+    assert(!WipeRelease(true, true, false, healerHolds || selfRaiseHolds, false));
+    bool const selfRaiseDone = WipeSelfRaiseHolds(true, 30000);
+    assert(!selfRaiseDone && WipeRelease(true, true, false, healerHolds || selfRaiseDone, false));
+}
+
 static void TestWipeEntrances()
 {
     using tbhost::dungeonwait::WipeEntrance;
@@ -237,6 +255,7 @@ int main()
     TestUnclearMemberHoldExpires();
     TestMarkedHealerInTheWipeScan();
     TestHealerWhoFallsLaterReleases();
+    TestWipeReleaseWithTheHealerReleasedFirst();
     TestWipeEntrances();
     TestReleasedLeaderReturnsToTheOriginalCopy();
     TestLivingPlayerStillOffersARaise();

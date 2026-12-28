@@ -2710,14 +2710,10 @@ void BotMgr::UpdateDungeonWipeReleases()
         bool const ghost = leader->HasPlayerFlag(PLAYER_FLAGS_GHOST);
         if (!release.window.confirmedAt)
         {
-            if (leaderInside && leader->IsAlive())
-            {
-                it = _dungeonWipeReleases.erase(it);
-                continue;
-            }
             release.bodies.clear();
             release.outside.clear();
             bool memberHolds = false;
+            bool livingHolds = false;
             bool encounter = false;
             uint32 const elapsed = now - release.window.requestedAt;
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
@@ -2770,7 +2766,16 @@ void BotMgr::UpdateDungeonWipeReleases()
                         }
                     }
                 }
+                livingHolds = true;
                 memberHolds = true;
+            }
+            // A surviving member at the bodies still holds the release while the leader is back inside alive:
+            // the group is back and the usual individual waits apply. The marked entrance healer does not set
+            // livingHolds, so a released leader inside again still starts the release of the dead bodies.
+            if (leaderInside && leader->IsAlive() && livingHolds && !encounter)
+            {
+                it = _dungeonWipeReleases.erase(it);
+                continue;
             }
             if (!WipeRelease(true, leader->IsAlive(), ghost, memberHolds, encounter))
             {
@@ -2843,6 +2848,19 @@ void BotMgr::UpdateDungeonWipeReleases()
         }
         it = release.bodies.empty() && release.outside.empty() ? _dungeonWipeReleases.erase(it) : std::next(it);
     }
+}
+
+bool BotMgr::DungeonWipeReleasePending(Player* bot) const
+{
+    if (!bot || !bot->IsInWorld() || bot->IsAlive())
+        return false;
+    Group const* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    auto const it = _dungeonWipeReleases.find(group->GetGUID());
+    return it != _dungeonWipeReleases.end() && it->second.leader == group->GetLeaderGUID() &&
+        it->second.copy.Matches(bot->GetMapId(), bot->GetInstanceId()) &&
+        !it->second.window.Expired(GameTime::GetGameTimeMS());
 }
 #endif
 

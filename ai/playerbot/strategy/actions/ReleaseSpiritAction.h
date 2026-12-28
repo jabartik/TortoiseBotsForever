@@ -269,6 +269,14 @@ namespace ai
     class AutoReleaseSpiritAction : public ReleaseSpiritAction
     {
     public:
+        // A bot revived at the dungeon entrance by a release waits there; it is not a raiser for the
+        // bodies it left and does not hold the wipe release.
+        static bool MarkedAtEntrance(Player* member)
+        {
+            PlayerbotAI* const other = member ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
+            return other && other->PartyReturnWaitMarked();
+        }
+
         // Any living group member on the bot's map whose class can resurrect (spell book only: a healer
         // who must drink first still counts as a raiser; mana is asked only by the wipe clock)?
         bool DungeonCrewHasLivingResurrecter() const
@@ -279,6 +287,8 @@ namespace ai
             for (Player* member : LiveGroupMembers(group))
             {
                 if (member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+                    continue;
+                if (MarkedAtEntrance(member))
                     continue;
                 switch (member->GetClass())
                 {
@@ -302,6 +312,8 @@ namespace ai
             for (Player* member : LiveGroupMembers(group))
             {
                 if (member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+                    continue;
+                if (MarkedAtEntrance(member))
                     continue;
                 switch (member->GetClass())
                 {
@@ -426,6 +438,12 @@ namespace ai
             // graveyard OUTSIDE (Player::RepopAtGraveyard); until the host has set the entrance the bot waits at its body.
             if (!InstanceEntranceKnown())
                 return false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // The host's wipe release owns the dead bots of a released leader's group for its window,
+            // including a fallen member's 30 s self-raise grace: the bot waits for it.
+            if (playerLed && TortoiseBots::BotMgr::Instance().DungeonWipeReleasePending(bot))
+                return false;
+#endif
             // A dungeon crew (another module holds the Dungeon activity lease) waits for
             // its own resurrection while a living group member of a resurrecting class is
             // on its map; only a wipe releases. Stock bots without a player master release
@@ -442,8 +460,8 @@ namespace ai
             Player* const player = leader ? leader : master;
             bool const playerIsBody = playerLed && player && !player->IsAlive() &&
                 !player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
-            bool const playerReleased = playerLed && !leader && master &&
-                (master->IsAlive() || master->HasPlayerFlag(PLAYER_FLAGS_GHOST));
+            bool const playerReleased = playerLed && player && (player->IsAlive() ||
+                player->HasPlayerFlag(PLAYER_FLAGS_GHOST));
             bool const crewCanCastNow = playerIsBody && livingRezzer && DungeonCrewHasManaResurrecter();
             // A dead player's body with no living member able to cast a raise now runs the
             // same 60 s clock (a healer who knows the spell but has no mana still counts as a
@@ -457,6 +475,9 @@ namespace ai
                 {
                     if (!member)
                         continue;
+                    // A bot revived at the entrance after a release is not a body left to raise.
+                    if (member->IsAlive() && MarkedAtEntrance(member))
+                        continue;
                     ++seen;
                     if (member->IsAlive())
                     {
@@ -467,7 +488,7 @@ namespace ai
                 if (!seen)
                     allGroupDead = false;
             }
-            if (leader && wipeClock_.Complete() && !allGroupDead && (!playerIsBody || livingRezzer || crewCombat))
+            if (leader && wipeClock_.Complete() && !allGroupDead && (livingRezzer || crewCombat))
                 wipeClock_.Reset();
             uint32 const wipeMs = wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat);
             bool const wipeComplete = wipeClock_.Complete();

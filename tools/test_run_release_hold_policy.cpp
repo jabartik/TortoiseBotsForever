@@ -61,6 +61,20 @@ static void TestCrewReleaseOutsideInstances()
     CHECK(Decide(BotActivity::PlayerMaster, true, false, false, false) == AutoRelease::Wait); // a bound run bot is unchanged
 }
 
+// Recorded Zul'Farrak wipe: the healer released first at the entrance, the player dies at 9 s
+// (complete wipe), releases at 29 s (the crew releases then), and is back inside at 81 s; the
+// 60 s after the wipe is the fallback when the player has not released yet.
+static void TestRecordedWipeReleasesWhenThePlayerReturns()
+{
+    WipeClock wipe;
+    CHECK(wipe.Tick(9000, true, false, false, false) == 0);
+    CHECK(wipe.Complete());
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 20000,
+        true, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 20000,
+        true, true, false) == AutoRelease::Release);
+}
+
 int main()
 {
     Player* const bot = reinterpret_cast<Player*>(0x1000); // never dereferenced
@@ -100,6 +114,7 @@ int main()
 
     TestCrewReleaseOutsideInstances();
     TestASecondDeathStartsItsOwnClock();
+    TestRecordedWipeReleasesWhenThePlayerReturns();
 
     // Random bots and every other lease are not changed, even if a query said "held".
     for (BotActivity other : {BotActivity::Idle, BotActivity::Grinding, BotActivity::Trading,
