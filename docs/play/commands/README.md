@@ -46,12 +46,13 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
 Between fights in a dungeon or raid you lead, a bot stuck off the walking mesh first tries your recorded steps,
-then looks for a clear, dry walk of up to 15 yards back onto the mesh.
+then looks for a clear, dry walk of up to 15 yards back onto the mesh. It checks the landing for harmful clouds.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
 When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
 If the straight walk is blocked, they can take a normal route of up to 25 yards to the edge before diving.
+The walk to the edge checks for harmful clouds at the landing.
 The edge is recorded only where you stand out of liquid and the floor is at or above the liquid level.
 After the first five seconds, followers still try your recent entry if their route is missing or over 1.5 times
 the direct distance. A stay order takes priority.
@@ -163,7 +164,10 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Bots wait at least two seconds before trying the same refused follow or chase again.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
-- Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their route is more than twice as long. They join at the nearest visible step on solid ground within 10 yards and use ordinary follow if the trail fails a walk check.
+- Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their
+  route is more than twice as long, including the walk to the first step. They join at the nearest visible step
+  on solid ground within 10 yards and use ordinary follow if the trail fails a walk check.
+- Bots check a shorter follow route's landing for harmful clouds before switching to it.
 - Bots keep up to 80 yards of your recent walk in the same trail they use for gap crossings.
 - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
 - If the route is over 2.5 times the straight distance and adds more than 20 yards, they try a clear straight walk, then a spot beside you on your floor.

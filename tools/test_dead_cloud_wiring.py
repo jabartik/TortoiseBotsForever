@@ -64,6 +64,19 @@ class DeadCloudWiringTest(unittest.TestCase):
         self.assertIn("kAoeFlatDzYd", flat)
         self.assertIn("dx * dx + dy * dy", flat)
 
+    def test_off_mesh_follow_checks_the_landing_for_clouds(self):
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertIn("auto const* clouds = CloudsForWalk();", recovery)
+        self.assertIn("CloudWalkVerdict(clouds, end.x, end.y, end.z) != CloudWalk::Allow", recovery)
+        guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved =")]
+        self.assertIn("safe(points.back())", guard)
+
+    def test_the_dry_walk_to_a_dive_edge_checks_clouds(self):
+        dive = body(MOVE, "bool MovementAction::LaunchTrackedDive(")
+        self.assertLess(dive.index("trackedShoreDispatch = true"), dive.index("MoveTo2(approaching ? edge : goal"))
+        move = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("(!exactRoute || swimLeg || trackedShoreDispatch)", move)
+
 
 if __name__ == "__main__":
     unittest.main()

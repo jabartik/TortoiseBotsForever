@@ -4564,7 +4564,8 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return true;
 
-    bool const checkClouds = !react && (!exactRoute || swimLeg) && endPos.GetMapId() == bot->GetMapId();
+    bool const checkClouds = !react && (!exactRoute || swimLeg || trackedShoreDispatch) &&
+        endPos.GetMapId() == bot->GetMapId();
     auto const* clouds = checkClouds ? CloudsForWalk() : nullptr;
     bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard) || clouds || swimLeg;
     CloudWalk const cloudWalk = CloudWalkVerdict(clouds, endPos.getX(), endPos.getY(), endPos.getZ());
@@ -6258,10 +6259,12 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target)
     constexpr float range = 15.0f;
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
+    auto const* clouds = CloudsForWalk();
     auto const safe = [&](G3D::Vector3 const& end)
     {
         float const distance = (end - from).length();
         if (distance <= sPlayerbotAIConfig.targetPosRecalcDistance || distance > range ||
+            CloudWalkVerdict(clouds, end.x, end.y, end.z) != CloudWalk::Allow ||
             !GroundWalkSupported(bot, nullptr, 0, 1, [&](int32) { return end; }))
             return false;
         auto const sees = [&](float height)

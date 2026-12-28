@@ -81,7 +81,7 @@ int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailSt
     Reachable reachable)
 {
     float const gap = TrailDist(bot.x, bot.y, bot.z, leader.x, leader.y, leader.z);
-    if (trail.falling || gap > kFollowTrailLeaderYd || walked <= kFollowTrailDetourRatio * (gap - kFollowTrailJoinYd))
+    if (trail.falling || gap > kFollowTrailLeaderYd || walked <= kFollowTrailDetourRatio * gap)
         return -1;
 
     int join = -1;
@@ -99,7 +99,7 @@ int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailSt
     if (join < 0 || std::size_t(join) + 1 == trail.steps.size())
         return -1;
 
-    float length = 0.0f;
+    float length = nearest;
     for (std::size_t i = join + 1; i < trail.steps.size(); ++i)
     {
         auto const& from = trail.steps[i - 1];
