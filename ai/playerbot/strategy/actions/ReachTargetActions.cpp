@@ -1298,10 +1298,18 @@ bool ai::BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target)
     if (inSight && packs.empty())
         return false;
     std::uint32_t const now = WorldTimer::getMSTime();
-    ai::BuffWalkNote& note = ai->GetAiObjectContext()
-        ->GetValue<std::map<ObjectGuid, ai::BuffWalkNote>&>("buff walk notes")->Get()[target->GetGUID()];
-    if (!ai::BuffWalkReadDue(note, now))
-        return note.held;
+    auto& notes = ai->GetAiObjectContext()->GetValue<std::map<ObjectGuid, ai::BuffWalkNote>&>("buff walk notes")->Get();
+    ObjectGuid const targetGuid = target->GetGUID();
+    auto const cached = notes.find(targetGuid);
+    if (cached != notes.end() && !ai::BuffWalkReadDue(cached->second, now))
+        return cached->second.held;
+    for (auto it = notes.begin(); it != notes.end();)
+    {
+        if (ai::BuffWalkReadDue(it->second, now) && !ai::BuffWalkPassedOver(it->second, now))
+            it = notes.erase(it);
+        else
+            ++it;
+    }
     WorldPosition const from(bot);
     WorldPosition const to(target);
     std::vector<WorldPosition> const route = from.GetPathTo(to, bot);
@@ -1310,6 +1318,7 @@ bool ai::BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target)
     points.reserve(route.size());
     for (WorldPosition const& point : route)
         points.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+    ai::BuffWalkNote& note = notes[targetGuid];
     ai::NoteBuffWalkRead(note, ai::BuffWalkHeld(inSight, reaches, points.data(), points.size(), packs.data(), packs.size()), now);
     return note.held;
 }

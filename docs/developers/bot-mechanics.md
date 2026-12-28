@@ -55,6 +55,8 @@ controlled targets from the pet's candidate list. Breakable covers polymorph, fr
 Shackle Undead, Hibernate, Freezing Trap, Seduction, Repentance and Wyvern Sting. Unbreakable covers stuns, fears
 and roots. The skull mark remains an explicit override, and Viscidus stays attackable during the shatter phase.
 
+Checks on channeled area spells discard records for stopped channels and expire records that are no longer used.
+
 ## 3. Movement
 
 | Subsystem | Behaviour |
