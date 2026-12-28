@@ -243,6 +243,13 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertIn("ai::AreaChannelShouldStop(watch, info->Id, now,", stop)
         self.assertIn("look.fightingEnemyInside = FightingInArea(", stop)
 
+    def test_channel_checks_retire_stale_watches_even_for_other_bots(self):
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertRegex(stop, r"if \(now - lastPruneMs >= ai::kAreaChannelStaleMs\)\s*\{")
+        self.assertIn("for (auto it = watches.begin(); it != watches.end();)", stop)
+        self.assertRegex(stop, r"if \(now - it->second.lastLookMs > ai::kAreaChannelStaleMs\)\s+it = watches.erase\(it\);")
+        self.assertRegex(stop, r"if \(stop\)\s+watches.erase\(key\);\s+else\s+watches\[key\] = watch;")
+
     def test_the_engine_keeps_the_own_area_channel(self):
         # Both ways an action runs: the queue of a tick and a directly executed action.
         self.assertIn("if (isUseful && action->HoldsForOwnAreaChannel(event.IsPlayerOrder()))", ENGINE)

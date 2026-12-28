@@ -817,14 +817,27 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
 
     ai::AreaChannelWatch watch;
     uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    uint32 now;
     {
         std::lock_guard<std::mutex> lock(AreaChannelWatchMutex());
-        std::map<uint64, ai::AreaChannelWatch>& watches = AreaChannelWatches();
+        auto& watches = AreaChannelWatches();
+        now = WorldTimer::getMSTime();
+        static uint32 lastPruneMs = 0;
+        if (now - lastPruneMs >= ai::kAreaChannelStaleMs)
+        {
+            lastPruneMs = now;
+            for (auto it = watches.begin(); it != watches.end();)
+            {
+                if (now - it->second.lastLookMs > ai::kAreaChannelStaleMs)
+                    it = watches.erase(it);
+                else
+                    ++it;
+            }
+        }
         auto const it = watches.find(key);
         if (it != watches.end())
             watch = it->second;
     }
-    uint32 const now = WorldTimer::getMSTime();
     SpellInfo const* const info = spell->m_spellInfo;
     bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, info, x, y, z, mapId, radius, reach]()
     {
@@ -838,7 +851,11 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
     }, ai->OrderedChannelSpared(spell));
     {
         std::lock_guard<std::mutex> lock(AreaChannelWatchMutex());
-        AreaChannelWatches()[key] = watch;
+        auto& watches = AreaChannelWatches();
+        if (stop)
+            watches.erase(key);
+        else
+            watches[key] = watch;
     }
     return stop;
 }

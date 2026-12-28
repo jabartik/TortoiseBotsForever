@@ -329,6 +329,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots that cannot load their checked saved data wait outside the world and retry without saving.
 - The module is more robust against orders it cannot use.
 - Most causes of short freezes of the whole server are removed, and bots take less server time and memory.
+- The server releases old records from checks on channeled area spells.
+- Bots discard expired records from walks to buff party members.
 - Restarts, shutdowns, pool resets and database faults are handled more safely.
 - Bots skip creatures and objects whose data is missing.
 - `.bot version` shows which version you run, so you can name it when you report a fault.

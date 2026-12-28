@@ -247,6 +247,7 @@ returns require the raid setting too. Fresh run orders can send bots to a new po
 
 Healers in bot-led dungeon and raid runs attack from their current position.
 See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
+Bots discard expired records when they check a new walk to buff a party member during a dungeon run.
 When firm hazard avoidance and keeping the dodge landing are active, followers with a slot inside a hostile
 cloud stop on clear ground within reach and sight of the leader if they can, or just outside the cloud.
 Healers use their usual follow behavior.
