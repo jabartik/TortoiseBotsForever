@@ -110,7 +110,9 @@ Player-led dungeon and raid walks check the final route for unsupported drops of
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
 A walk following the player can use the player's latest recorded drop after the player walks on from the landing.
 In a player-led group, follow, fight, heal and raise walks can take a short drop to a checked mesh landing.
-A stop checks the recent floor and corrects any run-out below it.
+A ground stop first checks for a floor up to one yard above the bot at its current position.
+A gap under 0.05 yards counts as standing on the floor without sending a correction.
+The last supported spot within three yards is the fallback when the bot has no nearby floor.
 A refused native follow or chase waits at least two seconds before retrying the same unit.
 A refused raise walk and its cast share a two-second retry. A two-yard move by the healer or body wakes it earlier.
 Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.

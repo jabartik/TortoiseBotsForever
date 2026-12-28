@@ -226,7 +226,9 @@ An approved short drop uses a straight spline, and its spline ID keeps the groun
 The landing needs mesh and a floor within 1.5 yards. Its height must be within three yards of the target.
 An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
-Player-led ground stops restore the last supported spot within three yards if there is no floor within half a yard.
+Player-led ground stops look for the nearest floor at or up to one yard above the feet and use it as the anchor.
+A lift under 0.05 yards sends no packet. The restore result is true only when the bot returns to its previous anchor.
+Without an upward floor or support within half a yard below, the bot can return to its last supported spot within three yards.
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).
@@ -252,7 +254,7 @@ The scan that classifies every bot also pushes the core's 4 s login pet resummon
 
 The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged in, `.tb login`/`.tb create` refuse, and `.bot` hands the word back to the core. Building a bot's brain needs the engine config; if `aiplayerbot.conf` is missing or `AiPlayerbot.Enabled = 0`, the brain cannot be built and the bot keeps its basic behaviour (a bot with a master follows and assists; a masterless bot stands).
 Basic bots check all running ground walks in player-led dungeons and raids before the maps update, including native chase.
-Braking restores the last supported point if the core stop leaves the bot off the floor.
+Braking can continue a checked path from an in-place lift. Returning to the previous anchor ends that path.
 The basic assistant waits two seconds before retrying a refused follow or chase.
 For enemies over six yards above or below, basic assistants require a walkable route and look for reachable attackers when the route fails.
 

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -261,9 +262,31 @@ namespace ai
         return z < floor - 0.001f;
     }
 
+    inline constexpr float kGroundStopNoPacketYd = 0.05f;
+
     inline bool GroundStopFloorNear(float z, float floor)
     {
-        return floor <= z + 0.001f && floor >= z - 0.5f;
+        return floor - z < kGroundStopNoPacketYd && floor >= z - 0.5f;
+    }
+
+    template <typename HeightAt>
+    std::optional<float> GroundStopFloorAbove(float z, HeightAt heightAt)
+    {
+        float const top = z + 1.0f;
+        float probe = std::nextafter(top, std::numeric_limits<float>::infinity());
+        std::optional<float> nearest;
+        // Height queries look down, so each hit can hide a lower floor closer to the feet.
+        while (probe >= z)
+        {
+            float const floor = heightAt(probe);
+            if (!(floor >= z && floor <= top && floor <= probe))
+                break;
+            nearest = floor;
+            if (floor == z)
+                break;
+            probe = std::nextafter(floor, z);
+        }
+        return nearest;
     }
 
     template <typename Point>
@@ -275,6 +298,14 @@ namespace ai
         {
             if (hasFloor)
                 last = feet;
+        }
+
+        bool StandOn(Point feet, float floor)
+        {
+            bool const needsLift = !GroundStopFloorNear(feet.z, floor);
+            feet.z = floor;
+            Remember(feet, true);
+            return needsLift;
         }
 
         std::optional<Point> Correction(Point const& feet, bool hasFloor) const
