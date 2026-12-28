@@ -6,6 +6,7 @@
 #include "playerbot/OpenFollowStepPolicy.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
+#include "playerbot/policy/move/UnderwaterShorePolicy.h"
 
 namespace ai
 {
@@ -56,7 +57,7 @@ namespace ai
         ai::OpenFollowStepHeadway openFollowStepHeadway;
 
         uint32 underwaterShortcutSpline = 0;
-        uint32 underwaterShortcutProbeMs = 0;
+        ai::UnderwaterShortcutWatch underwaterShortcutWatch;
         bool holdGateOpen = false;      // gate state, for the 30/25 yd hysteresis
         bool holdFollowActive = false;  // Execute ran the walk (reset the wait on leaving)
         bool holdStanding = false;      // standing at a hold point, nothing left to walk

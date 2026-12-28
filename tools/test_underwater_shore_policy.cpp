@@ -87,9 +87,113 @@ static void TestEdgeBand()
     CHECK(!UnderwaterEdgeInBand(-32.5f, surfaceZ));
 }
 
+static void TestSearchPlaces()
+{
+    float const botX = -697.0f, botY = -80.0f;
+    float const goalX = -716.0f, goalY = -83.0f;
+    float const straight = Distance(botX, botY, -36.0f, goalX, goalY, -29.0f);
+    auto const places = UnderwaterShortcutPlaces(botX, botY, goalX, goalY, straight);
+    CHECK(!places.empty());
+    int rings = 0;
+    for (float r = kUnderwaterShortcutRingYd; r <= straight + kUnderwaterShortcutRingSlackYd + 0.001f;
+         r += kUnderwaterShortcutRingYd)
+        ++rings;
+    CHECK(places.size() == static_cast<std::size_t>(rings * 7));
+    float const dx = goalX - botX, dy = goalY - botY;
+    float const length = std::sqrt(dx * dx + dy * dy);
+    CHECK(std::fabs(places[0].x - (botX + dx / length * kUnderwaterShortcutRingYd)) < 0.01f);
+    CHECK(std::fabs(places[0].y - (botY + dy / length * kUnderwaterShortcutRingYd)) < 0.01f);
+    for (int ring = 0; ring < rings; ++ring)
+    {
+        for (int i = 0; i < 7; ++i)
+        {
+            auto const& p = places[ring * 7 + i];
+            float const px = p.x - botX, py = p.y - botY;
+            float const radius = std::sqrt(px * px + py * py);
+            float const want = (ring + 1) * kUnderwaterShortcutRingYd;
+            CHECK(std::fabs(radius - want) < 0.02f);
+            CHECK(radius <= straight + kUnderwaterShortcutRingSlackYd + 0.01f);
+            float const along = (px * dx + py * dy) / (radius * length);
+            CHECK(along >= -0.001f); // within 90 degrees either side of the straight line
+        }
+    }
+    float const expectedDeg[] = { 0.0f, -30.0f, 30.0f, -60.0f, 60.0f, -90.0f, 90.0f };
+    for (int i = 0; i < 7; ++i)
+    {
+        float const px = places[i].x - botX, py = places[i].y - botY;
+        float const deg = std::atan2(dx * py - dy * px, dx * px + dy * py) * 180.0f / 3.14159265f;
+        CHECK(std::fabs(deg - expectedDeg[i]) < 0.5f);
+    }
+}
+
+static void TestAttemptBudgetAndRetry()
+{
+    float const botX = -697.0f, botY = -80.0f, botZ = -36.0f;
+    float const goalX = -716.0f, goalY = -83.0f, goalZ = -29.0f;
+    float const straight = Distance(botX, botY, botZ, goalX, goalY, goalZ);
+    // Worst case: every place passes the cheap tests and no edge is reachable. One floor path plus four edge paths.
+    int bottomCalls = 0, placeCalls = 0, searches = 0;
+    bool const found = UnderwaterShortcutAttempt(true, true, false, false, botX, botY, goalX, goalY,
+        straight, [&]() { ++bottomCalls; ++searches; return 500.0f; },
+        [&](UnderwaterShortcutPlace const&)
+        {
+            ++placeCalls; ++searches;
+            return UnderwaterPlaceVerdict::Searched;
+        });
+    CHECK(!found);
+    CHECK(bottomCalls == 1);
+    CHECK(placeCalls == 4);
+    CHECK(searches == 5);
+    // Places that fail the cheap tests cost no path search and do not use the four-search budget.
+    int skipped = 0, tried = 0;
+    UnderwaterShortcutAttempt(true, true, false, false, botX, botY, goalX, goalY, straight,
+        [&]() { return 500.0f; },
+        [&](UnderwaterShortcutPlace const&)
+        {
+            if (skipped < 10) { ++skipped; return UnderwaterPlaceVerdict::Skip; }
+            ++tried;
+            return UnderwaterPlaceVerdict::Searched;
+        });
+    CHECK(skipped == 10);
+    CHECK(tried == 4);
+    // The floor path is read once and no edge is tried when the path is not over three times as long.
+    int shortSearches = 0, shortTries = 0;
+    CHECK(!UnderwaterShortcutAttempt(true, true, false, false, botX, botY, goalX, goalY, straight,
+        [&]() { ++shortSearches; return 10.0f; },
+        [&](UnderwaterShortcutPlace const&) { ++shortTries; return UnderwaterPlaceVerdict::Searched; }));
+    CHECK(shortSearches == 1);
+    CHECK(shortTries == 0);
+    int hopSearches = 0, hopTries = 0;
+    CHECK(UnderwaterShortcutAttempt(true, true, false, false, botX, botY, goalX, goalY, straight,
+        [&]() { ++hopSearches; return 500.0f; },
+        [&](UnderwaterShortcutPlace const&)
+        {
+            ++hopTries;
+            return hopTries == 3 ? UnderwaterPlaceVerdict::Found : UnderwaterPlaceVerdict::Searched;
+        }));
+    CHECK(hopSearches == 1);
+    CHECK(hopTries == 3);
+
+    UnderwaterShortcutWatch watch;
+    CHECK(UnderwaterShortcutWaitOver(watch, 1000));
+    CHECK(UnderwaterShortcutRetryDue(watch, 1000, botX, botY, botZ, goalX, goalY, goalZ));
+    UnderwaterShortcutRecordAttempt(watch, 1000, botX, botY, botZ, goalX, goalY, goalZ);
+    auto const next = 1000u + kUnderwaterShortcutProbeMs;
+    CHECK(!UnderwaterShortcutWaitOver(watch, next - 1));
+    CHECK(!UnderwaterShortcutRetryDue(watch, next - 1, botX + 20.0f, botY, botZ, goalX, goalY, goalZ));
+    CHECK(UnderwaterShortcutWaitOver(watch, next));
+    CHECK(!UnderwaterShortcutRetryDue(watch, next, botX, botY, botZ, goalX, goalY, goalZ));
+    CHECK(!UnderwaterShortcutRetryDue(watch, next, botX + 5.0f, botY, botZ, goalX + 5.0f, goalY, goalZ));
+    CHECK(UnderwaterShortcutRetryDue(watch, next, botX + 5.01f, botY, botZ, goalX, goalY, goalZ));
+    CHECK(UnderwaterShortcutRetryDue(watch, next, botX, botY, botZ, goalX, goalY + 5.01f, goalZ));
+    CHECK(!UnderwaterShortcutRetryDue(watch, next - 1, botX, botY, botZ, goalX + 10.0f, goalY, goalZ));
+}
+
 int main()
 {
     TestRecordedDetour();
     TestGuards();
     TestEdgeBand();
+    TestSearchPlaces();
+    TestAttemptBudgetAndRetry();
 }

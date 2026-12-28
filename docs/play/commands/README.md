@@ -47,7 +47,7 @@ With water tracking enabled, a bot above you in the same pool can swim down to w
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
 If neither the dive nor the recorded route gives a move, ordinary follow and the swim retry can start on the same turn.
-An underwater follower whose dry party member is under 40 yards away straight, but whose path is over three times as long, swims up to the surface and straight to a walkable edge at most two yards above the water before following on foot.
+An underwater follower whose dry party member is under 40 yards away straight, but whose path is over three times as long, swims up to the surface and straight to a walkable edge at most two yards above the water before following on foot. It looks toward the party first and tries again after 6 seconds once the bot or the party member moved more than 5 yards.
 
 ## Player commands (`.bot`)
 
