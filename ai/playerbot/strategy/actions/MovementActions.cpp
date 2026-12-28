@@ -495,6 +495,14 @@ static bool LeaveBossMoves(PlayerbotAI* ai, Player* bot)
 #endif
 }
 
+// A running bot always moves a little between the read and its stop, and the launch starts the line at its real place. Only a stop
+// that put it somewhere else makes the checked line worthless.
+static bool WalkStartLeft(Player* bot, G3D::Vector3 const& start)
+{
+    constexpr float kStopRunOutYd = 2.0f;
+    return (WorldPosition(bot).getVector3() - start).squaredLength() > kStopRunOutYd * kStopRunOutYd;
+}
+
 static std::vector<AoeHazardCircle> const* GroundWalkClouds(PlayerbotAI* ai, Player* bot)
 {
     if (bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || !bot->GetMap())
@@ -1231,8 +1239,8 @@ static bool SwapFollowDetour(PlayerbotAI* ai, Player* bot, LastMovement& move)
                 else if (ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
                 {
                     bot->GetMotionMaster()->Update(0);
-                    // The ground stop can relocate the start of the checked line.
-                    if ((WorldPosition(bot).getVector3() - start).squaredLength() > 0.0f)
+                    // The ground stop can relocate the start of the checked line: a few feet of run-out are fine, a jump elsewhere is not.
+                    if (WalkStartLeft(bot, start))
                         return false;
                     Movement::MoveSplineInit init(bot);
                     init.MovebyPath(*replacement);
@@ -1815,7 +1823,7 @@ std::optional<bool> MeshHoleEscape(PlayerbotAI* ai, Player* bot, LastMovement::M
     mm.Clear(MOTION_SLOT_DEFAULT);
     mm.MoveIdle();
     mm.Update(0);
-    if ((WorldPosition(bot).getVector3() - points.front()).squaredLength() > 0.0f)
+    if (WalkStartLeft(bot, points.front()))
         return false;
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
@@ -2243,7 +2251,7 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
     {
         botAi->StopMoving();
         bot->GetMotionMaster()->Update(0);
-        if ((WorldPosition(bot).getVector3() - botPos.getVector3()).squaredLength() > 0.0f)
+        if (WalkStartLeft(bot, botPos.getVector3()))
             return false;
         reachedX = points.back().x;
         reachedY = points.back().y;
