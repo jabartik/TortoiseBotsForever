@@ -446,8 +446,49 @@ static void TestResetClearsTheState()
     CHECK(st.lastAboardMs == 0);
 }
 
+static void TestSameFloorGap()
+{
+    OwnerTrail trail;
+    TrailStep const before{10.1f, -590.9f, 30.7f};
+    TrailStep const after{23.6f, -590.9f, 30.7f};
+    TrailStep const owner{37.4f, -577.7f, 31.2f};
+    auto const safe = [](TrailStep const&) { return true; };
+    TrailRecord(trail, before.x, before.y, before.z, false, true, 1000);
+    TrailRecord(trail, after.x, after.y, after.z, false, true, 2000);
+    CHECK(OwnerGapLanding(trail, before, owner, safe) == &trail.steps.back());
+    CHECK(!OwnerGapLanding(trail, before, owner, [](TrailStep const&) { return false; }));
+    CHECK(!OwnerGapLanding(trail, {14.8f, -588.9f, -17.8f}, owner, safe));
+    auto highTrail = trail;
+    highTrail.steps.back().z += 5.0f;
+    CHECK(OwnerGapLanding(highTrail, before, {owner.x, owner.y, owner.z + 5.0f}, safe) == &highTrail.steps.back());
+    trail.steps.back().x += 2.0f;
+    CHECK(!OwnerGapLanding(trail, before, owner, safe));
+}
+
+static void TestGapTrailDistanceAndDeliberateDrop()
+{
+    OwnerTrail trail;
+    TrailStep const takeoff{14.8f, -588.9f, 27.1f};
+    TrailStep const landing{17.4f, -585.5f, 7.1f};
+    TrailRecord(trail, takeoff.x, takeoff.y, takeoff.z, false, true, 1000);
+    TrailRecord(trail, takeoff.x, takeoff.y, takeoff.z - 2.0f, true, true, 1100);
+    TrailRecord(trail, landing.x, landing.y, landing.z, false, true, 2000);
+    CHECK(OwnerTrailFollowsDrop(trail, takeoff, landing, landing));
+    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, {17.4f, -585.5f, -17.8f}, landing));
+    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, landing, {37.4f, -577.7f, 31.2f}));
+    CHECK(!OwnerGapLanding(trail, takeoff, landing, [](TrailStep const&) { return true; }));
+
+    TrailPush(trail, landing.x + 30.0f, landing.y, landing.z, 3000, false, 0);
+    TrailPush(trail, landing.x, landing.y, landing.z, 4000, false, 0);
+    TrimOwnerGapTrail(trail, landing.x, landing.y, landing.z);
+    CHECK(trail.steps.size() == 3);
+    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, landing, landing));
+}
+
 int main()
 {
+    TestSameFloorGap();
+    TestGapTrailDistanceAndDeliberateDrop();
     TestWayKeepsStepsAndJump();
     TestTeleportOrTaxiForgetsTheWay();
     TestJoinOnlyWithJumpAhead();

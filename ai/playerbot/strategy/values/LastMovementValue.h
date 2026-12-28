@@ -435,6 +435,11 @@ namespace ai
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
         std::optional<uint32> blinkFloorRefusedLogMs;
+        GroundFollowRead gapRead;
+        std::optional<uint32> gapDropSpline;
+        std::optional<uint32> gapRetryMs;
+        ObjectGuid gapBlocked;
+        ObjectGuid gapWaitSaid;
         // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
         // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
         uint32 playerOrderMs = 0;

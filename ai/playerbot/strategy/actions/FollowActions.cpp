@@ -1048,7 +1048,9 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
         nullptr, false, false, followTarget);
     followStallWatch.Walked(nowMs, moved);
-    if (moved)
+    if (!moved)
+        moved = RecoverPlayerFollow(followTarget).value_or(false);
+    else
         ai->TellDebug(GetMaster(), "Core follow stood still in a dungeon - walking the path to you", "debug move");
     return true;
 }
@@ -1322,6 +1324,15 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 
     if (!packHold.hold)
     {
+        if (!moved)
+        {
+            if (auto const recovered = RecoverPlayerFollow(followTarget))
+            {
+                SetDuration(kDungeonFollowHoldRecheckMs);
+                moved = *recovered;
+                return true;
+            }
+        }
         holdStanding = false;
         holdToldPack = ObjectGuid();
         // While the leader fights, a walk that could not launch and holds no
@@ -1491,6 +1502,9 @@ bool ReachLeaderFightAction::Execute(Event& event)
 {
     if (ai::FollowShutDoorRoundHasPriority(ai, bot))
         return false;
+    auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
+        return true;
     bool const hasTarget = AI_VALUE(Unit*, "current target") != nullptr || bot->GetVictim() != nullptr;
     Unit* anchor = FindAnchor(hasTarget);
     if (!anchor)
@@ -1515,7 +1529,8 @@ bool ReachLeaderFightAction::Execute(Event& event)
     float const z = anchor->GetPositionZ() + (bot->GetPositionZ() - anchor->GetPositionZ()) * t;
     bool const moved = MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader",
         nullptr, false, false, anchor);
-    return water ? WaterMovementResult(moved, splineBefore, anchor) : moved;
+    return water ? WaterMovementResult(moved, splineBefore, anchor) :
+        (moved || RecoverPlayerFollow(anchor).value_or(false));
 }
 
 bool FleeToMasterAction::Execute(Event& event)
@@ -1574,6 +1589,9 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     if (SurfacingForBreath(ai))
         return false;
+    auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
+        return true;
     Formation* formation = AI_VALUE(Formation*, "formation");
     if (!formation)
         return false;
@@ -1632,7 +1650,7 @@ bool FormationStationAction::Execute(Event& event)
     launchGuard = {};
     FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
-    return moved;
+    return moved || (!swim && RecoverPlayerFollow(leader).value_or(false));
 }
 
 bool FormationStationAction::isUseful()

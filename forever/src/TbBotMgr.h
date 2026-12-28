@@ -9,6 +9,8 @@
 
 #include "ObjectGuid.h"
 #include "ai/playerbot/FollowTrailPolicy.h"   // shared with the Turtle build, no core includes
+#include "ai/playerbot/RouteReplayPolicy.h"
+#include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
 #include "runtime/BotTurnScheduler.h"        // when a pool bot is due its next turn, shared with the Turtle build
 #include "host/TbEngineBrain.h"                 // the engine brain: opaque here, no legacy header
@@ -398,6 +400,16 @@ private:
         ObjectGuid addedBy;
         ObjectGuid chasing;          // the unit the bot was last sent after
         bool following = false;
+        struct BasicFollowWalk
+        {
+            ai::OwnerTrail trail;
+            Map const* map = nullptr;
+            ObjectGuid leader;
+            ai::GroundFollowRead read;
+            uint32 hopSpline = 0;
+            bool waiting = false;
+        };
+        std::optional<BasicFollowWalk> basicFollowWalk;
         bool placed = false;         // moved next to the master after login
         bool wantParty = false;      // joins the master's party once both are in the world (Login with a master)
         bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, `.bot add` above a 4 cap; TortoiseBots.Raid.Enable = 1)
@@ -511,6 +523,7 @@ private:
     // bring it into the player's copy once per login by the existing summon, or say why not (host/TbAddedDungeonJoinPure.h).
     void TryAddedDungeonJoin(Bot& bot, Player* me, Player* master, bool sameMap);
     void Think(Bot& bot, Player* me);
+    void CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now);
     void UpdateDungeonLeaderDeaths();
 public:
     // N1: the one guarded call of Map::PlayerCannotEnter: "" = no objection, else the reason (see TbBotMgr.cpp).

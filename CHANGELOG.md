@@ -7,6 +7,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - When enabled, tank and melee bots in player-led dungeons avoid long chases to casters that would wake idle enemies and fight nearby instead.
 - Ranged bots shoot and interrupt the held caster in reach, and the tank can shoot the last caster or move out of its sight.
 - Bosses, enemies that hurt the party and the player's attacks and orders take priority.
+- In dungeons and raids, bots following a player stop before unsupported climbs or drops of more than six yards.
+- Followers can copy your steps across gaps of up to 15 yards on the same level. They wait and tell you once if they cannot cross safely.
+- In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
+  reach a nearby body.
 - During a paused run, bots can defend themselves against enemies they were leaving alone in water and accept orders to attack them. The run checks again after a resume.
 - Bots resume treating a calm enemy in water as a threat when they see it hurt the party, even if the enemy list is incomplete.
 - A forced combat drop for a resetting enemy in water also waits until each other calm enemy has been calm for 60 seconds and is more than 40 yards from the party.
