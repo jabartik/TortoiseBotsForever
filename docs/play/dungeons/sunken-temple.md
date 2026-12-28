@@ -47,8 +47,8 @@ self-driven run finished all 4357 steps and all 101 pull groups, with every boss
   The route pulls it from leg 2 seq 97 (step 1389), where the party walks on the same floor at z -69.3.
 - **West stairs (leg 2).** After the west protectors the walk reaches the west stairs point -589.1 57.9 -67.3 on
   foot by the upper ring and west stairs; a pull at the stair point fights the one 8318 wanderer that waits there.
-- **Long floor moves (legs 3 to 5).** The long floor-crossing moves walk on foot over existing stair and ring route
-  points.
+- **Long floor moves (legs 3 to 5).** The route uses stair and ring waypoints. The leg 5 walk from step 4038 to 4039
+  failed in the 28 December run.
 
 - **Potions:** the run hands them out itself. The priest drank about 90 mana potions, the mage and the hunter about
   70 to 80 each, and nobody needed a healing potion.
@@ -146,8 +146,7 @@ run. A pause is not a wipe: the proof runs had none.
 
 The 23 December run also pulled the leg 2 group 7 pack (101 pulls at the time). The current 4446-step route has 102
 pulls: it moves that pack's pull to its own floor at leg 2 seq 97 (step 1389) and adds a pull for the 8318 wanderer
-on the west stairs; its west stairs way and long floor moves walk on existing stair and ring route points. It has
-not yet been run end to end with these changes.
+on the west stairs. Its stair and ring detours still need a full run that completes on foot.
 
 ## The keys the proof used
 
@@ -164,6 +163,12 @@ command set and the [dungeon reference](../dungeon-reference.md) for the plan ta
 
 ## Known limits
 
+- **West and south stairs (leg 5).** The tank stopped at (-514.9, 39.5, -90.9), matching step 4038 to trace precision.
+  The next point, (-554.667, 26.933, -89.030), was 41.7 yards away in a straight line. The tank went east,
+  fought three enemies and continued down to z -131.2. The run teleported the party after eight attempts.
+  The trace confirms where the tank stopped. A door, wall, slope or gap in the walking mesh remains unverified.
+  The earlier 4357-step route linked (-515.467, 149.333, -90.830) directly to (-589.070, 57.870, -67.330).
+  Its full-run proof predates the added waypoints and does not cover the 4038 to 4039 walk.
 - **No member death.** Nobody died in either proof run, the tank included.
 - **The Shade's first pull is the hard step.** The sweep and the rest before it are what keep his pull safe; a run that
   skips the sweep can meet respawned dragonkin during his fight.
