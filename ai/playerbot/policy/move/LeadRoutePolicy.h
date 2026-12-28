@@ -31,6 +31,51 @@ namespace ai
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    // Bot-led member, outside a fight, never the tank: no way to a near tank over 3x the straight line and over 120 yd.
+    constexpr float kLeadWayRatio = 3.0f, kLeadWayMinYd = 120.0f, kLeadWayNearYd = 100.0f, kLeadWayMovedYd = 5.0f;
+    constexpr std::uint32_t kLeadWayRetryMs = 2000, kLeadWayGiveUpMs = 20000;
+    inline bool LeadWayWaitWanted(bool botLed, bool inFight, bool isTank, bool tankAlive, float straightYd, float wayYd)
+    {
+        return botLed && !inFight && !isTank && tankAlive && straightYd < kLeadWayNearYd &&
+            wayYd > kLeadWayMinYd && wayYd > kLeadWayRatio * straightYd;
+    }
+    enum class LeadWayStep : std::uint8_t { Walk, Stand, Read };
+    struct LeadWayRefusal
+    {
+        bool set = false, gaveUp = false;
+        std::uint32_t mapId = 0, sinceMs = 0, readMs = 0;
+        LeadRoutePoint lead{}, member{};
+    };
+    inline bool LeadWaySame(LeadWayRefusal const& r, std::uint32_t mapId, LeadRoutePoint const& lead,
+        LeadRoutePoint const& member)
+    {
+        return r.mapId == mapId && LeadRouteYd(r.lead, lead) <= kLeadWayMovedYd &&
+            LeadRouteYd(r.member, member) <= kLeadWayMovedYd;
+    }
+    // Stand: same place, next read under 2 s away. Walk: free, gave up at this tank, or 20 s unchanged. Read: search due.
+    inline LeadWayStep LeadWayBefore(LeadWayRefusal const& r, std::uint32_t mapId, LeadRoutePoint const& lead,
+        LeadRoutePoint const& member, float straightYd, std::uint32_t nowMs)
+    {
+        if (r.gaveUp && r.mapId == mapId && LeadRouteYd(r.lead, lead) <= kLeadWayMovedYd && straightYd < kLeadWayNearYd)
+            return LeadWayStep::Walk;
+        if (!r.set || !LeadWaySame(r, mapId, lead, member))
+            return LeadWayStep::Read;
+        return nowMs - r.sinceMs >= kLeadWayGiveUpMs ? LeadWayStep::Walk :
+            nowMs - r.readMs < kLeadWayRetryMs ? LeadWayStep::Stand : LeadWayStep::Read;
+    }
+    inline void LeadWayRefuse(LeadWayRefusal& r, std::uint32_t mapId, LeadRoutePoint const& lead,
+        LeadRoutePoint const& member, std::uint32_t nowMs)
+    {
+        if (r.set && LeadWaySame(r, mapId, lead, member))
+            r.readMs = nowMs;
+        else
+            r = { true, false, mapId, nowMs, nowMs, lead, member };
+    }
+    inline void LeadWayGiveUp(LeadWayRefusal& r, std::uint32_t mapId, LeadRoutePoint const& lead)
+    {
+        r = { false, true, mapId, 0, 0, lead, {} };
+    }
+
     inline bool LeadRouteLeadsAway(std::vector<LeadRoutePoint> const& route, LeadRoutePoint const& goal, LeadRoutePoint const& lead,
         LeadRoutePoint const& member, float reachYd)
     {

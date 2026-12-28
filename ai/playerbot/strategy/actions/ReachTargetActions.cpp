@@ -20,6 +20,7 @@
 #include "playerbot/policy/combat/SideRoomPolicy.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/FollowShutDoorGlue.h"
+#include "playerbot/LeadWayGlue.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "ObjectAccessor.h"
@@ -4100,6 +4101,58 @@ bool ai::FollowShutDoorLeadBack(Player* bot, TortoiseBots::DoorWatch::NearDoor c
     x = point.x;
     y = point.y;
     z = point.z;
+    return true;
+}
+
+static void StopLeadWayWalk(PlayerbotAI* ai, Player* bot)
+{
+    bot->StopMoving();
+    ai->StopMoving();
+}
+bool ai::LeadWayWaitBeforeWalk(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !ai->GetAiObjectContext() || !bot || !bot->IsInWorld() || !bot->GetMap() || !bot->IsAlive())
+        return false;
+    LastMovement& memory = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    LeadWayRefusal& wait = memory.leadWay;
+    auto const clear = [&] { wait = {}; return false; };
+    bool const botLed = bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid() &&
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed && TortoiseBots::run::BotInRunningRun(bot) &&
+        !ai->IsRealPlayer() && !PlayerbotAI::IsTank(bot, true) && !bot->IsInCombat() && bot->getAttackers().empty() &&
+        !bot->IsBeingTeleported() && !bot->GetTransport();
+    ObjectGuid const leadGuid = botLed ? TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot) : ObjectGuid();
+    Player* const lead = leadGuid.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(leadGuid);
+    if (!lead || lead == bot || !lead->IsAlive() || !lead->IsInWorld() || lead->GetMap() != bot->GetMap() ||
+        lead->GetInstanceId() != bot->GetInstanceId())
+        return clear();
+    LeadRoutePoint const self{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    LeadRoutePoint const tank{ lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() };
+    float const straightYd = LeadRouteYd(self, tank);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    LeadWayStep const step = LeadWayBefore(wait, bot->GetMapId(), tank, self, straightYd, nowMs);
+    if (step == LeadWayStep::Walk)
+    {
+        if (wait.set)
+            LeadWayGiveUp(wait, bot->GetMapId(), tank);
+        return false;
+    }
+    if (step == LeadWayStep::Stand)
+    {
+        StopLeadWayWalk(ai, bot);
+        return true;
+    }
+    PathGenerator path(bot);
+    auto const& points = PathPointsCompat(path);
+    if (!PathCalculateCompat(path, tank.x, tank.y, tank.z, false) || (PathTypeCompat(path) & PATHFIND_NOPATH) ||
+        points.empty())
+        return clear();
+    float const wayYd = PathLengthCompat(path);
+    std::vector<WorldPosition> route = WorldPosition(bot).fromPointsArray(points);
+    route.insert(route.begin(), WorldPosition(bot));
+    if (FirstShutDoorOnRoute(bot, route) || !LeadWayWaitWanted(true, false, false, true, straightYd, wayYd))
+        return clear();
+    LeadWayRefuse(wait, bot->GetMapId(), tank, self, nowMs);
+    StopLeadWayWalk(ai, bot);
     return true;
 }
 

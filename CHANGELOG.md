@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- In a bot-led dungeon run, a member outside a fight does not start a long way to a near tank: he stands, tries again every 2 seconds, and walks as before after 20 seconds without a change.
 - The Uldaman party starts its scorpid pull farther back on the ramp to give the tank room for a shot.
 - A cancelled pull can wait briefly for a wandering enemy and try again, with up to 30 seconds to find a safe opening.
 - Cancelled pulls identify a nearby pack that blocks the approach and use the route's listed enemies to tell packs apart.
