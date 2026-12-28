@@ -69,7 +69,8 @@ namespace ai
     {
         std::optional<FollowTrailPoint> lastDry, firstWet;
         std::optional<std::uint32_t> lastCheck;
-        std::uint32_t dryMs = 0;
+        std::uint32_t dryMs = 0, entryMs = 0;
+        bool checkedPastEdge = false;
 
         void Record(FollowTrailPoint const& point, bool wet, std::uint32_t now)
         {
@@ -82,7 +83,12 @@ namespace ai
             else if (lastDry && !firstWet)
             {
                 if (now - dryMs <= 3000 && TrackedShoreExit::Distance(*lastDry, point) <= 20.0f)
+                {
                     firstWet = point;
+                    entryMs = now;
+                    lastCheck.reset();
+                    checkedPastEdge = false;
+                }
                 else
                     lastDry.reset();
             }
@@ -96,14 +102,27 @@ namespace ai
 
         bool Recent(std::uint32_t now) const { return firstWet && now - dryMs < 18000; }
 
-        bool Try(std::uint32_t now)
+        bool Early(std::uint32_t now, FollowTrailPoint const& bot) const
         {
-            if (!Recent(now) || (lastCheck && now - *lastCheck < 1000))
+            return firstWet && now - entryMs < 5000 && TrackedShoreExit::Distance(*lastDry, bot) <= 20.0f;
+        }
+
+        bool PastEdge(FollowTrailPoint const& guide) const
+        {
+            return lastDry && TrackedShoreExit::Distance(*lastDry, guide) > 4.0f;
+        }
+
+        bool Try(std::uint32_t now, bool pastEdge = false)
+        {
+            if (!Recent(now) || (lastCheck && now - *lastCheck < 1000 && !(pastEdge && !checkedPastEdge)))
                 return false;
             lastCheck = now;
+            checkedPastEdge = pastEdge;
             return true;
         }
 
+        static bool DryFloor(float floor, std::optional<float> liquidLevel) { return !liquidLevel || *liquidLevel <= floor; }
+        static bool WalkLengthAllowed(float yards) { return yards <= 25.0f; }
         static bool SafeDrop(float edgeZ, float level) { return edgeZ >= level && edgeZ - level <= 14.0f; }
     };
 

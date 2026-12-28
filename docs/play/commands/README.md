@@ -49,15 +49,21 @@ Between fights in a dungeon or raid you lead, a bot stuck off the walking mesh f
 then looks for a clear, dry walk of up to 15 yards back onto the mesh.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
 When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
-A follower on dry ground can enter where you just did if its route is missing or more than 1.5 times the direct distance. A stay order takes priority.
-If combat starts or you leave the water, a follower still on land stops its dive.
+For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
+They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
+If the straight walk is blocked, they can take a normal route of up to 25 yards to the edge before diving.
+The edge is recorded only where you stand out of liquid and the floor is at or above the liquid level.
+After the first five seconds, followers still try your recent entry if their route is missing or over 1.5 times
+the direct distance. A stay order takes priority.
+A follower still on land stops its dive if it has been hit recently, an enemy is in reach, or you leave the water.
 A follower past the edge finishes at the point checked when the dive started.
-If the walk to the edge would wake idle enemies, the bot skips the dive and tries ordinary follow.
+If the walk to the edge would wake idle enemies, the bot skips the dive and waits out the first five seconds.
 A rescue swim checks the distance to you every three seconds and chooses again if the gap is greater than when the swim began. Coming up for air still takes priority.
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
-If neither the dive nor the recorded route gives a move, ordinary follow and the swim retry can start on the same turn.
+After the first five seconds, if neither the dive nor the recorded route gives a move, ordinary follow and the swim
+retry can start on the same turn.
 An underwater follower whose dry party member is up to 60 yards away straight, but whose path is over twice as long, swims up to the surface and straight to a walkable edge at most two yards above the water before following on foot. It looks toward the party first and tries again after 3 seconds once the bot or the party member moved more than 5 yards. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
 Formation, loot and moving into range wait while a swimming party bot climbs out where you just did. A follow order given during the climb takes effect when it ends. The `free` order still changes its movement mode, which takes effect ashore.
 

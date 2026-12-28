@@ -12,9 +12,10 @@ the player reaching dry ground. Check that all four bots swim out without telepo
 in under 20 seconds. Repeat while the player stays wet, in a bot-led run, during a fight, behind a shut door and where
 the route to the recorded exit is blocked. Check that those moves use the existing rules.
 
-Then enter from (-741, -103, -29) and swim to (-753, -112, -36). With a player leading and no fight or stay order,
-check that dry bots take the recorded entry and all four bots are beside the player under water within 10 seconds.
-Repeat with a stay order, a shut door, and a blocked entry. Look for the corresponding ``dive refused:`` reasons.
+At A2, enter from (-741, -103, -29), swim to (-753, -112, -36), and lead the bots back out. Repeat three times.
+Start with four bots within six yards. Check that they go only toward the dry edge, including from off to its side,
+and all four are beside the player under water within 10 seconds. Check that a fish holding combat alone does not
+interrupt the dive. Repeat with a real fight, a stay order, a shut door, and a blocked entry.
 """
 import math
 import os
@@ -120,9 +121,10 @@ class UnderwaterShoreWiring(unittest.TestCase):
         for interrupt in ("diving != trackedShoreDiving", "bot->IsInCombat()", "LaunchTrackedDive("):
             self.assertLess(hold, keep.index(interrupt))
         dive = body(keep, "if (trackedShoreDiving)")
-        self.assertRegex(dive, r"if \(!TrackedShoreRunning\(\)\)\s*return release\(\);")
+        self.assertRegex(dive, r"if \(!TrackedShoreRunning\(\) && !trackedDiveApproaching\)\s*return release\(\);")
         combat = body(AI, "void PlayerbotAI::OnCombatStarted(")
-        self.assertRegex(combat, r"!TrackedDiveFinishing\(\)\)\s*\{\s*StopMoving\(\);")
+        self.assertRegex(combat, r"!TrackedDiveFinishing\(\) &&\s*!\(trackedShoreDiving && TrackedShoreRunning\(\) &&\s*"
+                                 r"!TrackedDiveFighting\(.*\)\)\s*\{\s*StopMoving\(\);")
         self.assertRegex(dive, r"if \(TrackedDiveFinishing\(\)\)\s*return true;")
         finish = body(AI, "bool PlayerbotAI::TrackedDiveFinishing(")
         self.assertIn("if (!trackedDivePastEdge)", finish)
@@ -139,6 +141,44 @@ class UnderwaterShoreWiring(unittest.TestCase):
         self.assertLess(walk, launch.index("route.push_back(surface)"))
         self.assertRegex(launch, r'why = "dive refused: idle pack";\s*'
                                  r'if \(ai::HealSightWalkWakes\(ai, bot, edge, &landPoints\)\)\s*return false;')
+
+    def test_recent_dive_owns_follow_before_the_first_formation_move(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        early = keep.index("trackedDive.Early(now, here)")
+        self.assertLess(early, keep.index("trackedDive.PastEdge(lead)"))
+        self.assertIn("InSwimmableWater(guide)", keep)
+        self.assertIn("return holdEdge();", keep)
+        launch = body(MOVES_CPP, "bool MovementAction::LaunchTrackedDive(")
+        self.assertIn("getPathStepFrom(start, bot, true)", body(launch, "if (!early)"))
+        for signature, later in (("bool FollowAction::ExecuteFollow(", "FollowOwnerShore("),
+                                 ("bool FormationStationAction::Execute(", "TrySwimLeg(")):
+            action = body(FOLLOW, signature)
+            self.assertLess(action.index("KeepTrackedShore()"), action.index(later))
+
+    def test_blocked_land_line_walks_a_bounded_path_before_dive(self):
+        launch = body(MOVES_CPP, "bool MovementAction::LaunchTrackedDive(")
+        self.assertIn("WalkLengthAllowed(start.GetPathLength(route))", launch)
+        self.assertLess(launch.index("TrackedShoreLineClear(ai, bot, start, edge)"),
+                        launch.index("edge.getPathStepFrom(start, bot, true)"))
+        self.assertLess(launch.index("PlayerDungeonShutDoorOnWay(ai, bot, route, guide)"),
+                        launch.index("MoveTo2("))
+        self.assertLess(launch.index("if (!approaching)"), launch.index("route.push_back(surface)"))
+        self.assertLess(launch.index("if (approaching)"), launch.index("gapDropSpline ="))
+
+    def test_ground_below_liquid_level_is_never_recorded_as_dry(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        ground = body(keep, "bool const grounded =")
+        self.assertIn("GetLiquidStatus(guide->GetPhaseShift(), lead.x, lead.y, ground", ground)
+        self.assertIn("TrackedShoreEntry::DryFloor(ground,", ground)
+        self.assertLess(keep.index("DryFloor("), keep.index("trackedDive.Record("))
+
+    def test_incidental_combat_does_not_end_the_dive(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertIn("diving ? TrackedDiveFighting(guide)", keep)
+        fight = body(AI, "bool PlayerbotAI::TrackedDiveFighting(")
+        for check in ("RecentHostileDamager()", "IsValidAttackTarget(", "IsWithinMeleeRange(", "IsWithinLOSInMap("):
+            self.assertIn(check, fight)
+        self.assertNotIn("IsInCombat()", fight)
 
     def test_tracked_shore_owns_the_recorded_rejoin_moves(self):
         move = body(MOVES_CPP, "bool MovementAction::MoveTo2(")

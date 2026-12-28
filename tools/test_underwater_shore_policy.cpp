@@ -306,6 +306,44 @@ static void TestTrackedBlackfathomEntry()
     CHECK(!TrackedShoreEntry::SafeDrop(-32.0f, -31.0f));
 }
 
+static void TestA2FirstSeconds()
+{
+    FollowTrailPoint const edge{-743.5f, -105.1f, -30.3f};
+    FollowTrailPoint const entering{-744.5f, -106.1f, -31.8f};
+    FollowTrailPoint const firstRefusal{-747.9f, -108.4f, -32.8f};
+    FollowTrailPoint const goal{-753.0f, -112.0f, -36.0f};
+    TrackedShoreEntry trail;
+    trail.Record(edge, false, 900);
+    trail.Record(entering, true, 990);
+    CHECK(!trail.PastEdge(entering));
+    CHECK(!trail.PastEdge({edge.x + 4.0f, edge.y, edge.z}));
+    CHECK(trail.Try(990, false));
+    CHECK(trail.Early(1000, edge) && trail.PastEdge(firstRefusal));
+    CHECK(trail.Try(1000, true));
+    CHECK(!trail.Try(1100, true));
+    CHECK(trail.Early(1100, {-748.4f, -102.8f, -29.5f}));
+    CHECK(trail.Early(1500, {-746.5f, -106.0f, -29.5f}));
+    CHECK(trail.Early(2000, {-746.4f, -99.3f, -30.2f}));
+    CHECK(trail.Early(3300, {-744.8f, -93.6f, -33.0f}));
+    CHECK(trail.Early(3800, edge));
+    CHECK(trail.Early(5989, {edge.x + 20.0f, edge.y, edge.z}));
+    CHECK(!trail.Early(5989, {edge.x + 20.1f, edge.y, edge.z}));
+    CHECK(!trail.Early(5990, edge));
+    CHECK(TrackedShoreEntry::WalkLengthAllowed(25.0f));
+    CHECK(!TrackedShoreEntry::WalkLengthAllowed(25.01f));
+
+    constexpr float waterLevel = -31.77f;
+    CHECK(TrackedShoreEntry::DryFloor(edge.z, waterLevel));
+    CHECK(TrackedShoreEntry::DryFloor(waterLevel, waterLevel));
+    CHECK(TrackedShoreEntry::DryFloor(edge.z, std::nullopt));
+    FollowTrailPoint const floodedFloor{-752.9f, -102.7f, -37.8f};
+    CHECK(!TrackedShoreEntry::DryFloor(floodedFloor.z, waterLevel));
+    if (TrackedShoreEntry::DryFloor(floodedFloor.z, waterLevel))
+        trail.Record(floodedFloor, false, 13800);
+    trail.Record(goal, true, 13810);
+    CHECK(trail.lastDry && trail.lastDry->z == edge.z);
+}
+
 int main()
 {
     TestRecordedDetour();
@@ -316,4 +354,5 @@ int main()
     TestClimbHold();
     TestTrackedBlackfathomExit();
     TestTrackedBlackfathomEntry();
+    TestA2FirstSeconds();
 }
