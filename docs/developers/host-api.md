@@ -185,10 +185,11 @@ creatures stay in the world when their spawn records are removed.
 | :--- | :--- | :--- |
 | `tortoisebots_world` | `OnConfigLoad`, `OnWorldInitialized`, `OnBeforeMapsUpdate`, `OnAfterReload`, `OnShutdownInitiate`, `OnShutdownCancel`, `OnShutdown` | Run the bot pass and services, manage character creation during shutdown, and save bots. |
 | `tortoisebots_player` | `OnCreatureKill`, `OnPlayerKilledByCreature`, `OnQuestStatusChange`, `OnLootItem`, `OnMoneyChanged`, `OnSpellCast`, `OnChat`, `OnChatSent`, `OnLogin`, `OnLevelChanged`, `OnFreeTalentPointsChanged`, `OnTalentsReset`, `OnLogout` | Dashboard events, bot life counters, commander chat orders, per-login/level syncs, engine teardown, and a count of executed auto-repeat ranged shots (the run leader's participation clock, `runtime/RangedShotLedger.h`). |
-| `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
+| `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers, and the copy in which the real leader died, for the world tick. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
-| `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Marks bots to wait when their leader releases outside a five-player dungeon. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
+| `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Preserves the wait when the leader releases outside a five-player dungeon and can still be linked to its copy. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap-ping packet for a pending commander placement; a real player's `use` of a summoning object for the ritual fill and the summon routes; the core's handlers still run. |
+| `tortoisebots_server` | `OnPacketReceive` | Records the real dungeon leader's release request and copy. The world tick waits up to 15 minutes for a wipe or recovery, releases the bots at the entrance after confirmation, and uses checked portal entry for bots already alive outside. |
 | `tortoisebots_commands` | `CommandScript` table | The `.tb` GM/console commands. |
 | Player command script | `PlayerScript::OnCommand` | Claims `.bot` before the core's lookup; without the engine or with the module off it declines and the core answers. |
 | Addon script | `PlayerScript::OnAddonMessageSent` | TBM addon channel; queues requester key + text for a separate world `OnUpdate` drain, and records that the character's client has the add-on (which stops the one-time add-on hint). |
@@ -258,7 +259,12 @@ The observation is kept in memory even when the one-time addon hint is off.
 The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
-The bot manager sends grouped notices for followers outside portal reach in player-led dungeons through the existing system chat.
+The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
+The portal entry job stands a follower up before walking into a player-led five-player dungeon.
+It gives the follower its movement back if a fight starts outside.
+The post-wipe entry job preserves a returning bot's knockback motion if combat starts.
+One check blocks automatic portal walks, dungeon catch-up summons and post-wipe entry in arenas, battlegrounds and test fights.
+The bot manager still checks the party and starts the engine when the bot reaches its player there.
 
 `.bot uninvite` and the matching addon verb use the same owner check as invite and delegate removal to the bot manager.
 
@@ -277,7 +283,7 @@ Unfinished cleanup retries once immediately and again on the next configuration 
 After removal commits, a retry only reports the recorded removals. Guild order stores wait until cleanup finishes.
 If the audit table is missing, the warning names the required SQL file. If the table is incomplete, it names the table.
 While startup cleanup is pending, configuration load records the available tables for the player creation hook.
-The hook queues cleanup for the new number. Contract kill credit, writes and login reads resume once cleanup succeeds.
+The hook queues cleanup for the new number. After cleanup, the contract store loads saved kills before awarding credit.
 Module bot creation clears its allocated number in the save transaction.
 Deletion evicts cached gear modes and contract kills. Restorable characters keep their saved rows.
 The sweep skips a database with a character number above 4,294,967,295 and excludes saved rows above that limit in its query.
@@ -452,5 +458,7 @@ It passes over damage from a spell with a damage shield or proc damage aura.
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.
 
 The run's ordinary move/come order parks its leader using stay. Tank assist inherits the movement action's stay usefulness gate, while melee has its own usefulness rule. Stay blocks replacement via tank assist and closing movement, but does not itself invalidate a valid current target. The hold's existing bounded attack order ends stay for an awake event unit; it does not globally remove player stay or change target validity.
+
+For a short swim to a plan move point, the host checks the water, sight line and doors at dispatch and before the queued move starts.
 
 The host `attack`/`assist` order cancels queued movement and ends stay before dispatching its mark-based attack. Run-owned attacks on registered run leaders also remove restored follow from the non-combat and reaction engines (other members retain follow): a brief out-of-combat gap between event waves must not re-park the tank before it reaches the next awake unit. Autonomous attacks retain their existing movement rules. The compiled host-seam regression is `forever/tools/test_run_attack_release.py`; it covers repeated Keeper deaths and out-of-reach replacements, including the next leader-parking tick.

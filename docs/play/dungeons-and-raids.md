@@ -35,7 +35,23 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
 - A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
-- A bot coming up for air finishes that move before it resumes the approach.
+- A bot coming up for air waits for a full breath before following again, even when a healer is on the way to a dead party member.
+
+With `AiPlayerbot.FollowPlayerWaterTrack = 1` (off by default), followers in dungeons with the breath watch remember your last
+120 yards in and out of water. While you swim, a follower that would swim after you or falls more than about 8 yards
+behind uses your route in place of ordinary follow and formation. It aims about 5 yards behind you at the depth you swam.
+Once you have been dry for a second, a swimming follower follows your recorded route ashore. If it cannot reach the route,
+it tries surfacing up to three times while you are ashore. If it spends five seconds with your route ready, no route movement
+underway and more than 8 yards to go along it, it returns to ordinary follow for ten seconds before trying your route again.
+Starting to move on your route restarts that count. If the route gives the bot no move, it tries ordinary follow immediately.
+Shut doors stop the follower, as do idle hostile packs it can see from
+the part of the route where it would pass them.
+Fighting, a stay or attack order, or a stun interrupts the route. After the fight the bot rejoins at the nearest point it
+can reach. After coming up for air, it waits until its breath is full, then swims down to within about 5 yards of where you
+are now if the water between you is clear.
+If that swim is blocked, the follower can take a clear route to a recent point on your trail while you stay still.
+A follower near you underwater stays there until its breath runs low.
+The follower finishes escaping lava or other damaging liquid before it tries to follow your route.
 
 ## Pulling
 
@@ -128,6 +144,9 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 ## Following and catching up
 
 - When you walk through a dungeon portal, a bot of your party that stands within 40 yd of it walks in after you, into your copy of the dungeon; one the dungeon does not take (its level, another instance lock) stays outside and you are told why. One that is farther off, in a fight or told to stay waits outside: `.bot summon <Name>` brings it, and a message names followers still out of portal reach after combat. After a server restart, or when you log out and add the bot again, a bot starts with its saved settings: it can stand on a `stay` that was saved with them, even when you said `follow` since. That stay no longer counts as your order: the bot walks through the portal after you, and follows you again when a dungeon run ends. Say `stay` again to keep it there. A bot is never teleported into an instance to catch up.
+- A nearby follower stops eating or drinking to take the portal into a five-player dungeon you lead.
+- A bot that gets into a fight on the way to the portal can try again when the fight ends.
+- The notice tells you which followers are too far from an entrance, including bots away on an errand.
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
 - With `TortoiseBots.Player.ReturnThroughPortal = 1` (off by default), living party bots that were moved to you outside can
   follow you back into the same five-player dungeon copy from beyond 40 yd. They wait for combat to end and use the portal
@@ -153,11 +172,10 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Dead bots
 
-- When you lead a five-player dungeon party and leave as a ghost, your bots stay in your copy and keep fighting if attacked.
-- They follow you again when you return to the same copy.
-- The wait ends after 60 seconds alive outside, when you enter another instance or log out, or for a bot you order with `.bot summon` or `.bot follow`.
-- Passing the lead or converting the party to a raid ends the wait and lets the bots catch up once you are alive outside.
-- If you leave alive, your bots can follow you out as usual.
+- After you die in a five-player dungeon you lead, living bots stay inside and raise fallen party members where they
+  safely can. After you release, walk back into the dungeon while the healer raises bots inside.
+- A bot can still follow its own living player inside the same copy. The wait before leaving ends when you return,
+  spend ten minutes alive outside, leave the party, log out, enter another copy, or give a follow, summon or leave order.
 - If a bot releases outside, it walks to the door and revives inside while you are a ghost or in the same copy. It waits at the entrance until you are alive inside and the way to you is clear.
 - If the bot cannot reach a known door within five minutes, it uses that door to revive inside.
 - With no door on the ghost's map, it can revive at a dungeon entrance after five minutes.
@@ -180,9 +198,17 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
   that timer. The healer names the dead party member. If the healer gets stuck on the way to your body in a dungeon,
   your message also reminds you that you can wait for a raise or release and come back in. The message about bots
   far behind gives summon advice only while you are alive.
-- **A party led by a real player (five-man dungeon):** an out-of-combat healer walks to a dead member even far away (for you this holds up to 1500 yards; you first, then the nearest), never through a pack that would wake; it says in party chat when it is low on mana or cannot find a path to the body, once per death. A blocked path is checked again without walking when the body or the pack moves. For another fallen party member, the healer checks a still-blocked path again after 20 seconds. A walk it had to break off waits 10 seconds, unless the enemy in the way dies. A body close behind a wall counts as reached only when the healer can see it or a path of at most 12 yards leads to it; otherwise it tries a spot around the body that sees it. A body still down after 300 seconds releases whatever fights, unless a bot raiser whose present target is that body is coming nearer or casting its raise (a player merely nearby never cancels it). After a complete wipe, or when your body is down and no living member can raise it or get the mana within 60 seconds, the bots wait up to 60 seconds for you to release, or release at once when you have released, and then all come back together even when a raising class already released at the entrance; only when you type `stay` or `wait` do they wait for you to come and raise them. A body it finds no way to does not hold the healer back: it follows you meanwhile. When no healer sets out to raise you, bots revived at the entrance wait there until you are alive and the way to you is clear (or you use `.bot summon`). Bots waiting at the entrance do not pull enemies. Outdoors (also in a raid group in the open world) a bot of yours never comes back at its body while an enemy there would wake on it: it walks its ghost to a free spot within reclaim range and revives there, and with none it waits as a ghost and says so in party chat (one line for all who wait). After five minutes of waiting it comes back to life at the body's graveyard, at no cost, when no enemy stands there; else it says the line once more. A bot that dies near a graveyard while your character is alive releases, unless a bot healer can raise it (it does not wait for you to). In your group outdoors a bot does not use its soulstone or ankh while an enemy is near, and may lose it by releasing. With `AiPlayerbot.PlayerGraveyardRevive = 1` (off by default), when you are alive and out of a fight at the graveyard and such a ghost has no free spot, it comes back at the spirit healer and goes on with you; that costs it 25 % durability on everything it wears and carries, and resurrection sickness only with `TortoiseBots.World.BotResurrectionSickness = 1`. Your `corpse run` order sends it back to its body, and `.bot revive` still raises it where you may use it.
+- **A party led by a real player (five-man dungeon):** an out-of-combat healer walks to a dead member even far away (for you this holds up to 1500 yards; you first, then the nearest), never through a pack that would wake; it says in party chat when it is low on mana or cannot find a path to the body, once per death. A blocked path is checked again without walking when the body or the pack moves. For another fallen party member, the healer checks a still-blocked path again after 20 seconds. If a pack stops the walk, the healer waits 10 seconds unless an enemy in the way dies. A body close behind a wall counts as reached only when the healer can see it or a path of at most 12 yards leads to it; otherwise it tries a spot around the body that sees it. A body still down after 300 seconds releases whatever fights, unless a bot raiser whose present target is that body is coming nearer or casting its raise (a player merely nearby never cancels it). When you lie dead with nobody able to raise you, your bots still give you up to 60 seconds to release. A body it finds no way to does not hold the healer back: it follows you meanwhile. When no healer sets out to raise you, bots revived at the entrance wait there until you are alive and the way to you is clear (or you use `.bot summon`). Bots waiting at the entrance do not pull enemies. Outdoors (also in a raid group in the open world) a bot of yours never comes back at its body while an enemy there would wake on it: it walks its ghost to a free spot within reclaim range and revives there, and with none it waits as a ghost and says so in party chat (one line for all who wait). After five minutes of waiting it comes back to life at the body's graveyard, at no cost, when no enemy stands there; else it says the line once more. A bot that dies near a graveyard while your character is alive releases, unless a bot healer can raise it (it does not wait for you to). In your group outdoors a bot does not use its soulstone or ankh while an enemy is near, and may lose it by releasing. With `AiPlayerbot.PlayerGraveyardRevive = 1` (off by default), when you are alive and out of a fight at the graveyard and such a ghost has no free spot, it comes back at the spirit healer and goes on with you; that costs it 25 % durability on everything it wears and carries, and resurrection sickness only with `TortoiseBots.World.BotResurrectionSickness = 1`. Your `corpse run` order sends it back to its body, and `.bot revive` still raises it where you may use it.
+- After you release in a five-player dungeon you lead, bots get two seconds to release once the wipe is confirmed.
+  They wait while a member is still fighting and give a fallen member up to 30 seconds from your release to use their
+  own resurrection. If the group recovers or 15 minutes pass, the usual individual waits apply.
+  Bots revive at the entrance inside your copy, even if the dungeon's graveyard is outdoors.
+- A bot already alive at the graveyard follows you into that copy within 60 seconds of your return. If it cannot enter,
+  it tells you why once. Use `.bot summon` to bring it in. Logging out or entering another copy cancels the return.
 - While you are dead and have not released in a five-player dungeon you lead, living bots in your instance follow the healer 5 to 10 yd behind on the way to raise you.
-- The healer gives the bots up to 60 seconds per death to come within 30 yd before walking on.
+- Before the first leg, the healer gives the bots up to 60 seconds per death to come within 30 yd.
+- Once the healer sets out, she keeps the same fallen member and takes the next safe leg when the previous one ends or
+  breaks off.
 - Both the healer and the bots following her check whether their route would wake a sleeping enemy, including around corners. An enemy out of waking range, on another floor outside that range, or with a wall blocking sight along the route does not stop the walk.
 - If a safe path ends at least 30 yd closer to your body, the party walks it and the healer checks again from its end.
   A part that makes no headway for 30 seconds is read again. After three attempts without getting closer, the healer

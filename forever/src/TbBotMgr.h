@@ -12,6 +12,7 @@
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
 #include "runtime/BotTurnScheduler.h"        // when a pool bot is due its next turn, shared with the Turtle build
 #include "host/TbEngineBrain.h"                 // the engine brain: opaque here, no legacy header
+#include "host/TbHostCatchUpPure.h"
 #include "host/MovementOrderPure.h"             // the player's last movement order (core-free)
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
@@ -22,6 +23,7 @@
 #include <set>
 #include <unordered_set>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <ctime>
@@ -40,6 +42,7 @@ class BotMgr
 {
 public:
     static BotMgr& Instance();
+    static tbhost::catchup::CatchUpMovement AutomaticCatchUp(Player const* bot, bool portalWalk = false);
 
     void LoadConfig();
     bool Enabled() const { return _enabled; }
@@ -303,12 +306,17 @@ public:
     void MarkPractice(ObjectGuid botGuid);
     // The bot's master left the instance it is still in: the next catch-up may cross from the instance to the open world.
     void AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master);
-    void WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy);
+    static void NoteDungeonLeaderDeath(Player* leader);
+    void WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy, ObjectGuid leader);
     void EndDungeonReleaseWaits(Player* master);
     // Map-thread callers pass their own map so the corpse check stays in that copy.
     static tbhost::dungeonwait::Copy DungeonReleaseCopy(Player* leader, Map* source = nullptr);
     bool HoldsDungeonExit(Player const* bot, ObjectGuid leader = ObjectGuid::Empty) const;
     Corpse* DungeonCorpseForReturn(Player* bot, Player* master) const;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    static Player* DungeonWipeLeader(Player* member);
+    void NoteDungeonWipeRelease(Player* leader);
+#endif
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
     // `.tb order <bot> release` and the release rule read this: false while the instance the bot is in has NO entrance (no script or no trigger target),
@@ -361,6 +369,8 @@ private:
         bool direct = false;
         bool portal = false;           // the player's walk through a portal took it along (FollowThroughPortal): he reads a failure
         bool portalRangeBypassed = false;
+        std::optional<uint32> wipeInsideSince;
+        bool wipeDirect = false;
         uint32 loadingMs = 0;          // a portal walk: time waited for its player to finish loading
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
@@ -407,6 +417,7 @@ private:
         MovementOrder move;             // the player's last movement order
         bool onTrip = false;            // its engine went while a pinned trip was on: it follows nobody through a door
         uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
+        uint32 portalErrandCheckedInstance = 0;
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
         BehindWatch behind;          // NoteBehind: far from its player and no nearer
@@ -416,11 +427,16 @@ private:
         bool instanceExit = false;
         ObjectGuid instanceExitMaster;
         tbhost::dungeonwait::Wait dungeonWait;
+        ObjectGuid dungeonWaitLeader;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::dungeonwait::Copy dungeonDeathCopy;
+#endif
         void EndDungeonReleaseWait()
         {
             if (!dungeonWait.copy)
                 return;
             dungeonWait = {};
+            dungeonWaitLeader.Clear();
             instanceExit = false;
             instanceExitMaster.Clear();
         }
@@ -476,8 +492,9 @@ private:
     std::map<ObjectGuid, PortalOutsideBatch<ObjectGuid>> _portalOutside;
     bool PortalStaysOutside(Bot const& bot, Player* me) const;
     void TellPortalOutside();
-    bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
+    bool FollowThroughPortal(Bot& bot, Player* me, Player* master, std::optional<uint32> wipeInsideSince = {});
     void Think(Bot& bot, Player* me);
+    void UpdateDungeonLeaderDeaths();
 public:
     // N1: the one guarded call of Map::PlayerCannotEnter: "" = no objection, else the reason (see TbBotMgr.cpp).
     static std::string CanEnterMap(Player* who, uint32 mapId);
@@ -506,6 +523,19 @@ private:
     void EnsureEntrance(Bot const& bot, Player* me);
     bool IsCommandedHere(Bot const& bot, Player* me) const;
     void DeadBackstop(Bot& bot, Player* me);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void UpdateDungeonWipeReleases();
+    struct DungeonWipeRelease
+    {
+        ObjectGuid leader;
+        tbhost::dungeonwait::Copy copy;
+        tbhost::dungeonwait::WipeReleaseWindow window;
+        std::optional<uint32> insideSince;
+        std::unordered_set<ObjectGuid> bodies;
+        std::unordered_set<ObjectGuid> outside;
+    };
+    std::unordered_map<ObjectGuid, DungeonWipeRelease> _dungeonWipeReleases;
+#endif
     void RepopDoorWatch(Bot& bot, Player* me);
     void DropBrain(Bot& bot);
     void GiveMovementBack(Bot& bot, Player* me);

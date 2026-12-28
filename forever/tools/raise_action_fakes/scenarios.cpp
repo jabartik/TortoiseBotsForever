@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <list>
 #include <map>
 #include <memory>
@@ -22,6 +23,9 @@
 
 using uint32 = std::uint32_t;
 using uint64 = std::uint64_t;
+using int32 = std::int32_t;
+using std::time;
+using std::time_t;
 
 static uint32 g_now = 1000;
 struct WorldTimer { static uint32 getMSTime() { return g_now; } };
@@ -29,8 +33,11 @@ struct WorldTimer { static uint32 getMSTime() { return g_now; } };
 struct ObjectGuid
 {
     uint64 id = 0;
+    bool IsEmpty() const { return id == 0; }
+    void Clear() { id = 0; }
     uint64 GetCounter() const { return id; }
     bool operator==(ObjectGuid const& o) const { return id == o.id; }
+    bool operator!=(ObjectGuid const& o) const { return id != o.id; }
     bool operator<(ObjectGuid const& o) const { return id < o.id; }
 };
 
@@ -81,6 +88,7 @@ static struct
 
 struct Unit;
 struct Player;
+using WorldObject = Unit;
 class PlayerbotAI;
 
 struct PathGenerator { explicit PathGenerator(Unit const*) {} };
@@ -148,6 +156,8 @@ struct Unit
     ObjectGuid GetGUID() const { return guid; }
     std::string const& GetName() const { return name; }
     Player* ToPlayer();
+    Unit* ToUnit() { return this; }
+    Map* FindMap();
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
@@ -164,32 +174,38 @@ struct Unit
 
 enum PlayerFlags { PLAYER_FLAGS_GHOST = 16 };
 enum DeathState { CORPSE = 2 };
-struct Group { std::vector<Player*> members; };
+struct Group
+{
+    std::vector<Player*> members;
+};
 static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? group->members : std::vector<Player*>{}; }
 
 struct Player : Unit
 {
+    bool IsBeingTeleported() const { return false; }
     struct MoveSpline
     {
         uint32 id = 0;
+        bool finalized = true;
         uint32 GetId() const { return id; }
+        bool Finalized() const { return finalized; }
     } spline;
     MoveSpline* movespline = &spline;
     Group* group = nullptr;
     bool realPlayer = false;
+    bool released = false;
+    bool resurrectionRequested = false;
     Group* GetGroup() const { return group; }
-    bool IsBeingTeleported() const { return false; }
-    bool HasPlayerFlag(PlayerFlags) const { return false; }
-    bool IsResurrectRequested() const { return false; }
+    bool HasPlayerFlag(PlayerFlags) const { return released; }
+    bool IsResurrectRequested() const { return resurrectionRequested; }
     bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
-    Map* FindMap() { return mapId || instanceId != 1 ? &g_otherMap : &g_map; }
     int GetPhaseShift() const { return 0; }
     bool inCombat = false;
     bool IsInCombat() const { return inCombat; }
     bool casting = false;
-    bool IsNonMeleeSpellCast(bool) const { return casting; }
+    bool IsNonMeleeSpellCast(bool, bool = false, bool = false) const { return casting; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
     PlayerbotAI* ai = nullptr;
     inline static Map g_map;
@@ -197,6 +213,7 @@ struct Player : Unit
 };
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
+Map* Unit::FindMap() { return mapId || instanceId != 1 ? &Player::g_otherMap : &Player::g_map; }
 
 WorldPosition::WorldPosition(Unit const* unit) : x(unit->x), y(unit->y), z(unit->z) {}
 
@@ -276,7 +293,7 @@ std::vector<WorldPosition> WorldPosition::Search(WorldPosition end, bool refused
 }
 
 struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; float reactDistance = 150.0f;
-    uint32 maxWaitForMove = 3000; } sPlayerbotAIConfig;
+    uint32 maxWaitForMove = 3000; uint32 reactDelay = 100; uint32 globalCoolDown = 1500; } sPlayerbotAIConfig;
 struct Facade
 {
     bool isMoving(Player*) const { return false; }
@@ -360,7 +377,7 @@ template <class Ways> auto NewTick(Ways& ways, int) -> decltype(ways.NewTick(), 
 template <class Ways> void NewTick(Ways&, long) {}
 
 enum class PlayerbotSecurityLevel { PLAYERBOT_SECURITY_ALLOW_ALL };
-enum class BotState { BOT_STATE_NON_COMBAT };
+enum class BotState { BOT_STATE_NON_COMBAT, BOT_STATE_COMBAT, BOT_STATE_DEAD };
 
 struct PlayerbotAIStorage
 {
@@ -371,7 +388,15 @@ struct PlayerbotAIStorage
 struct RaiseContext
 {
     Unit* target = nullptr;
+    struct SpellValues
+    {
+        bool useful = true;
+        std::time_t lastCastTime = 0;
+        bool Get() const { return useful; }
+        void Set(std::time_t stamp) { lastCastTime = stamp; }
+    } spellValues;
     template <class T> RaiseContext* GetValue(std::string const&) { return this; }
+    template <class T> SpellValues* GetValue(std::string const&, std::string const&) { return &spellValues; }
     Unit* Get() const { return target; }
 };
 
@@ -393,9 +418,12 @@ public:
     bool inPlayerLedDungeon = true;
     bool walkPaused = false;
     bool canMove = true;
+    bool stay = false;
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
+    ObjectGuid partyRaiseWalkGoal_;
+    uint32 partyRaiseSpline_ = 0;
     std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
     bool raiseCompanyRefused_ = false;
     TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
@@ -436,9 +464,14 @@ public:
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target) { return { target->guid.id, deaths }; }
     bool PartyRaiseManaShort(Unit*) const { return manaShort; }
     bool PartyRaiseCanRaise() const { return true; }
+    WorldObject* PartyRaiseBody(Unit* target) const;
     bool CanMove() const { return canMove; }
     bool PartyReclaimHeld() const { return false; }
-    void NotePartyRaiseMove(uint32) {}
+    void NotePartyRaiseMove(uint32 spline) { partyRaiseSpline_ = spline; }
+    ObjectGuid PartyRaiseWalkGoal() const { return partyRaiseWalkGoal_; }
+    void NotePartyRaiseWalkGoal(ObjectGuid target) { partyRaiseWalkGoal_ = target; }
+    void ClearPartyRaiseWalkGoal();
+    bool PartyRaiseLegDue() const;
     bool PartyRaiseOwnsWalk();
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
@@ -459,7 +492,13 @@ public:
         return walkPaused || TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, PartyRaiseDeathKey(target), g_now);
     }
     bool InPlayerLedDungeon() const { return inPlayerLedDungeon; }
-    bool HasStrategy(char const*, BotState) const { return false; }
+    BotState GetState() const
+    {
+        if (!bot->IsAlive())
+            return BotState::BOT_STATE_DEAD;
+        return bot->IsInCombat() ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT;
+    }
+    bool HasStrategy(std::string_view name, BotState state) const { return stay && name == "stay" && state == GetState(); }
     Player* PartyRaiseCompanyPlayer();
     Player* PartyRaiseCompanyHealer(bool claimOnly = false);
     bool UsesPartyRaiseRoute(Unit* target);
@@ -470,10 +509,10 @@ public:
     bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
     bool PartyRaiseOtherCanGo(Player* player);
     void NotePartyRaiseCompanyOrder();
-    void StopPartyRaiseMove() { StopMoving(); }
+    void StopPartyRaiseMove() { StopMoving(); partyRaiseSpline_ = 0; }
     void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     bool InPlayerLedOutdoors() const { return false; }
-    void StopMoving() { ++stopped; }
+    void StopMoving() { ++stopped; bot->spline.finalized = true; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
     TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     bool PartyRaiseBlocked(Unit* target);
@@ -571,8 +610,13 @@ namespace ai
             if (path.empty())
                 return false;
             g_walk.exact = true;
-            return MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
+            SetDuration(sPlayerbotAIConfig.maxWaitForMove);
+            bool const moved = MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
+            ai->NotePartyRaiseMove(bot->movespline->GetId());
+            return moved;
         }
+        void SetDuration(uint32 duration) { durationMs = duration; }
+        uint32 durationMs = 0;
         Unit* target = nullptr;
         Unit* GetTarget() { return target; }
     protected:
@@ -580,6 +624,42 @@ namespace ai
         float range;
     };
 #include "action.inc"
+
+    class CastSpellAction
+    {
+    public:
+        CastSpellAction(PlayerbotAI* ai, std::string spell) : ai(ai), bot(ai->bot), spellName(std::move(spell)) {}
+        virtual bool isUseful() { return GetTarget() && !GetTarget()->IsAlive(); }
+        virtual bool isPossible()
+        {
+            Unit* const target = GetTarget();
+            return target && target->FindMap() == bot->FindMap() && bot->GetDistance(target) <= range;
+        }
+        virtual bool Execute(Event&)
+        {
+            Player* const target = GetTarget() ? GetTarget()->ToPlayer() : nullptr;
+            if (!target || !CastSpellAction::isUseful() || !CastSpellAction::isPossible())
+                return false;
+            target->resurrectionRequested = true;
+            return true;
+        }
+        uint32 durationMs = 0;
+
+    protected:
+        virtual std::string GetTargetName() { return "current target"; }
+        virtual std::string GetReachActionName() { return "reach spell"; }
+        Unit* GetTarget() { return ai->GetAiObjectContext()->GetValue<Unit*>(GetTargetName())->Get(); }
+        std::string const& GetSpellName() const { return spellName; }
+        void SetDuration(uint32 duration) { durationMs = duration; }
+        PlayerbotAI* ai;
+        Player* bot;
+        std::string spellName;
+        float range = ai->GetRange("spell");
+    };
+
+#define AI_VALUE2(type, name, qualifier) ai->GetAiObjectContext()->GetValue<type>(name, qualifier)->Get()
+#include "cast.inc"
+#undef AI_VALUE2
 }
 
 static int g_fail = 0;
@@ -662,7 +742,8 @@ struct Stage
             value.bot = &bot;
             action->target = value.Calculate();
         }
-        if (action->isUseful() && action->target && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
+        WorldObject* const targetBody = ai.PartyRaiseBody(action->target);
+        if (action->isUseful() && targetBody && ai.CanMove() && bot.GetDistance(targetBody) > 30.0f - 0.5f)
             action->ExecuteReach(event);
         worstTick = std::max(worstTick, g_world.searches - before);
         if (!g_walk.checked)
@@ -1439,6 +1520,100 @@ static void ADeadPlayerIsRaisedBeforeANearerBot()
     CHECK(s.action->isUseful()); // there: the cast is next
 }
 
+static void TheNextRaiseLegStartsWhenTheLastOneStops(bool interrupted)
+{
+    Stage s(interrupted ? 400.0f : 172.0f);
+    s.RaisePlayer();
+    if (interrupted)
+    {
+        g_world.partialEndX = 200.0f;
+        g_world.nextPartFromX = 198.0f;
+    }
+    Player companion;
+    PlayerbotAI companionAI;
+    companion.guid.id = 5;
+    companion.ai = &companionAI;
+    companionAI.bot = &companion;
+    s.group.members.push_back(&companion);
+    s.Tick();
+    CHECK(g_walk.checked);
+    CHECK(s.action->durationMs == sPlayerbotAIConfig.reactDelay);
+    float const firstEnd = g_walk.x;
+    s.bot.spline.finalized = false;
+    g_now += sPlayerbotAIConfig.reactDelay;
+    s.Act();
+    CHECK(!g_walk.checked);
+    CHECK(!s.ai.PartyRaiseLegDue());
+    if (interrupted)
+    {
+        ++s.bot.spline.id;
+        g_world.partialEndX = 0.0f;
+    }
+    else
+    {
+        s.bot.spline.finalized = true;
+        s.bot.x = firstEnd;
+    }
+    companion.x = -50.0f;
+    CHECK(s.ai.PartyRaiseLegDue());
+    float const restartX = s.bot.x;
+    g_now += sPlayerbotAIConfig.reactDelay;
+    s.Act();
+    CHECK(g_walk.checked && g_walk.x > firstEnd);
+    if (interrupted)
+        CHECK(!g_world.bodyReadStarts.empty() && g_world.bodyReadStarts.back() == restartX);
+}
+
+static void AReleasedPlayerEndsTheRaiseWalk()
+{
+    Stage s(100.0f);
+    s.RaisePlayer();
+    s.Tick();
+    CHECK(g_walk.checked);
+    s.player.released = true;
+    s.StandsStill(1);
+    CHECK(!s.action->target);
+    CHECK(s.ai.PartyRaiseWalkGoal().IsEmpty());
+    s.player.x = s.bot.x + 10.0f;
+    s.ai.context.target = &s.player;
+    ai::ResurrectPartyMemberAction cast(&s.ai, "resurrection");
+    ai::Event event;
+    CHECK(!cast.isUseful() && !cast.isPossible() && !cast.Execute(event));
+    CHECK(!s.player.IsResurrectRequested());
+
+    Player fallenBot;
+    fallenBot.guid.id = 8;
+    fallenBot.x = s.bot.x + 15.0f;
+    fallenBot.alive = false;
+    s.group.members.push_back(&fallenBot);
+    s.Tick();
+    CHECK(s.action->target == &fallenBot);
+    s.ai.context.target = s.action->target;
+    CHECK(cast.Execute(event));
+    CHECK(fallenBot.IsResurrectRequested());
+}
+
+static void ASecondBodyDoesNotDivertTheHealer()
+{
+    Stage s(100.0f);
+    s.RaisePlayer();
+    s.player.alive = true;
+    Player first;
+    first.guid.id = 7;
+    first.x = 100.0f;
+    first.alive = false;
+    s.group.members.push_back(&first);
+    s.Tick();
+    CHECK(g_walk.checked && s.action->target == &first);
+    Player nearer;
+    nearer.guid.id = 8;
+    nearer.x = 50.0f;
+    nearer.alive = false;
+    s.group.members.push_back(&nearer);
+    s.Tick();
+    CHECK(g_walk.checked && s.action->target == &first);
+}
+
 // Two healers and one body behind a wall, side by side: both find the same stand and walk to it.
 struct TwoHealers
 {
@@ -2192,6 +2367,10 @@ static void AFarSearchThatFindsNothingIsMadeOnceASecond()
 
 int main()
 {
+    TheNextRaiseLegStartsWhenTheLastOneStops(false);
+    TheNextRaiseLegStartsWhenTheLastOneStops(true);
+    AReleasedPlayerEndsTheRaiseWalk();
+    ASecondBodyDoesNotDivertTheHealer();
     AFarSearchThatFindsNothingIsMadeOnceASecond();
     AFarDeadPlayerIsWalkedTo();
     AFarShortWayContinuesFromItsEnd();

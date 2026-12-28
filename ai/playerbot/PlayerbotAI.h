@@ -35,6 +35,7 @@
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
 #include "playerbot/PlayerSwimFollowPolicy.h"
+#include "playerbot/policy/move/OwnerShorePolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
@@ -49,6 +50,7 @@
 class Player;
 class Pet;
 class Group;
+class Map;
 class ChatHandler;
 
 using namespace ai;
@@ -906,6 +908,7 @@ public:
     bool InPlayerLedOutdoors() const;
     // R1: raise a dead party member far from the fight.
     bool PartyRaiseCanRaise() const;
+    WorldObject* PartyRaiseBody(Unit* target) const;
     // Pure read: no key, no timer (the release side asks it for each dead body).
     bool PartyRaiseManaShort(Unit* target) const;
     // The raise path clears the hold once the healer has mana for the cast, so the next
@@ -942,9 +945,15 @@ public:
     // A player order ends this watch when it clears the reclaim wait.
     ai::ReclaimBreathWatch* ReclaimBreathForWait() { return PartyReclaimHeld() ? &reclaimBreath_ : nullptr; }
     void NoteReclaimMagmaMove(uint32 splineBefore);
+    void NoteLiquidEscape();
+    bool LiquidEscapeRunning();
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
+    ObjectGuid PartyRaiseWalkGoal() const { return partyRaiseWalkGoal_; }
+    void NotePartyRaiseWalkGoal(ObjectGuid target) { partyRaiseWalkGoal_ = target; }
+    void ClearPartyRaiseWalkGoal();
+    bool PartyRaiseLegDue() const;
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement(bool withRaiser = false);
     Player* PartyRaiseCompanyPlayer();
@@ -1368,6 +1377,7 @@ public:
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
     MovePurpose CurrentReclaimWalkPurpose();
     uint32 partyRaiseSpline_ = 0;
+    ObjectGuid partyRaiseWalkGoal_;
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
     bool followWalkRefused_ = false;
@@ -1516,6 +1526,7 @@ private:
     void UpdateFaceTarget(uint32 elapsed, bool minimal);
     void UpdateLeadTrail();
     void UpdatePlayerSwimTrail();
+    void UpdateOwnerShoreTrail();
     void UpdateOwnTrail();
     void UpdateOwnerSteps();
     void UpdatePortalFollow(Player* master, Group* group);
@@ -1528,12 +1539,18 @@ public:
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
     ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
+    bool OwnerShoreReady() const { return ownerShore.ready; }
+    ai::OwnerShoreTrail& GetOwnerShoreTrail() { return ownerShore; }
 private:
     std::vector<FollowTrailPoint> leadTrail;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
     OwnerStepsState ownerSteps;
     ai::PlayerSwimTrail playerSwimTrail;
+    ai::OwnerShoreTrail ownerShore;
+    std::optional<uint32> liquidEscapeSpline;
+    Map const* ownerShoreMap = nullptr;
+    ObjectGuid ownerShorePlayer;
     ObjectGuid playerSwimTarget;
     uint32 playerSwimMap = 0, playerSwimInstance = 0;
     std::set<ObjectGuid> recoveringPets;

@@ -20,6 +20,7 @@
 #include "runtime/DungeonRunTuning.h"
 
 class Map;
+class Player;
 
 namespace TortoiseBots
 {
@@ -799,6 +800,33 @@ struct LiquidProbe
     float Depth() const { return status != 0 ? level - depthLevel : 0.0f; }
 };
 LiquidProbe ProbeOnMap(Map* map, float x, float y, float z);
+
+template <class Point, class Probe, class Clear>
+inline bool ShortSwimLine(Point const& from, Point const& to, Probe&& probe, Clear&& clear)
+{
+    constexpr float maxYd = 15.0f;
+    constexpr float surfaceTolerance = 0.5f;
+    float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(length < maxYd))
+        return false;
+    LiquidProbe const start = probe(from.x, from.y, from.z);
+    if (!start.known || start.level < from.z || !WetTargetOf(start.status, start.typeFlags, start.damageSpell))
+        return false;
+    std::size_t const steps = std::max(1u, static_cast<unsigned>(std::ceil(length / kSegmentSampleYd)));
+    for (std::size_t i = 1; i <= steps; ++i)
+    {
+        float const t = static_cast<float>(i) / static_cast<float>(steps);
+        float const z = from.z + t * dz;
+        LiquidProbe const at = probe(from.x + t * dx, from.y + t * dy, z);
+        if (!at.known || at.level < z || !WetTargetOf(at.status, at.typeFlags, at.damageSpell) ||
+            at.entry != start.entry || std::fabs(at.level - start.level) > surfaceTolerance)
+            return false;
+    }
+    return clear();
+}
+
+bool ShortSwimClear(Player* mover, float x, float y, float z);
 bool SegmentRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz);
 WadeWay WadePointOnMap(Map* map, float x, float y, float z);
 bool SegmentWadeRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz);

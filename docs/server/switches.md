@@ -159,6 +159,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.DungeonRunThreatSuccessorStrict` | `0` | Damage bots follow a stricter threat limit. | Opt-in. | Set `1`. |
 | `AiPlayerbot.DungeonRunUseObject` | `0` | Bots use objects called for by boss rules. | Opt-in. | Set `1`. |
 | `AiPlayerbot.FollowOwnerSteps` | `0` | Followers retrace your jumps when they cannot walk to you. | Opt-in. | Set `1`. |
+| `AiPlayerbot.FollowPlayerWaterTrack` | `0` | Followers retrace your swim to shore in dungeons. | Opt-in. | Set `1`. |
 | `AiPlayerbot.ForceRebuffOnReadyCheck` | `0` | Bots refresh buffs at a ready check. | Opt-in. | Set `1`. |
 | `AiPlayerbot.GearProgressionSystem.Enable` | `0` | Level 60 pool bots can match your gear tier. | Opt-in. | Set `1`. |
 | `AiPlayerbot.HireAllowPvP` | `0` | Hired bots can take part in PvP. | Opt-in. | Set `1`. |

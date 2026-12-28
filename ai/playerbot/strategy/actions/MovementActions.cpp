@@ -685,13 +685,17 @@ bool LeaveMagmaAction::StepTowardsParty()
     bool const moved = MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(),
         target->GetPositionZ(), false, IsReaction(), false, true);
     if (moved)
+    {
+        ai->NoteLiquidEscape();
         ai->NoteReclaimMagmaMove(splineBefore);
+    }
     return moved;
 }
 
 // The reaction lasts the rest of a walk that is already under way (RunnerLiquidPolicy.h ExitBookMs), as for a fresh one.
 void LeaveMagmaAction::BookWalk(float x, float y, float z)
 {
+    ai->NoteLiquidEscape();
     float const dx = x - bot->GetPositionX(), dy = y - bot->GetPositionY(), dz = z - bot->GetPositionZ();
     SetDuration(ai::ExitBookMs(0, std::sqrt(dx * dx + dy * dy + dz * dz), bot->GetSpeed(MOVE_RUN)));
 }
@@ -819,6 +823,7 @@ bool LeaveMagmaAction::Execute(Event& event)
     latch.own = false;
     if (moved)
     {
+        ai->NoteLiquidEscape();
         ai->NoteReclaimMagmaMove(splineBefore);
         // A turn-back: three at one place within a minute and no walk into that magma is started for 30 s.
         if (turnedBack && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Note(nowMs, bot->GetMapId(), bot->GetPositionX(),

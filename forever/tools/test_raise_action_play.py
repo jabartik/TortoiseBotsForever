@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plays the real raise action (#1319): the target value's Calculate, the class ReachPartyMemberToResurrectAction, the walk leg, the stand search, the
+"""Plays the real raise action (#1319): target selection, the reach and cast actions, the walk leg, the stand search, the
 blocked and unreachable notes, the party lines and the entrance wait's way read are cut out of the module sources and compiled against the
 small world of raise_action_fakes/scenarios.cpp. Calls g++: run on a build machine only.
 
@@ -15,6 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCENARIOS = ROOT / "forever/tools/raise_action_fakes/scenarios.cpp"
 ACTION_H = "ai/playerbot/strategy/actions/ReachTargetActions.h"
 ACTION_CPP = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
+CAST_H = "ai/playerbot/strategy/actions/GenericSpellActions.h"
+CAST_CPP = "ai/playerbot/strategy/actions/GenericSpellActions.cpp"
 AI_CPP = "ai/playerbot/PlayerbotAI.cpp"
 VALUE_CPP = "ai/playerbot/strategy/values/PartyMemberToResurrect.cpp"
 POSITION_CPP = "ai/playerbot/WorldPosition.cpp"
@@ -68,6 +70,12 @@ class RaiseActionPlay(unittest.TestCase):
         self.assertTrue(search, "WorldPosition::GetRaisePathTo not found")
         action = header[header.index("    class ReachPartyMemberToResurrectAction"):
                         header.index("    class ReachPartyMemberForTotemAction")]
+        cast_header, cast_cpp = text(CAST_H), text(CAST_CPP)
+        cast_class = cast_header[cast_header.index("class ResurrectPartyMemberAction"):
+                                 cast_header.index("class CurePartyMemberAction")]
+        cast = [definition(cast_cpp, f"ResurrectPartyMemberAction::{name}")
+                for name in ("isUseful", "isPossible", "Execute")]
+        self.assertTrue(all(cast), "a resurrection cast method was not found")
         guard = re.search(r"if \(walks && !playerOrder[^;]*return false;", header)
         self.assertIsNotNone(guard, "the automatic buff walk guard not found")
         walk_names = ("RaiseWayPoint", "RaiseWorldPath", "PartyWayPath", "HealSightWalkWakes", "PartyWayWakes",
@@ -77,12 +85,13 @@ class RaiseActionPlay(unittest.TestCase):
         for name, code in zip(walk_names, walk):
             self.assertTrue(code, f"walk function {name} not found")
         members = [definition(ai, name) for name in
-                   ("PartyRaiseNoteBlocked", "PartyRaiseScene", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
+                   ("PartyRaiseBody", "PartyRaiseNoteBlocked", "PartyRaiseScene",
+                    "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
                     "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs",
                     "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk",
                     "PartyRaiseCompanyPlayer", "PartyRaiseCompanyHealer", "UsesPartyRaiseRoute", "StartPartyRaiseCompany",
                     "PartyRaiseCompanyWait", "NotePartyRaiseCompanyOrder", "PartyRaiseYields", "PartyRaiseOtherCanGo",
-                    "PartyRaiseStallCheck")]
+                    "PartyRaiseStallCheck", "ClearPartyRaiseWalkGoal", "PartyRaiseLegDue")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
@@ -93,6 +102,7 @@ class RaiseActionPlay(unittest.TestCase):
             (folder / "walk.inc").write_text("\n".join(walk))
             (folder / "members.inc").write_text("\n".join(members))
             (folder / "action.inc").write_text(action)
+            (folder / "cast.inc").write_text(cast_class + "\n".join(cast))
             (folder / "buff_guard.inc").write_text(guard.group(0) + "\n")
             exe = folder / "play"
             built = subprocess.run(["g++", "-std=c++17", "-O0", "-I", tmp, "-I", str(ROOT), "-I", str(ROOT / "ai"),

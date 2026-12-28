@@ -43,6 +43,10 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
+With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
+If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
+It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
+If neither the dive nor the recorded route gives a move, ordinary follow and the swim retry can start on the same turn.
 
 ## Player commands (`.bot`)
 
@@ -113,6 +117,8 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot cmd <order> [arguments]` | Orders the group you command: the GameMaster `.tb cmd` order set (`move`, `attack`, `stay`, `follow`, `place`, `rally`, `fallback`, `state`, ...), with every member checked as yours when the order is given. A running dungeon run refuses the order; pause it first. | [Commander Commands](commander.md#orders-bot-cmd) |
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
+After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
+
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 Bots carry out a waiting order only while its original sender is connected.
 
@@ -133,13 +139,15 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
+- A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders
+  take priority.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
 - While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.
 - During that wait, a bot can continue its own walk out of a ground hazard when its escape attempt repeats.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns most player `.bot` verbs off. Players can still use `version` (and its aliases), `features`, `offers`, `language` and `raidchat`. `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
 - `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s). Test mode is off by default and for test servers only. `TortoiseBots.Player.ReviveTestMode = 1` lifts the alive, combat and revive wait rules for a non-GameMaster caller. `here` still checks that you are alive and that the summon wait has ended.
-- By default, `.bot summon` requires you to be alive. In a dungeon, you can wait for a raise or release and come back in.
+- By default, `.bot summon` requires you to be alive. A successful summon or a follow order ends a bot's dungeon exit wait.
 - Late bots can still join you on the way from the meeting stone to the portal. If you leave the dungeon area while `.bot dungeon` is waiting, they stay put and you get one report.
 - `.bot dungeon` is on (`TortoiseBots.Player.DungeonTeleport = 1`; `0` leaves it to GameMasters); it needs a group of `TortoiseBots.Player.DungeonTeleportMinGroup` online members (default 5) and, with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, at least 1 tank, 1 healer and 3 damage dealers, and a per-character `TortoiseBots.Player.DungeonTeleportCooldown` wait (default 60 s). GameMasters skip the switch, group and wait rules.
 

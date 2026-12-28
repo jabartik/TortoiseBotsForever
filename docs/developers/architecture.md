@@ -87,7 +87,7 @@ account's real session begins loading, so an owner reclaiming the character keep
 
 The first configuration load tries to sweep saved rows for absent characters before creation or guild order loading.
 While the sweep is pending, player creation queues one cleanup transaction for the new number before login can start.
-Startup cleanup pauses contract kill credit and persistence. Login reads saved kills again after cleanup succeeds.
+Startup cleanup pauses contract kill credit and persistence. The first credit check after cleanup loads missing kill history.
 
 The resistance-gear host checks recovery records before moving gear and replaces stale slot rows in one transaction.
 The world tick retries unanswered guild order store reads. See [the host tick](host-api.md#5-world-tick).
@@ -187,11 +187,25 @@ instance, normal portal follow gets the rest of the wait.
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
+Battlegrounds, arenas and test fights cancel pending automatic portal walks and block automatic entry and catch-up teleports.
+Party checks and engine startup still run, and the post-wipe return also skips portal entry during a fight.
+A checked portal walk into a player-led five-player dungeon waits for movement control and stands the bot up before moving.
+Portal walks can retry after an outside fight.
+A distant errand can be reported while its own movement continues.
 
-A ghost departure from a player-led five-player dungeon records the corpse's map and party instance. The bot manager
-holds automatic exit and keeps the engine running until the player enters an instance, gives a follow or summon order,
-leaves the party, logs out, or spends 60 seconds alive outside. A leader change or raid conversion lifts the hold and
-preserves exit permission. The corpse walk uses the stored copy to find a bot's body from outside.
+The real leader's death in a five-player dungeon records the map and instance before release. The bot manager holds
+automatic exit and keeps the engine running until the player enters an instance, gives a follow, summon or exit order, leaves
+the party, logs out, or spends ten minutes alive outside. A leader change or raid conversion lifts the hold and preserves
+exit permission. Bots can still follow their living owner in the same copy. The corpse walk uses the stored copy to find
+a bot's body from outside. Healers raise fallen members inside while a released player walks back.
+The world tick retains the release request for up to 15 minutes while checking for a wipe or recovery. A surviving raiser
+out of combat inside the copy or the leader returning alive ends the pending request. A dead member with a self-raise
+gets up to 30 seconds from the release request, and the two-second bot release window starts when the wipe is confirmed.
+It treats bots already returning from a death in that copy as part of the recovery. The core's normal entrance revive
+is used when the script has an inside safe location. The portal's own landing can also be used for a same-copy revive.
+An outside survivor returning from a death in that copy uses the existing checked portal entry. The 60-second entry
+window starts when the leader returns to the original copy. Logout or a different copy cancels the recovery.
+If the returning bot enters combat, the entry job leaves knockback motion intact.
 
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an
@@ -248,6 +262,7 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+Short swims to a plan point use the existing move order, arrival check and follower orders.
 The walk made to open a door ends before the leaf, on the side the opener stands on.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.

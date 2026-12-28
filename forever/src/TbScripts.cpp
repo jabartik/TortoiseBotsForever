@@ -1,4 +1,6 @@
 #include "AuctionHouseMgr.h"
+#include "Opcodes.h"
+#include "WorldPacket.h"
 #include "host/TbLiveKeys.h"
 #include "host/TbOnyxia.h"
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
@@ -925,6 +927,7 @@ public:
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
         {
             Player* player = victim->ToPlayer();
+            BotMgr::NoteDungeonLeaderDeath(player);
             // This hook runs at the start of Unit::Kill; the core then sets JUST_DIED, whose Player::RemovePet saves the pet with its
             // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1363,6 +1366,8 @@ public:
     {
         TortoiseBots::place::OnPacket(session, packet);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (session && !session->IsBot() && packet.GetOpcode() == CMSG_REPOP_REQUEST)
+            BotMgr::Instance().NoteDungeonWipeRelease(session->GetPlayer());
         // #14: a real player's use of a multi-user object; the packet is only read here (host/TbHostRitualFill.h).
         tbhost::ritualfill::OnPacket(session, packet);
         TortoiseBots::run::OnPlayerGateClick(session, packet);

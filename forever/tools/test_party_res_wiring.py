@@ -56,7 +56,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseSayEnemiesOnce(target, packs)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)", act)
         # A body near by but out of sight is walked to (and its way checked) up to the body; after "follow" no walk back.
-        self.assertIn("bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);", act)
+        self.assertIn("bool const seen = bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);", act)
         self.assertIn("seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance)", act)
         self.assertLess(act.index("PartyRaiseWalkPaused(target)"), act.index("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)"))
         self.assertIn("if (leg.unreachable)", act)
@@ -72,8 +72,8 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("to.isPathTo(route", leg)
         # behind a thin wall: the way must reach the body, else the next stand, else the "cannot reach" line
         self.assertIn("RaiseWayReaches(", leg)
-        self.assertIn("RaiseStand(ai, bot, target, to, route, dry, keepSearches)", leg)
-        self.assertIn("if (!seen || bot->GetDistance(target) > stopYd)", act)
+        self.assertIn("RaiseStand(ai, bot, target, body, to, route, dry, keepSearches)", leg)
+        self.assertIn("if (!seen || bot->GetDistance(body) > (released ? range : stopYd))", act)
         unreachable = act[act.index("if (leg.unreachable)"):act.index("if (ai->PartyRaiseManaShort(target))")]
         # no way at all is not "enemies in between": its own line
         self.assertIn("PartyRaiseSayNoWayOnce(target)", unreachable)
@@ -224,6 +224,14 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_a_committed_raise_rechecks_as_soon_as_the_leg_ends(self):
+        trigger = text("ai/playerbot/strategy/triggers/HealthTriggers.cpp")
+        dead = body(trigger, "bool PartyMemberDeadTrigger::needCheck", "bool PartyMemberDeadTrigger::IsActive")
+        self.assertIn("PartyRaiseLegDue()", dead)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        wait = body(ai, "bool PlayerbotAI::PartyRaiseCompanyWait", "void PlayerbotAI::StopPartyRaiseMove")
+        self.assertIn("partyRaiseWalkGoal_ == target->GetGUID()", wait)
+
     def test_company_leader_can_walk_to_another_body_when_player_way_is_blocked(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
@@ -266,7 +274,8 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertLess(wait.index("raiseCompanyOrder_"), wait.index("LiveGroupMembers"))
         update = body(ai, "if (raiseCompanyOrder_.first ||", "UpdateEvadeProbe();")
         self.assertIn("solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player)", update)
-        self.assertRegex(update, r"\(!InPlayerLedOutdoors\(\) && !solo && !PartyRaiseCompanyHealer\(\)\)\)\s*"
+        self.assertRegex(update, r"\(partyRaiseWalkGoal_\.IsEmpty\(\) && !InPlayerLedOutdoors\(\) && !solo && "
+                                 r"!PartyRaiseCompanyHealer\(\)\)\)\s*"
                                  r"StopPartyRaiseMove\(\);")
 
     def test_unreleased_players_get_a_checked_raise_company(self):
@@ -310,10 +319,11 @@ class PartyReturnWiring(unittest.TestCase):
 
     def test_entrance_mark_set_on_a_release_revive(self):
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
-        reloc = body(src, "void RelocateDungeonRevive(uint32 entranceId)", "// A dead, non-ghost player")
-        self.assertIn("InPlayerLedDungeon()", reloc)
-        self.assertIn("SetPartyReturnWait()", reloc)
-        self.assertIn("if (released)", src)
+        repop = body(src, "static bool RepopRequest(", "\n        }")
+        reloc = body(src, "static void RelocateDungeonRevive(", "\n        }")
+        self.assertRegex(reloc, r"if \(ai && ai->InPlayerLedDungeon\(\) && bot->IsAlive\(\)\)\s*"
+                                r"(?:\{\s*)?ai->SetPartyReturnWait\(\);")
+        self.assertRegex(repop, r"if \(released\)\s*(?:\{\s*)?RelocateDungeonRevive\([^;]+, bot, ai\);")
 
     def test_mark_holds_follow_and_formation_station_with_one_shared_check(self):
         src = text("ai/playerbot/strategy/actions/FollowActions.cpp")

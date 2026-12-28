@@ -458,6 +458,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            if (ai->OwnerShoreReady())
+                return true;
             if (!NotNearMasterTrigger::IsActive())
                 return false;
             if (ai->IsFollowDrinkHold())
@@ -963,6 +965,9 @@ namespace ai
                 return ai->PartyRaiseCompanyFollowNeeded(healer);
             if (ai->IsFollowDrinkHold())
                 return false;
+            auto const& shore = ai->GetOwnerShoreTrail();
+            if (ai->OwnerShoreReady() && shore.Wet())
+                return shore.ProbeDue(WorldTimer::getMSTime()) || !shore.spline;
             return !AI_VALUE(bool, "can free move");
         };
     };

@@ -68,6 +68,7 @@
 #include "host/TbBotAppearancePure.h"
 #include "host/player/TbAddedAltPure.h"
 #include "host/cmd/TbArena.h"      // arena::Holds
+#include "host/TbHostPartyChat.h"
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "behavior/PlayerConvenience.h"
 #include "host/TbEngineMapPure.h"
@@ -112,15 +113,24 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Event.h"
 #include "PlayerbotAIStorage.h"
+#include "SpellAuraDefines.h"
+// The action uses BotLog, but the core's TC_LOG macros need sLog to convert to Log*.
+#pragma push_macro("sLog")
+#include "playerbot/strategy/actions/ReleaseSpiritAction.h"
+#pragma pop_macro("sLog")
 #endif
 #include <limits>
 #include <cmath>
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -499,6 +509,16 @@ std::vector<uint32> BotMgr::BotAccounts() const
 
 namespace
 {
+struct DungeonLeaderDeath
+{
+    ObjectGuid leader;
+    ObjectGuid party;
+    tbhost::dungeonwait::Copy copy;
+};
+
+std::mutex dungeonLeaderDeathLock;
+std::vector<DungeonLeaderDeath> dungeonLeaderDeaths;
+
 bool InFivePlayerInstance(Player* who)
 {
     return who && who->GetMap() && who->GetMap()->IsDungeon() && !who->GetMap()->IsRaid();
@@ -808,6 +828,7 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     {
         bot.move = MovementOrder();     // the old master's word
         bot.returnInstance = 0;
+        bot.portalErrandCheckedInstance = 0;
         bot.EndDungeonReleaseWait();
     }
     // A bot leading a run can take over while the same player still owns the session.
@@ -982,7 +1003,7 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
     {
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        if (verb == "follow" || verb == "summon")
+        if (verb == "summon" || verb == "follow")
             itr->second.dungeonWait.Override();
     }
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1105,6 +1126,10 @@ void BotMgr::OnPlayerLogout(Player* player)
     uint32 const leavingBnet = session ? session->GetBattlenetAccountId() : 0;
     kb::Forget(leaving);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (Group* const group = player->GetGroup())
+        if (auto it = _dungeonWipeReleases.find(group->GetGUID());
+            it != _dungeonWipeReleases.end() && it->second.leader == leaving)
+            _dungeonWipeReleases.erase(it);
     _portalOutside.erase(leaving);
     // The owning player is leaving: no window it opened outlives it.
     if (session)
@@ -1115,12 +1140,19 @@ void BotMgr::OnPlayerLogout(Player* player)
     for (auto& [guid, bot] : _bots)
     {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (bot.entry.wipeInsideSince && bot.entry.leader == leaving)
+        {
+            bot.entry.portal = false;
+            FailEntry(bot, "leader-refused", "the dungeon leader logged out");
+        }
         auto const autonomous = [id = guid] { return tbhost::altbots::IsAutonomous(id); };
 #else
         auto const autonomous = [] { return false; };
 #endif
         bool const addedAlt = player::LeavesWithAdder(bot.master.IsEmpty(), bot.addedBy == leaving, leavingBnet,
             bot.characterBnet, autonomous);
+        if (bot.dungeonWaitLeader == leaving)
+            bot.EndDungeonReleaseWait();
         if (guid == leaving || (bot.master != leaving && !addedAlt))
             continue;
         bot.EndDungeonReleaseWait();
@@ -1563,7 +1595,52 @@ void BotMgr::AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master)
     itr->second.instanceExitMaster = master;
 }
 
-void BotMgr::WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy)
+void BotMgr::NoteDungeonLeaderDeath(Player* leader)
+{
+    if (!InFivePlayerInstance(leader) || !leader->GetSession() || leader->GetSession()->IsBot())
+        return;
+    Group const* const group = leader->GetGroup();
+    if (!group || !group->IsLeader(leader->GetGUID()) || group->isRaidGroup() || group->isBGGroup() || group->isBFGroup())
+        return;
+
+    // Unit deaths can run on the map thread. The world tick owns the bot records.
+    std::lock_guard const lock(dungeonLeaderDeathLock);
+    dungeonLeaderDeaths.push_back({leader->GetGUID(), group->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}});
+}
+
+void BotMgr::UpdateDungeonLeaderDeaths()
+{
+    std::vector<DungeonLeaderDeath> deaths;
+    {
+        std::lock_guard const lock(dungeonLeaderDeathLock);
+        deaths.swap(dungeonLeaderDeaths);
+    }
+    for (DungeonLeaderDeath const& death : deaths)
+    {
+        Player* const leader = ObjectAccessor::FindConnectedPlayer(death.leader);
+        Group const* const group = leader ? leader->GetGroup() : nullptr;
+        if (!group || group->GetGUID() != death.party || !PlayerLeadsDungeonParty(leader, leader))
+            continue;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (!run::BotLedRunLeadOfParty(leader).IsEmpty())
+            continue;
+#endif
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        {
+            auto const itr = _bots.find(slot.guid);
+            Player* const member = itr != _bots.end() ? itr->second.session->GetPlayer() : nullptr;
+            if (!member || !member->IsInWorld() || member->IsBeingTeleported() ||
+                !death.copy.Matches(member->GetMapId(), member->GetInstanceId()))
+                continue;
+            Bot& bot = itr->second;
+            bot.dungeonWait = {};
+            bot.dungeonWait.Start(death.copy);
+            bot.dungeonWaitLeader = death.leader;
+        }
+    }
+}
+
+void BotMgr::WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy, ObjectGuid leader)
 {
     if (auto itr = _bots.find(characterGuid); itr != _bots.end())
     {
@@ -1572,8 +1649,8 @@ void BotMgr::WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait:
             return;
 #endif
         itr->second.dungeonWait.Start(copy);
-        itr->second.instanceExit = true;
-        itr->second.instanceExitMaster = itr->second.master;
+        itr->second.dungeonWaitLeader = leader;
+        AllowInstanceExit(characterGuid, leader);
     }
 }
 
@@ -1585,7 +1662,7 @@ void BotMgr::EndDungeonReleaseWaits(Player* master)
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
     {
         auto const itr = _bots.find(slot.guid);
-        if (itr != _bots.end() && itr->second.master == master->GetGUID())
+        if (itr != _bots.end() && itr->second.dungeonWaitLeader == master->GetGUID())
             itr->second.EndDungeonReleaseWait();
     }
 }
@@ -1614,9 +1691,11 @@ tbhost::dungeonwait::Copy BotMgr::DungeonReleaseCopy(Player* leader, Map* source
 bool BotMgr::HoldsDungeonExit(Player const* me, ObjectGuid leader) const
 {
     auto const itr = _bots.find(me->GetGUID());
-    return itr != _bots.end() && itr->second.dungeonWait.Holding() &&
-        (leader.IsEmpty() || itr->second.master == leader) &&
-        itr->second.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
+    if (itr == _bots.end() || !itr->second.dungeonWait.HoldsLivingBot(me->IsAlive(), me->GetMapId(), me->GetInstanceId()))
+        return false;
+    Group const* const group = me->GetGroup();
+    ObjectGuid const waitLeader = itr->second.dungeonWaitLeader;
+    return (leader.IsEmpty() || leader == waitLeader) && group && group->IsLeader(waitLeader) && !group->isRaidGroup();
 }
 
 Corpse* BotMgr::DungeonCorpseForReturn(Player* me, Player* master) const
@@ -1709,9 +1788,9 @@ void BotMgr::FailEntry(Bot& bot, std::string code, std::string text)
     if (bot.entry.portal)
     {
         Player* const me = bot.session->GetPlayer();
-        Player* const master = ObjectAccessor::FindPlayer(bot.master);
+        Player* const master = ObjectAccessor::FindPlayer(bot.entry.wipeInsideSince ? bot.entry.leader : bot.master);
         if (me && master)
-            TellStaysOutside(master, me, text);
+            TellStaysOutside(master, me, bot.entry.wipeInsideSince ? text + ". Use .bot summon to regroup" : text);
     }
     bot.entry = Entry();
     bot.landing.pending = false;
@@ -2003,6 +2082,28 @@ void SummonAfterEntry(Player* me, ObjectGuid playerGuid)
 void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 {
     Entry& e = bot.entry;
+    if (e.wipeInsideSince)
+    {
+        Player* const leader = ObjectAccessor::FindConnectedPlayer(e.leader);
+        if (!PlayerLeadsDungeonParty(me, leader) || !leader->IsInWorld() || !leader->IsAlive() ||
+            leader->IsBeingTeleported() ||
+            leader->GetMapId() != e.targetMap || leader->GetInstanceId() != e.instanceId)
+        {
+            std::string const reason = "you left the dungeon copy where we released";
+            if (me->GetMapId() == e.targetMap)
+                UndoEntryLanding(bot, me, reason);
+            else
+                FailEntry(bot, "leader-refused", reason);
+            return;
+        }
+        if (me->GetMapId() != e.targetMap &&
+            GameTime::GetGameTimeMS() - *e.wipeInsideSince >= tbhost::dungeonwait::kWipeReturnMs)
+        {
+            FailEntry(bot, "timeout", me->IsInCombat() || PartyInFight(leader)
+                ? "combat kept me outside" : "I could not reach the entrance in time");
+            return;
+        }
+    }
     // Landed: the bot stands on the trigger's target map. (The caller made sure the bot is in the world and not being teleported.)
     if (me->GetMapId() == e.targetMap)
     {
@@ -2084,9 +2185,22 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     }
     if (me->IsInCombat())
     {
-        if (e.portal && e.leader == bot.master && bot.portalTriedInstance == bot.returnInstance &&
-            PortalReturnFor(ObjectAccessor::FindPlayer(e.leader), _returnThroughPortal, bot.returnInstance))
+        if (e.wipeInsideSince)
         {
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
+            return;
+        }
+        if (e.portal && e.leader == bot.master)
+        {
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
             bot.portalTriedInstance = 0;
             bot.entry = Entry();
             return;
@@ -2114,7 +2228,9 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             sMapMgr->FindInstanceIdForPlayer(e.targetMap, me),
             litr != _bots.end() && litr->second.entry.active,
         };
-        switch (enterpure::FollowState((group ? group->GetGUID() : ObjectGuid::Empty) == e.group, state))
+        bool const sameGroup = (group ? group->GetGUID() : ObjectGuid::Empty) == e.group &&
+            (!e.portal || (leader && group && leader->GetGroup() == group));
+        switch (enterpure::FollowState(sameGroup, state))
         {
             case enterpure::Follow::GroupChanged:
                 FailEntry(bot, "group-changed", "the bot is no longer in the party it was ordered with: the core would send it to another instance");
@@ -2269,16 +2385,31 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 
     // A walk after a player through a portal: the door is picked again from where he stands now, as the bot is placed.
     if (e.portal && leaderIn)
+    {
         if (Player* const player = ObjectAccessor::FindPlayer(e.leader);
             player && player->IsInWorld() && player->GetMapId() == e.targetMap)
         {
-            bool const returning = e.leader == bot.master &&
-                PortalReturnFor(player, _returnThroughPortal, bot.returnInstance);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (InFivePlayerInstance(player) && PlayerLeadsDungeonParty(me, player) &&
+                run::BotLedRunLeadOfParty(player).IsEmpty())
+            {
+                if (me->HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING |
+                        UNIT_STATE_POSSESSED) || me->IsCharmed() || me->IsInFlight() || me->IsFalling() ||
+                    engine::InFlight(bot.brain.get()))
+                    return;
+                if (me->GetStandState() != UNIT_STAND_STATE_STAND)
+                    me->SetStandState(UNIT_STAND_STATE_STAND);
+                if (me->IsMovementPreventedByCasting())
+                    return;
+            }
+#endif
+            bool const returning = e.wipeInsideSince || (e.leader == bot.master &&
+                PortalReturnFor(player, _returnThroughPortal, bot.returnInstance));
             if (DoorPick const door = PortalDoorFor(me, player, returning); door.triggerId)
             {
                 e.triggerId = door.triggerId;
                 e.safeLocId = door.safeLocId;
-                e.direct = door.pickedYd > kPortalFollowYd;
+                e.direct = e.wipeDirect || door.pickedYd > kPortalFollowYd;
                 e.portalRangeBypassed = door.nearestYd > kPortalFollowYd;
             }
             else if (e.portalRangeBypassed)
@@ -2287,6 +2418,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 return;
             }
         }
+    }
 
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
     if (!at)
@@ -2309,7 +2441,11 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             e.noProgressMs += 500;
         if (e.noProgressMs >= EntryNoProgressMs)
         {
-            FailEntry(bot, "stuck", Trinity::StringFormat("the walk to the trigger stalled {:.1f} yd from its centre", e.bestDist));
+            if (e.wipeInsideSince)
+                e.wipeDirect = true;
+            else
+                FailEntry(bot, "stuck",
+                    Trinity::StringFormat("the walk to the trigger stalled {:.1f} yd from its centre", e.bestDist));
             return;
         }
         if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
@@ -2373,7 +2509,8 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         me->GetSession()->HandleAreaTriggerOpcode(packet);
         if (!me->IsBeingTeleported())
         {
-            FailEntry(bot, "other", "the core's area-trigger handler did not teleport the bot (a condition, a script or the corpse rule refused it: see the server log, category maps)");
+            FailEntry(bot, "other", "the core's area-trigger handler did not teleport the bot "
+                "(a condition, a script or the corpse rule refused it: see the server log, category maps)");
             return;
         }
     }
@@ -2402,6 +2539,8 @@ void BotMgr::NoteTeleportStarted(ObjectGuid botGuid, char const* how, uint32 des
     auto itr = _bots.find(botGuid);
     if (itr == _bots.end())
         return;
+    if (std::string_view(how) == "order" && itr->second.dungeonWait.copy.map != destMapId)
+        itr->second.dungeonWait.Override();
     itr->second.landing.pending = true;
     itr->second.landing.how = how;
     ++itr->second.teleports;               // W1 `tele=`: every teleport the bot took, any cause
@@ -2506,6 +2645,216 @@ uint32 BotMgr::InstanceEntrance(Player* player) const
     return script ? script->GetEntranceLocation() : 0;
 }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+Player* BotMgr::DungeonWipeLeader(Player* member)
+{
+    if (!member || !member->IsInWorld() || !InFivePlayerInstance(member))
+        return nullptr;
+    Group* const group = member->GetGroup();
+    Player* const leader = group ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
+    return PlayerLeadsDungeonParty(member, leader) ? leader : nullptr;
+}
+
+void BotMgr::NoteDungeonWipeRelease(Player* leader)
+{
+    // The world-thread repop handler can revive the player before the bots see the ghost flag.
+    if (!leader || !leader->IsInWorld() || leader->IsAlive() || leader->HasPlayerFlag(PLAYER_FLAGS_GHOST) ||
+        leader->IsBeingTeleported() || leader->HasCorpse() || leader->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
+        return;
+    Map const* const map = leader->FindMap();
+    if (!map || !tbhost::dungeonwait::WipeReleaseScope(map->IsDungeon(), map->IsRaid(), map->IsBattlegroundOrArena(),
+        PlayerLeadsDungeonParty(leader, leader), !run::BotLedRunLeadOfParty(leader).IsEmpty()))
+        return;
+    _dungeonWipeReleases[leader->GetGroup()->GetGUID()] = {
+        leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()},
+        {uint32(GameTime::GetGameTimeMS()), {}}, {}, {}, {}};
+}
+
+void BotMgr::UpdateDungeonWipeReleases()
+{
+    using namespace tbhost::dungeonwait;
+    uint32 const now = GameTime::GetGameTimeMS();
+    for (auto it = _dungeonWipeReleases.begin(); it != _dungeonWipeReleases.end();)
+    {
+        auto& [party, release] = *it;
+        Player* const leader = ObjectAccessor::FindConnectedPlayer(release.leader);
+        Group* const group = leader ? leader->GetGroup() : nullptr;
+        Map const* const map = leader && leader->IsInWorld() ? leader->FindMap() : nullptr;
+        if (!group || group->GetGUID() != party || !PlayerLeadsDungeonParty(leader, leader) ||
+            !run::BotLedRunLeadOfParty(leader).IsEmpty())
+        {
+            it = _dungeonWipeReleases.erase(it);
+            continue;
+        }
+        if (map && !release.copy.AllowsLeader(map->Instanceable(), map->GetId(), map->GetInstanceId()))
+        {
+            for (ObjectGuid guid : release.outside)
+                if (Player* const member = FindBot(guid); member && member->GetGroup() == group)
+                {
+                    _bots.at(guid).portalTriedInstance = map->GetInstanceId();
+                    TellStaysOutside(leader, member, "you entered a different dungeon copy. Use .bot summon to regroup");
+                }
+            it = _dungeonWipeReleases.erase(it);
+            continue;
+        }
+
+        if (release.window.Expired(now))
+        {
+            it = _dungeonWipeReleases.erase(it);
+            continue;
+        }
+        bool const leaderInside = map && release.copy.Matches(map->GetId(), map->GetInstanceId()) &&
+            !leader->IsBeingTeleported();
+        bool const ghost = leader->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        if (!release.window.confirmedAt)
+        {
+            if (leaderInside && leader->IsAlive())
+            {
+                it = _dungeonWipeReleases.erase(it);
+                continue;
+            }
+            release.bodies.clear();
+            release.outside.clear();
+            bool memberHolds = false;
+            bool encounter = false;
+            bool recovered = false;
+            uint32 const elapsed = now - release.window.requestedAt;
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            {
+                // The repop packet already saw the leader dead. The core can revive that leader before this tick.
+                if (slot.guid == release.leader)
+                    continue;
+                Player* const member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+                WorldSession* const session = member ? member->GetSession() : nullptr;
+                if (!session || !member->IsInWorld() || member->IsBeingTeleported() || session->PlayerLoading())
+                {
+                    memberHolds |= WipeMemberHolds(false, session || LoginPending(slot.guid), elapsed);
+                    continue;
+                }
+
+                auto const managed = _bots.find(slot.guid);
+                bool const isBot = managed != _bots.end() && session->IsBot();
+                bool const here = release.copy.Matches(member->GetMapId(), member->GetInstanceId());
+                if (here && !member->IsAlive())
+                {
+                    memberHolds |= !member->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+                        WipeSelfRaiseHolds(SelfResurrectPossibleCompat(member), elapsed);
+                    if (isBot)
+                    {
+                        release.bodies.insert(slot.guid);
+                        InstanceScript const* const script = member->GetInstanceScript();
+                        encounter |= script && script->IsEncounterInProgress();
+                    }
+                    continue;
+                }
+                if (!member->IsAlive())
+                    continue;
+
+                if (here && !member->IsInCombat() && partychat::MemberKnowsRaiseSpell(member))
+                {
+                    recovered = true;
+                    break;
+                }
+                if (isBot)
+                {
+                    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member);
+                    if (here && !member->IsInCombat() && ai && ai->PartyReturnWaitMarked())
+                        continue;
+                    Bot const& bot = managed->second;
+                    if (!member->GetMap()->Instanceable() &&
+                        bot.dungeonDeathCopy.Matches(release.copy.map, release.copy.instance))
+                    {
+                        WorldSafeLocsEntry const* grave = ClosestGraveyardSafe(member, member->GetMapId(),
+                            member->GetPositionX(), member->GetPositionY(), member->GetPositionZ(), member->GetTeam());
+                        if (grave && grave->Loc.GetMapId() == member->GetMapId() &&
+                            member->GetDistance(grave->Loc) <= 100.0f)
+                        {
+                            release.outside.insert(slot.guid);
+                            continue;
+                        }
+                    }
+                }
+                memberHolds = true;
+            }
+            if (recovered)
+            {
+                it = _dungeonWipeReleases.erase(it);
+                continue;
+            }
+            if (!WipeRelease(true, leader->IsAlive(), ghost, memberHolds, encounter))
+            {
+                ++it;
+                continue;
+            }
+            release.window.confirmedAt = now;
+        }
+
+        std::erase_if(release.bodies, [&](ObjectGuid guid)
+        {
+            Player* const bot = FindBot(guid);
+            if (!bot || bot->IsAlive() || bot->GetGroup() != group ||
+                !release.copy.Matches(bot->GetMapId(), bot->GetInstanceId()))
+                return true;
+            PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+            if (MovementOrderOf(guid).On(bot->GetMapId()) == "stay" || (ai && ai->PartyPlayerComingToRaise()) ||
+                RunReleaseHold::HeldByRun(bot))
+                return true;
+            char const* reason = "a resurrection is pending";
+            if (!bot->IsResurrectRequested() && ai::ReleaseSpiritAction::ReleaseAtDungeonEntrance(bot, ai, reason))
+            {
+                if (ai)
+                    ai->SetPartyReturnWait();
+                if (!map || !map->Instanceable())
+                    WaitForDungeonReturn(guid, release.copy, release.leader);
+                return true;
+            }
+            if (release.window.CanRetry(now))
+                return false;
+            TellStaysOutside(leader, bot, std::string(reason) + ". Use .bot summon to regroup");
+            return true;
+        });
+
+        if (leaderInside)
+        {
+            if (!release.insideSince)
+                release.insideSince = now;
+            std::erase_if(release.outside, [&](ObjectGuid guid)
+            {
+                auto const managed = _bots.find(guid);
+                if (managed == _bots.end())
+                    return true;
+                Bot& bot = managed->second;
+                Player* const member = bot.session->GetPlayer();
+                if (!member || member->GetGroup() != group || bot.session->LogoutRequested() || bot.entry.active ||
+                    (member->IsInWorld() && member->GetMap()->Instanceable()))
+                    return true;
+                if (member->IsInWorld() && !member->IsBeingTeleported() && PortalStaysOutside(bot, member))
+                {
+                    TellStaysOutside(leader, member, "a movement order keeps me outside. Use .bot summon to regroup");
+                    return true;
+                }
+                if (now - *release.insideSince >= kWipeReturnMs)
+                {
+                    TellStaysOutside(leader, member, member->IsInCombat() || PartyInFight(leader)
+                        ? "combat kept me outside. Use .bot summon to regroup"
+                        : "I could not reach the entrance in time. Use .bot summon to regroup");
+                    bot.portalTriedInstance = release.copy.instance;
+                    return true;
+                }
+                if (!leader->IsAlive() || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported())
+                    return false;
+                if (!AutomaticCatchUp(member).allowCatchUp)
+                    return false;
+                bot.portalTriedInstance = 0;
+                return FollowThroughPortal(bot, member, leader, release.insideSince) ||
+                    bot.portalTriedInstance == release.copy.instance;
+            });
+        }
+        it = release.bodies.empty() && release.outside.empty() ? _dungeonWipeReleases.erase(it) : std::next(it);
+    }
+}
+#endif
+
 bool BotMgr::ReleaseHasEntrance(Player* bot) const
 {
     if (!bot || !bot->IsInWorld())
@@ -2602,14 +2951,16 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (master)
     {
-        // The engine's own release: only it completes the move to the entrance (#1296).
         if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(me))
         {
+            if (ai->InPlayerLedDungeon() && DungeonWipeLeader(me) &&
+                (bot.move.On(me->GetMapId()) == "stay" || ai->PartyPlayerComingToRaise()))
+                return;
             TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in {}'s party: it releases (the bounded wait)",
                 me->GetName(), bot.deadMs / 1000, master->GetName());
             ai->DoSpecificAction("release", Event("tb order", std::string(), master), true);
+            bot.deadMs = 0;
         }
-        bot.deadMs = 0;
         return;
     }
 #endif
@@ -2659,6 +3010,10 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
             bot.ghostYd = -1.0f;
             bot.wasGhost = false;
             bot.diedAt = time(nullptr);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            bot.dungeonDeathCopy = InFivePlayerInstance(me)
+                ? tbhost::dungeonwait::Copy{me->GetMapId(), me->GetInstanceId()} : tbhost::dungeonwait::Copy{};
+#endif
             if (bot.free || OrderDrivesBot(me))
             {
                 // Every logged death feeds the order's death rule: the AI's
@@ -2973,7 +3328,9 @@ void BotMgr::Update(uint32 diff)
     // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
     // engine step reads its inbox.
     TortoiseBots::chatin::DrainArrivals();
+    UpdateDungeonLeaderDeaths();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    UpdateDungeonWipeReleases();
     // #14: the ritual fill's own once-a-second pass (the objects real players use, the summons that are channeled, the held bots).
     tbhost::ritualfill::Tick(diff);
     // The summon service's arrivals and the meeting-stone/innkeeper clicks a real player made since the last pass.
@@ -3108,7 +3465,7 @@ void BotMgr::Update(uint32 diff)
             }
             bot.landing.pending = false;
         }
-        if (bot.entry.active)
+        if (bot.entry.active && !bot.entry.portal)
         {
             perfguard::Work("entry", "walk", bot.entry.phase.c_str());
             UpdateEntry(bot, me, diff);
@@ -3117,7 +3474,6 @@ void BotMgr::Update(uint32 diff)
         bot.thinkMs += sinceLastMs;
         if (bot.thinkMs >= ThinkIntervalMs)
         {
-            bot.thinkMs = 0;
             perfguard::Work("think", "think", "");
             TrackLife(bot, me);
             EnsureEntrance(bot, me);
@@ -3685,11 +4041,8 @@ void BotMgr::NoteBehind(Bot& bot, Player* me, Player* master)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool BotMgr::PortalStaysOutside(Bot const& bot, Player* me) const
 {
-    // Told to stay or guard, or walking somewhere of its own: it stays outside. After the first pass the engine is gone (Think drops it).
     h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
-    bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
-    return StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId()))
-        || onTrip || me->IsInFlight() || tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    return StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId()));
 }
 
 void BotMgr::TellPortalOutside()
@@ -3700,8 +4053,9 @@ void BotMgr::TellPortalOutside()
         if (batch.bots.empty())
             continue;
         Player* const master = ObjectAccessor::FindPlayer(playerGuid);
-        bool const inDungeon = InFivePlayerInstance(master) && !master->IsBeingTeleported()
-            && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty();
+        bool const inDungeon = master && master->IsInWorld() && !master->IsBeingTeleported() &&
+            (master->GetMap()->IsDungeon() || master->GetMap()->IsRaid()) && master->GetSession() &&
+            !master->GetSession()->IsBot() && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty();
         if (!batch.Due(inDungeon ? master->GetInstanceId() : 0, nowMs))
             continue;
 
@@ -3714,7 +4068,8 @@ void BotMgr::TellPortalOutside()
             Bot const& bot = it->second;
             Player* const me = bot.session->GetPlayer();
             if (!me || !me->IsInWorld() || me->IsBeingTeleported() || me->GetMap()->Instanceable() || !me->IsAlive()
-                || bot.entry.active || !me->GetGroup() || !me->GetGroup()->IsMember(playerGuid)
+                || bot.entry.active || !me->GetGroup() || me->GetGroup() != master->GetGroup()
+                || !me->GetGroup()->IsMember(playerGuid)
                 || PortalStaysOutside(bot, me))
                 return true;
             if (me->IsInCombat())
@@ -3730,16 +4085,23 @@ void BotMgr::TellPortalOutside()
 }
 #endif
 
-bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
+bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master, std::optional<uint32> wipeInsideSince)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     bool const stays = PortalStaysOutside(bot, me);
-    bool const tried = bot.portalTriedInstance == master->GetInstanceId();
-    bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
-    bool const returning = PortalReturnFor(master, _returnThroughPortal, bot.returnInstance);
+    uint32 const instance = master->GetInstanceId();
+    bool const tried = bot.portalTriedInstance == instance;
+    Group* const group = me->GetGroup();
+    bool const inHisParty = group && group == master->GetGroup() && group->IsMember(master->GetGUID());
+    bool const realPlayer = master->GetSession() && !master->GetSession()->IsBot();
+    bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
+    bool const onErrand = onTrip || tbhost::downtime::IsActive(me->GetGUID()) || me->IsInFlight() ||
+        tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    bool const mayReturn = wipeInsideSince || PortalReturnFor(master, _returnThroughPortal, bot.returnInstance);
+    bool const returning = mayReturn && !onErrand;
     auto const follows = [&](float portalYd)
     {
-        return FollowsThroughPortal(!IsBot(master->GetGUID()), inHisParty, master->GetMap()->Instanceable(),
+        return FollowsThroughPortal(realPlayer, inHisParty, master->GetMap()->Instanceable(),
             me->GetMap()->Instanceable(), me->IsAlive(), me->IsInCombat(), stays, tried, portalYd, returning);
     };
     if (!follows(0.0f))
@@ -3747,33 +4109,81 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     // A fight in the player's party: the wing transfer waits for quiet, and is asked again (not once per copy).
     if (!PortalTransferQuiet(PartyInFight(master)))
         return false;
+    if (onErrand)
+    {
+        if (bot.portalErrandCheckedInstance == instance)
+            return false;
+        bot.portalErrandCheckedInstance = instance;
+    }
     DoorPick const door = PortalDoorFor(me, master, returning);
     if (!door.triggerId || !follows(door.nearestYd))
     {
-        // A bot without its engine gets no nearer, so do not look for the door again.
-        bot.portalTriedInstance = master->GetInstanceId();
-        if (InFivePlayerInstance(master) && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty())
+        // For an errand with a return to this copy, the return can still start once the errand ends.
+        if (!onErrand || !mayReturn)
+            bot.portalTriedInstance = master->GetInstanceId();
+        if (wipeInsideSince && !onErrand)
+            TellStaysOutside(master, me, "no dungeon portal is available from here. Use .bot summon to regroup");
+        else if (!wipeInsideSince && (master->GetMap()->IsDungeon() || master->GetMap()->IsRaid()) &&
+            TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty())
             _portalOutside[master->GetGUID()].Add(master->GetInstanceId(), GameTime::GetGameTimeMS(), me->GetGUID());
         return false;
     }
+    if (onErrand)
+        return false;
+    if (me->IsFalling() || engine::InFlight(bot.brain.get()))
+        return false;
     uint32 const triggerId = door.triggerId;
     bot.portalTriedInstance = master->GetInstanceId();
     EntryStart const started = StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false);
     if (started.code.empty())
     {
         bot.entry.portal = true;
+        if (wipeInsideSince)
+        {
+            bot.entry.wipeInsideSince = wipeInsideSince;
+            bot.entry.instanceId = instance;
+        }
         bot.entry.direct = door.pickedYd > kPortalFollowYd;
         bot.entry.portalRangeBypassed = door.nearestYd > kPortalFollowYd;
         return true;
     }
     TC_LOG_INFO("tortoisebots", "BotMgr: {} does not follow {} through area trigger {}: {}", me->GetName(), master->GetName(), triggerId, started.text);
-    TellStaysOutside(master, me, started.text);
+    if (wipeInsideSince)
+        TellStaysOutside(master, me, started.text + ". Use .bot summon to regroup");
+    else
+        TellStaysOutside(master, me, started.text);
 #endif
     return false;
 }
 
+tbhost::catchup::CatchUpMovement BotMgr::AutomaticCatchUp(Player const* bot, bool portalWalk)
+{
+    bool const inPvPMap = bot->InBattleground() || bot->GetMap()->IsBattlegroundOrArena();
+    return tbhost::catchup::PlanCatchUpMovement(portalWalk, inPvPMap, TortoiseBots::arena::Holds(bot->GetGUID()));
+}
+
 void BotMgr::Think(Bot& bot, Player* me)
 {
+    uint32 const elapsed = std::exchange(bot.thinkMs, 0u);
+    bool dungeonExitHeld = false;
+    if (bot.dungeonWait.copy)
+    {
+        Player* const leader = ObjectAccessor::FindConnectedPlayer(bot.dungeonWaitLeader);
+        Map* const map = leader && leader->IsInWorld() ? leader->FindMap() : nullptr;
+        if (!PlayerLeadsDungeonParty(me, leader))
+            bot.dungeonWait.Override();
+        else if (map)
+        {
+            bool const ghost = leader->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+            if (bot.dungeonWait.LeaderEndsWait(map->Instanceable(), map->GetId(), map->GetInstanceId(),
+                leader->IsAlive(), ghost))
+                bot.EndDungeonReleaseWait();
+            else if (!map->Instanceable())
+                bot.dungeonWait.Update(leader->IsAlive(), ghost, GameTime::GetGameTimeMS());
+        }
+        dungeonExitHeld = HoldsDungeonExit(me);
+    }
+
     // A level gained since the last turn (NoteLevelUp): the new tier's rations and the bag pass.
     if (bot.levelSync)
     {
@@ -3788,16 +4198,34 @@ void BotMgr::Think(Bot& bot, Player* me)
     // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);
+
+    Player* const master = bot.free || bot.master.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(bot.master);
+    bool const sameMap = master && me->GetMap() == master->GetMap();
+    auto const movement = (master || bot.entry.portal) ? AutomaticCatchUp(me, bot.entry.portal)
+        : tbhost::catchup::CatchUpMovement{false, true};
+    if (movement.cancelPortal)
+    {
+        bot.entry = Entry();
+        bot.portalTriedInstance = 0;
+    }
+
     // W1: a free bot has no master and no host steering: its engine plays the world (grind, food, loot, roll, buff) and the
     // dead kit (release, corpse run, spirit healer). Think only builds the brain once and otherwise stays out of the way.
-    if (bot.free)
+    if (bot.free && !bot.entry.portal)
     {
         FreeThink(bot, me);
         return;
     }
     // No master: the bot only does what the console tells it (WalkBy, AttackNearest).
-    if (bot.master.IsEmpty())
+    if (bot.master.IsEmpty() && !bot.entry.portal)
         return;
+    if (bot.entry.portal)
+    {
+        perfguard::Work("entry", "walk", bot.entry.phase.c_str());
+        UpdateEntry(bot, me, elapsed);
+        return;
+    }
+
     bool summoned = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     summoned = PlayerConvenience::Instance().IsBusy(me->GetGUID());
@@ -3807,7 +4235,6 @@ void BotMgr::Think(Bot& bot, Player* me)
     if (bot.entry.active)
         return;
 
-    Player* master = ObjectAccessor::FindPlayer(bot.master);
     if (!master)
     {
         // Master gone (logged out or on a loading screen for a long time is handled by the caller's next ticks). The engine goes with it
@@ -3838,7 +4265,12 @@ void BotMgr::Think(Bot& bot, Player* me)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // The downtime window walks the bot itself; the catch-up teleport below would yank it off the errand.
     if (tbhost::downtime::IsActive(me->GetGUID()))
+    {
+        if (movement.allowCatchUp && master->IsInWorld() && master->IsAlive() && !master->IsBeingTeleported() &&
+            master->GetMap()->Instanceable())
+            FollowThroughPortal(bot, me, master);
         return;
+    }
 #endif
 
     // N2 (package N): the catch-up teleport has brakes. A bound bot is put next to its master only in the open world: never while the bot or the
@@ -3846,17 +4278,8 @@ void BotMgr::Think(Bot& bot, Player* me)
     // a dungeon by its own entry in slice 4, or by an explicit console command); on the same continent map only when it is over 100 yd away and has
     // waited 10 s out of line of sight unless it just reclaimed its body. Catch-up has a 30 s cooldown.
     // A refused catch-up sets the blocked reason shown by `.tb state`.
-    bool const sameMap = me->GetMap() == master->GetMap();
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
-    if (bot.dungeonWait.copy && master->GetMap()->Instanceable())
-        bot.EndDungeonReleaseWait();
-    else if (bot.dungeonWait.Holding() && !PlayerLeadsDungeonParty(me, master))
-        bot.dungeonWait.Override();
-    if (bot.dungeonWait.Holding())
-        bot.dungeonWait.Update(master->IsAlive(), master->HasPlayerFlag(PLAYER_FLAGS_GHOST), GameTime::GetGameTimeMS());
-    bool const dungeonExitHeld = bot.dungeonWait.Holding() &&
-        bot.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
     bool const reclaimHeld = catchUpAI && catchUpAI->PartyReclaimHeld();
@@ -3881,6 +4304,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         bot.placed = true;
         bot.followBlocked = false;
         bot.portalTriedInstance = 0;
+        bot.portalErrandCheckedInstance = 0;
     }
     else
     {
@@ -3918,13 +4342,12 @@ void BotMgr::Think(Bot& bot, Player* me)
             wanted = false;
             bot.followBlocked = false;
         }
-        else if (!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID())))
+#endif
+        else if (!movement.allowCatchUp)
         {
-            // The arena holds its bot on GM Island on purpose. A master on another map took it home before the fight began.
             wanted = false;
             bot.followBlocked = false;
         }
-#endif
         else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
         else if (!me->IsAlive() || !master->IsAlive() || (reclaimHeld && master->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
@@ -3952,7 +4375,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         else if (masterInInstance)
         {
             // Use the portal's checked entry. The engine that could have walked in is dropped below on another map.
-            if (!inInstance && FollowThroughPortal(bot, me, master))
+            if (!inInstance && movement.allowCatchUp && FollowThroughPortal(bot, me, master))
                 return;
             reason = "commander in an instance (a bot enters one by its own entry or a console command)";
         }
@@ -4159,7 +4582,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     if (bot.brain)
         return;
     // The bot kept its engine for its instance party but has none now (not marked, or a failed build): the spike does not act across maps either.
-    if (!sameMap)
+    if (!sameMap || dungeonExitHeld)
         return;
 
     if (!me->IsAlive())

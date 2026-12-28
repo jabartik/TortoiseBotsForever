@@ -77,6 +77,26 @@ LiquidProbe ProbeOnMap(Map* map, float x, float y, float z)
     return probe;
 }
 
+bool ShortSwimClear(Player* mover, float x, float y, float z)
+{
+    Map* const map = mover->FindMap();
+    if (!map || mover->IsBeingTeleported() || mover->IsInCombat() || !Trinity::IsValidMapCoord(x, y, z))
+        return false;
+    G3D::Vector3 const from(mover->GetPositionX(), mover->GetPositionY(), mover->GetPositionZ());
+    G3D::Vector3 const to(x, y, z);
+    auto const probe = [map](float px, float py, float pz) { return ProbeOnMap(map, px, py, pz); };
+    auto const clear = [&]
+    {
+        auto const& phase = mover->GetPhaseShift();
+        G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
+        G3D::Vector3 door;
+        return map->isInLineOfSight(phase, from.x, from.y, from.z + 0.5f, to.x, to.y, to.z + 0.5f,
+                   LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing) &&
+            !map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door);
+    };
+    return ShortSwimLine(from, to, probe, clear);
+}
+
 WadeWay WadePointOnMap(Map* map, float x, float y, float z)
 {
     TerrainInfo const* terrain = map ? map->GetTerrain() : nullptr;

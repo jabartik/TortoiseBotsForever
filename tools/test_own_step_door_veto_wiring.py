@@ -437,7 +437,7 @@ class OwnStepsAsk(unittest.TestCase):
     def test_raise_walk_refusal_precedes_all_reach_movement(self):
         raise_action = function_body(self.reach_h, r"class ReachPartyMemberToResurrectAction : public ReachTargetAction")
         execute = function_body(raise_action, r"bool ExecuteReach\(")
-        self.assertIn('target->GetPositionZ(), "raise walk"))\n                return false;', execute)
+        self.assertIn('body->GetPositionZ(), "raise walk"))\n                return false;', execute)
         self.assertLess(execute.index("OwnStepShutDoorPathVetoed("), execute.index("ReachTargetAction::ExecuteReach(event)"))
 
 

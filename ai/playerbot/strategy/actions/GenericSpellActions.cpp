@@ -464,6 +464,21 @@ bool CastSpellAction::Execute(Event& event)
     return executed;
 }
 
+bool ResurrectPartyMemberAction::isUseful()
+{
+    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::isUseful();
+}
+
+bool ResurrectPartyMemberAction::isPossible()
+{
+    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::isPossible();
+}
+
+bool ResurrectPartyMemberAction::Execute(Event& event)
+{
+    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::Execute(event);
+}
+
 bool CastInterruptSpellAction::Execute(Event& event)
 {
     Unit* target = GetTarget();

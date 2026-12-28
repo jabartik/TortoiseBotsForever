@@ -132,23 +132,29 @@ struct Group
 };
 
 class PlayerbotAI;
-struct Unit;
+struct Player;
 
-struct Player
+struct Unit
+{
+    Map* map = nullptr;
+    float x = 0.0f, y = 0.0f;
+    bool IsInWorld() const { return true; }
+    Map* GetMap() const { return map; }
+    uint32 GetMapId() const { return map->GetId(); }
+    virtual Player* ToPlayer() { return nullptr; }
+};
+
+struct Player : Unit
 {
     ObjectGuid guid;
-    Map* map = nullptr;
     Group* group = nullptr;
-    float x = 0.0f, y = 0.0f;
     PhaseShift phase;
 
-    bool IsInWorld() const { return true; }
+    Player* ToPlayer() override { return this; }
     bool IsAlive() const { return true; }
     bool IsBeingTeleported() const { return false; }
     bool GetTransport() const { return false; }
     bool InBattleground() const { return false; }
-    Map* GetMap() const { return map; }
-    uint32 GetMapId() const { return map->GetId(); }
     uint32 GetInstanceId() const { return 1; }
     ObjectGuid GetGUID() const { return guid; }
     Group* GetGroup() const { return group; }
@@ -197,7 +203,7 @@ struct WorldPosition
 
     WorldPosition() = default;
     WorldPosition(uint32 map, float px, float py, float pz) : mapId(map), x(px), y(py), z(pz) {}
-    WorldPosition(Player const* player) : mapId(player->GetMapId()), x(player->x), y(player->y) {}
+    WorldPosition(Unit const* unit) : mapId(unit->GetMapId()), x(unit->x), y(unit->y) {}
 
     uint32 GetMapId() const { return mapId; }
     float getX() const { return x; }
@@ -228,11 +234,12 @@ public:
 };
 
 Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
-bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision = nullptr);
+bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision = nullptr, Unit* followed = nullptr);
 FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, WorldPosition& goal, bool station);
 bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
     WorldPosition const& goal);
-bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
+bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
+    Unit* followed = nullptr);
 }
 
 using namespace ai;
@@ -246,7 +253,7 @@ public:
 
     Player* GetLiveMaster() { return real; }
     bool IsRealPlayer() const { return false; }
-    bool IsRealPlayer(Player const* player) const { return player == real; }
+    bool IsRealPlayer(Unit* unit) const { return unit->ToPlayer() && unit->ToPlayer() == real; }
     uint64 GetTransitionGeneration() const { return 1; }
     float GetRange(char const*) const { return 4.0f; }
     void TellPlayerNoFacing(Player*, std::string const& line, PlayerbotSecurityLevel, bool, bool) { said.push_back(line); }
@@ -446,6 +453,24 @@ static void TestDoorAcrossTheWay()
     CHECK(party.brain.said.size() == 1 && party.brain.said[0] == "I am waiting for the door to open.");
 }
 
+static void TestCreatureTargetKeepsThePartyDoorRule()
+{
+    Party party(true);
+    party.across.state = GO_STATE_READY;
+    party.bot.x = 20.0f;
+    Unit creature;
+    creature.map = &party.map;
+    creature.x = 20.0f;
+    creature.y = 14.0f;
+
+    CHECK(ai::PlayerDungeonHasShutDoor(&party.brain, &party.bot, nullptr, &creature));
+    CHECK(ai::PlayerDungeonShutDoorOnWay(&party.brain, &party.bot,
+        {WorldPosition(&party.bot), WorldPosition(&creature)}, &creature));
+    creature.y = 8.0f;
+    CHECK(!ai::PlayerDungeonShutDoorOnWay(&party.brain, &party.bot,
+        {WorldPosition(&party.bot), WorldPosition(&creature)}, &creature));
+}
+
 static void TestCageRowSidestep()
 {
     Party party(false);
@@ -488,6 +513,7 @@ int main()
 {
     TestSideDoorOnTheInnerCorner();
     TestDoorAcrossTheWay();
+    TestCreatureTargetKeepsThePartyDoorRule();
     TestCageRowSidestep();
     std::printf("RESULT: PASS (%d checks)\n", checks);
     return 0;

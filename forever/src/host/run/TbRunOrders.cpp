@@ -824,6 +824,31 @@ struct DirectAcrossPathInfo
     DirectLandingPath path;
 };
 
+bool ShortRowSwim(DungeonRun::Run const& run, Player* lead, MovePoint& point, std::string const& order)
+{
+    if (run.playerLed || run.walkBack || run.phase != DungeonRun::Phase::Walk || !run.plan ||
+        run.step >= run.plan->steps.size())
+        return false;
+    ai::PlanStep const& row = run.plan->steps[run.step];
+    if (row.kind != ai::PlanStepKind::Move || run.walkX != row.x || run.walkY != row.y || run.walkZ != row.z)
+        return false;
+    bool const atRowHeight = order == DungeonRun::MoveOrder(row.x, row.y, row.z, false);
+    if (!atRowHeight && order != DungeonRun::MoveOrder(row.x, row.y, run.walkGoalZ, false))
+        return false;
+    // Rounding the order's coordinates can put a point on the surface above it.
+    float const z = atRowHeight ? row.z : run.walkGoalZ;
+    if (ai::PlanDistance(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), row.x, row.y, z) >
+        sPlayerbotAIConfig.reactDistance)
+        return false;
+    if (!liquid::ShortSwimClear(lead, row.x, row.y, row.z) ||
+        (z != row.z && !liquid::ShortSwimClear(lead, row.x, row.y, z)))
+        return false;
+    point.x = row.x;
+    point.y = row.y;
+    point.z = z;
+    return true;
+}
+
 OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs, bool gather)
 {
     Player* lead = party.lead;
@@ -1119,7 +1144,13 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // #1265: the walk back to a dead player is judged on the path it really walks: short, and past no live pack.
     bool const raiseWalk = ctx.fromRun && ctx.runRec && !ctx.runRec->run.playerRaiseOrder.empty() &&
         order.rfind(ctx.runRec->run.playerRaiseOrder, 0) == 0;
-    MoveCheck const check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, raiseWalk, exitOrder);
+    bool const straightSwim = swim && !gather && !raiseWalk && !exitOrder &&
+        ShortRowSwim(ctx.runRec->run, lead, wanted, order);
+    MoveCheck check;
+    if (straightSwim)
+        check.point = wanted;
+    else
+        check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, raiseWalk, exitOrder);
     if (raiseWalk)
     {
         float yd = 0.0f;
@@ -1143,7 +1174,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     }
     answer.movePathRead = check.pathRead;
     answer.movePathType = check.facts.pathType;
-    od::Judged const judged = od::JudgeMove(check.facts);
+    od::Judged const judged = straightSwim ? od::Judged{} : od::JudgeMove(check.facts);
     if (!judged.ok)
     {
         OrderAnswer refusal = Refuse(judged);
@@ -1181,6 +1212,9 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     batch.Back().y = check.point.y;
     batch.Back().z = check.point.z;
     batch.Back().map = lead->GetMapId();
+    batch.Back().straightSwim = straightSwim;
+    if (straightSwim)
+        batch.Back().instance = lead->GetInstanceId();
     batch.Back().stayRangeYd = ctx.fromRun ? p.stayRangeYd : 0.0f; // the run's own fight-back stand return's tighter arrival (DungeonRun::WithStayRange)
     // The stragglers this move will hold: every check - the binding, the route, and each hold's own pre-flight - runs before any hold is applied, so a
     // move refused over a later participant leaves no hold (and no replaced movement) to roll back in a fight. The guard covers the one failure the

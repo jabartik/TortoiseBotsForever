@@ -67,3 +67,62 @@ The rats do not fight back, and the supplied run with the three rat walks reache
 The route evidence comes from the shipped Blackrock Depths migration dated 2026-12-26 (04) and the Gnomeregan
 patrol split dated 2026-12-26 (02). Dire Maul East has moved findings after its split. Ruins of Lordaeron was
 scanned as well. It already had matching scout hits and had no runner findings.
+
+## Blackfathom Deeps step 118 in the 1.0 control run
+
+The tank descended while fighting target 4821 during the plain group 7 pull. The [shipped route][bfd-route] puts the pull
+centre at `(-373.62, 50.40, -56.83)` and the matching spawn at about the same point. The pull has no authored
+stand, so this point identifies the pack and does not hold the tank there. The control samples (lines 392–396)
+show the tank going from `(-337.69, 84.06, -57.21)` before combat to `(-359.74, 62.38, -62.87)` by its end,
+about 19 yards from the pull centre. Events 320–327 record the kill, the stationary path refusal on step 118,
+and the same refusal after resume. The next point is 6.4 yards away in three dimensions. The December 23
+and 25 proof routes have the same two rows. The proof notes record passing results and give no tank position
+for the end of this fight.
+
+The [December 7 swim rows][bfd-swim] were marked from map probes. Their flags enable swim mode and the breath
+watch for the map. Flagged wet approaches can aim at their own point instead of intermediate approach hops.
+Ordinary swim-mode movement still checks the navmesh and normally aims at swimming height near the surface.
+There are separate straight-line cases for stalled swims and short swims already handled by movement actions.
+Step 118 (leg 2, sequence 9) is an unflagged `move` called “approach path”. Its order still reached the ordinary
+movement judge, which rejected a path that ended at the tank's position.
+
+On December 24 planned `direct` drops gained a 14-yard downward limit, from 8 yards, and steep crossings gained
+floor-height checks. On December 25 the landing hold was limited to marked drops, and a follower already across
+a plain landing had to be on its side, have a walking path to it, and have no join back to the leader. These
+rules require an authored direct step with a floor and sight line. Step 118 is a plain move. Commit `9f7944d30d`
+briefly gave an optional refused-move retry a straight swim. Commit `6dd917fc32` removed it on December 25,
+leaving retries at the row height. The ordinary path requirement predates both proof runs, so a fight ending at
+the bottom can produce this pause on either version. The control run's retries could not change the tank's start.
+
+### Shipped post-fight water rows
+
+The offline check replayed the SQL for all 41 shipped plans and matched plain moves after fights against water
+flags, route notes and the supplied control samples. Step numbers are zero-based. The checkout has no terrain
+liquid coverage for all plans, and a flag can describe water on the way. The rows below are the resulting list
+with the available evidence for the fight and the destination.
+
+| Plan | Move steps (leg/sequence) | Evidence |
+| --- | --- | --- |
+| Blackfathom Deeps | 17 (0/17), 20 (0/20), 118 (2/9) | Both ends of the first two transitions are marked for swimming. The control samples give the last fight position for all three. Step 118 is the recorded refusal. |
+| Blackfathom Deeps | 15 (0/15), 49 (0/49), 259 (2/150) | Flagged moves after pulls. The step 48 fight ended about 45 yards from the wet point. Check the liquid at the end of pulls 14 and 258. |
+| Blackfathom Deeps | 37 (0/37), 40 (0/40), 67 (0/67), 69 (0/69), 77 (0/77), 82 (0/82), 85 (0/85) | Unflagged approach points around the basin. Water flags on adjacent pull rows or low fight positions in the samples make these candidates. Probe the destinations, especially the shore points at 40, 69 and 77. |
+| The Drowned City | 50 (1/29) | [The route note][drowned-swim] records a surface fight followed by about 25 yards of swimming to the ramp. Check the ramp point itself. That recorded swim exceeds the short-swim limit. |
+| Wailing Caverns | 32 (4/0), 58 (6/0), 64 (6/6) | The [wet-hop probe][wc-wade] records shallow water along these post-fight routes. These use wading. |
+
+The Shaper's Terrace marks its opening pool exit, before any fight. The Blackfathom Deeps move to the south
+ledge (step 92) names a dry destination. Other plans yielded no marked deep-water move immediately after a
+fight. Proving the unmarked points across all plans requires terrain reads from the pinned core.
+
+### Release verification
+
+Build against `forever/PINNED_CORE` with `BUILD_TORTOISEBOTS=1` and `TORTOISEBOTS_SLICE1` set to `ON` and `OFF`
+in separate build directories. Run `forever/tools/test_run_liquid.cpp` as a standalone test using the command in
+its header. Build the full policy test with `python3 tools/build_dungeon_run_policy.py /tmp/test_dungeon_run_policy`
+and run the binary. Reproduce step 118 after the pull and check that the leader swims to it and the run advances.
+Repeat with a shut door, a dry point and a point 30 yards away, and check that each uses the ordinary move rules.
+Repeat the strict full route on the release build and record pauses, step completion, and clean shutdown.
+
+[bfd-route]: ../../sql/world/2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql
+[bfd-swim]: ../../sql/world/2026_12_07_00_tortoisebots_plan_blackfathom_deeps_swim_rows.sql
+[drowned-swim]: ../../sql/world/2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql
+[wc-wade]: ../wc-wet-hops.tsv

@@ -168,6 +168,7 @@ namespace ai
 	public:
 		PartyMemberDeadTrigger(PlayerbotAI* ai) : Trigger(ai, "resurrect", 3) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
+        bool needCheck() override;
 		virtual bool IsActive() override;
 	};
 

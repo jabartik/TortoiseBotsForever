@@ -114,8 +114,8 @@ Raid routes remain experimental and are off by default.
 - Bots that release in a dungeon with several entrances return to their own wing and tell you if enemies block the way back.
 - If return after disconnect is enabled, your own alts that were in your party can rejoin when you log back in on the same character within the configured time.
 - When a run waits for you or your healer, it says who or what is holding it up. A pause for your absence ends when you return.
-- If you release in a five-player dungeon you lead, bots stay in your copy while you are a ghost and for 60 seconds
-  after you revive outside. They follow again when you return. Summon or follow orders end the wait.
+- If you release in a five-player dungeon you lead, bots stay in your copy while you are a ghost and for ten minutes
+  after you revive outside. They can still follow their own living player inside the copy. Summon or follow ends the wait.
 - A bot that releases outside can return to the dungeon entrance and revive inside. Outdoors, bots look for a safe spot
   to revive and can wait there while you are dead.
 - Use `.bot uninvite <bot>` or **Kick from group** to remove a bot you control from your party and keep it online.
@@ -131,6 +131,7 @@ Raid routes remain experimental and are off by default.
 - Most dungeon guides now tell you how to lead the four bots yourself, with boss order, doors and places to stop for mana.
 - The addon refreshes free bag slots, keeps roster details and behaviour settings, lists crafting spells, and reports
   the result of mailing from a bot's bag.
+- Resetting a bot's AI keeps the positions and wait times you saved in named presets.
 - Bots that refuse an equipment swap during combat now say “I can't do that in combat”.
 - Your alts, hires and claimed bots refuse duels from strangers. Client party invitations explain refusals, and invites
   leave hires in their existing party.
@@ -140,6 +141,7 @@ Raid routes remain experimental and are off by default.
   show the time left on a summon cooldown.
 - When chat hiring is disabled, `.bot hire` points you to a recruiter. Dismissal reports whether it was queued, and
   eligible hires get raid keys and attunements you already have.
+- After saved character cleanup finishes, opening hire contracts shows your saved boss kills right away.
 - Where deep-water routing is enabled, swimmers can take a clear route toward allies and come up for air before
   following again. Healers can cast underwater as soon as they are in range and can see the patient.
 - A party bot explains when your follow order would wake enemies. A stealthed rogue or prowling druid takes its
@@ -151,6 +153,7 @@ Raid routes remain experimental and are off by default.
 
 ### Classes in a fight
 
+- The rule that saves healer mana against five or more enemies uses the bot's combat strategies.
 - Bots use more of the highest spell ranks they have learned, and healers low on mana can use a cheaper heal over time or shield.
 - Bots retry area spells when ready. Besides urgent actions and orders, a channel can stop if targets clear out or a crowd-controlled enemy enters.
 - Priests cast Holy Nova in place. Healers need at least three nearby enemies already fighting the party and avoid breaking crowd control. Priests save party stamina and spirit buffs for safer moments.

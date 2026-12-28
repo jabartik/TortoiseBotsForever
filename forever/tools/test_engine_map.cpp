@@ -1,6 +1,7 @@
 // Standalone check of host/TbEngineMapPure.h: the engine rule for a bot that stands on another map than its master. No game types, no server.
 //   cd <worktree> && clang++ -std=c++20 -I forever/src forever/tools/test_engine_map.cpp -o /tmp/test_engine_map && /tmp/test_engine_map
 #include "host/TbEngineMapPure.h"
+#include "host/TbEnterPure.h"
 #include "host/MovementOrderPure.h"
 
 #include <cstdio>
@@ -314,6 +315,26 @@ int main()
     Check(!FollowsThroughPortal(true, true, true, false, true, false, true, false, 3.0f), "told to stay: stays outside");
     Check(!FollowsThroughPortal(true, true, true, false, true, false, false, true, 3.0f), "refused once for this copy: not asked every pass");
 
+    {
+        using namespace TortoiseBots::enterpure;
+        auto const startsEntry = [](bool alive, bool fighting, bool tried)
+        {
+            return FollowsThroughPortal(true, true, true, false, alive, fighting, false, tried, 12.0f);
+        };
+        Check(!startsEntry(true, true, false) && startsEntry(true, false, false),
+            "a bot fighting outside can start once combat ends");
+        Check(!startsEntry(false, false, false), "a dead bot at the entrance stays outside");
+
+        AtLeader leader{true, false, true, true, 7, 7, false};
+        Check(FollowState(true, leader) == Follow::Ready, "the copy match releases the walking bot");
+        leader.onTargetMap = false;
+        Check(FollowState(true, leader) == Follow::LeaderRefused, "the player stepped back outside during the walk");
+
+        bool const firstStarted = startsEntry(true, false, false);
+        Check(firstStarted && !startsEntry(true, false, firstStarted) && startsEntry(true, false, false),
+            "one bot starting its walk does not spend the resting bot's attempt");
+    }
+
     using TortoiseBots::PortalReturnAllowed;
     auto followsFromRoad = [](bool returning, bool fighting = false, bool stays = false)
     {
@@ -426,10 +447,12 @@ int main()
         missedDoor(8, 17000, {4, false, false});
         Check(!batch.Due(8, 19000), "returning to a copy does not reset its limit");
         Check(PortalOutsideLine({}).empty(), "an empty batch has no line");
-        Check(PortalOutsideLine({"Bot1"}) == "Bot1 is still outside. Bring it with .bot summon Bot1.",
+        Check(PortalOutsideLine({"Bot1"}) == "Bot1 is still outside because no entrance is within 40 yd. "
+            "Bring it with .bot summon Bot1.",
             "one bot gets its own name");
         Check(PortalOutsideLine({"Bot1", "Bot2", "Bot3"}) ==
-            "Bot1, Bot2 and Bot3 are still outside. Bring them with .bot summon Bot1 (one name at a time).",
+            "Bot1, Bot2 and Bot3 are still outside because no entrance is within 40 yd. "
+            "Bring them with .bot summon Bot1 (one name at a time).",
             "one line names the bots and takes one name in the example command");
     }
 

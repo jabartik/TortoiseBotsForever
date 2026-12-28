@@ -4,6 +4,32 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Dungeon wipe recovery waits for the fight to end and gives bots two seconds to release once the wipe is confirmed.
+- Bots still follow their own living player inside the dungeon, and a follow order ends the wait before leaving.
+- A second player with a self-resurrection ready gets up to 30 seconds before the bots release together.
+- Bots skip automatic dungeon summons during battlegrounds, arenas and test fights.
+- Hire contracts show saved boss kills as soon as you open them after cleanup.
+- After you release, walk back into the dungeon while the healer raises fallen bots inside.
+
+- The switch list includes the optional dungeon swim-follow setting.
+- The movement checks account for the swim-follow launch and verify that it checks for shut doors first.
+- The swim replay covers ordinary swimming with shore tracking off.
+- The dungeon release check verifies that a successful release revive starts the entrance wait.
+- The dungeon run check verifies that summons, portal follows and party flights skip the lead bot.
+- The dungeon entry check verifies that a refused portal teleport is reported before the general entry timeout.
+- A fight during a post-wipe dungeon return no longer stops a bot in midair after knockback.
+- The movement order check verifies that distance and queue checks come before follower pathfinding.
+- The door position check covers paths toward a creature on both sides of a closed door.
+- The door walk check covers a door that shuts during a walk toward a creature.
+- The enemy scan source checks cover the current teleport and travel paths.
+- The enemy scan replay fixture supports clearing shore tracking on teleport.
+
+- Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They try ordinary follow immediately if the route gives them no move, and can swim back down once their breath is full. Water tracking is off by default.
+- Bots coming up for air wait for a full breath before following a healer to a dead party member.
+- Nearby party bots stop eating or drinking for the portal into a five-player dungeon you lead.
+- A bot attacked outside a dungeon can try the portal again after combat.
+- The outside notice explains which followers are too far from the entrance, including bots away on errands.
+- Rogues resume their usual abilities when Stealth ends, even with automatic Stealth turned off.
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
 - Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.
@@ -35,12 +61,17 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Party bots resume playing when they arrive in a battleground, arena or test fight.
+ - Bots in those fights stop any dungeon portal walk and skip automatic dungeon entry and catch-up teleports.
+ - Living bots stay inside a five-player dungeon after their leader dies, for up to ten minutes once the leader is alive outside.
+ - A healer can offer to raise the released leader at their body in the dungeon when the spell allows it.
  - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
  - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
  - The SQL catalog lists every shipped characters database update.
  - A configuration reload retries an unfinished cleanup report without removing saved rows again.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
- - Saved contract kills are visible again on the next login after startup cleanup succeeds.
+ - After saved character cleanup finishes, hire contracts read saved boss kills before awarding more credit.
+ - Resetting a bot's AI keeps positions and wait times saved in named presets.
  - Boss kills stop counting toward hire contracts while startup cleanup is pending.
  - Startup cleanup preserves saved rows for character numbers above 4,294,967,295.
  - The route guard tools run on Python 3.9.
@@ -58,6 +89,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Bots with a combat healing strategy pause mana-costing damage spells against five or more attackers when a player
+  in their group is in the same dungeon instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and
+  player attack orders keep their usual rules.
+- A bot leading a swimming run can swim straight to a nearby route point in the same pool when the way is clear.
 - Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
   instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
@@ -96,6 +131,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - New routes let you lead four bots through most dungeons, with boss order, doors and places to stop for mana.
 - A run can guide you as the tank: you pull, the bots follow and heal. It is off by default.
 - When you die, a healer walks back to raise you and tells you if the way is blocked.
+- In dungeons you lead, a healer keeps walking to the same fallen party member between legs of a safe route.
+- In a five-player dungeon you lead, dead bots can still wait for a raise while you are alive. After a wipe they release within two seconds of your release, subject to your wait orders.
+- Bots that release after a wipe revive at the entrance inside your dungeon copy, including dungeons with an outdoor graveyard.
+- Bots already alive at the graveyard follow you into the same copy within 60 seconds of your return. If entry fails, each bot tells you why once. Use `.bot summon` to bring it in.
 - Bots wait for you after a death or a wipe, and stay in your dungeon copy for a short time while you are a ghost.
 - Your bot tank helps you and the healer when you are attacked, and turns to the enemy you open on.
 - Bots in your party keep away from packs you have not pulled.
