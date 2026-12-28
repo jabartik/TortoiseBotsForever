@@ -272,6 +272,8 @@ const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);
 
 const PlanStep* StandPullRowStand(const Run& r);
 
+std::uint64_t TankFetchMopUpTarget(const Run& r, const Facts& f);
+
 bool TankFetchCanRead(const Run& r, const Facts& f);
 
 bool StandPullPullRow(const Run& r);

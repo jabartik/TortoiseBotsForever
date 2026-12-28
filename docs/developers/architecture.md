@@ -320,6 +320,8 @@ Run glue holds no reference into a host table across an engine action or an orde
 An opted-in body pull stores its outbound path so the tank can retrace it. The combat engines hold automatic
 attacks until the tank returns and an enemy reaches the fight point, or until the run pauses or stops.
 The healer can cast support during the hold.
+The last enemy out of sight on a fight-back pull can use the same checked path and return under the pack cleanup rule.
+On resume, a gathered party at the firing stand can retry there when the regroup has seen no deaths or owed wipe return.
 
 The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
 The opening priority lasts until a damaging ability lands or eight seconds pass.

@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- The tank fetches the last enemy it cannot see from a stand when the route to it and back is short and clear.
+- A living party gathered at the firing stand resumes from there without starting a wipe return.
 - In a bot-led run, two health jumps of at least 5% mark an out-of-reach enemy in water calm if it has hurt nobody and belongs to no plan row.
 - Bots stop swinging, shooting and casting at that enemy and stop their pets from attacking it.
 - When only calm enemies in water remain, the group clears the row and walks on. A forced combat drop waits at least 60 seconds and until the party is more than 40 yards away.

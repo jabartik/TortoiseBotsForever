@@ -6038,6 +6038,7 @@ void ReadTankFetch(Ctx& c, DungeonRun::Facts& f)
     DungeonRun::Run const& run = c.rec->run;
     if (!c.state || !DungeonRun::TankFetchCanRead(run, f))
         return;
+    std::uint64_t const mopUp = DungeonRun::TankFetchMopUpTarget(run, f);
     auto const* const stand = DungeonRun::StandPullRowStand(run);
     Map* const map = c.lead->GetMap();
     DungeonRun::UnitFact const* nearest = nullptr;
@@ -6059,7 +6060,9 @@ void ReadTankFetch(Ctx& c, DungeonRun::Facts& f)
         if (!unit || !unit->IsAlive() || !own.insert(GuidKeyCompat(guid)).second ||
             u.polymorphed || !DungeonRun::Pullable(run, f, u))
             return false;
-        if (u.stepOffKnown)
+        if (mopUp && (u.guid != mopUp || unit->isMoving()))
+            return true;
+        if (u.stepOffKnown && !mopUp)
             return true;
         float const standYd = ai::PlanDistance(stand->x, stand->y, stand->z, u.x, u.y, u.z);
         if (standYd >= minYd && standYd <= maxYd)
@@ -6159,6 +6162,12 @@ void ReadTankFetch(Ctx& c, DungeonRun::Facts& f)
                 ai::PlanDistance(f.leadX, f.leadY, f.leadZ, pack.x, pack.y, pack.z) <=
                     radius - DungeonRun::kFleeScanYd + pack.reachYd + DungeonRun::kBodyPullIdleMarginYd &&
                 !BodyPullPackReachable(c.lead, end.x, end.y, end.z, pack.x, pack.y, pack.z);
+            if (mopUp && !otherFloor && ai::PlanDistance(goal.x, goal.y, goal.z, pack.x, pack.y, pack.z) <=
+                    pack.reachYd + DungeonRun::kBodyPullIdleMarginYd)
+            {
+                f.tankFetchBlocked = true;
+                return;
+            }
             packs.push_back({pack.x, pack.y, pack.z, pack.reachYd, otherFloor});
         }
         if (orders::BodyWalkRoutePackVeto(*path, packs, DungeonRun::kBodyPullIdleMarginYd))

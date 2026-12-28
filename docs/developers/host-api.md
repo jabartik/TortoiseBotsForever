@@ -442,6 +442,8 @@ The host reads the navmesh, enemy waking ranges and sight lines. The run policy 
 The host launches the checked points through the core's movement spline API. A refused return pauses the run
 and releases the party's attack hold.
 During an emergency return, the host stops the tank's pending pull shot before launching the return spline.
+For the last enemy out of sight on a fight-back pull, the same route read checks the path and the enemy's
+surroundings before the tank can leave. A shut door, another nearby pack or a missing path leaves the pull paused.
 
 For a boss row with a closing door, the host reads that door during the gathering move and the boss step. The run uses
 the door state, existing aggro range read, and current party positions to decide when it can send the pull.
