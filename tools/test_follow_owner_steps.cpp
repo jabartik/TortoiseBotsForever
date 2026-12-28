@@ -489,17 +489,63 @@ static void TestGapTrailDistanceAndDeliberateDrop()
     CHECK(OwnerTrailFollowsDrop(slope, nextTakeoff, nextLanding));
     CHECK(!OwnerTrailFollowsDrop(slope, takeoff, landing));
 
-    TrailPush(trail, landing.x + 29.0f, landing.y, landing.z, 3000, false, 0);
+    TrailPush(trail, landing.x + 39.0f, landing.y, landing.z, 3000, false, 0);
     TrailPush(trail, landing.x, landing.y, landing.z, 4000, false, 0);
     TrimOwnerGapTrail(trail, landing.x, landing.y, landing.z);
     CHECK(trail.steps.size() == 3);
     CHECK(!OwnerTrailFollowsDrop(trail, takeoff, landing));
 }
 
+static void TestRazorfenKraulFollowDetour()
+{
+    TrailStep const bot{2120.9f, 1728.7f, 52.9f};
+    TrailStep const start{2130.6f, 1730.1f, 52.4f};
+    TrailStep const end{2127.0f, 1776.0f, 46.0f};
+    TrailStep const west{2062.0f, 1710.0f, 59.0f};
+    auto const dist = [](TrailStep const& a, TrailStep const& b) { return TrailDist(a.x, a.y, a.z, b.x, b.y, b.z); };
+    auto const clear = [](TrailStep const&) { return true; };
+    auto const blocked = [](TrailStep const&) { return false; };
+    OwnerTrail trail;
+    for (uint32_t i = 0; i <= 12; ++i)
+    {
+        float const t = i / 12.0f;
+        TrailRecord(trail, start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t,
+            start.z + (end.z - start.z) * t, false, true, 1000 + i * 500);
+    }
+    TrimOwnerGapTrail(trail, end.x, end.y, end.z);
+    float const detour = dist(bot, west) + dist(west, end);
+    float const lowerWalk = dist(bot, {2134.0f, 1761.0f, 46.0f}) +
+        dist({2134.0f, 1761.0f, 46.0f}, {2133.0f, 1782.0f, 46.0f});
+    CHECK(FollowTrailDetourJoin(trail, bot, end, detour, clear) == 0);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, lowerWalk, clear) < 0);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, detour, blocked) < 0);
+    CHECK(FollowTrailDetourJoin(trail, west, end, detour, clear) < 0);
+    trail.steps[1].jump = true;
+    CHECK(FollowTrailDetourJoin(trail, bot, end, detour, clear) < 0);
+}
+
+static void TestFollowDetourChoosesNearestVisibleStep()
+{
+    OwnerTrail trail;
+    TrailPush(trail, 0.0f, 0.0f, 0.0f, 1000, false, 0);
+    TrailPush(trail, 6.0f, 0.0f, 0.0f, 2000, false, 0);
+    TrailPush(trail, 15.0f, 0.0f, 0.0f, 3000, false, 0);
+    TrailStep const bot{5.0f, 0.0f, 0.0f};
+    auto const& end = trail.steps.back();
+    auto const clear = [](TrailStep const&) { return true; };
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 18.0f, clear) < 0);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 18.1f, clear) == 1);
+    CHECK(FollowTrailDetourJoin(trail, bot, end, 31.0f, [](TrailStep const& step) { return step.x != 6.0f; }) == 0);
+    CHECK(FollowTrailDetourJoin(trail, {-11.0f, 0.0f, 0.0f}, end, 100.0f, clear) < 0);
+    CHECK(FollowTrailDetourJoin(trail, {14.0f, 0.0f, 0.0f}, end, 100.0f, clear) < 0);
+}
+
 int main()
 {
     TestSameFloorGap();
     TestGapTrailDistanceAndDeliberateDrop();
+    TestRazorfenKraulFollowDetour();
+    TestFollowDetourChoosesNearestVisibleStep();
     TestWayKeepsStepsAndJump();
     TestTeleportOrTaxiForgetsTheWay();
     TestJoinOnlyWithJumpAhead();

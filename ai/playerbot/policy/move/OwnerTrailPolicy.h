@@ -71,7 +71,47 @@ inline float TrailDist(float ax, float ay, float az, float bx, float by, float b
 
 constexpr float kOwnerGapHopYd = 15.0f;
 constexpr float kOwnerGapHeightYd = 6.0f;
-constexpr float kOwnerGapTrailYd = 60.0f;
+constexpr float kFollowTrailLeaderYd = 80.0f;
+constexpr float kFollowTrailJoinYd = 10.0f;
+constexpr float kFollowTrailDetourRatio = 2.0f;
+constexpr float kOwnerGapTrailYd = kFollowTrailLeaderYd;
+
+template <typename Reachable>
+int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailStep const& leader, float walked,
+    Reachable reachable)
+{
+    float const gap = TrailDist(bot.x, bot.y, bot.z, leader.x, leader.y, leader.z);
+    if (trail.falling || gap > kFollowTrailLeaderYd || walked <= kFollowTrailDetourRatio * (gap - kFollowTrailJoinYd))
+        return -1;
+
+    int join = -1;
+    float nearest = kFollowTrailJoinYd;
+    for (int i = int(trail.steps.size()) - 1; i >= 0; --i)
+    {
+        auto const& step = trail.steps[i];
+        float const distance = TrailDist(bot.x, bot.y, bot.z, step.x, step.y, step.z);
+        if (distance <= nearest && (join < 0 || distance < nearest) && reachable(step))
+        {
+            join = i;
+            nearest = distance;
+        }
+    }
+    if (join < 0 || std::size_t(join) + 1 == trail.steps.size())
+        return -1;
+
+    float length = 0.0f;
+    for (std::size_t i = join + 1; i < trail.steps.size(); ++i)
+    {
+        auto const& from = trail.steps[i - 1];
+        auto const& to = trail.steps[i];
+        if (to.jump)
+            return -1;
+        length += TrailDist(from.x, from.y, from.z, to.x, to.y, to.z);
+    }
+    auto const& last = trail.steps.back();
+    length += TrailDist(last.x, last.y, last.z, leader.x, leader.y, leader.z);
+    return walked > kFollowTrailDetourRatio * length ? join : -1;
+}
 
 inline void TrimOwnerGapTrail(OwnerTrail& trail, float x, float y, float z)
 {

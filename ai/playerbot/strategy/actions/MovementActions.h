@@ -334,7 +334,8 @@ namespace ai
         // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
             char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
-            bool meshHoleChecked = false, Player* followLeader = nullptr, Unit* fightTarget = nullptr);
+            bool meshHoleChecked = false, Player* followLeader = nullptr, Unit* fightTarget = nullptr,
+            bool allowShortDetour = true);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -406,7 +407,8 @@ namespace ai
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
             std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
-            bool swimLeg = false, Player* followLeader = nullptr, Unit* followTarget = nullptr);
+            bool swimLeg = false, Player* followLeader = nullptr, Unit* followTarget = nullptr,
+            bool allowShortDetour = true);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -498,7 +500,7 @@ namespace ai
             bool playerOrdered, BossAnchorCircle const* activeAnchor);
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
-            bool meshHoleChecked = false, Player* followLeader = nullptr);
+            bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);
