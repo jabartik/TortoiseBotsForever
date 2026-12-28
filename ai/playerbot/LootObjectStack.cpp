@@ -23,6 +23,7 @@
 #include "host/TbPartyChatPure.h"
 
 #include "playerbot/policy/loot/GatherLootPolicy.h"
+#include <mutex>
 #include <unordered_map>
 
 using namespace ai;
@@ -187,6 +188,9 @@ static bool IsPlayerLedDungeonLoot(Player* bot)
 
 static bool HasDungeonObjectItem(GameObject const* go)
 {
+    // Dungeons on different map threads ask at the same time.
+    static std::mutex entriesMutex;
+    std::lock_guard<std::mutex> const guard(entriesMutex);
     static std::unordered_map<uint32, bool> byEntry;
     auto [cached, inserted] = byEntry.try_emplace(go->GetEntry(), false);
     if (!inserted)
