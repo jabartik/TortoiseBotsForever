@@ -581,9 +581,11 @@ A travel walk search that gives no walk at all (no route, or one that ends where
 
 Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them. The map-entry lever `AiPlayerbot.FarTeleportAcksPerPass` is below.
 
+Values outside the documented range for the next two settings are clamped to the nearest limit.
+
 ### `AiPlayerbot.PerfSlowStepMs`
 Milliseconds above which one bot's update step writes a `BOTSLOW` line.
-**Default:** `250` · **Values:** milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
+**Default:** `250` · **Values:** `0` to `600000` milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
 
 <details>
 <summary>How it works in detail</summary>
@@ -596,7 +598,7 @@ Each bot's update step is timed on the world thread. The threshold applies to th
 
 ### `AiPlayerbot.PerfWatchdogMs`
 Milliseconds the module's pass may run before the watchdog writes a `BOTHANG` line.
-**Default:** `5000` · **Values:** milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
+**Default:** `5000` · **Values:** `0` to `600000` milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
 
 <details>
 <summary>How it works in detail</summary>

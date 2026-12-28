@@ -100,7 +100,7 @@ stealthed packs.
 
 ## Bosses
 
-Uldaman ships per-boss rows (19 tactic rows and 22 stand rows), so the boss steps do more than give the party
+Uldaman ships per-boss rows (18 tactic rows and 22 stand rows), so the boss steps do more than give the party
 a target: they order interrupts, kill-first picks, a step behind and seats, and the party fights with its
 ordinary class AI in between.
 

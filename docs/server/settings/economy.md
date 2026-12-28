@@ -210,12 +210,14 @@ General travel below level 5 is restricted to keep fragile characters near their
 
 ### `AiPlayerbot.MountBreakEvenFactor`
 Safety factor applied to the break-even distance before bots mount up.
-**Default:** `1.5` · **Values:** float multiplier (`0` = mount for any trip) · **Restart:** needed
+**Default:** `1.5` · **Values:** float multiplier (`0` removes the break-even distance threshold) · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-A bot compares the remaining travel distance with the break-even distance for its best usable mount: run speed times cast time divided by the speed bonus, times this factor. With `1.5` that is roughly 350 yards on a 9% mount, 50 yards on a 60% mount and 30 yards on a 100% mount.
+A bot compares the remaining travel distance with the break-even distance for its best usable mount: run speed times cast time divided by the speed bonus, times this factor. The calculation uses the mount's cast time, with a three-second fallback. With a three-second
+cast and a factor of `1.5`, the distances are about 350 yards at 9% bonus speed, 53 yards at 60%, and 32 yards
+at 100%. For role-play targets, the bot uses the break-even distance or its sight distance, whichever is greater.
 
 </details>
 

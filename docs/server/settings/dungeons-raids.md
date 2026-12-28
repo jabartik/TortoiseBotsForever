@@ -514,7 +514,7 @@ Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.Dunge
 
 ### `TortoiseBots.Run.LeaveFarPatroller`
 
-This setting defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
+Set this in `tortoisebots.conf` for bot-led runs. It defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
 its waking range, leaving the pull uncleared. Before enabling it, run `python3 forever/tools/plan_far_walkers.py --all --core DIR`
 or use `--plan NAME` for one plan. The read-only report shows walking spawns, their farthest waypoint distances, and why
 each is kept or flagged. Another spawn in the row gives no evidence that it will still be alive when the wait ends.

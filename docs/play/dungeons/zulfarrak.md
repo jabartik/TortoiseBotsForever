@@ -116,7 +116,7 @@ Eight boss steps ship; seven were killed. The per-boss rows are the interrupts a
 
 | Encounter | Area | What the bots do | What to watch |
 | :--- | :--- | :--- | :--- |
-| Antu'sul (8127) | amphitheatre | The tank holds him. Bots can interrupt Healing Wave (11895) and Earth Shock (10413), and damage dealers switch to the Servants of Antu'sul (8156) they summon. | The Servants: a lost interrupt is a healed boss. |
+| Antu'sul (8127) | amphitheatre | The tank holds him. Bots can interrupt Healing Wave (11895) and Earth Shock (10413), and damage dealers switch to the Servants of Antu'sul (8156) and the Greater Healing Ward (8179) he summons. | The Servants and the Ward: a lost interrupt is a healed boss. |
 | Theka the Martyr (7272) | crypt | Fought with class AI. The healer, ranged and melee take the seven stand seats of its boss-tactics rows. | Nothing scripts the fight; watch the healer's mana. |
 | Hydromancer Velratha (7795) | pool | Fought with class AI. The healer and ranged take the two stand seats of its boss-tactics rows. | Her spells; no tactic row names her, so a kick is only what a class AI casts. |
 | Gahz'rilla (7273) | altar | Not fought. The Mallet of Zul'Farrak (item 9240) is not in this world's item data, so no bot or player can ring the gong; the run clears the altar's packs and walks on. | Nothing: the boss is waived, not killed. |
@@ -157,7 +157,7 @@ pool's edge, where an earlier try of that day had paused.
   Velratha have stand seats. Zum'rah, the Executioner and the crew are class-AI fights. These are the four bosses
   that have tactic rows; not every tactic row is a boss row: a ninth row keys the Greater Healing Ward (8179) as a
   `kill_first` subject, so damage dealers switch to a visible Greater Healing Ward while it fights (the row has no
-  boss step; it joins the fight the ward appears in).
+  boss step; it joins the fight the ward appears in). The plan also lists the Greater Healing Ward (8179) as a priority target.
 - **Automatic crowd control is off in a five-man run** (the default now). The run places no automatic mark.
 - **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect, so its
   proof value (`0`) changes nothing.
