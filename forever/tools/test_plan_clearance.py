@@ -997,15 +997,17 @@ class Tbf1061(unittest.TestCase):
         point = tuple(float(stand[axis]) for axis in 'xyz')
         self.assertEqual(point, (-13078.93, 2666.67, -29.42))
 
-        with open(T.DROWNED_CITY_HOPS, encoding='utf-8') as hops:
-            _, _, partial, _, _, points = next(line for line in hops if line.startswith('2\t37\t')).split('\t')
-        path = [tuple(map(float, sample.split(','))) for sample in points.split()]
-        self.assertEqual(partial, 'partial')
-        self.assertIn(point, path)
+        hops = T._drowned_city_hops()
+        stand_status, _, _, stand_path = hops[stand_key]
+        pull_status, _, _, pull_path = hops[pull_key]
+        self.assertEqual(stand_status, 'complete')
+        self.assertEqual(stand_path[-1], point)
+        self.assertEqual(pull_status, 'partial')
+        self.assertEqual(pull_path[0], point)
         party = (-13063.18, 2669.06, -30.98)
         climbing = (-13077.41, 2666.93, -19.05)
         stranded = (-13065.30, 2666.94, 0.32)
-        self.assertEqual(path[-1], stranded)
+        self.assertEqual(pull_path[-1], stranded)
         self.assertLess(abs(point[2] - party[2]), 2.0)
         self.assertLess(float(pull['step_off_yd']), climbing[2] - point[2])
         pack = [u for u in units if (int(u['leg']), int(u['seq'])) == pull_key]

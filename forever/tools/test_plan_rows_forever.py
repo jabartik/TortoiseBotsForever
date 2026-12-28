@@ -847,12 +847,13 @@ DROWNED_CITY_PINS = os.path.join(ROOT, 'data', 'plans', 'the-drowned-city-cleara
 
 def _drowned_city_hops():
     out = {}
-    for line in open(DROWNED_CITY_HOPS, encoding='utf-8'):
-        if line.startswith('#') or not line.strip():
-            continue
-        leg, seq, status, length, end_off, pts = line.rstrip('\n').split('\t')
-        out[(int(leg), int(seq))] = (status, float(length), float(end_off),
-                                     [tuple(map(float, p.split(','))) for p in pts.split()])
+    with open(DROWNED_CITY_HOPS, encoding='utf-8') as hops:
+        for line in hops:
+            if line.startswith('#') or not line.strip():
+                continue
+            leg, seq, status, length, end_off, pts = line.rstrip('\n').split('\t')
+            out[(int(leg), int(seq))] = (status, float(length), float(end_off),
+                                        [tuple(map(float, p.split(','))) for p in pts.split()])
     return out
 
 
@@ -899,7 +900,7 @@ def check_the_drowned_city(steps, units, spawns, paths):
         from_entries = [int(e) for e in re.findall(r'\d+', str(row.get('entries') or ''))]
         return ([int(row['entry'])] if int(row.get('entry') or 0) else []) + from_entries
 
-    # Dreadrise is fought after the south pack (seq 38), before the walk past his adds to the east/north packs.
+    # Dreadrise is fought after the south pack, before the walk past his adds to the east/north packs.
     dread = next(r for r in route if r['kind'] == 'boss' and r['entry'] == 260042)
     east = next(r for r in route if r['leg'] == 2 and r['kind'] == 'pull'
                 and math.dist((float(r['x']), float(r['y']), float(r['z'])), (-13070.35, 2739.625, -30.175)) < 0.5)
@@ -1011,7 +1012,7 @@ def check_the_drowned_city(steps, units, spawns, paths):
         for key in sorted(steps):
             if key[0] in (1, 2) and key not in hop_map:
                 problems.append(f'leg {key[0]} seq {key[1]} has no navmesh hop in {os.path.basename(DROWNED_CITY_HOPS)}')
-        for key in ((1, 20), (2, 39)):
+        for key in ((1, 20), (2, 40)):
             hop = all_hops.get(key)
             if hop is not None and hop[0] != 'complete':
                 problems.append(f'leg {key[0]} seq {key[1]} navmesh hop is {hop[0]}, not complete')
@@ -36875,9 +36876,7 @@ def test_the_drowned_city_route_fold_1220():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
-    base_rows, base_units = final_plan('the_drowned_city', skip=(os.path.basename(TDC_ROUTE_MIG),
-                                                               os.path.basename(TDC_HEIGHTS_MIG),
-                                                               os.path.basename(TDC_DRY_MIG)))
+    base_rows, base_units = final_plan('the_drowned_city', skip=os.path.basename(TDC_ROUTE_MIG), upto=TDC_ROUTE_MIG)
     got, got_units = apply_migration(base_rows, base_units, text, 'the_drowned_city',
                                      source=os.path.basename(TDC_ROUTE_MIG))
     if (len(got), len(got_units)) != (166, 237):
@@ -36989,9 +36988,7 @@ def test_the_drowned_city_leg3_lower_stand_1220():
     if '<<<<<<<' in text or '>>>>>>>' in text:
         problems.append('conflict markers in the migration')
 
-    # the plan before this migration: the later bypass migration (group 27) is left out too
-    base_rows, base_units = final_plan(name, skip=(os.path.basename(TDC_LOWER_STAND_MIG), os.path.basename(TDC_BYPASS_MIG),
-                                                   os.path.basename(TDC_HEIGHTS_MIG), os.path.basename(TDC_DRY_MIG)))
+    base_rows, base_units = final_plan(name, skip=os.path.basename(TDC_LOWER_STAND_MIG), upto=TDC_LOWER_STAND_MIG)
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(TDC_LOWER_STAND_MIG))
     if (len(got), len(got_units)) != (166, 237):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 237')
@@ -37078,8 +37075,7 @@ def test_the_drowned_city_bypass_group27_1220():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
-    base_rows, base_units = final_plan(name, skip=(os.path.basename(mig), os.path.basename(TDC_HEIGHTS_MIG),
-                                                   os.path.basename(TDC_DRY_MIG)))
+    base_rows, base_units = final_plan(name, skip=os.path.basename(mig), upto=mig)
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig))
     if (len(got), len(got_units)) != (166, 234):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 234')
@@ -37962,7 +37958,7 @@ def test_the_drowned_city_core0143_heights_1222():
         (1, 43, 0, 268462, -13500.000, 2636.270, 0.390, -47.430, 48100079),
     ]
 
-    base_rows, base_units = final_plan(name, skip=(os.path.basename(mig), os.path.basename(TDC_DRY_MIG)))
+    base_rows, base_units = final_plan(name, skip=os.path.basename(mig), upto=mig)
     for key, (entries, x, y, old_z, new_z, radius, flags) in step_expect.items():
         row = base_rows.get(key)
         if row is None:
@@ -38064,7 +38060,7 @@ def test_the_drowned_city_dry_route_1223():
     if any(not re.search(r"EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+`?creature`?\s+WHERE\s+", q, re.I) for q in updates):
         problems.append('an UPDATE has no creature-table guard')
 
-    base_rows, base_units = final_plan(name, skip=os.path.basename(mig))
+    base_rows, base_units = final_plan(name, skip=os.path.basename(mig), upto=mig)
     if (len(base_rows), sum(r['kind'] == 'pull' for r in base_rows.values()), len(base_units)) != (166, 65, 234):
         problems.append('the plan before the migration is not 166 steps, 65 pulls, 234 units')
     old_creatures = {48100079: {'id': 268462, 'z': 0.390}}
