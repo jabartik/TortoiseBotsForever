@@ -231,6 +231,10 @@ namespace ai
 
     class MovementAction : public Action
     {
+        friend class ::PlayerbotAI;
+        bool LaunchTrackedShore(Player* guide, TrackedShoreExit const& track);
+        bool trackedShoreDispatch = false;
+
     public:
         MovementAction(PlayerbotAI* ai, std::string name) : Action(ai, name) {}
 

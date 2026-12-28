@@ -342,6 +342,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
 
 bool FollowAction::FollowOwnerShore(Unit* followTarget)
 {
+    if (ai->KeepTrackedShore())
+        return true;
     OwnerShoreTrail& shore = ai->GetOwnerShoreTrail();
     if (ai->LiquidEscapeRunning())
         return true;
@@ -481,6 +483,8 @@ bool ai::UnderwaterClimbHolds(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot || !bot->movespline || !ai->GetAiObjectContext())
         return false;
+    if (ai->TrackedShoreRunning())
+        return true;
     LastMovement const& lastMove =
         ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     return ai::UnderwaterShortcutClimbRunning(lastMove.underwaterClimb.spline, bot->movespline->GetId(),
@@ -490,6 +494,8 @@ bool ai::UnderwaterClimbHolds(PlayerbotAI* ai, Player* bot)
 // A dry edge above the water is walked to after surfacing. True while the walk runs; false lets the caller move.
 bool MovementAction::FollowClimbOut(Unit* followTarget)
 {
+    if (ai->KeepTrackedShore())
+        return true;
     ai::UnderwaterClimbMemory& climb = AI_VALUE(LastMovement&, "last movement").underwaterClimb;
     uint32 const now = WorldTimer::getMSTime();
     bool const live = ai::UnderwaterShortcutClimbRunning(climb.spline, bot->movespline->GetId(),

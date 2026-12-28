@@ -107,6 +107,8 @@
 #include "PathGenerator.h"
 // The portal walk's verdict (UpdatePortalFollow below).
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/policy/move/BotSwimPolicy.h"
+#include "host/TbHostTransport.h"
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
 #include "host/TbFreeAmmo.h"
 #include "host/run/TbRunPlan.h"
@@ -900,10 +902,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdateLeadTrail();
     UpdatePlayerSwimTrail();
     UpdateOwnerShoreTrail();
+    bool const trackedShoreWalking = KeepTrackedShore();
     UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
-    if (OwnerShoreReady())
+    if (trackedShoreWalking || OwnerShoreReady())
         ownerSteps.ResetWalk();
     else
         UpdateOwnerSteps();
@@ -1411,7 +1414,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Only update the internal ai when no reaction is running and the internal ai can be updated
     SC_PHASE("UpdateAI.UpdateAIReaction", bot ? bot->GetName().c_str() : "(null)");
-    if(!UpdateAIReaction(elapsed, doMinimalReaction, bot->IsInFlight()) && CanUpdateAIInternal())
+    if (!UpdateAIReaction(elapsed, doMinimalReaction, bot->IsInFlight()) && !trackedShoreWalking && CanUpdateAIInternal())
     {
         // Update the delay with the spell cast time
         Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
@@ -1611,6 +1614,107 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
             (!ai::InSwimmableWater(bot, true) && !bot->movespline->Finalized() &&
                 playerSwimTrail.swimSpline != bot->movespline->GetId())))
         playerSwimTrail.ResetProgress();
+}
+
+bool PlayerbotAI::TrackedShoreRunning() const
+{
+    return trackedShore.spline && !bot->movespline->Finalized() && *trackedShore.spline == bot->movespline->GetId();
+}
+
+bool PlayerbotAI::KeepTrackedShore()
+{
+    auto const release = [&]
+    {
+        if (TrackedShoreRunning())
+            StopMoving();
+        if (trackedShore.spline)
+            ResetAIInternalUpdateDelay();
+        trackedShore.spline.reset();
+        trackedShore.accepted = false;
+        return false;
+    };
+    auto const canTrack = [](Player* player)
+    {
+        return player && player->IsInWorld() && player->IsAlive() && !player->IsBeingTeleported() &&
+            !player->GetTransport() && !player->GetVehicle() && !player->IsInFlight() && !player->IsFlying();
+    };
+    Group* const group = bot->GetGroup();
+    Player* guide = group ? GetLiveMaster() : nullptr;
+    if (group && (!guide || guide->GetGroup() != group || !IsRealPlayer(guide)))
+        guide = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    Map const* const map = bot->FindMap();
+    if (!group || !canTrack(bot) || !canTrack(guide) || !map || guide->FindMap() != map ||
+        guide == bot || guide->GetGroup() != group || !IsRealPlayer(guide) || IsRealPlayer())
+    {
+        trackedShore.lastWet.reset();
+        trackedShore.firstDry.reset();
+        trackedShoreMap = nullptr;
+        return release();
+    }
+    if (trackedShoreMap != map || trackedShoreGuide != guide->GetGUID())
+    {
+        release();
+        trackedShore.lastWet.reset();
+        trackedShore.firstDry.reset();
+        trackedShoreMap = map;
+        trackedShoreGuide = guide->GetGUID();
+    }
+
+    uint32 const now = WorldTimer::getMSTime();
+    FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
+    bool const guideWet = ai::InWaterForApproach(guide);
+    if (guideWet || !guide->IsFalling())
+        trackedShore.Record(lead, guideWet, now);
+    bool const underwater = bot->IsUnderWater();
+    bool const wet = underwater || ai::InWaterForApproach(bot);
+    if (!TrackedShoreRunning() && (!wet || !trackedShore.Recent(now)))
+        return release();
+    FollowTrailPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    if (!trackedShore.Nearby(here, lead) || bot->IsInCombat() || guide->IsInCombat() ||
+        IsStateActive(BOT_STATE_COMBAT) || !ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot)) ||
+        ai::SurfacingForBreath(this) || LiquidEscapeRunning() || tbhost::ride::HoldsMovement(bot) ||
+        IsJumping() || !CanMove() || PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
+        !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty())
+        return release();
+
+    char const* const anchor = HasStrategy("stay", BOT_STATE_NON_COMBAT) ? "stay" :
+        (HasStrategy("guard", BOT_STATE_NON_COMBAT) ? "guard" : nullptr);
+    if (anchor)
+    {
+        auto const& positions = aiObjectContext->GetValue<PositionMap&>("position")->Get();
+        auto const at = positions.find(anchor);
+        if (at == positions.end() || !at->second.valueSet || at->second.mapId != bot->GetMapId())
+            return release();
+        FollowTrailPoint const goal{at->second.x, at->second.y, at->second.z};
+        if (TrackedShoreExit::Distance(here, goal) <= GetRange("follow") ||
+            TrackedShoreExit::Distance(lead, goal) > TrackedShoreExit::kGuideDriftYd)
+            return release();
+    }
+
+    LastMovement const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+    int32 const breath = bot->GetMirrorTimerLeft(BREATH_TIMER);
+    if (ai::DungeonRunSwimOn(bot->GetMapId()) && HasStrategy("dungeon", BOT_STATE_NON_COMBAT) &&
+        !(breath < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)) &&
+        BotSwimPolicy::BreathWatchDue(underwater, breath, now, movement.breathUnderwaterSinceMs,
+            movement.breathSurfaceSinceMs, movement.breathRetrySinceMs))
+        return release();
+    if (TrackedShoreRunning())
+        return true;
+    trackedShore.spline.reset();
+    if (!trackedShore.Try(wet, now))
+    {
+        if (trackedShore.accepted && !bot->movespline->Finalized())
+            StopMoving();
+        return trackedShore.accepted;
+    }
+
+    MovementAction climb(this, "follow tracked shore");
+    trackedShore.accepted = climb.LaunchTrackedShore(guide, trackedShore);
+    if (!trackedShore.accepted)
+        return false;
+    trackedShore.spline = bot->movespline->GetId();
+    ResetAIInternalUpdateDelay();
+    return true;
 }
 
 void PlayerbotAI::UpdateOwnerShoreTrail()

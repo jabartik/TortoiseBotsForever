@@ -1539,6 +1539,8 @@ public:
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
     ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
+    bool KeepTrackedShore();
+    bool TrackedShoreRunning() const;
     bool OwnerShoreReady() const { return ownerShore.ready; }
     ai::OwnerShoreTrail& GetOwnerShoreTrail() { return ownerShore; }
 private:
@@ -1548,6 +1550,9 @@ private:
     OwnerStepsState ownerSteps;
     ai::PlayerSwimTrail playerSwimTrail;
     ai::OwnerShoreTrail ownerShore;
+    ai::TrackedShoreExit trackedShore;
+    Map const* trackedShoreMap = nullptr;
+    ObjectGuid trackedShoreGuide;
     std::optional<uint32> liquidEscapeSpline;
     Map const* ownerShoreMap = nullptr;
     ObjectGuid ownerShorePlayer;

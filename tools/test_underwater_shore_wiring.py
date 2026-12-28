@@ -4,6 +4,13 @@ The pure thresholds, the bounded search, the climb hold and the recorded Blackfa
 tools/test_underwater_shore_policy.cpp; this test pins the one shared entry, the follow/formation-station/flee-to-master
 wiring, the existing line and door checks, the guards against combat and bot-led runs, the bounded search and retry
 timing, the climb hold against other orders and loot, and runs the pure test when a working C++ compiler is available.
+
+On the build server, build the pinned core with BUILD_TORTOISEBOTS=1 and TORTOISEBOTS_SLICE1 both ON and OFF.
+Run test_pure_policy_test_runs_with_a_working_compiler in this file. In Blackfathom Deeps, trace four bots with the water
+track switch off. Check that the ``follow tracked shore`` event replaces any running floor route within one second of
+the player reaching dry ground. Check that all four bots swim out without teleporting and reach 20 yards of the player
+in under 20 seconds. Repeat while the player stays wet, in a bot-led run, during a fight, behind a shut door and where
+the route to the recorded exit is blocked. Check that those moves use the existing rules.
 """
 import math
 import os
@@ -22,9 +29,13 @@ CHAT = (ROOT / "ai/playerbot/strategy/actions/ChatShortcutActions.cpp").read_tex
 LOOT = (ROOT / "ai/playerbot/strategy/actions/LootAction.cpp").read_text()
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 LAST = (ROOT / "ai/playerbot/strategy/values/LastMovementValue.h").read_text()
+POSITION = (ROOT / "ai/playerbot/strategy/actions/PositionAction.cpp").read_text()
 POLICY = ROOT / "ai/playerbot/policy/move/UnderwaterShorePolicy.h"
 MANUAL = (ROOT / "docs/play/dungeons-and-raids.md").read_text()
 COMMANDS = (ROOT / "docs/play/commands/README.md").read_text()
+AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
+ADD_LOOT = (ROOT / "ai/playerbot/strategy/actions/AddLootAction.cpp").read_text()
 
 
 def body(source, signature):
@@ -38,6 +49,70 @@ def body(source, signature):
 
 
 class UnderwaterShoreWiring(unittest.TestCase):
+    def test_tracked_shore_owns_the_recorded_rejoin_moves(self):
+        move = body(MOVES_CPP, "bool MovementAction::MoveTo2(")
+        self.assertIn("KeepTrackedShore()", move)
+        self.assertLess(move.index("KeepTrackedShore()"), move.index("ResolveMovePath("))
+        core_follow = body(MOVES_CPP, "bool MovementAction::GuardedFollow(")
+        self.assertLess(core_follow.index("KeepTrackedShore()"), core_follow.index("MoveFollow("))
+        self.assertIn("KeepTrackedShore()", body(MOVES_CPP, "bool MovementAction::GuardedChase("))
+        self.assertIn("KeepTrackedShore()", body(MOVES_CPP, "bool MovementAction::LaunchLandWalk("))
+        self.assertIn("KeepTrackedShore()", body(MOVES_CPP, "bool ai::RunDoorPoint("))
+        # Point moves reach MoveTo2 regardless of the action name or the requested height.
+        for source, signature, dispatch in (
+            (FOLLOW, "bool FormationStationAction::Execute(", "MoveTo(memory.slotMap"),
+            (FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(", "MoveTo2(destination,"),
+            (FOLLOW, "bool FollowAction::RescueStalledOpenFollow(", "RunDoorPoint("),
+            (FOLLOW, "bool FollowAction::StepUpToLeaderInDungeon(", "WalkChecked("),
+            (FOLLOW, "bool FollowAction::WalkLeadTrail(", "MoveTo2("),
+            (FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(", "MoveTo2("),
+            (FOLLOW, "bool FollowAction::FollowOwnerSteps(", "MoveTo2("),
+            (FOLLOW, "bool FollowAction::FollowWaterDepth(", "TrySwimLeg("),
+            (FOLLOW, "bool FollowAction::FollowPlayerSwim(", "TrySwimLeg("),
+            (FOLLOW, "bool ReachLeaderFightAction::Execute(", "MoveTo2("),
+            (FOLLOW, "bool FleeToMasterAction::Execute(", "Follow(fTarget)"),
+            (MOVES_CPP, "bool MoveToLootAction::Execute(", "MoveTo(WorldPosition(wo))"),
+            (MOVES_CPP, "std::optional<bool> MovementAction::TrySwimLeg(", "MoveTo2("),
+            (POSITION, "bool ReturnToStayPositionAction::MoveBackToStay(", "MoveTo("),
+            (REACH, "bool MovementAction::WalkPartyRaiseLeg(", "MoveTo2("),
+            (REACH_H, "bool MoveIntoRange(Unit* target, float distance)", "ChaseTo("),
+            (REACH_H, "bool MoveIntoRangeAlongPath(", "MoveTo("),
+        ):
+            with self.subTest(signature=signature):
+                self.assertIn(dispatch, body(source, signature))
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertIn('"follow-rescue"', rescue)
+        add_loot = body(ADD_LOOT, "bool AddAllLootAction::Execute(")
+        self.assertIn("AddLoot(", add_loot)
+        self.assertNotIn("MoveTo(", add_loot)
+        free = body(CHAT, "bool FreeChatShortcutAction::Execute(")
+        self.assertIn('SetMovementStrategy("free")', free)
+        self.assertNotIn("MoveTo(", free)
+        self.assertNotIn("endPosRequested", body(AI, "bool PlayerbotAI::KeepTrackedShore("))
+
+    def test_tracked_shore_checks_an_existing_move_before_the_engine_wait(self):
+        tick = body(AI, "void PlayerbotAI::UpdateAI(")
+        self.assertIn("KeepTrackedShore()", tick)
+        self.assertLess(tick.index("KeepTrackedShore()"), tick.index("if(aiInternalUpdateDelay > elapsed)"))
+        self.assertIn("!trackedShoreWalking && CanUpdateAIInternal()", tick)
+        replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
+        self.assertLess(replay.index("KeepTrackedShore()"), replay.index("init.Launch()"))
+        launch = body(MOVES_CPP, "bool MovementAction::LaunchTrackedShore(")
+        self.assertLess(launch.index("PlayerDungeonShutDoorOnWay("), launch.index("MoveTo2("))
+        self.assertNotIn("getPathStepFrom(", launch)
+        self.assertNotIn("Teleport", launch)
+
+    def test_tracked_shore_keeps_the_existing_exceptions_and_fallback(self):
+        self.assertTrue("bool PlayerbotAI::KeepTrackedShore(" in AI, "the shore check is missing")
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        for gate in ("GetGroup()", "IsRealPlayer(guide)", "guide->FindMap() != map", "guideWet", "GetTransport()",
+                     "IsInCombat()", "OwnerFollowRoleAllowed(", "SurfacingForBreath(", "BreathWatchDue(",
+                     "LiquidEscapeRunning()", "HoldsMovement(bot)", "!trackedShore.Recent(now)"):
+            with self.subTest(gate=gate):
+                self.assertLess(keep.index(gate), keep.index("LaunchTrackedShore("))
+        self.assertIn("if (!trackedShore.accepted)\n        return false;", keep)
+        self.assertNotIn("followPlayerWaterTrack", keep)
+
     def test_policy_has_the_recorded_limits(self):
         self.assertTrue(POLICY.exists(), "the underwater shore policy header is missing")
         text = POLICY.read_text()

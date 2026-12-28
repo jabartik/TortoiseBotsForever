@@ -34,6 +34,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - A bot in shallow water can still take a step up or down to rejoin the group.
 - When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
 - A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
+- Out of combat, a swimming party bot within 60 yards of you uses the clear route where you just left the water, even if it already started walking around the pool. Other movement waits while it climbs out. Ordinary movement resumes if the way is blocked or you move away.
 - A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
 - A bot coming up for air waits for a full breath before following again, even when a healer is on the way to a dead party member.

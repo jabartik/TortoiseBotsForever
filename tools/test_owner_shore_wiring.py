@@ -214,7 +214,8 @@ class OwnerShoreWiring(unittest.TestCase):
 
     def test_replay_owns_follow_and_formation(self):
         update = body(AI, "void PlayerbotAI::UpdateAI(")
-        self.assertRegex(update, r"if \(OwnerShoreReady\(\)\)\s+ownerSteps.ResetWalk\(\);\s+else\s+UpdateOwnerSteps\(\);")
+        self.assertRegex(update, r"if \(trackedShoreWalking \|\| OwnerShoreReady\(\)\)\s+ownerSteps.ResetWalk\(\);"
+                                 r"\s+else\s+UpdateOwnerSteps\(\);")
         follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertLess(follow.index("FollowOwnerShore("), follow.index("FollowOwnerSteps("))
         for method in ("Execute", "isUseful"):

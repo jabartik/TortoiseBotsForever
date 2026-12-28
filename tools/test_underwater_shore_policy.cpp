@@ -8,6 +8,7 @@
 //   /tmp/test_underwater_shore_policy
 
 #include "../ai/playerbot/policy/move/UnderwaterShorePolicy.h"
+#include "../ai/playerbot/policy/move/OwnerShorePolicy.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -217,6 +218,48 @@ static void TestClimbHold()
     CHECK(!UnderwaterShortcutClimbRunning(7, 7, false, 679549, 689549));
 }
 
+static void TestTrackedBlackfathomExit()
+{
+    FollowTrailPoint const wet{-718.5f, -86.3f, -33.6f};
+    FollowTrailPoint const dry{-716.0f, -83.0f, -29.0f};
+    FollowTrailPoint const bot{-704.0f, -78.0f, -38.0f};
+    FollowTrailPoint const onLoop{-691.0f, -58.0f, -37.0f};
+    FollowTrailPoint const firstSlot{-705.9f, -79.4f, -39.1f};
+    FollowTrailPoint const secondSlot{-692.8f, -82.7f, -36.5f};
+    TrackedShoreExit trail;
+    // Both formation orders ran while the player was still swimming.
+    trail.Record(wet, true, 4000);
+    CHECK(!trail.Nearby(firstSlot, wet));
+    trail.Record(wet, true, 6900);
+    CHECK(!trail.Nearby(secondSlot, wet));
+    CHECK(!trail.Try(true, 6900));
+
+    // The trace gives the bot's submerged goal. Use it as a nearby wet sample for this fixture.
+    trail.Record(wet, true, 10500);
+    CHECK(!trail.Try(true, 10500));
+    trail.Record(dry, false, 10900);
+    CHECK(trail.Nearby(bot, dry));
+    CHECK(trail.Nearby(onLoop, dry));
+    CHECK(trail.Try(true, 10900));
+    CHECK(!trail.Try(true, 11000));    // Add all loot.
+    CHECK(!trail.Try(true, 11300));    // Failed follow.
+    CHECK(!trail.Try(true, 12500));    // Follow aimed back underwater.
+    CHECK(trail.Try(true, 14500));     // Free move range rescue can retry if the spline was interrupted.
+    CHECK(!trail.Try(false, 17500));   // A dry follower never probes.
+
+    FollowTrailPoint const rise{wet.x, wet.y, -30.77f};
+    float const shore = trail.Distance(bot, wet) + trail.Distance(wet, rise) + trail.Distance(rise, dry);
+    CHECK(shore < 30.0f && 120.0f > 2.0f * shore);
+    CHECK(!trail.Nearby(bot, {-735.0f, -83.0f, -29.0f})); // The player has moved on.
+    CHECK(!trail.Nearby({-655.0f, -83.0f, -29.0f}, dry));
+    CHECK(!trail.Try(true, 28500));   // The swim is too old.
+    trail.Record(wet, true, 30000);   // The player went back into the water.
+    CHECK(!trail.Nearby(bot, wet));
+    trail.Record(dry, false, 31100);  // No recorded crossing to shore.
+    CHECK(!trail.Try(true, 31100));
+    CHECK(!TrackedShoreExit{}.Try(true, 31100));
+}
+
 int main()
 {
     TestRecordedDetour();
@@ -225,4 +268,5 @@ int main()
     TestSearchPlaces();
     TestAttemptBudgetAndRetry();
     TestClimbHold();
+    TestTrackedBlackfathomExit();
 }

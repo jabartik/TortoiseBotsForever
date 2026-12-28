@@ -1497,6 +1497,8 @@ static void ResumeMeshHolePoint(PlayerbotAI* ai, Player* bot, uint32 id, mesh::P
 bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
     char const* action, MovementWalkRunSpeedSelectionMode mode, bool meshHoleChecked)
 {
+    if (generatePath && ai && ai->KeepTrackedShore())
+        return true;
     if (!meshHoleChecked && bot->GetMapId() == mesh::kShadowfangKeep)
     {
         WorldPosition destination(bot->GetMapId(), x, y, z);
@@ -1676,6 +1678,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
 {
     PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
     if (!botAi || !botAi->GetAiObjectContext())
+        return false;
+    if (botAi->KeepTrackedShore())
         return false;
     WorldPosition endPos(requested);
     bool redirected = false;
@@ -3875,6 +3879,10 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, Unit* followTarget,
     bool fixedSpline, bool swimLeg, bool meshHoleChecked)
 {
+    if (!trackedShoreDispatch && leashSource != ai::StandLeashSource::Hazard && !LeavesDamagingLiquid() &&
+        ai->KeepTrackedShore())
+        return true;
+
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     // The healer's walk to raise somebody is checked at launch like a follow walk, and stopped when a door shuts on it.
     bool const followWalk = getName() == "follow" || getName() == "formation station" ||
@@ -5280,6 +5288,62 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
     return wetLine && !RunLeadLineBlocked(ai, bot, false, start, end);
 }
 
+bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& track)
+{
+    Map* const map = bot->GetMap();
+    uint32 const mapId = bot->GetMapId();
+    WorldPosition const start(bot);
+    auto const& wet = *track.lastWet;
+    auto const& dry = *track.firstDry;
+    LiquidData water{};
+    float level = 0.0f, floor = 0.0f;
+    bool hazard = false;
+    if (!map->GetTerrain() || (BotLiquidRead(bot, level, floor, hazard) && hazard) ||
+        map->GetLiquidStatus(bot->GetPhaseShift(), wet.x, wet.y, wet.z, {}, &water) == LIQUID_MAP_NO_WATER ||
+        !RunSwimWaterOfData(water) || !SameLevelFloorHeight(map, dry.x, dry.y, dry.z, floor, 1.0f))
+        return false;
+
+    WorldPosition const edge(mapId, dry.x, dry.y, floor);
+    LiquidData landing{};
+    if (map->GetLiquidStatus(bot->GetPhaseShift(), edge.x, edge.y, edge.z, {}, &landing) != LIQUID_MAP_NO_WATER &&
+        landing.level > edge.z)
+        return false;
+    WorldPosition const surface(mapId, wet.x, wet.y, BotSwimPolicy::SurfaceTargetZ(true, water.level, start.z));
+    std::vector<WorldPosition> route{start};
+    if (wet.z >= start.z && start.distance(WorldPosition(mapId, wet.x, wet.y, wet.z)) > 0.05f)
+        route.emplace_back(mapId, wet.x, wet.y, wet.z);
+    if (route.back().distance(surface) > 0.05f)
+        route.push_back(surface);
+    route.push_back(edge);
+
+    auto const sees = [&](WorldPosition const& a, WorldPosition const& b, float h)
+    {
+        return map->isInLineOfSight(bot->GetPhaseShift(), a.x, a.y, a.z + h, b.x, b.y, b.z + h,
+            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    if (start.GetPathLength(route) > 70.0f || ai::PlayerDungeonShutDoorOnWay(ai, bot, route, guide))
+        return false;
+    for (std::size_t i = 1; i < route.size(); ++i)
+        if (!sees(route[i - 1], route[i], 0.5f) || !sees(route[i - 1], route[i], bot->GetCollisionHeight()) ||
+            RunLeadLineBlocked(ai, bot, false, route[i - 1], route[i]))
+            return false;
+    TravelPath line;
+    line.addPath(route);
+    WorldPosition hazardAt;
+    if (RouteEntersLiquidHazard(bot, start, line, hazardAt, true, hazard))
+        return false;
+
+    uint32 const before = bot->movespline->GetId();
+    trackedShoreDispatch = true;
+    bool const moved = MoveTo2(edge, false, false, true, false, nullptr, "move_follow", &route,
+        false, false, nullptr, true, true);
+    trackedShoreDispatch = false;
+    if (!moved || bot->movespline->Finalized() || bot->movespline->GetId() == before)
+        return false;
+    ai::NoteFollowPlace(bot, guide, edge.x, edge.y, edge.z, "follow tracked shore");
+    return true;
+}
+
 std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface,
     bool playerSwim, bool fromShore)
 {
@@ -5319,6 +5383,8 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
+    if (target && ai->KeepTrackedShore())
+        return true;
     if (target && target->GetMap() == bot->GetMap() && ai::PlayerDungeonHasShutDoor(ai, bot))
     {
         WorldPosition spot(target);
@@ -5400,6 +5466,8 @@ std::optional<bool> MovementAction::MeshHoleUnitWalk(Unit* target, float stopDis
 
 bool MovementAction::GuardedChase(Unit* target, float distance, float angle, bool behind)
 {
+    if (!sServerFacade.IsHostileTo(bot, target) && ai->KeepTrackedShore())
+        return true;
     if (target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
         if (distance > 0.0f || !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target))
