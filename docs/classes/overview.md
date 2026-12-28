@@ -73,8 +73,6 @@ Bots adjust their rear spot once the enemy turns far enough to move them outside
 | **Dispelling** | An ally needs a dispel. | Walks into range for a dispel only when the bot can pay its mana cost. |
 | **Looting & Gathering** | Corpse or nearby gathering node. | Pool and party bots approach corpses, loot quest items, and roll on group loot. |
 
-Bots recheck their health when starting a self-heal and skip it if they are already at full health.
-
 ### Combat mana recovery
 
 Below `AiPlayerbot.MediumMana` (40% by default), a bot with a mana pool uses its best ready mana potion from its bags.

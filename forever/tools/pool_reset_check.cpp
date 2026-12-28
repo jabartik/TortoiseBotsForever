@@ -165,6 +165,14 @@ bool HasCoreCharacter(uint64 guid)
     return false;
 }
 
+bool Registered(uint64 guid)
+{
+    for (pool::Character const& row : pool::Characters())
+        if (row.guid == guid)
+            return true;
+    return false;
+}
+
 bool Logged(char const* part)
 {
     for (std::string const& line : fakeInfoLogs)
