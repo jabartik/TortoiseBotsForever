@@ -671,5 +671,51 @@ class ArchaedasRows1163(unittest.TestCase):
                             for hit in uldaman), "the lint does not find a seat on a Guardian statue")
 
 
+class HallOfThanesTacticRows1227(unittest.TestCase):
+    """Map 3065 ships four boss tactic rows, but the map is in neither boss-tactics map list, so they never run.
+
+    The guide must say so and must not claim the rows interrupt or put the Summoner first."""
+
+    GUIDE = ROOT / "docs/play/dungeons/hall-of-thanes.md"
+
+    def _maps(self, function):
+        policy = (ROOT / "ai/playerbot/BossTacticsFiveManPolicy.h").read_text()
+        source = policy[policy.index("inline bool %s(uint32_t map)" % function):]
+        source = source[:source.index("\n}\n")]
+        return {int(v) for v in re.findall(r"case\s+(\d+)\s*:", source)}
+
+    def test_map_3065_is_in_neither_tactic_map_list(self):
+        five_man = self._maps("FiveManMap")
+        raids = self._maps("RaidTacticsMap")
+        self.assertIn(289, five_man)
+        self.assertIn(70, five_man)
+        self.assertIn(531, raids)
+        self.assertIn(533, raids)
+        self.assertNotIn(3065, five_man)
+        self.assertNotIn(3065, raids)
+
+    def test_the_four_map_3065_sql_rows_still_ship(self):
+        rows = [(int(r["map"]), int(r["boss_entry"]), r["kind"], int(r["target_entry"]), int(r["spell_id"]))
+                for path in sorted(SQL_DIR.glob("*.sql"))
+                for r in named_rows(path.read_text(), "ai_boss_tactic") if int(r["map"]) == 3065]
+        self.assertEqual(rows, [
+            (3065, 261316, "kill_first", 263438, 0),
+            (3065, 261316, "interrupt", 0, 1293228),
+            (3065, 263438, "interrupt", 0, 1291218),
+            (3065, 263438, "interrupt", 0, 20793),
+        ])
+
+    def test_guide_says_the_map_3065_rows_never_run(self):
+        text = " ".join(self.GUIDE.read_text().split())
+        self.assertIn("do not run on map 3065 (the map is not in the boss-tactics map lists)", text)
+        self.assertIn("the map 3065 tactic rows never run", text)
+        self.assertIn("none runs, because map 3065 is absent from", text)
+        self.assertNotIn("tactic rows interrupt", text)
+        self.assertNotIn("They interrupt", text)
+        self.assertNotIn("first on the kill-first list", text)
+        self.assertNotIn("has tactic rows only for", text)
+        self.assertNotIn("Only Magmatus has boss tactic rows", text)
+
+
 if __name__ == "__main__":
     unittest.main()

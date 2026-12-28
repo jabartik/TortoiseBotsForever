@@ -85,13 +85,14 @@ and 3 walk through the vault approach to the Iron Door and the Vault Door; leg 4
 
 ## Bosses and the events
 
-Four boss steps ship. Map 3065 has tactic rows only for Magmatus and his Dark Iron Summoner; the other three bosses
-and the trash are the party's ordinary class AI.
+Four boss steps ship. Four tactic rows ship in SQL for Magmatus and his Dark Iron Summoner, but they do not run on
+map 3065 (the map is not in the boss-tactics map lists); the other three bosses have none. The party and the trash
+use the ordinary class AI.
 
 | Encounter | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
 | Faldrim Anvilmar (261306) | 0 | Pulled as a boss step after the leg's 18 pulls. His death opens the two Portcullises out of Anvilmar's Rest. | No tactic row: Anvilmar's Curse (1292602) and Mind Blast (13860) are class-AI business. The plan waits for both Portcullises (642024 and 642025) right after him. |
-| Magmatus (261316) | 1 | Pulled from the S_MB stand after the Summoner sequence and a full rest. His Dark Iron Summoner (263438) is killed first, and the tactic rows interrupt Combust (1293228) on Magmatus and Fireball (20793) and Summon Fiery Assistant (1291218) on the Summoner. | Fire Nova (11970) hits the party; a living Summoner keeps casting Fireball and summons Fiery Assistants. See the Magmatus section below. |
+| Magmatus (261316) | 1 | Pulled from the S_MB stand after the Summoner sequence and a full rest. The party kills his Dark Iron Summoner (263438) first as part of the plan; any interrupt of Combust (1293228) on Magmatus or Fireball (20793) and Summon Fiery Assistant (1291218) on the Summoner is the ordinary class AI's, because the map 3065 tactic rows never run. | Fire Nova (11970) hits the party; a living Summoner keeps casting Fireball and summons Fiery Assistants. See the Magmatus section below. |
 | Plunder (261311) | 2 | Pulled as a boss step after the leg's seven pulls. His death opens the Iron Door (645389), which the plan waits for before the east hallway. | No tactic row: Crush Armor (21055), Knock Away (11130) and Charge (22911) are class-AI business. |
 | Durgen Dirgehammer (261319) | 4 | Pulled as the last boss step, after the leg's four pulls. | No tactic row: Rend (11977), Heroic Strike (25710) and Intimidating Shout (19134) are class-AI business. |
 
@@ -115,9 +116,11 @@ plan's leg 1 sequence keeps Magmatus out of every Summoner pull:
 - **A full rest at S_MB, then Magmatus.** The plan rests the party to full lines at S_MB, 27.5 yards from Magmatus
   (inside the 29-yard shot), 25.1 yards from his Summoner and at least 30.3 yards from every other live pack. Magmatus
   is pulled from S_MB as a stand pull, so he and his Summoner come to the party, away from the Engineers around him.
-- **Kill the Summoner first and interrupt.** The boss tactic rows put Magmatus's Dark Iron Summoner (263438) first on
-  the kill-first list. They interrupt Magmatus's Combust (1293228, a 3-second cast on a random player) and the
-  Summoner's Fireball (20793, a 3-second cast) and Summon Fiery Assistant (1291218, a 4-second cast).
+- **Kill the Summoner first; interrupts are class AI only.** The plan kills the Summoner first; no boss tactic row
+  runs. Four map 3065 rows exist in SQL (the Summoner (263438) kill-first order and the Combust, Fireball and Summon
+  Fiery Assistant interrupts), but they are inactive because map 3065 is not in the boss-tactics map lists. There is
+  no guarantee that Combust (1293228, a 3-second cast on a random player), Fireball (20793, a 3-second cast) or
+  Summon Fiery Assistant (1291218, a 4-second cast) is interrupted beyond the ordinary class AI.
 - **The trash around him follows his death.** The pulls around and behind Magmatus, and a row for a surviving
   Summoner, come after the boss is dead.
 
@@ -169,9 +172,11 @@ pit.
 
 ## Known limits
 
-- **Only Magmatus has boss tactic rows.** The four map 3065 tactic rows are the Summoner kill-first order and the
-  Combust, Fireball and Summon Fiery Assistant interrupts. Faldrim, Plunder and Durgen have none: interrupts, add
-  control, dispels and movement there come from the general class AI.
+- **The four map 3065 tactic rows never run.** Four map 3065 rows ship (the Summoner (263438) kill-first order and
+  the Combust (1293228), Fireball (20793) and Summon Fiery Assistant (1291218) interrupts), and none runs, because
+  map 3065 is absent from `FiveManMap` and `RaidTacticsMap` in `BossTacticsFiveManPolicy.h`. Magmatus is pulled and
+  killed with class AI only. Faldrim, Plunder and Durgen have no rows: interrupts, add control, dispels and movement
+  there come from the general class AI.
 - **Automatic crowd control was off in the run of 14 December** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark.
 - **The stand-before-pull search setting has no effect** (`AiPlayerbot.DungeonRunStandPullPreCc`). The approach row of a
