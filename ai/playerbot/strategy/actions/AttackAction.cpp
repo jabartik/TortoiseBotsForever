@@ -91,7 +91,8 @@ bool AttackAction::Execute(Event& event)
     Unit* target = GetTarget();
     if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
     {
-        if (GroundFightHeld(ai, target) && !bot->IsWithinMeleeRange(target))
+        if (GroundFightHeld(ai, target) && !bot->IsWithinMeleeRange(target) &&
+            (ai->IsTank(bot) || !ai->IsRanged(bot) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)))
             return false;
         // Leave a crowd-controlled target to the CC and take the next one.
         // Player attack orders elsewhere call Attack() directly and keep the

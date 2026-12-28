@@ -33,7 +33,9 @@ namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
+    bool BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix);
     bool GroundFightHeld(PlayerbotAI* ai, Unit* target);
+    bool GroundFightApproachBlocked(PlayerbotAI* ai, Unit* target);
     class MovementAction;
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);

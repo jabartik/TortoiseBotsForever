@@ -9,6 +9,8 @@
 #include "PathGenerator.h"
 #include "Player.h"
 
+#include <limits>
+
 namespace ai
 {
 inline TrailStep GroundFollowPoint(Unit const* unit)
@@ -29,6 +31,13 @@ inline bool GroundFollowFloor(Player* bot, float x, float y, float z)
     return height > INVALID_HEIGHT && std::fabs(height - z) <= 2.5f;
 }
 
+inline bool GroundStopFloor(Player* bot, float x, float y, float z)
+{
+    // A spline sample can be counted near the deck after the bot has already passed underneath it.
+    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 2.0f, true, 4.5f);
+    return height > INVALID_HEIGHT && height <= z + 0.1f && height >= z - 0.5f;
+}
+
 inline bool GroundFightHopTarget(Player* bot, Unit* target)
 {
     return !target->IsFlying() && !target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) &&
@@ -41,20 +50,26 @@ template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
     TrailStep const* legStart = nullptr)
 {
-    return FirstUnsupportedGroundLeg(GroundFollowPoint(bot), first, end,
+    return FirstUnsupportedGroundLeg(legStart ? *legStart : GroundFollowPoint(bot), first, end,
         [&](int32 i)
         {
             auto const p = at(i);
             return TrailStep{p.x, p.y, p.z};
         },
         [bot](float x, float y, float z) { return GroundFollowFloor(bot, x, y, z); },
-        [&](TrailStep const& from, TrailStep const& to, int32 i)
+        [&](TrailStep const& from, TrailStep const& to, int32)
         {
-            return trail && OwnerTrailFollowsDrop(*trail, i == first && legStart ? *legStart : from, to);
+            return trail && OwnerTrailFollowsDrop(*trail, from, to);
         });
 }
 
-inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk, float searchRange)
+inline bool GroundFightNeedsPath(Player* bot, Unit* target)
+{
+    return std::fabs(bot->GetPositionZ() - target->GetPositionZ()) > kGroundWalkCheckDz;
+}
+
+inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk,
+    float searchRange = std::numeric_limits<float>::max())
 {
     if (bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
         return true;
@@ -93,21 +108,25 @@ uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefi
 {
     auto const& spline = bot->movespline->_Spline();
     auto const start = GroundFollowPoint(bot);
-    auto const previous = spline.getPoint(first - 1);
-    // A core follow can advance in the same map update that starts its spline.
-    bool const stepBack = blocked == first && !GroundFollowFloor(bot, start.x, start.y, start.z) &&
-        GroundFollowFloor(bot, previous.x, previous.y, previous.z);
+    auto const floor = [bot](TrailStep const& point) { return GroundStopFloor(bot, point.x, point.y, point.z); };
+    auto const safe = LastGroundWalkPoint(start, spline.first(), first, [&](int32 i) {
+        auto const& point = spline.getPoint(i);
+        return TrailStep{point.x, point.y, point.z};
+    }, floor);
     Movement::PointsArray prefix;
-    if (keepPrefix && blocked > first)
+    if (keepPrefix && blocked > first && safe)
     {
-        prefix.emplace_back(start.x, start.y, start.z);
+        prefix.emplace_back(safe->x, safe->y, safe->z);
         for (int32 i = first; i < blocked; ++i)
             prefix.push_back(spline.getPoint(i));
     }
     bool const walk = bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING);
     stop();
-    if (stepBack)
-        bot->NearTeleportTo(previous.x, previous.y, previous.z, bot->GetOrientation());
+    if (safe && !floor(GroundFollowPoint(bot)))
+    {
+        bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
+        return 0;
+    }
     if (prefix.empty())
         return 0;
     bot->GetMotionMaster()->Update(0);

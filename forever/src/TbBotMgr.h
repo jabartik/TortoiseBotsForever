@@ -410,6 +410,7 @@ private:
             uint32 hopSpline = 0;
             ObjectGuid blockedEnemy;
             uint32 blockedMs = 0;
+            std::optional<uint32> blockedFollowMs;
             bool findAlternate = false;
             bool waiting = false;
         };
