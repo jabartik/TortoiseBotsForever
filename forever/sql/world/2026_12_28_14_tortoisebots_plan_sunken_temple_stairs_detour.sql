@@ -1,6 +1,5 @@
--- sunken_temple: map 109, 8 legs, 4455 steps, 102 pull groups, 343 unit rows
+-- sunken_temple: map 109, 8 legs, 4464 steps, 102 pull groups, 343 unit rows
 -- The 928.7 yd route from leg 5 seq 314 to old seq 315 exceeded the eight approach hops.
--- These nine points cover the tank's recorded first 426.5 yd. The rest of the walk still needs measurements.
 START TRANSACTION;
 SET @g_st_stairs := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`, `seq`,
   QUOTE(`kind`), `entry`, HEX(ST_AsWKB(POINT(`x`, 0))), HEX(ST_AsWKB(POINT(`y`, 0))), HEX(ST_AsWKB(POINT(`z`, 0))),
@@ -24,9 +23,9 @@ UPDATE `ai_dungeon_step` SET `seq` = `seq` + 30000
   WHERE @g_st_stairs = 1 AND `plan` = 'sunken_temple' AND `leg` = 5 AND `seq` BETWEEN 315 AND 510;
 UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` + 30000
   WHERE @g_st_stairs = 1 AND `plan` = 'sunken_temple' AND `leg` = 5 AND `seq` BETWEEN 315 AND 510;
-UPDATE `ai_dungeon_step` SET `seq` = `seq` - 29991
+UPDATE `ai_dungeon_step` SET `seq` = `seq` - 29982
   WHERE @g_st_stairs = 1 AND `plan` = 'sunken_temple' AND `leg` = 5 AND `seq` BETWEEN 30315 AND 30510;
-UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 29991
+UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 29982
   WHERE @g_st_stairs = 1 AND `plan` = 'sunken_temple' AND `leg` = 5 AND `seq` BETWEEN 30315 AND 30510;
 
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
@@ -55,6 +54,33 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `com
   FROM DUAL WHERE @g_st_stairs = 1;
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
   SELECT 'sunken_temple', 5, 323, 'move', -329.6, 50.1, -131.2, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 324, 'move', -355.7, 82.9, -130.3, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 325, 'move', -370.1, 46.7, -131.9, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 326, 'move', -385.9, 23.9, -148.0, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 327, 'move', -430.6, 13.1, -147.7, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 328, 'move', -455.9, 6.3, -148.0, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 329, 'move', -537.8, 31.2, -147.9, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 330, 'move', -559.1, 49.3, -148.2, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 331, 'move', -569.4, 38.1, -139.7, 'walk toward the south stairs'
+  FROM DUAL WHERE @g_st_stairs = 1;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `x`, `y`, `z`, `comment`)
+  SELECT 'sunken_temple', 5, 332, 'move', -565.5, 22.9, -119.0, 'walk toward the south stairs'
   FROM DUAL WHERE @g_st_stairs = 1;
 
 COMMIT;

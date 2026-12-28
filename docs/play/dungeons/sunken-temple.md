@@ -42,13 +42,12 @@ self-driven run finished all 4357 steps and all 101 pull groups, with every boss
 - **Time:** plan on about seven and a half hours: the run on 0.1.44 took 452 minutes, inside the default time cap of 720.
 - **Hunter:** the run on 0.1.44 had a marksmanship hunter and finished clean. In an earlier run on 0.1.43 a hunter's pet
   pulled an extra pack; if that happens, keep the pet passive or bring another damage dealer.
-- **Plan:** `sunken_temple` (8 legs, 4455 steps, 102 pull groups).
+- **Plan:** `sunken_temple` (8 legs, 4464 steps, 102 pull groups).
 - **Group 7 (leg 2).** The pack of 5259, 8318 and 5267 at -575.6 187.5 -69.4 stands on the middle floor at z -69.4.
   The route pulls it from leg 2 seq 97 (step 1389), where the party walks on the same floor at z -69.3.
 - **West stairs (leg 2).** After the west protectors the walk reaches the west stairs point -589.1 57.9 -67.3 on
   foot by the upper ring and west stairs; a pull at the stair point fights the one 8318 wanderer that waits there.
-- **West and south stairs (leg 5).** Nine points after step 4038 follow the first 426.5 yards of the tank's detour.
-  The rest of that walk still needs measurements.
+- **West and south stairs (leg 5).** Steps 4039–4056 follow the detour, then step 4057 reaches the old step 4039.
 
 - **Potions:** the run hands them out itself. The priest drank about 90 mana potions, the mage and the hunter about
   70 to 80 each, and nobody needed a healing potion.
@@ -164,8 +163,8 @@ command set and the [dungeon reference](../dungeon-reference.md) for the plan ta
 
 ## Known limits
 
-- **West and south stairs (leg 5).** The tank stopped at step 4038 to trace precision. Step 4039 was 41.7 yards away
-  in a straight line. On that line, a floor near the tank's height disappears and the floor 4 yards out is over
+- **West and south stairs (leg 5).** The tank stopped at step 4038 to trace precision. The old step 4039 was
+  41.7 yards away in a straight line. On that line, a floor near the tank's height disappears and the floor 4 yards out is over
   50 yards lower. The database has no door or other object within 15 yards. The core found a normal 928.7-yard walk
   and a 926.7-yard walk back. The other measured pairs from steps 4036–4038 to 4039–4042 also took over 928 yards.
   The run teleported the party after eight approach hops. The samples establish the drop along the line.
@@ -173,11 +172,12 @@ command set and the [dungeon reference](../dungeon-reference.md) for the plan ta
 - **Earlier routes.** The 4357-step route went directly from (-515.467, 149.333, -90.830) to
   (-589.070, 57.870, -67.330). Its full-run proof predates the stair points. The 28 December run also took
   a long route in the opposite direction at leg 3 step 2005 and reached the next point on foot.
-- **Remaining walk to measure.** New steps 4039–4047 use tank positions from the east ring and stairs. The
-  clearance check found the leg 5 boss's patrol lane there. The trace records that boss dying earlier in the run.
-  Measure the path from the last new point (-329.6, 50.1, -131.2) to old step 4039, now step 4048
-  (-554.667, 26.933, -89.030). Record points 40–60 yards apart by path length. Check each walk and clearance,
-  then run the old steps 4030–4046, now 4030–4055, three times with the new points in place.
+- **Stairs detour check.** Steps 4039–4047 use tank positions from the east ring and stairs. The trace records
+  the leg 5 boss dying before the tank passed its patrol lane. Steps 4048–4056 use points from the reconstructed
+  core path. The two lower-floor stops at steps 4052 and 4053 use the nearest sampled points with at least 15 yards
+  of clearance, at 646.5 and 735.7 yards along the path. The 89.2-yard walk between them passes spawn positions near
+  the pack cleared in leg 2 and two wanderers. Three live walks of steps 4030–4064 remain to confirm that each leg
+  completes on foot and the lower crossing draws no extra fights.
 - **No member death.** Nobody died in either proof run, the tank included.
 - **The Shade's first pull is the hard step.** The sweep and the rest before it are what keep his pull safe; a run that
   skips the sweep can meet respawned dragonkin during his fight.
