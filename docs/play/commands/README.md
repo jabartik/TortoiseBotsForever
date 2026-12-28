@@ -63,6 +63,7 @@ Bots skip or stop a dive after you when their follow target is another party mem
 If the walk to the edge would wake idle enemies, the bot skips the dive and waits out the first five seconds.
 A rescue swim checks the distance to you every three seconds and chooses again if the gap is greater than when the swim began. Coming up for air still takes priority.
 In a bot-led dungeon between fights, a follower stuck in water for four seconds can retrace the lead's swim to shore.
+On a slope, a stalled follower can join a nearby track the lead bot walked and follow it at the recorded height.
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.

@@ -302,9 +302,11 @@ A failed stand pull can retry its missing target with the existing body pull and
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 Bot-led followers keep the core's usual follow and use the lead's feet for a goal that falls over three yards below the lead on foot.
 After the existing two-second stall watch, a follower in a bot-led five-player run can join a fresh on-foot segment within four yards in 3D.
+Gaps between follow actions preserve the track's stall time while the follower stays in place.
 A follower on confirmed floor with a complete path to the lead still uses ordinary follow.
 The checked route keeps the recorded heights in one spline to the first supported sample at least eight yards along the trail or a sample at the lead's level.
-The short join still checks sight and height change. Doors, exits, damaging liquids, clouds and run holds still guard the crossing.
+The short join allows up to 2.5 yards of height change and skips static sight through the slope model.
+The crossing checks damaging liquid at the recorded walking height and still respects doors, exits, clouds and run holds.
 Automatic meals can wait up to eight seconds while a follower is stopped without floor support within four yards
 of a fresh trail segment above the lead.
 A stalled swimmer in a bot-led party can join a visible lead sample within 12 yards and replay up to 40 yards, with a clear vertical rise as a fallback.
