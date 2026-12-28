@@ -93,6 +93,7 @@ The plan uses only `move`, `pull` and `boss` rows. The row that leaves the landi
 
 ### Entrance descent
 
+A stalled follower can now retrace the lead's recent on-foot descent to the pool while the slope stays clear and supported.
 Two added walking points were withdrawn after the second point stalled the entire party above the pool.
 The 28 December trace of the original route sampled positions every half second.
 

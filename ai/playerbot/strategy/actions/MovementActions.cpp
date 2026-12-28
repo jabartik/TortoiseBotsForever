@@ -42,6 +42,7 @@
 #include "playerbot/strategy/values/Stances.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/ExitTriggerSpotPolicy.h"
+#include "playerbot/policy/move/RunFollowTrailPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "ChaseMovementGenerator.h"
 #include "FollowMovementGenerator.h"
@@ -360,20 +361,23 @@ namespace
 
     bool RunFollowFloorSupported(Player* bot, WorldPosition const& point)
     {
-        if (ai::GroundFollowFloor(bot, point.x, point.y, point.z))
+        Map* const map = bot->GetMap();
+        constexpr float tolerance = 2.5f;
+        auto const supports = [&](float floor)
+        {
+            return floor <= point.z + 0.5f && ai::FloorHeightOnSameLevel(point.z, floor, tolerance);
+        };
+        if (supports(map->GetHeight(bot->GetPhaseShift(), point.x, point.y, point.z + 2.0f, true, 4.5f)))
             return true;
         // On a steep model the usual ray can start inside it and hit the terrain below.
         constexpr float headroom = 8.0f;
-        constexpr float tolerance = 2.5f;
         float const rayZ = point.z + headroom;
         float const depth = headroom + tolerance;
-        Map* const map = bot->GetMap();
         float const model = VMAP::VMapFactory::createOrGetVMapManager()->getHeight(
             map->GetId(), point.x, point.y, rayZ, depth);
-        if (ai::FloorHeightOnSameLevel(point.z, model, tolerance))
+        if (supports(model))
             return true;
-        return ai::FloorHeightOnSameLevel(point.z,
-            map->GetHeight(bot->GetPhaseShift(), point.x, point.y, rayZ, true, depth), tolerance);
+        return supports(map->GetHeight(bot->GetPhaseShift(), point.x, point.y, rayZ, true, depth));
     }
 
     // The first point on the line that hits a static model; false and an untouched destination when the line is clear.
@@ -3080,7 +3084,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     Unit* followTarget, bool allowShortDetour)
 {
     MotionMaster& mm = *bot->GetMotionMaster();
-    // The recorded walk already checked support at these heights.
+    // The recorded walk already checked each segment for floor support and safe drops.
     bool const recordedRunFollow = exactRoute && leadTrackPath;
     LastMovement& dispatchMove = AI_VALUE(LastMovement&, "last movement");
     dispatchLaunched = true;    // until a launch below says the core dropped the walk
@@ -3367,7 +3371,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // logic (MoveToTravelTargetAction::TryMesaLift) or a re-route takes it from there.
     // Live navmesh segments (< navmeshPointCount) allow short spiral-stair steps up to
     // kNavmeshStairMaxDzYd while sheer floor drops and stored lift shafts still stop.
-    bool const shaftCheck = !swimLeg && !bot->IsFlying() && !bot->IsInFlight() &&
+    bool const shaftCheck = !swimLeg && !recordedRunFollow && !bot->IsFlying() && !bot->IsInFlight() &&
         !bot->GetTransport() && !bot->IsInWater() &&
         !bot->IsUnderWater() && !bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
     std::size_t const shaftAt = !shaftCheck ? path.size() : ai::FirstShaftIndex(path.size(), [&](std::size_t i, float& x, float& y, float& z)
@@ -3642,6 +3646,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     bool const approachingDoor = !doorPrefix.empty();
     if (approachingDoor)
         pointPath.swap(doorPrefix);
+    if (recordedRunFollow && (pointPath.front() - botPos.getVector3()).squaredLength() > 0.0f)
+        return false;
     pointPath.front() = botPos.getVector3();
 
     if (groundLeader && !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(),
@@ -3754,7 +3760,9 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         mm.Clear(MOTION_SLOT_DEFAULT);
         mm.MoveIdle();
         mm.Update(0); // Idle initialization calls StopMoving.
-        if (WalkStartLeft(bot, pointPath.front()))
+        // A shifted start can turn a checked descent into a cut across the slope.
+        if (recordedRunFollow ? (WorldPosition(bot).getVector3() - pointPath.front()).squaredLength() > 0.0f :
+            WalkStartLeft(bot, pointPath.front()))
             return false;
         // The launch starts at the place where the stop left the bot, so the ground is asked once more from there.
         if (groundLeader && !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(),
@@ -5147,7 +5155,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         return false;
     }
 
-    if (!swimLeg && movePath.GetFront().GetMapId() == endPos.GetMapId() && !endPos.isUnderWater())
+    if (!swimLeg && movePath.GetFront().GetMapId() == endPos.GetMapId() && !recordedRunFollow && !endPos.isUnderWater())
     {
         for (auto& p : movePath.GetPath())
         {
@@ -6405,14 +6413,17 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
 {
     if (!target || !target->IsInWorld() || bot->GetMap() != target->FindMap() || !bot->GetMap()->IsNonRaidDungeon() ||
         target->GetGUID() != TortoiseBots::BotCommands::BotLedRunLead(bot) || !ai::GroundFollowOnFoot(bot) ||
-        bot->IsFalling() || ai->IsJumping() || ai::ExitLatchBlocks(ai, bot) || ai::StandLeashHoldsMember(ai, bot))
+        bot->IsMounted() || bot->IsFalling() || ai->IsJumping() || ai::ExitLatchBlocks(ai, bot) ||
+        ai::StandLeashHoldsMember(ai, bot))
         return std::nullopt;
     WorldPosition const start(bot), lead(target);
     if (std::fabs(start.z - lead.z) <= 6.0f && bot->IsWithinLOSInMap(target))
         return std::nullopt;
-    auto const* track = TortoiseBots::BotCommands::RunLeadTrail(bot, true);
-    if (!track || track->size() < 2)
+    auto const* trail = TortoiseBots::run::BotRunStalledFollowTrail(bot);
+    if (!trail || trail->samples.size() < 2)
         return std::nullopt;
+    auto const& track = trail->samples;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
     PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
     auto const reaches = [&](WorldPosition const& goal)
@@ -6426,40 +6437,36 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
             (points.front() - start.getVector3()).length() <= 1.5f &&
             (points.back() - goal.getVector3()).length() <= 1.5f;
     };
-    if (reaches(lead))
-        return std::nullopt;
-
     constexpr float joinRange = 12.0f;
-    constexpr float maxSegment = 8.0f;
     constexpr float maxWalk = 30.0f;
     auto const* clouds = CloudsForWalk();
-    auto const walkable = [&](WorldPosition const& from, WorldPosition const& to)
+    Map* const map = bot->GetMap();
+    auto const safePoint = [&](ai::ApproachPoint const& p)
     {
-        float const length = from.distance(to);
-        if (from.z - to.z > TortoiseBots::RemoteCommander::kDirectMaxDropYd ||
-            ai::SegmentIsShaft(from.x, from.y, from.z, to.x, to.y, to.z) ||
-            !MapLineOfSight(bot->GetMap(), from.x, from.y, from.z + 1.0f, to.x, to.y, to.z + 1.0f))
-            return false;
-        int const samples = std::max(1, static_cast<int>(std::ceil(length / 1.5f)));
-        for (int i = 1; i <= samples; ++i)
-        {
-            float const t = static_cast<float>(i) / samples;
-            WorldPosition const p(start.GetMapId(), from.x + (to.x - from.x) * t,
-                from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
-            if (!RunFollowFloorSupported(bot, p) || IsHazardNearPosition(p) ||
-                CloudWalkVerdict(clouds, p.x, p.y, p.z) != CloudWalk::Allow)
-                return false;
-        }
-        return true;
+        WorldPosition const pos(start.GetMapId(), p.x, p.y, p.z);
+        return RunFollowFloorSupported(bot, pos) && !LeaveLiquidNearAt(map->GetTerrain(), p.x, p.y, p.z) &&
+            !ai::SpotInExitTrigger(bot, map, p.x, p.y, p.z) && !IsHazardNearPosition(pos) &&
+            CloudWalkVerdict(clouds, p.x, p.y, p.z) == CloudWalk::Allow;
+    };
+    if (!safePoint({start.x, start.y, start.z}))
+        return std::nullopt;
+    auto const walkable = [&](WorldPosition const& from, WorldPosition const& to, bool recorded)
+    {
+        return map->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + 1.0f, to.x, to.y, to.z + 1.0f,
+                   LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing) &&
+            ai::RunFollowSegmentAllowed({from.x, from.y, from.z}, {to.x, to.y, to.z}, recorded,
+                TortoiseBots::RemoteCommander::kDirectMaxDropYd, safePoint);
     };
     auto const point = [&](std::size_t index)
     {
-        auto const& p = (*track)[index];
+        auto const& p = track[index].point;
         return WorldPosition(start.GetMapId(), p.x, p.y, p.z);
     };
     std::vector<std::pair<float, std::size_t>> joins;
-    for (std::size_t i = 0; i < track->size(); ++i)
+    for (std::size_t i = 0; i + 1 < track.size(); ++i)
     {
+        if (!ai::RunFollowSampleFresh(nowMs, track[i]) || !track[i + 1].linked)
+            continue;
         float const distance = start.distance(point(i));
         if (distance <= joinRange)
             joins.emplace_back(distance, i);
@@ -6474,7 +6481,7 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
         std::size_t const join = candidate.second;
         std::vector<WorldPosition> route{start};
         WorldPosition const entry = point(join);
-        bool const straight = walkable(start, entry);
+        bool const straight = walkable(start, entry, false);
         if (!straight)
         {
             if (searches >= 4)
@@ -6489,25 +6496,29 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
                 route.emplace_back(start.GetMapId(), p.x, p.y, p.z);
             }
         }
-        if (route.back().distance(entry) > 0.25f)
+        if (route.back().distance(entry) > 0.0f)
             route.push_back(entry);
         float length = start.GetPathLength(route);
         if (length > maxWalk)
             continue;
         bool const valid = straight || std::adjacent_find(route.begin(), route.end(),
-            [&](WorldPosition const& a, WorldPosition const& b) { return !walkable(a, b); }) == route.end();
+            [&](WorldPosition const& a, WorldPosition const& b) { return !walkable(a, b, false); }) == route.end();
         if (!valid)
             continue;
-        for (std::size_t i = join + 1; i < track->size(); ++i)
+        std::size_t const joinSize = route.size();
+        for (std::size_t i = join + 1; i < track.size(); ++i)
         {
+            auto const& sample = track[i];
             WorldPosition const next = point(i);
             float const segment = route.back().distance(next);
-            if (segment > maxSegment || length + segment > maxWalk || !walkable(route.back(), next))
+            if (!sample.linked || length + segment > maxWalk || !walkable(route.back(), next, true))
                 break;
             route.push_back(next);
             length += segment;
         }
-        if (route.size() < 2 || start.distance(route.back()) <= sPlayerbotAIConfig.targetPosRecalcDistance)
+        float const recalc = sPlayerbotAIConfig.targetPosRecalcDistance;
+        if (route.size() == joinSize || route.back().distance(lead) + recalc >= start.distance(lead) ||
+            ai::RunFollowTrailCrossesShutDoor(bot, route))
             continue;
         LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
         uint32 const before = bot->movespline->GetId();

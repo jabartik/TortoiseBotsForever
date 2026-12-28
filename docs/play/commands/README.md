@@ -164,6 +164,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - After two seconds without progress, a follower without a complete path tries the lead's recorded steps if the lead is
   out of sight or over six yards above or below. The run can still bring a follower who cannot walk back.
 - In a bot-led five-player run, if magma blocks a stalled follower's catch-up walk, it tries a checked walk to the lead.
+- A stalled follower in a bot-led five-player run can retrace the lead's recent steps down a clear, supported slope.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.

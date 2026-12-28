@@ -2879,6 +2879,12 @@ bool ai::RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector
     return false;
 }
 
+bool ai::RunFollowTrailCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route)
+{
+    return FirstShutDoorOnRoute(bot, route) ||
+        FirstShutDoorOnRoute(bot, TortoiseBots::run::BotRunNearShutDoors(bot), route);
+}
+
 bool ai::RunTargetWalkCrossesShutDoor(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action)
 {
     if (!HasNearbyShutDoor(bot))

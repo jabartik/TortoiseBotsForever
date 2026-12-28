@@ -24,6 +24,7 @@
 #include "host/TbCc.h"
 #include "host/TbCcPure.h"
 #include "host/TbGroupFinderPure.h"
+#include "host/TbGroundFollowWalk.h"
 #include "host/TbH4.h"
 #include "host/TbHostLfgFill.h"
 #include "host/TbLuaBots.h"
@@ -5381,17 +5382,26 @@ void DrainStandPullHoldNotes()
 
 static void NoteLeadTrail(RunRec& rec)
 {
-    bool const doorTrail = tuning::FollowShutDoorWaitSec() > 0;
-    if (rec.run.playerLed || (!doorTrail && (rec.run.state != State::Running || IsPlayerLed(rec))))
+    if (rec.run.playerLed || tuning::FollowShutDoorWaitSec() <= 0)
         return;
     Player* const lead = ObjectAccessor::FindPlayer(rec.leader);
     if (!lead || !lead->IsInWorld() || !lead->IsAlive() || lead->IsBeingTeleported() || !lead->GetMap() ||
         !lead->GetMap()->IsDungeon() || lead->GetMap()->IsRaid())
         return;
-    if (doorTrail)
-        DungeonRun::GateTrailNote(rec.run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
-    else
-        DungeonRun::GateTrailNote(rec.stalledFollowTrail, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+    DungeonRun::GateTrailNote(rec.run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+}
+
+static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
+{
+    Player* const lead = rec.run.state == State::Running && !IsPlayerLed(rec) && !rec.raid && rec.run.plan ?
+        ObjectAccessor::FindPlayer(rec.leader) : nullptr;
+    std::optional<ai::ApproachPoint> point;
+    if (lead && lead->IsInWorld() && lead->FindMap() && lead->GetMap()->IsNonRaidDungeon() &&
+        ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec.run.plan->map, rec.instanceId) &&
+        lead->GetGroup() && !lead->GetGroup()->isRaidGroup() && ai::GroundFollowOnFoot(lead) &&
+        !lead->IsMounted() && !lead->IsFalling() && !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+        point = ai::ApproachPoint{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+    rec.stalledFollowTrail.Note(nowMs, point);
 }
 
 void Update(uint32 diffMs)
@@ -5449,6 +5459,7 @@ void Update(uint32 diffMs)
         RunRec& rec = *entry.second;
         if (Ended(rec))
             continue;
+        NoteStalledFollowTrail(rec, doorNowMs);
         if (doorWatchTick)
         {
             DoorWatchTick(rec, doorNowMs);
@@ -6916,14 +6927,23 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowP
     return rec->doorWatch.nearGates.empty() ? nullptr : &rec->doorWatch.nearGates;
 }
 
-std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot, bool forStalledFollow)
+std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot)
 {
     RunRec* rec = bot ? RunOfBot(bot) : nullptr;
     if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
         return nullptr;
-    auto const& trail = forStalledFollow && tuning::FollowShutDoorWaitSec() <= 0 ?
-        rec->stalledFollowTrail : rec->run.gateTrail;
+    auto const& trail = rec->run.gateTrail;
     return trail.empty() ? nullptr : &trail;
+}
+
+ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot)
+{
+    RunRec const* const rec = RunOfBot(bot);
+    if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || rec->raid || !rec->run.plan ||
+        bot->GetGroup()->isRaidGroup() ||
+        !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return nullptr;
+    return &rec->stalledFollowTrail;
 }
 
 void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ)
