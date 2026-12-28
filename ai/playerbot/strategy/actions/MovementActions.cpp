@@ -5316,6 +5316,8 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
         route.emplace_back(mapId, wet.x, wet.y, wet.z);
     if (route.back().distance(surface) > 0.05f)
         route.push_back(surface);
+    if (track.overWater && track.overWater->z >= surface.z)
+        route.emplace_back(mapId, track.overWater->x, track.overWater->y, track.overWater->z);
     route.push_back(edge);
 
     auto const sees = [&](WorldPosition const& a, WorldPosition const& b, float h)
@@ -5327,10 +5329,10 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
     if (start.GetPathLength(route) > 70.0f || ai::PlayerDungeonShutDoorOnWay(ai, bot, route, guide))
         return false;
     static char const* const legs[] = {"shore refused: no line on leg 1", "shore refused: no line on leg 2",
-        "shore refused: no line on leg 3"};
+        "shore refused: no line on leg 3", "shore refused: no line on leg 4"};
     for (std::size_t i = 1; i < route.size(); ++i)
     {
-        why = legs[std::min<std::size_t>(i, 3) - 1];
+        why = legs[std::min<std::size_t>(i, 4) - 1];
         if (!sees(route[i - 1], route[i], 0.5f) || !sees(route[i - 1], route[i], bot->GetCollisionHeight()) ||
             RunLeadLineBlocked(ai, bot, false, route[i - 1], route[i]))
             return false;

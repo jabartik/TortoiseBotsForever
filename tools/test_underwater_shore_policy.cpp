@@ -258,6 +258,18 @@ static void TestTrackedBlackfathomExit()
     CHECK(!trail.Try(true, 28500));   // The swim is too old.
     trail.Record(wet, true, 30000);   // The player went back into the water.
     CHECK(!trail.Nearby(bot, wet));
+    // Measured on 28 December: up to x -714 the ground lies 8 yd under the surface, the shore begins at -716.
+    TrackedShoreExit steep;
+    steep.Record({-706.0f, -81.9f, -32.3f}, true, 1000);
+    steep.RecordAir({-710.0f, -82.5f, -30.9f}, 1500);
+    steep.RecordAir({-714.0f, -83.0f, -29.5f}, 2000);
+    CHECK(!steep.firstDry && steep.overWater && steep.overWater->x == -714.0f);
+    steep.Record({-717.0f, -86.0f, -29.8f}, false, 2500);
+    CHECK(steep.firstDry && steep.Try(true, 2600));
+    steep.RecordAir({-731.0f, -100.0f, -20.0f}, 2700);
+    CHECK(steep.overWater->x == -714.0f);
+    steep.Record({-706.0f, -81.9f, -32.3f}, true, 9000);
+    CHECK(!steep.overWater && !steep.firstDry);
     trail.Record(dry, false, 33100);  // Too late to be the crossing of that swim.
     CHECK(!trail.Try(true, 33100));
     CHECK(!TrackedShoreExit{}.Try(true, 31100));

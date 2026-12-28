@@ -1673,6 +1673,8 @@ bool PlayerbotAI::KeepTrackedShore()
         trackedShoreWhy = nullptr;
     if (guideWet || ashore)
         trackedShore.Record(lead, guideWet, now);
+    else
+        trackedShore.RecordAir(lead, now);
     bool const underwater = bot->IsUnderWater();
     bool const wet = underwater || ai::InWaterForApproach(bot);
     if (!TrackedShoreRunning() && (!wet || !trackedShore.Recent(now)))

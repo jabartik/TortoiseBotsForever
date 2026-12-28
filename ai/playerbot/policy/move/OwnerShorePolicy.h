@@ -14,7 +14,8 @@ namespace ai
     {
         // He walks on at once: three seconds after leaving the water he is 25 yd from the way out (Blackfathom Deeps).
         static constexpr float kGuideDriftYd = 45.0f;
-        std::optional<FollowTrailPoint> lastWet, firstDry;
+        // overWater: his last point above the surface with no ground under him, just before a steep edge.
+        std::optional<FollowTrailPoint> lastWet, firstDry, overWater;
         std::optional<std::uint32_t> lastCheck, spline;
         std::uint32_t wetMs = 0;
         bool accepted = false;
@@ -31,14 +32,21 @@ namespace ai
                 lastWet = point;
                 wetMs = now;
                 firstDry.reset();
+                overWater.reset();
             }
             else if (lastWet && !firstDry)
             {
-                if (now - wetMs <= 3000 && Distance(*lastWet, point) <= 14.0f)
+                if (now - wetMs <= 3000 && Distance(*lastWet, point) <= 20.0f)
                     firstDry = point;
                 else
                     lastWet.reset();
             }
+        }
+
+        void RecordAir(FollowTrailPoint const& point, std::uint32_t now)
+        {
+            if (lastWet && !firstDry && now - wetMs <= 3000 && Distance(*lastWet, point) <= 20.0f)
+                overWater = point;
         }
 
         bool Nearby(FollowTrailPoint const& bot, FollowTrailPoint const& guide) const
