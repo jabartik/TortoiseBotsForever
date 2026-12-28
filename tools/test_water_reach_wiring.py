@@ -215,7 +215,7 @@ class WaterReachWiring(unittest.TestCase):
         move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")
         self.assertIn("if (!swimLeg && movePath.GetFront()", move)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
-        self.assertIn("if (!swimLeg && !recordedRunFollow)\n            bot->UpdateAllowedPositionZ(", dispatch)
+        self.assertIn("if (!drop && !swimLeg && !recordedRunFollow)\n            bot->UpdateAllowedPositionZ(", dispatch)
         for gate in ("LedgeHoldRouteRefused(ai, bot, pointPath)", "RunWalkDoorVetoed(ai, bot, pointPath,"):
             self.assertLess(dispatch.index(gate), dispatch.index("init.Launch()"))
 

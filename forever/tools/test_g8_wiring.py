@@ -54,11 +54,23 @@ class G8Wiring(unittest.TestCase):
     def test_facts_know_the_crowd_control(self):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertIn("m.polymorph = cls == CLASS_MAGE && KnowsPolymorph(bot);", facts)
-        # #793 (pre-pull crowd control) replaced the unconditional `m.canSap = false;` with the rule: set under AutoCc, true only for a Sap kit with a real
-        # player master and no "no sap" strategy. A member cannot sap unless that rule allows it; the fresh member fact defaults canSap to false.
-        self.assertIn("m.canSap = (m.cc & DungeonRun::CcBit(DungeonRun::CcFamily::Sap)) && memberAi && memberAi->HasRealPlayerMaster() &&", facts)
-        self.assertIn('!memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT);', facts)
-        self.assertIn("bool canSap = false;", text("runtime/DungeonRunPolicy.h"))
+        policy = text("runtime/DungeonRunPolicy.h")
+        self.assertIn("bool canSap = false;", policy)
+        self.assertIn("std::uint32_t cc = 0;", policy)
+        self.assertRegex(facts, r"bool const planSap = !f\.autoCc && DungeonRun::PlanFightBackCc\(\s*"
+                                r"c\.rec->run, order\.size\(\), c\.rec->raid \|\| \(group && group->isRaidGroup\(\)\)\);")
+        plan = policy.split("TB_RUN_FN bool PlanFightBackCc(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("return !r.playerLed && !raid &&", plan)
+        self.assertIn("r.plan->ccAlways", plan)
+        self.assertRegex(facts, r"if \(f\.autoCc\)\s*\{\s*m\.cc = KnownRunCc\(bot, c\);[^}]+\}\s*"
+                                r"else if \(planSap && cls == CLASS_ROGUE\)\s*m\.cc = KnownRunCc\(bot, c\);")
+        self.assertRegex(facts, r"m\.canSap = \(m\.cc & DungeonRun::CcBit\(DungeonRun::CcFamily::Sap\)\) && memberAi &&\s*"
+                                r"\(planSap \|\| memberAi->HasRealPlayerMaster\(\)\) && "
+                                r'!memberAi->HasStrategy\("no sap", BotState::BOT_STATE_NON_COMBAT\);')
+        self.assertIn("f.autoCc = ai::autocc::AutoCcKeyOn(f.autoCc, "
+                      "sPlayerbotAIConfig.dungeonRunAutoCcSet, true, rec.raid);", facts)
+        self.assertIn("return value && (lineSet || raid || !run);", text("ai/playerbot/policy/combat/AutoCcPolicy.h"))
+        self.assertNotRegex(text("forever/conf/aiplayerbot.conf.dist"), r"(?m)^\s*AiPlayerbot\.DungeonRunAutoCc\s*=")
         self.assertGreaterEqual(facts.count("RunCcHeld("), 4)       # creature, engaged, attacker + the definition
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("u.polymorphed = c.polymorphed;", pure)

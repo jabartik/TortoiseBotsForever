@@ -87,7 +87,8 @@ class RunSlopeFollowTest(unittest.TestCase):
 
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertIn("bool const recordedRunFollow = exactRoute && leadTrackPath;", dispatch)
-        self.assertIn("shaftCheck = !swimLeg && !recordedRunFollow", dispatch)
+        self.assertIn("shaftCheck = !drop && !swimLeg && !recordedRunFollow", dispatch)
+        self.assertIn("shaftAt = !shaftCheck ? path.size() : ai::FirstShaftIndex(", dispatch)
         self.assertIn("recordedRunFollow && (pointPath.front() - botPos.getVector3()).squaredLength()", dispatch)
         self.assertIn("RunWalkDoorVetoed(ai, bot, pointPath,", dispatch)
         self.assertIn("RunFollowTrailCrossesShutDoor(bot, route)", walk)

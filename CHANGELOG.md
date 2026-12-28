@@ -220,6 +220,14 @@ All notable changes to TortoiseBotsForever are documented here.
  - The player-led check ends a tank stay order on a free or guard order to the tank and on a group follow or free order.
  - The player-led check counts an enemy already on the tank at an opener only with a fresh target sample and a four-second hold or a tank hit.
  - The player-led check opens no pull on a periodic damage hit of a spell with no cast or group, and the hit still moves the last damage time for the next direct hit.
+ - Release checks verify that replayed routes reject airborne points and that short drops pass a separate safety check.
+ - Release checks verify that a bot-led plan can request Sap and that player-led dungeon runs keep their Sap controls.
+ - Release checks verify that a target is checked against the effect's own radius when a bot tries to reach it.
+ - Release checks verify that both resurrection approaches stop at shut doors before starting to move.
+ - Release checks verify that the floor-checked descent can bypass the shaft check when a stalled follower uses it.
+ - Release checks verify that the exact-route and support-walk flags reach the movement code in the intended order.
+ - Release checks verify that fixed swim routes keep their height and obey door and ledge checks.
+ - Release checks verify ledge refusals before single-point and multi-point moves and preserve casts on failed launches.
 
 ### Before you update
 
