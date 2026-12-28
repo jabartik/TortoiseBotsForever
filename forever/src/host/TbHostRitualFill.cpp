@@ -747,6 +747,8 @@ void FillTarget(Target& target, std::uint64_t now)
     CheckTargetEnd(target, initiator, go, facts);
     if (target.endReason || (!target.owned && !facts.recordedUsers))
         return;
+    if (target.owned && (initiator->IsBeingTeleported() || initiator->FindMap() != go->FindMap()))
+        return;
 
     std::uint32_t missing = TortoiseBots::objuse::MissingUsers(facts);
     if (!missing)
