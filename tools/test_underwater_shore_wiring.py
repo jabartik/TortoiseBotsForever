@@ -16,6 +16,11 @@ At A2, enter from (-741, -103, -29), swim to (-753, -112, -36), and lead the bot
 Start with four bots within six yards. Check that they go only toward the dry edge, including from off to its side,
 and all four are beside the player under water within 10 seconds. Check that a fish holding combat alone does not
 interrupt the dive. Repeat with a real fight, a stay order, a shut door, and a blocked entry.
+
+Let a defeated enemy's ground effect cover a dry follower while the player enters nearby deep water. Block the walk to
+the dive edge and check that the follower completes its escape before trying to follow again. For shore probes, have
+the player stand on a flooded floor that does not count as swimming after leaving deep water. After three seconds,
+check that the ground and liquid probes run at most four times per second in a dungeon and stop outdoors or in a raid.
 """
 import math
 import os
@@ -154,6 +159,27 @@ class UnderwaterShoreWiring(unittest.TestCase):
                                  ("bool FormationStationAction::Execute(", "TrySwimLeg(")):
             action = body(FOLLOW, signature)
             self.assertLess(action.index("KeepTrackedShore()"), action.index(later))
+
+    def test_dive_yields_to_a_running_cloud_escape(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertIn('GetAction("avoid aoe")', keep)
+        guard = body(keep, "if (diving && !bot->movespline->Finalized())")
+        self.assertRegex(guard, r"if \(avoid && avoid->OwnsHazardWalk\(\)\)\s*return release\(\);")
+        self.assertLess(keep.index(guard), keep.index("auto const holdEdge"))
+        self.assertLess(keep.index(guard), keep.index("LaunchTrackedDive("))
+        release = body(keep, "auto const release")
+        self.assertRegex(release, r"if \(TrackedShoreRunning\(\)\)\s*StopMoving\(\);")
+
+    def test_expired_shore_exit_stops_probing_ground_every_update(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertIn("bool const climbingOut = trackedShore.AwaitingDry(now);", keep)
+        self.assertIn("climbingOut || (dungeon && now - trackedGroundMs >= 250)", keep)
+        policy = (ROOT / "ai/playerbot/policy/move/OwnerShorePolicy.h").read_text()
+        window = body(policy, "bool AwaitingDry(")
+        self.assertIn("lastWet && !firstDry && now - wetMs <= 3000", window)
+        record = body(policy, "void Record(")
+        self.assertIn("AwaitingDry(now)", record)
+        self.assertIn("AwaitingDry(now)", body(policy, "void RecordAir("))
 
     def test_blocked_land_line_walks_a_bounded_path_before_dive(self):
         launch = body(MOVES_CPP, "bool MovementAction::LaunchTrackedDive(")
