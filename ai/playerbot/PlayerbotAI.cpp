@@ -1666,7 +1666,7 @@ bool PlayerbotAI::KeepTrackedShore()
     FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
     bool const guideWet = ai::InWaterForApproach(guide);
     // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
-    bool const ashore = !guideWet && !guide->IsFalling() && (trackedShore.firstDry || [&]
+    bool const ashore = !guideWet && !guide->IsFalling() && trackedShore.lastWet && (trackedShore.firstDry || [&]
     {
         float const ground = guide->GetMap()->GetHeight(guide->GetPhaseShift(), lead.x, lead.y, lead.z + 2.0f, true, 4.0f);
         return ground > INVALID_HEIGHT && std::fabs(ground - lead.z) <= 1.0f;
@@ -1684,13 +1684,14 @@ bool PlayerbotAI::KeepTrackedShore()
     // The trace names what kept a bot from the player's way out, once per reason.
     auto const refuse = [&](char const* why)
     {
-        if (trackedShoreWhy != why)
+        if (trackedShoreWhy != why && trackedShore.firstDry)
             ai::NoteFollowPlace(bot, guide, trackedShore.firstDry->x, trackedShore.firstDry->y, trackedShore.firstDry->z, why);
         trackedShoreWhy = why;
         return release();
     };
     FollowTrailPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (!trackedShore.Nearby(here, lead))
+    // Asked at the launch only: he walks on while the last bots still climb out behind him.
+    if (!TrackedShoreRunning() && !trackedShore.Nearby(here, lead))
         return refuse("shore refused: far");
     if (bot->IsInCombat() || guide->IsInCombat() || IsStateActive(BOT_STATE_COMBAT))
         return refuse("shore refused: combat");
@@ -1724,6 +1725,9 @@ bool PlayerbotAI::KeepTrackedShore()
         return refuse("shore refused: breath");
     if (TrackedShoreRunning())
         return true;
+    // Another step (a hazard, a dodge) took the swim's place: it is not ours to stop.
+    if (trackedShore.spline && *trackedShore.spline != bot->movespline->GetId())
+        trackedShore.accepted = false;
     trackedShore.spline.reset();
     if (!trackedShore.Try(wet, now))
     {

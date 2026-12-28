@@ -104,7 +104,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.RangedReachHoverTarget` | `0` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.h` |
 | `AiPlayerbot.RangedChaseOwnSide` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.ChaseKeepsSide` | `0` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.h` |
-| `AiPlayerbot.HealerSightWalk` | `1` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |
+| `AiPlayerbot.HealerSightWalk` | `1` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |
 | `AiPlayerbot.AirborneWandYieldsToNukes` | `0` | bool | yes | `ai/playerbot/strategy/actions/GenericSpellActions.cpp` |
 | `AiPlayerbot.HoverCastHoldsSpread` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunGateHold` | `0` | bool | yes | `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
