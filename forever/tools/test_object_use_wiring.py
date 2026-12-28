@@ -633,6 +633,15 @@ class Wiring(unittest.TestCase):
         self.assertIn("hold.owned && !CanUseRitual(bot, go)", step.split("SendGameObjectUse", 1)[0])
         self.assertIn("else if (!hold.owned && facts.objectPresent", step)
 
+    def test_automatic_portal_waits_for_the_owner_in_its_instance(self):
+        service = strip_comments(sources()["service"])
+        fill = service.split("void FillTarget(", 1)[1].split("\n}\n", 1)[0]
+        gate = ("if (target.owned && (initiator->IsBeingTeleported() || initiator->FindMap() != go->FindMap()))\n"
+                "        return;")
+        before_pick = fill.split("BuildPickList(", 1)[0]
+        self.assertIn(gate, before_pick)
+        self.assertLess(before_pick.index("if (target.endReason ||"), before_pick.index(gate))
+
     def test_portal_click_budget_and_one_whisper_survive_refusal(self):
         src = sources()
         service = strip_comments(src["service"])
