@@ -402,6 +402,7 @@ private:
         bool following = false;
         struct BasicFollowWalk
         {
+            BasicFollowWalk() {}   // needed inside the class: std::optional reads the default members too early otherwise
             ai::OwnerTrail trail;
             Map const* map = nullptr;
             ObjectGuid leader;
