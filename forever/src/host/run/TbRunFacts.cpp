@@ -4172,6 +4172,11 @@ public:
             return true;
         out.pathOk = true;
         out.points = path.points;
+        return ScanRestWalkRoute(_c.lead, out, requireComplete);
+    }
+
+    static bool ScanRestWalkRoute(Player* walker, fx::RestWalkRouteObs& out, bool requireComplete, bool load = false)
+    {
         // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
         // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
         // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
@@ -4208,7 +4213,8 @@ public:
             lastZ = pz;
             haveLast = true;
             std::vector<RunnerPackObs> packs;
-            if (!ReadRunnerPacksImpl(_c.lead, ObjectGuid(), px, py, pz, scanYd, packs))
+            if (load) walker->GetMap()->LoadGridsInRange(px, py, scanYd);
+            if (!ReadRunnerPacksImpl(walker, ObjectGuid(), px, py, pz, scanYd, packs))
                 return false;
             for (RunnerPackObs const& p : packs)
             {
@@ -4221,7 +4227,7 @@ public:
             }
             return true;
         };
-        std::vector<DungeonRun::PathPoint> const& pts = path.points;
+        std::vector<DungeonRun::PathPoint> const& pts = out.points;
         haveLast = false;
         if (!readAt(pts.front().x, pts.front().y, pts.front().z) ||
             !readAt(pts.back().x, pts.back().y, pts.back().z))
@@ -5608,6 +5614,17 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
     return true;
 }
 
+std::string ReviveWalkWhy(Player* walker, const std::vector<G3D::Vector3>& path)
+{
+    fx::RestWalkRouteObs route;
+    for (auto const& p : path) route.points.push_back({p.x, p.y, p.z});
+    route.pathOk = CoreStepWorld::ScanRestWalkRoute(walker, route, true, true);
+    DungeonRun::Facts f;
+    SetReturnGateReader(walker, f);
+    fx::NoteRaisedWalk(f, 0, true, route);
+    return DungeonRun::RaisedWayWhy(f);
+}
+
 void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
 {
     f.doorReach.clear();
@@ -6351,6 +6368,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     else if (rec.run.raiseReturn.wanted != static_cast<std::size_t>(-1))
         SetReturnGateReader(c.lead, f);
     f.raisedWalkHost = !IsPlayerLed(rec);
+    f.reviveWalkHost = f.raisedWalkHost && c.map->IsDungeon() && !c.map->IsRaid() &&
+        c.lead->GetGroup() && !c.lead->GetGroup()->isRaidGroup();
     ReadStep(c, f);
     // The units a pull row passed over and left alive: their guids read back every tick, report only (Run::passedLeftAlive).
     ReadPassedLeftAliveUnits(c, f.passedLeftAliveUnits);

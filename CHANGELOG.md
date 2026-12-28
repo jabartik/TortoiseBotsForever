@@ -106,6 +106,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - After a won fight with one or two losses, a bot-led dungeon party rests in place while raised members walk back, healer first.
+ - The party waits up to four minutes for the return and resumes once the raised members are within 15 yards.
+ - If a raised member is attacked or its route is blocked, the party walks back to it. If that walk also fails, the bring event gives both reasons.
  - Chase safety is on by default in five-player dungeons you lead. Tanks can leave a marked enemy to pick up adds. Bots can shoot or interrupt a caster in reach while waiting for a clear route.
  - Only bots on follow, stay or guard retrace your exit from the water.
  - A follow order given during a climb out of the water takes effect when the climb ends.

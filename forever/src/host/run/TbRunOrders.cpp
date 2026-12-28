@@ -234,6 +234,14 @@ struct MoveCheck
     std::vector<G3D::Vector3> way;
 };
 
+std::string CheckReviveWalk(Player* bot, const MoveCheck& check)
+{
+    if (check.liquidOnWay) return "the way crosses liquid";
+    if (!check.pathRead || !od::BodyWalkPathUsable(check.facts.pathType) || check.way.size() < 2 ||
+        check.facts.endOffset > DungeonRun::kArriveYd) return "no complete path reaches the rejoin point";
+    return ReviveWalkWhy(bot, check.way);
+}
+
 // The one line every liquid refusal writes: the core's sampled depth, status and position at the point the move was
 // refused on (the wade rule's kept sample, or the RFC rule's first wet-after-dry point), with the order's own point.
 void LogLiquidRefusal(Party const& ctx, std::string const& who, liquid::LiquidProbe const& p, float x, float y, float z)
@@ -1144,13 +1152,17 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // #1265: the walk back to a dead player is judged on the path it really walks: short, and past no live pack.
     bool const raiseWalk = ctx.fromRun && ctx.runRec && !ctx.runRec->run.playerRaiseOrder.empty() &&
         order.rfind(ctx.runRec->run.playerRaiseOrder, 0) == 0;
-    bool const straightSwim = swim && !gather && !raiseWalk && !exitOrder &&
+    bool const rejoin = ctx.fromRun && ctx.runRec && order == ctx.runRec->run.reviveWalkOrder;
+    bool const straightSwim = swim && !gather && !raiseWalk && !exitOrder && !rejoin &&
         ShortRowSwim(ctx.runRec->run, lead, wanted, order);
     MoveCheck check;
     if (straightSwim)
         check.point = wanted;
     else
-        check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, raiseWalk, exitOrder);
+        check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade && !rejoin, swim && !rejoin,
+            raiseWalk || rejoin, exitOrder);
+    if (rejoin)
+        if (auto why = CheckReviveWalk(lead, check); !why.empty()) return Refuse("unreachable", why);
     if (raiseWalk)
     {
         float yd = 0.0f;
@@ -1395,7 +1407,11 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         std::fabs(p.x - walkRun->walkX) <= 0.5f && std::fabs(p.y - walkRun->walkY) <= 0.5f &&
         (std::fabs(p.z - walkRun->walkZ) <= 0.5f || std::fabs(p.z - walkRun->walkGoalZ) <= 0.5f);
     bool const exitOrder = ctx.fromRun && ctx.runRec && DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order); // #1265: see DoMove
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk || sneakGatherWalk, exitOrder);
+    bool const rejoin = ctx.fromRun && walkRun && order == walkRun->reviveWalkOrder;
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade && !rejoin, swim && !rejoin,
+        corpseWalk || bodyWalk || sneakGatherWalk || rejoin, exitOrder);
+    if (rejoin)
+        if (auto why = CheckReviveWalk(bot, check); !why.empty()) return Refuse("unreachable", why);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
@@ -2164,6 +2180,9 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
         // keeps that hold (the run's own `stay` there still reaches it).
         if (verb == "follow" && IsRouteOrWalkOwned(ctx, bot))
             continue;
+        if (verb == "rest" && ctx.fromRun && ctx.runRec)
+            if (auto it = ctx.runRec->run.reviveBring.find(NameOf(bot));
+                it != ctx.runRec->run.reviveBring.end() && it->second.walk) continue;
         if (verb == "follow" && h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
             return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
         batch.Add(bot, verb, true, false);

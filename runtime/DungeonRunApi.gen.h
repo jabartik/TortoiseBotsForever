@@ -401,6 +401,8 @@ std::vector<std::string> TakeWipeReturnRefusals(Run& r);
 
 const PlanStep* WipeOwnPack(const Run& r);
 
+std::string RaisedWayWhy(const Facts& f);
+
 bool SpawnOwned(const PullReadIn& in, float radius);
 
 bool AirborneFloorAsked(const PullReadIn& in, float radius, float marginYd);
