@@ -283,6 +283,22 @@ The version is baked in when the server is built, from `VERSION.txt` (the last r
 
 `core unknown` means that the core was built without git.
 
+### Checking a first start on empty databases
+
+After a first start on empty databases, keep the worldserver log and run this once the server has been up for 10 minutes:
+```bash
+python3 "${CORE:?}/src/modules/TortoiseBots/forever/tools/first_start_check.py" \
+  --log Server.log --conf-dir "${CONF:?}" --db-defaults ~/.my.cnf \
+  --world-db "${WORLD_DB:?}" --characters-db "${CHARACTERS_DB:?}" --hotfixes-db "${HOTFIXES_DB:?}"
+```
+It only reads: it never creates, drops or changes a database, starts or stops a server, or writes a file. Exit code 0 is `PASS`, 1 is `FAIL` and 2 is `NOT SEEN`. It checks:
+- every module SQL file in `forever/sql/world`, `forever/sql/characters` and `forever/sql/hotfixes` is recorded once in the `updates` table;
+- `ai_route_skip` has no row with `skipped = 1` (no guarded route update skipped its file);
+- every module table exists with the columns from the shipped SQL;
+- `aiplayerbot.conf` and `worldserver.conf.d/tortoisebots.conf` are present in `--conf-dir`;
+- the log has no `ASSERT`, crash, `Could not prepare` or unknown column line;
+- the log has one `(worldserver-daemon) ready...` line and at least 10 minutes after it without a new start.
+
 See [Your first hour with TortoiseBots](first-hour.md) for the steps from an installed build to your first dungeon.
 
 ## Updating
