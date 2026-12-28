@@ -10,6 +10,8 @@
 // Tested in tools/test_route_replay_policy.cpp.
 #pragma once
 
+#include "LandWalkPolicy.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -105,6 +107,32 @@ namespace ai
     inline constexpr float kGroundDepartureYd = 2.0f;
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
     inline constexpr uint32_t kGroundFightRetryMs = 2000u;
+
+    inline constexpr float kGroundDropMaxHeightYd = 8.0f;
+    inline constexpr float kGroundDropMaxUnsupportedYd = 20.0f;
+    inline constexpr float kGroundDropLandingFloorYd = 1.5f;
+    inline constexpr float kGroundDropTargetLevelYd = 3.0f;
+    inline constexpr float kGroundDropEndGapYd = 1.5f;
+
+    inline bool GroundDropPathReaches(uint32_t type, float endGap)
+    {
+        return (type & (kLandPathNormal | kLandPathIncomplete)) &&
+            !(type & (kLandPathNoPath | kLandPathNotUsingPath | kLandPathShortcut)) &&
+            endGap >= 0.0f && endGap < kGroundDropEndGapYd;
+    }
+
+    template <typename Point>
+    bool GroundDropAllowed(Point from, Point to, Point target, float unsupportedYd, float floorOffset,
+        bool landingOnMesh, bool lineClear)
+    {
+        auto const distance = [&](Point p) { return std::hypot(p.x - target.x, p.y - target.y, p.z - target.z); };
+        float const drop = from.z - to.z;
+        return drop > 0.0f && drop <= kGroundDropMaxHeightYd &&
+            unsupportedYd >= 0.0f && unsupportedYd <= kGroundDropMaxUnsupportedYd &&
+            std::fabs(floorOffset) <= kGroundDropLandingFloorYd &&
+            std::fabs(to.z - target.z) <= kGroundDropTargetLevelYd && distance(to) < distance(from) &&
+            landingOnMesh && lineClear;
+    }
 
     inline constexpr uint32_t kFollowRefusalRetryMs = 2000u;
 

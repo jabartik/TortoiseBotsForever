@@ -222,6 +222,9 @@ own records when the table is available. See [resistance gear recovery](../play/
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
+An approved short drop uses a straight spline, and its spline ID keeps the ground stop check from braking it in midair.
+The landing needs mesh and a floor within 1.5 yards. Its height must be within three yards of the target.
+An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
 Stopping a ground walk restores supported footing if the stop moves the bot below the floor.
 

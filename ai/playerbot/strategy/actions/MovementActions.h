@@ -33,6 +33,7 @@ class Pet;
 namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    Player* GroundDropLeader(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
@@ -341,7 +342,8 @@ namespace ai
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
             char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
             bool meshHoleChecked = false, Player* followLeader = nullptr, Unit* fightTarget = nullptr,
-            bool allowShortDetour = true, LedgeHoldGate ledgeGate = LedgeHoldGate::Route, bool checkCloud = true);
+            bool allowShortDetour = true, LedgeHoldGate ledgeGate = LedgeHoldGate::Route, bool checkCloud = true,
+            WorldObject* dropTarget = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -410,7 +412,8 @@ namespace ai
         // height-clamped), behind the bot's own start, before the launch: a support walk that would cross an idle pack is no
         // walk at all. `exactRoute`: the caller's points are the checked route, so the hazard rewrite and the stored-leg
         // replay (which both re-path it) are skipped.
-        bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
+        bool DispatchMovement(TravelPath movePath, WorldPosition const& requested, bool generatePath, bool masterWalking,
+            bool exactRoute = false,
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
             std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
             bool swimLeg = false, Player* followLeader = nullptr, Unit* followTarget = nullptr,
@@ -513,7 +516,7 @@ namespace ai
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
             bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true,
-            bool supportWalkRouteGuard = false);
+            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);

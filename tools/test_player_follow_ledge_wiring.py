@@ -43,6 +43,52 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def test_short_player_led_drops_use_the_checked_line_and_keep_its_spline(self):
+        drop = body(GROUND, "inline bool GroundDropLine(")
+        for check in ("GroundDropAllowed(", "GroundMeshNearFloor(", "isInLineOfSight(",
+                      "FindClosedDoorOnSegment(", "GetLiquidStatus(", "InExitTrigger("):
+            self.assertIn(check, drop)
+        for signature in ("bool MovementAction::LaunchLandWalk(", "bool MovementAction::DispatchMovement("):
+            launch = body(MOVE, signature)
+            self.assertLess(launch.index("GroundDropRoute("), launch.index("launchGuard", launch.index("GroundDropRoute(")))
+            self.assertIn("gapDropSpline =", launch)
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertLess(brake.index("if (keepPrefix &&"), brake.index("GroundDropRoute("))
+        self.assertLess(brake.index("GroundDropRoute("), brake.index("BrakeGroundFollow("))
+        self.assertIn("gapDropSpline =", brake)
+        basic = body(MANAGER, "void BotMgr::CheckBasicFollowWalk(")
+        self.assertLess(basic.index("guard.hopSpline =="), basic.index("GroundSplineBlockedAt("))
+        self.assertLess(basic.index("GroundDropRoute("), basic.index("BrakeGroundFollow("))
+        fight = body(GROUND, "inline bool GroundFightReachable(")
+        self.assertIn("GroundDropPathReaches(", fight)
+        self.assertIn("GroundDropLine(", fight)
+        self.assertIn("IsLeader(", body(MOVE, "static Player* GroundWalkLeader("))
+        for signature in ("static bool SwapFollowDetour(", "bool MovementAction::StepDownOffLedge("):
+            launch = body(MOVE, signature)
+            self.assertLess(launch.index("GroundDropRoute("), launch.index("init.Launch()"))
+            self.assertIn("gapDropSpline =", launch)
+        for signature in ("bool MovementAction::TryFollowFromOffMesh(", "bool MovementAction::LaunchFollowRecovery("):
+            self.assertIn("GroundDropLine(", body(MOVE, signature))
+        self.assertIn("GroundDropRoute(", body(MANAGER, "bool LaunchGroundPoint("))
+        h4 = (ROOT / "forever/src/host/TbH4.cpp").read_text()
+        self.assertIn("BuildServerAtShape(", body(h4, "bool InExitTrigger("))
+        self.assertEqual(h4.count("bool InExitTrigger("), 1)
+
+    def test_raise_preflight_keeps_the_landing_and_both_actions_wait_after_refusal(self):
+        route = body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(")
+        self.assertLess(route.index("GroundDropRoute("), route.index("float remain ="))
+        reach = REACH_H.split("class ReachPartyMemberToResurrectAction", 1)[1]
+        self.assertLess(reach.index("PartyRaiseWalkRetryHeld("), reach.index("OwnStepShutDoorPathVetoed("))
+        launch = reach.index("WalkPartyRaiseLeg(raiseLeg_.route, &blockers")
+        self.assertIn("PartyRaiseNoteWalkRefused(target)", reach[launch:])
+        cast = (ACTIONS / "GenericSpellActions.cpp").read_text()
+        for method in ("isUseful()", "isPossible()", "Execute(Event& event)"):
+            spell = body(cast, f"bool ResurrectPartyMemberAction::{method}")
+            self.assertIn("PartyRaiseWalkRetryHeld(", spell)
+            self.assertIn("PartyRaiseDropMoving(", spell)
+        self.assertIn("gapDropSpline", body(AI, "bool PlayerbotAI::PartyRaiseDropMoving("))
+        self.assertIn("WalkRefusalRetry", (ROOT / "ai/playerbot/policy/move/WalkRefusalRetry.h").read_text())
+
     def test_player_follow_uses_the_same_floor_fallback_as_the_station(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         check = execute.index("PlayerDungeonFormationSpot(ai, bot, followTarget, loc)")

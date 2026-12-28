@@ -172,7 +172,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
 - When escaping a cloud left by a defeated enemy, bots check the route past the ledge line for other damaging clouds.
-- In dungeons and raids you lead, bots check for unsupported drops before following or walking into range to fight or heal.
+- In dungeons and raids you lead, bots can take a checked drop of up to eight yards to follow, fight, heal or
+  raise someone on the landing level.
 - A bot that stops on a supported walkway stays on the floor.
 - Bots wait at least two seconds before trying the same refused chase again.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
@@ -200,6 +201,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders
   take priority.
+- After a refused resurrection walk, the healer waits two seconds or until the healer or fallen member moves two yards.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
 - While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.

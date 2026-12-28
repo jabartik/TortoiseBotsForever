@@ -9139,6 +9139,53 @@ void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector
     }
 }
 
+static ai::WalkRefusalRetry::Point RaiseRetryPoint(WorldObject const* object)
+{
+    return {object->GetPositionX(), object->GetPositionY(), object->GetPositionZ()};
+}
+
+void PlayerbotAI::PartyRaiseNoteWalkRefused(Unit* target)
+{
+    if (!target || target->IsAlive() || !ai::GroundDropLeader(this, bot))
+        return;
+    WorldObject const* const body = PartyRaiseBody(target);
+    if (!body)
+        return;
+    if (raiseWalkRefusals_.size() >= 64)
+        raiseWalkRefusals_.clear();
+    raiseWalkRefusals_[PartyRaiseDeathKey(target)] =
+        {WorldTimer::getMSTime(), RaiseRetryPoint(bot), RaiseRetryPoint(body)};
+    if (partyRaiseWalkGoal_ == target->GetGUID())
+        ClearPartyRaiseWalkGoal();
+    if (target == PartyRaiseCompanyPlayer())
+    {
+        raiseCompanyBody_ = PartyRaiseDeathKey(target);
+        raiseClaimLocation_ = std::make_pair(bot->GetMapId(), bot->GetInstanceId());
+        raiseCompanyRefused_ = true;
+    }
+}
+
+bool PlayerbotAI::PartyRaiseWalkRetryHeld(Unit* target)
+{
+    if (raiseWalkRefusals_.empty() || !target || target->IsAlive() || !ai::GroundDropLeader(this, bot))
+        return false;
+    auto const refusal = raiseWalkRefusals_.find(PartyRaiseDeathKey(target));
+    if (refusal == raiseWalkRefusals_.end())
+        return false;
+    WorldObject const* const body = PartyRaiseBody(target);
+    if (body && !refusal->second.Due(WorldTimer::getMSTime(), RaiseRetryPoint(bot), RaiseRetryPoint(body)))
+        return true;
+    raiseWalkRefusals_.erase(refusal);
+    return false;
+}
+
+bool PlayerbotAI::PartyRaiseDropMoving(Unit* target)
+{
+    return target && partyRaiseWalkGoal_ == target->GetGUID() && partyRaiseSpline_ &&
+        !bot->movespline->Finalized() && bot->movespline->GetId() == partyRaiseSpline_ &&
+        GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().gapDropSpline == partyRaiseSpline_;
+}
+
 TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
 {
     TortoiseBots::partyraise::RaiseScene scene;
@@ -9163,6 +9210,8 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
     WorldObject* const body = bot ? PartyRaiseBody(target) : nullptr;
     if (!body)
         return false;
+    if (PartyRaiseWalkRetryHeld(target))
+        return true;
     auto const scope = target == PartyRaiseCompanyPlayer() ? TortoiseBots::partyraise::RaiseScope::Dungeon
                                                            : TortoiseBots::partyraise::RaiseScope::None;
     uint32 const retryMs = TortoiseBots::partyraise::RaiseRetryMs(scope);

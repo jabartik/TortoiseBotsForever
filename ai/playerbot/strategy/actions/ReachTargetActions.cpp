@@ -2177,7 +2177,7 @@ std::pair<TortoiseBots::partyraise::StandAnswer, TortoiseBots::partyraise::Stand
 
 // A movement hazard can be outside the bot's attack leash, even on the route it is about to walk.
 static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-    std::vector<ObjectGuid> const* known = nullptr)
+    std::vector<ObjectGuid> const* known = nullptr, bool wholeDrop = false)
 {
     std::vector<ai::StandPullWalkPoint> points;
     for (WorldPosition const& point : route)
@@ -2199,8 +2199,16 @@ static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std
             }))
             found.push_back(guid);
     };
+    std::string qualifier = "raise route";
+    if (wholeDrop)
+    {
+        // A drop must reach its landing before the next pack scan can shorten the walk.
+        float const reach = WorldPosition(bot).distance(route.back()) + TortoiseBots::partyraise::kMaxWakeYd;
+        if (reach > sPlayerbotAIConfig.sightDistance)
+            qualifier += ":" + std::to_string(static_cast<int>(std::ceil(reach / 10.0f)) * 10);
+    }
     auto const candidates = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>(
-        "possible targets no los", "raise route")->Get();
+        "possible targets no los", qualifier)->Get();
     for (ObjectGuid const& guid : candidates)
         read(guid, false);
     if (known)
@@ -2260,7 +2268,10 @@ bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, 
         std::vector<WorldPosition> walked{WorldPosition(bot)};
         for (std::size_t i = 1; i < points.size(); ++i)
             walked.emplace_back(bot->GetMapId(), points[i].x, points[i].y, points[i].z);
-        auto packs = RaiseRoutePacks(ai, bot, walked);
+        float const legYd = TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance);
+        bool const wholeDrop = walked.size() == 2 && walked.front().distance(walked.back()) > legYd &&
+            ai::GroundDropLeader(ai, bot);
+        auto packs = RaiseRoutePacks(ai, bot, walked, nullptr, wholeDrop);
         blockedByPack = !packs.empty();
         if (blockers)
             *blockers = std::move(packs);
@@ -2356,6 +2367,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         }
     }
     bool partial = !route.empty();
+    bool drop = false;
     if (!partial)
     {
         bool dry = false;
@@ -2372,7 +2384,20 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         // A shut door on the way to a body she does not see: a stand is tried, as where the way does not reach.
         bool const doorAhead = doorOnWay && !bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
         reaches = reaches && !doorAhead;
-        if (reaches)
+        if (checkedWay && route.size() >= 2 && !doorOnWay && ai::GroundDropLeader(ai, bot) &&
+            ai::GroundDropPathReaches(type, route.back().distance(to)) &&
+            ai::GroundWalkBlockedAt(bot, nullptr, 1, route.size(), [&](int32 i) { return route[i].getVector3(); }) !=
+                int32(route.size()))
+        {
+            auto line = from.toPointsArray(route);
+            if ((drop = ai::GroundDropRoute(bot, body, line, true)))
+            {
+                route = from.fromPointsArray(line);
+                stopYd = 0.0f;
+                reaches = true;
+            }
+        }
+        if (reaches && !drop)
         {
             bool const seen = bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
             bool const arrives = to.isPathTo(route, 1.5f);
@@ -2524,7 +2549,9 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     std::vector<ObjectGuid> found;
     // A living owner's leg is checked like a raise route: packs along the route and only on its floor, not the plain
     // stand-leash scan a player-led group keeps in 3D (an enemy on another floor must not hold it).
-    if (checkedWay || liveOwner)
+    if (drop)
+        found = RaiseRoutePacks(ai, bot, prefix, packs, true);
+    else if (checkedWay || liveOwner)
         found = RaiseRoutePacks(ai, bot, prefix, packs);
     else
     {
@@ -2545,7 +2572,8 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     }
 
     // One leg at most kRaiseWalkLegYd long; a shorter way is walked whole.
-    float const legYd = TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance);
+    float const legYd = drop ? from.distance(prefix.back()) :
+        TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance);
     std::vector<WorldPosition> legRoute;
     legRoute.push_back(prefix[0]);
     WorldPosition legEnd = prefix[0];
