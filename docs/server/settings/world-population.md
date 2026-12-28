@@ -579,7 +579,7 @@ the camp features standing round it. Nothing of the TortoiseBots (Turtle) camp k
 | `AiPlayerbot.CampRoadsideEnabled` | `0` | Also light a fire where the bot sat down to eat or drink on the road: outdoors, out of towns, no hostile creature within 40 yd. |
 | `AiPlayerbot.CampJoinChancePct` | `30` | Chance to sit down at a fire within 30 yd that someone else lit. Not while the bot still has Camp Benefits, and only when the fire has a full minute left. |
 | `AiPlayerbot.CampJoinMinSec` / `CampJoinMaxSec` | `60` / `180` | How long a bot sits at another's fire (never under 60 s, one full rest). |
-| `AiPlayerbot.CampGreetChancePct` / `CampGreetCooldownSec` | `15` / `120` | A camping bot waves at a real player within 10 yd, and says a line by this chance. |
+| `AiPlayerbot.CampGreetChancePct` / `CampGreetCooldownSec` | `15` / `120` | A camping bot waves at a real player within 10 yd and says a line by this chance, at most once per this many seconds. |
 
 GameMasters manage the spots with `.tb camp` (see [Admin commands](../admin-commands.md)).
 

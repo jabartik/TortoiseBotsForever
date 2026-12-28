@@ -483,6 +483,7 @@ The database commands read the user, password and host from your MySQL option fi
    | `AiPlayerbot.JumpInPlaceChance` | `0.50` | no line | Removed the unused chance to jump in place. |
    | `AiPlayerbot.TransportTeleportType` | `2` | no line | Removed the unused boat and zeppelin teleport setting. |
    | `TortoiseBots.LoginsPerPass` | no line | `1` | At most one loaded bot enters the world per tick. |
+   | `TortoiseBots.RitualFill.Enable` | `0` | `1` | Bots help your party use multi-user altars and summoning rituals. |
    | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A bot called back to the fight point walks before starting another cast. |
    | `TortoiseBots.Run.RestCapSec` | no line | `120` | The normal cap on a rest is 120 seconds. |
    | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogue bots use Shank. |

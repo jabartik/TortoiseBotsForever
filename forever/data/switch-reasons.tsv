@@ -1,5 +1,5 @@
 key	group	notice	why
-TortoiseBots.RitualFill.Enable	group	Bots click multi-user objects you use.	approved: needed: Uldaman's altars with a player leading; owner 28 Dec 2026
+TortoiseBots.RitualFill.Enable	group	Bots help your party use multi-user altars and summoning rituals.	approved: Helpers let your party finish altars and summoning rituals that need several players.
 TortoiseBots.Run.LedgeHold	dungeon	Bots stay on their side of marked ledges when stepping out of danger.	This keeps the party together, though a bot may stay in danger if it cannot find a safe spot on its side.
 TortoiseBots.Run.HazardRest	dungeon	Bots move away from ground hazards while resting or waiting.	Getting clear of hazards helps bots survive between fights.
 TortoiseBots.Run.StandHoldRecallSec	dungeon	In a bot-only fight, a bot under attack away from the planned fighting spot can be called back for up to this many seconds.	This gives the bot time to return before the tank leaves the spot to help.

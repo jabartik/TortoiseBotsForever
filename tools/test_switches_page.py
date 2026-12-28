@@ -119,6 +119,11 @@ class SwitchesPageTest(unittest.TestCase):
         self.assertIn("| Players can opt in. |", page)
         self.assertNotIn("approved:", page)
 
+    def test_ritual_fill_reason_has_no_internal_note(self):
+        page = (REPO / "docs/server/switches.md").read_text(encoding="utf-8")
+        row = next(line for line in page.splitlines() if line.startswith("| `TortoiseBots.RitualFill.Enable` |"))
+        self.assertNotRegex(row, r"(?i)owner|needed:|approved:")
+
     def test_matching_player_reason_is_listed_once(self):
         root = self.make_fixture()
         key = "TortoiseBots.Party.Chat"
