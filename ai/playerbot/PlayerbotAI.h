@@ -1553,6 +1553,7 @@ private:
     ai::TrackedShoreExit trackedShore;
     Map const* trackedShoreMap = nullptr;
     ObjectGuid trackedShoreGuide;
+    char const* trackedShoreWhy = nullptr;
     std::optional<uint32> liquidEscapeSpline;
     Map const* ownerShoreMap = nullptr;
     ObjectGuid ownerShorePlayer;

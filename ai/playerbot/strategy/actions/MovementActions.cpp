@@ -5288,7 +5288,7 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
     return wetLine && !RunLeadLineBlocked(ai, bot, false, start, end);
 }
 
-bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& track)
+bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& track, char const*& why)
 {
     Map* const map = bot->GetMap();
     uint32 const mapId = bot->GetMapId();
@@ -5298,11 +5298,13 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
     LiquidData water{};
     float level = 0.0f, floor = 0.0f;
     bool hazard = false;
+    why = "shore refused: no water or no ground";
     if (!map->GetTerrain() || (BotLiquidRead(bot, level, floor, hazard) && hazard) ||
         map->GetLiquidStatus(bot->GetPhaseShift(), wet.x, wet.y, wet.z, {}, &water) == LIQUID_MAP_NO_WATER ||
         !RunSwimWaterOfData(water) || !SameLevelFloorHeight(map, dry.x, dry.y, dry.z, floor, 1.0f))
         return false;
 
+    why = "shore refused: the shore is under water";
     WorldPosition const edge(mapId, dry.x, dry.y, floor);
     LiquidData landing{};
     if (map->GetLiquidStatus(bot->GetPhaseShift(), edge.x, edge.y, edge.z, {}, &landing) != LIQUID_MAP_NO_WATER &&
@@ -5321,18 +5323,26 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
         return map->isInLineOfSight(bot->GetPhaseShift(), a.x, a.y, a.z + h, b.x, b.y, b.z + h,
             LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
     };
+    why = "shore refused: long or a shut door";
     if (start.GetPathLength(route) > 70.0f || ai::PlayerDungeonShutDoorOnWay(ai, bot, route, guide))
         return false;
+    static char const* const legs[] = {"shore refused: no line on leg 1", "shore refused: no line on leg 2",
+        "shore refused: no line on leg 3"};
     for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        why = legs[std::min<std::size_t>(i, 3) - 1];
         if (!sees(route[i - 1], route[i], 0.5f) || !sees(route[i - 1], route[i], bot->GetCollisionHeight()) ||
             RunLeadLineBlocked(ai, bot, false, route[i - 1], route[i]))
             return false;
+    }
     TravelPath line;
     line.addPath(route);
+    why = "shore refused: a hazard";
     WorldPosition hazardAt;
     if (RouteEntersLiquidHazard(bot, start, line, hazardAt, true, hazard))
         return false;
 
+    why = "shore refused: the walk did not start";
     uint32 const before = bot->movespline->GetId();
     trackedShoreDispatch = true;
     bool const moved = MoveTo2(edge, false, false, true, false, nullptr, "move_follow", &route,
@@ -5340,6 +5350,7 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
     trackedShoreDispatch = false;
     if (!moved || bot->movespline->Finalized() || bot->movespline->GetId() == before)
         return false;
+    why = nullptr;
     ai::NoteFollowPlace(bot, guide, edge.x, edge.y, edge.z, "follow tracked shore");
     return true;
 }

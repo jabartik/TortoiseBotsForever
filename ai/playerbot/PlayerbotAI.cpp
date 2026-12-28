@@ -1663,19 +1663,39 @@ bool PlayerbotAI::KeepTrackedShore()
     uint32 const now = WorldTimer::getMSTime();
     FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
     bool const guideWet = ai::InWaterForApproach(guide);
-    if (guideWet || !guide->IsFalling())
+    // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
+    bool const ashore = !guideWet && !guide->IsFalling() && (trackedShore.firstDry || [&]
+    {
+        float const ground = guide->GetMap()->GetHeight(guide->GetPhaseShift(), lead.x, lead.y, lead.z + 2.0f, true, 4.0f);
+        return ground > INVALID_HEIGHT && std::fabs(ground - lead.z) <= 1.0f;
+    }());
+    if (guideWet)
+        trackedShoreWhy = nullptr;
+    if (guideWet || ashore)
         trackedShore.Record(lead, guideWet, now);
     bool const underwater = bot->IsUnderWater();
     bool const wet = underwater || ai::InWaterForApproach(bot);
     if (!TrackedShoreRunning() && (!wet || !trackedShore.Recent(now)))
         return release();
+    // The trace names what kept a bot from the player's way out, once per reason.
+    auto const refuse = [&](char const* why)
+    {
+        if (trackedShoreWhy != why)
+            ai::NoteFollowPlace(bot, guide, trackedShore.firstDry->x, trackedShore.firstDry->y, trackedShore.firstDry->z, why);
+        trackedShoreWhy = why;
+        return release();
+    };
     FollowTrailPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (!trackedShore.Nearby(here, lead) || bot->IsInCombat() || guide->IsInCombat() ||
-        IsStateActive(BOT_STATE_COMBAT) || !ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot)) ||
-        ai::SurfacingForBreath(this) || LiquidEscapeRunning() || tbhost::ride::HoldsMovement(bot) ||
+    if (!trackedShore.Nearby(here, lead))
+        return refuse("shore refused: far");
+    if (bot->IsInCombat() || guide->IsInCombat() || IsStateActive(BOT_STATE_COMBAT))
+        return refuse("shore refused: combat");
+    if (ai::SurfacingForBreath(this) || LiquidEscapeRunning())
+        return refuse("shore refused: surfacing or escaping");
+    if (!ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot)) || tbhost::ride::HoldsMovement(bot) ||
         IsJumping() || !CanMove() || PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
         !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty())
-        return release();
+        return refuse("shore refused: held");
 
     char const* const anchor = HasStrategy("stay", BOT_STATE_NON_COMBAT) ? "stay" :
         (HasStrategy("guard", BOT_STATE_NON_COMBAT) ? "guard" : nullptr);
@@ -1697,7 +1717,7 @@ bool PlayerbotAI::KeepTrackedShore()
         !(breath < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)) &&
         BotSwimPolicy::BreathWatchDue(underwater, breath, now, movement.breathUnderwaterSinceMs,
             movement.breathSurfaceSinceMs, movement.breathRetrySinceMs))
-        return release();
+        return refuse("shore refused: breath");
     if (TrackedShoreRunning())
         return true;
     trackedShore.spline.reset();
@@ -1709,7 +1729,11 @@ bool PlayerbotAI::KeepTrackedShore()
     }
 
     MovementAction climb(this, "follow tracked shore");
-    trackedShore.accepted = climb.LaunchTrackedShore(guide, trackedShore);
+    char const* why = nullptr;
+    trackedShore.accepted = climb.LaunchTrackedShore(guide, trackedShore, why);
+    if (!trackedShore.accepted && why && trackedShoreWhy != why)
+        ai::NoteFollowPlace(bot, guide, trackedShore.firstDry->x, trackedShore.firstDry->y, trackedShore.firstDry->z, why);
+    trackedShoreWhy = why;
     if (!trackedShore.accepted)
         return false;
     trackedShore.spline = bot->movespline->GetId();

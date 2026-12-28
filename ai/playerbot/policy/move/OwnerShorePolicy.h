@@ -34,7 +34,7 @@ namespace ai
             }
             else if (lastWet && !firstDry)
             {
-                if (now - wetMs <= 1000 && Distance(*lastWet, point) <= 8.0f)
+                if (now - wetMs <= 3000 && Distance(*lastWet, point) <= 14.0f)
                     firstDry = point;
                 else
                     lastWet.reset();

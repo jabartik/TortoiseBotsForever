@@ -258,8 +258,8 @@ static void TestTrackedBlackfathomExit()
     CHECK(!trail.Try(true, 28500));   // The swim is too old.
     trail.Record(wet, true, 30000);   // The player went back into the water.
     CHECK(!trail.Nearby(bot, wet));
-    trail.Record(dry, false, 31100);  // No recorded crossing to shore.
-    CHECK(!trail.Try(true, 31100));
+    trail.Record(dry, false, 33100);  // Too late to be the crossing of that swim.
+    CHECK(!trail.Try(true, 33100));
     CHECK(!TrackedShoreExit{}.Try(true, 31100));
 }
 

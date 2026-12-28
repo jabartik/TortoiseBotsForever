@@ -232,7 +232,7 @@ namespace ai
     class MovementAction : public Action
     {
         friend class ::PlayerbotAI;
-        bool LaunchTrackedShore(Player* guide, TrackedShoreExit const& track);
+        bool LaunchTrackedShore(Player* guide, TrackedShoreExit const& track, char const*& why);
         bool trackedShoreDispatch = false;
 
     public:
