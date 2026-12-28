@@ -62,6 +62,34 @@ class InstallPageCommands(unittest.TestCase):
             self.assertIn(f'WHERE type = {ship_type}', backup)
         self.assertRegex(update, r'--mode update\s+(?:\\\n\s*)?--before .*before\.tsv')
 
+    def test_manual_sql_section_sets_folder_names_and_applies_every_file(self):
+        manual = self.text.split("### Applying a file by hand\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("module checkout", manual)
+        self.assertIn("file-name order", " ".join(manual.split()))
+        for name in ("WORLD_DB", "CHARACTERS_DB", "HOTFIXES_DB"):
+            self.assertRegex(manual, rf"(?m)^{name}=")
+        blocks = list(command_blocks(manual))
+        for folder, db in (("world", "WORLD_DB"), ("characters", "CHARACTERS_DB"), ("hotfixes", "HOTFIXES_DB")):
+            matches = [block for block in blocks if f"forever/sql/{folder}/*.sql" in block]
+            self.assertEqual(len(matches), 1, folder)
+            block = matches[0]
+            self.assertTrue(block.startswith("( set -eu"), folder)
+            self.assertIn("LC_ALL=C", block, folder)
+            self.assertIn(f'for file in forever/sql/{folder}/*.sql', block, folder)
+            self.assertIn(f'mysql "${{{db}:?}}" < "$file"', block, folder)
+
+    def test_checking_startup_commands_use_the_module_path(self):
+        section = self.text.split("### Checking startup and saved ship links", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("Set the names from the start of [Updating](#updating)", section)
+        blocks = [block for block in command_blocks(section) if "start_verdict.py" in block]
+        self.assertEqual(len(blocks), 2)
+        for block in blocks:
+            self.assertIn('"${CORE:?}/src/modules/TortoiseBots/tools/start_verdict.py"', block)
+
+    def test_updater_copy_names_the_module_folder(self):
+        section = self.text.split("### Delivering it through the core updater", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("From the module checkout", section)
+
 
 if __name__ == "__main__":
     unittest.main()

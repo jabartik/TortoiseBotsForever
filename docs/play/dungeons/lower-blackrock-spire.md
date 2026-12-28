@@ -214,7 +214,7 @@ must stay on (it is on as shipped), `TortoiseBots.Run.LedgeHold` is on as shippe
 - **Gizrul can be missing.** He is summoned by Halycon and has no spawn row. If the run says he was not found, he may
   already be dead; check `.tb run status <LeadBot>`, then resume. A skipped boss is not a kill.
 - **Falls from walkways and balconies can happen.** The last fight can be close, and the tank may drop low on health.
-- **Only the lower part of the spire is covered.** Upper Blackrock Spire has its own plan.
+- **Only the lower part of the spire is covered.** Upper Blackrock Spire has no plan yet.
 
 ## If the run stops
 

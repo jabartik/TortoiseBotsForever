@@ -157,7 +157,7 @@ The first that applies, in this order:
 
 | Code | When |
 | :--- | :--- |
-| `usage` | no lead bot named, or more than five names |
+| `usage` | the named form has no lead bot, `bind party` names more than one bot or says `inparty`, or more than five names |
 | `unsupported` | `raid` (a GameMaster uses `.tb master` and `.tb layout`) |
 | `disabled` | the shape's switch is off (the text names the key) |
 | `battleground` | you or the lead bot stand in a battleground or arena |

@@ -33,8 +33,15 @@ Measured on our test servers with the shipped settings:
 - **Time:** the server reaches `ready` in 7 to 8 minutes; the first database import takes about 50 minutes
   on a small machine.
 
-When reusing a deleted character's number, restart to clear its saved rows before assigning the number,
-then restart after the import or copy before the character plays with bots.
+A character's number is its `guid` in the `characters` table. The module keeps saved rows for that character in
+other tables of the characters database, keyed by the number: saved bot settings and presets, custom strategies,
+commander bindings, gear and claim records, guild orders, refunds and relists, the disenchant list, flags such as
+the add-on hint, resistance holds and hire-contract kills. Deleting a character leaves those rows where they are;
+at server start, cleanup deletes every saved row whose number is no longer in the `characters` table. If you will
+reuse a deleted character's number, start the server once while the old character is gone so that cleanup removes
+its saved rows before you assign the number.
+If you bring a character in by importing or copying it into the characters database instead of creating it in the
+game, restart the server after that import or copy, before the character plays with bots.
 
 ## Prerequisites
 
@@ -169,7 +176,7 @@ The module ships idempotent SQL in three source folders. Deliver it through the 
 
 ### Delivering it through the core updater
 
-1. Copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
+1. From the module checkout (the folder that holds `forever/` and `tools/`), copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
    If your world database has another name, remove the `world` schema prefix from the three copied files
    listed under [Applying a file by hand](#applying-a-file-by-hand). Repeat after each copy, before starting the server.
 2. Once per database, add the include row:
@@ -185,24 +192,66 @@ The module ships idempotent SQL in three source folders. Deliver it through the 
 
 ### Applying a file by hand
 
-On a server without the include rows, run the file against the right database, for example:
+Stand in the module checkout (the folder that holds `forever/sql` and `tools/`), and set the database names in every
+new shell first:
 
 ```bash
-mysql -u USER -p world < forever/sql/world/2026_11_20_00_tortoisebots_plans.sql
-mysql -u USER -p characters < forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
-mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
+WORLD_DB=world
+CHARACTERS_DB=characters
+HOTFIXES_DB=hotfixes
+```
+
+On a server without the include rows, apply every `.sql` file in each folder against its own database, in file-name
+order: 460 in `forever/sql/world/`, 34 in `forever/sql/characters/` and 2 in `forever/sql/hotfixes/`. The commands
+read the MySQL user, password and host from your option file (`~/.my.cnf`, `[client]` section), as in
+[Updating](#updating); without that file, add `-u USER -p` to each `mysql` call, replacing `USER` with your MySQL user
+(the `-p` asks for the password). Each block stops at its first failing file.
+
+```bash
+( set -eu
+  export LC_ALL=C
+  for file in forever/sql/world/*.sql; do
+    prefix=0
+    case "${file##*/}" in
+      2026_11_23_00_tortoisebots_travelnodes.sql|2026_11_24_00_tortoisebots_zonelevels.sql)
+        prefix=1 ;;
+      2026_12_03_00_tortoisebots_new_zone_levels.sql)
+        prefix=1 ;;
+    esac
+    if [ "$prefix" = 1 ] && [ "${WORLD_DB:?}" != world ]; then
+      sed 's/`world`\.//g' "$file" | mysql "${WORLD_DB:?}"
+    else
+      mysql "${WORLD_DB:?}" < "$file"
+    fi
+  done
+  echo "World SQL applied"
+)
+```
+
+```bash
+( set -eu
+  export LC_ALL=C
+  for file in forever/sql/characters/*.sql; do
+    mysql "${CHARACTERS_DB:?}" < "$file"
+  done
+  echo "Characters SQL applied"
+)
+```
+
+```bash
+( set -eu
+  export LC_ALL=C
+  for file in forever/sql/hotfixes/*.sql; do
+    mysql "${HOTFIXES_DB:?}" < "$file"
+  done
+  echo "Hotfixes SQL applied"
+)
 ```
 
 Apply `forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql` to the characters database.
 Guild orders stay closed and bots spend no gold until startup cleanup finishes.
 
-Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. If your world database has another name, remove the prefix from them. By hand:
-
-```bash
-sed 's/`world`\.//g' forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sql | mysql "${WORLD_DB:?}"
-```
-
-and the same for the other two. With the core updater, remove the prefix in the copies under `<SourceDirectory>/sql/tortoisebots/world/`, and again after every new copy (step 7 of [Updating](#updating) does this).
+Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. The world block above removes that prefix from those three files when `WORLD_DB` has another name. With the core updater, remove the prefix in the copies under `<SourceDirectory>/sql/tortoisebots/world/`, and again after every new copy (step 7 of [Updating](#updating) does this).
 
 **Self-created tables.** Several character tables are also created by the module itself the first time the feature is enabled, when the database user may create tables: the pool tables, the commander binding, the guild bot rank, the disenchant queue, the AI store and the add-on hint flags. If the server's database user cannot create tables, apply the SQL with a user that can. A missing table disables that feature with one logged line (the add-on hint keeps working, once per server run); it never aborts the server.
 
@@ -245,11 +294,11 @@ after starting; see [Requirements](#requirements).
 Set these names to your own paths and database names first, and set them again in every new terminal:
 
 ```bash
-CORE=~/ForeverCore                 # the core checkout
-BIN=~/server/bin                   # worldserver and bnetserver
-CONF=~/server/etc                  # the folder with worldserver.conf
-SRC=~/ForeverCore                  # SourceDirectory in worldserver.conf (empty there: the core checkout)
-BACKUP=~/tortoisebots-backup-$(date +%Y-%m-%d)   # this update's own folder; in a new terminal write its name out
+CORE="$HOME/ForeverCore"           # the core checkout
+BIN="$HOME/server/bin"             # worldserver and bnetserver
+CONF="$HOME/server/etc"            # the folder with worldserver.conf
+SRC="$HOME/ForeverCore"            # SourceDirectory in worldserver.conf (empty there: the core checkout)
+BACKUP="$HOME/tortoisebots-backup-$(date +%Y-%m-%d)"   # this update's own folder; in a new terminal write its name out
 AUTH_DB=auth                       # the four database names from your worldserver.conf
 CHARACTERS_DB=characters
 WORLD_DB=world
@@ -326,7 +375,7 @@ The database commands read the user, password and host from your MySQL option fi
      echo "Step 5 done"
    )
    ```
-6. **Build and install.** The old dashboard download is deleted first, or the old dashboard program is kept. The install writes the core's own `bnetserver.cert.pem` and `bnetserver.key.pem` into the program folder, so the block puts yours back afterwards.
+6. **Build and install.** The block deletes the old dashboard download first; if the fetch fails, the old installed dashboard program is kept. The install writes the core's own `bnetserver.cert.pem` and `bnetserver.key.pem` into the program folder, so the block puts yours back afterwards.
    ```bash
    ( set -eu
      test -f "${BACKUP:?}/complete"
@@ -507,8 +556,10 @@ The database commands read the user, password and host from your MySQL option fi
 
 ### Checking startup and saved ship links
 
-Keep a worldserver log from before `Updating World database...` through `(worldserver-daemon) ready...` or failure.
-After the start, export the counts to `links.tsv`. The query includes a row even when a ship type has zero links.
+Set the names from the start of [Updating](#updating) in this shell first (`CORE`, `WORLD_DB`, `BACKUP` and the rest;
+each command below stops if a name it uses is empty). Keep a worldserver log from before `Updating World database...`
+through `(worldserver-daemon) ready...` or failure. After the start, export the counts to `links.tsv`. The query
+includes a row even when a ship type has zero links.
 
 ```bash
 ( set -eu
@@ -521,7 +572,7 @@ SQL
 ```
 
 ```bash
-python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
+python3 "${CORE:?}/src/modules/TortoiseBots/tools/start_verdict.py" --log startup.log --links links.tsv --mode first
 ```
 
 - Use `first` for a new travel map that must build and save, and `again` for a start that must load a saved map.
@@ -547,7 +598,8 @@ SELECT node_id, to_node_id, type FROM ai_playerbot_travelnode_link ORDER BY node
 ```
 
 ```bash
-python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first --nodes nodes.tsv --edges edges.tsv
+python3 "${CORE:?}/src/modules/TortoiseBots/tools/start_verdict.py" --log startup.log --links links.tsv --mode first \
+  --nodes nodes.tsv --edges edges.tsv
 ```
 
 The tool lists walking groups outside the largest group on each of the two continents. Separate groups can include islands
@@ -623,7 +675,8 @@ This returns the server to the moment of the backup: everything played since the
 
 ### Checking before a restart
 
-If you have copied new SQL under a world that is still running, check from the core root whether a restart would run it:
+With the names from the start of [Updating](#updating) set in this shell, if you have copied new SQL under a world
+that is still running, check whether a restart would run it:
 
 ```bash
 python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world running \

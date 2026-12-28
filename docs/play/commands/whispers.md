@@ -386,11 +386,9 @@ Now and then — about one whisper in five — it answers with a buy offer at it
 
 The module answers these words itself, before the bot's AI command list, once a server turns them on with `TortoiseBots.ObjectUse.Commands = 1`. The key is off by default (`0`); while it is `0` the words fall through to the bot's own list (its `use <item>` included), as before. Whisper `use`, `ritual` and `soulstone`; party and raid chat carry `use` and the movement orders only. The sender must be the bot's master or its commander, the same rule `ritual` and `soulstone` state below.
 
-Two settings decide what happens, and they are independent:
-
-| Setting | Default | What it turns on |
-| :--- | :--- | :--- |
-| `TortoiseBots.ObjectUse.Commands` | `0` | The words themselves, and the holds they start: `use` walks one bot to the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill is off. |
+`TortoiseBots.ObjectUse.Commands` turns on the words themselves and the holds they start: `use` walks one bot to
+the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill
+is off; the fill has its own settings, below, and the two are independent.
 
 With `TortoiseBots.RitualFill.Enable` on, your bots join multi-user objects you use. Turning it off releases the
 automatic holds. Holds started by a command continue until their usual release conditions are met.
