@@ -43,6 +43,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_28_00_tortoisebots_plan_wailing_caverns_back_way.sql` | Wailing Caverns: leg 20 walks to 34.8 473.7 -66.3 before the long point at -151.1 414.4 -72.6, so the party walks round on foot instead of the approach cap skipping it. Guarded and safe to rerun. | 302 to 303 steps, 87 pull groups, 193 unit rows |
 | `world/2026_12_27_03_tortoisebots_plan_shadowfang_keep_yard_door.sql` | Shadowfang Keep uses each faction's cell lever and prisoner to open the yard door, pulls from solid paving and leaves rats out of four pulls. Safe to rerun. | 309 to 324 steps, 61 to 62 pulls, 135 to 131 unit rows |
 | `world/2026_12_27_02_tortoisebots_sfk_intro_arugal_no_assist.sql` | Shadowfang Keep: nearby worgs no longer call the figure of the entrance scene into their fight. Keeps his other flags and is safe to rerun. | 1 creature template updated |
 | `world/2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql` | Shadowfang Keep moves eight courtyard walk points onto solid floor and accepts the same correction already applied. | 309 steps, 61 pull groups, 135 unit rows |
