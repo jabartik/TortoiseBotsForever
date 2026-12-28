@@ -237,6 +237,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (FollowOwnerSteps(followTarget, moved))
         return moved;
 
+    if (!stationStop && TryFollowFromOffMesh(followTarget))
+        return true;
+
     if (FollowOwnerLegs(followTarget, moved))
         return moved;
 

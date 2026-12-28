@@ -45,6 +45,8 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
+Between fights in a dungeon or raid you lead, a bot stuck off the walking mesh first tries your recorded steps,
+then looks for a clear, dry walk of up to 15 yards back onto the mesh.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
 When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
 A follower on dry ground can enter where you just did if its route is missing or more than 1.5 times the direct distance. A stay order takes priority.

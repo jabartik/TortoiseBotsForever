@@ -486,6 +486,7 @@ namespace ai
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
         Unit* groundFightTarget = nullptr;
+        bool TryFollowFromOffMesh(Unit* target);
         bool TryPlayerFollowGapHop(Player* leader);
         bool TryGroundGapHop(Player* leader, Unit* target);
         bool RecoverGroundFight(Player* leader, Unit* target);
