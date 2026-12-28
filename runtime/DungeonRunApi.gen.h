@@ -438,6 +438,8 @@ bool StepFightUnitRan(Run const& r, std::uint64_t guid);
 void FillStepFightFormation(OwnUnitFact& u, bool standPull, bool inGroup, std::uint64_t handle,
     std::uint32_t leaderSpawn);
 
+bool HealthReset(std::uint64_t low, std::uint64_t health, std::uint64_t maxHealth);
+
 bool AvoidResetWaterTarget(const Run& r, std::uint64_t guid);
 
 bool StandPullStillCombatQuiet(const Run& r, const Facts& f);

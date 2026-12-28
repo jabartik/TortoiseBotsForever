@@ -43213,7 +43213,7 @@ inline bool CalmWaterPlace(const Run& r, const Facts& f, const UnitFact& u)
 }
 
 // Back at full health, or up by 5 %: the party often hits it again before the next read (86 % then 97 % in the traces).
-inline bool HealthReset(std::uint64_t low, std::uint64_t health, std::uint64_t maxHealth)
+TB_RUN_FN bool HealthReset(std::uint64_t low, std::uint64_t health, std::uint64_t maxHealth)
 {
     return maxHealth && health > low && (health >= maxHealth || (health - low) * 20 >= maxHealth);
 }
