@@ -29,7 +29,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn('avoidAoePackGuard = config.GetBoolDefault("AiPlayerbot.AvoidAoePackGuard", false);',
                       text("ai/playerbot/PlayerbotAIConfig.cpp"))
         self.assertIn("AiPlayerbot.AvoidAoePackGuard = 0", text("forever/conf/aiplayerbot.conf.dist"))
-        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine, !keepoutSource.IsEmpty())",
+        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule || corpseCloud,",
                       body(MOVE, "bool AvoidAoeAction::PackGuardOn() const"))
         self.assertIn("bool const packGuard = PackGuardOn();", STEP)
 
@@ -58,7 +58,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertEqual(dispatch.count("!launchGuard("), 1)
         self.assertIn("!launchGuard && !movePath.GetPath().empty()", dispatch)
         land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
-        self.assertLess(land.index("!(*launchGuard)(judged)"), land.index("bot->GetMotionMaster()->Add("))
+        self.assertLess(land.index("!(*launchGuard)(points)"), land.index("bot->GetMotionMaster()->Add("))
 
     def test_a_member_far_off_is_read_for_the_effects_round_him(self):
         member = STEP[STEP.index("auto toMember = [&]()"):STEP.index("auto noMargin = [&]()")]

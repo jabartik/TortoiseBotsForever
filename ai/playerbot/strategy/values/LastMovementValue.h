@@ -135,6 +135,7 @@ namespace ai
         std::optional<TortoiseBots::MeshHole::Point> meshHolePullExit;
 
         std::vector<AoeHazardCircle> walkClouds;
+        std::vector<AoeHazardCircle> walkCorpseClouds;
         Map const* walkCloudMap = nullptr;
         uint32 walkCloudTick = 0;
 

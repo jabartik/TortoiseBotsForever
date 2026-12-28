@@ -2167,7 +2167,7 @@ bool AoeThreatNearbyTrigger::IsActive()
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
     for (AoeHazardCircle const& cloud : clouds)
     {
-        if (InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+        if (cloud.affectsBot || InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
             return true;
     }
     if (AI_VALUE2(bool, "has area debuff", "self target"))

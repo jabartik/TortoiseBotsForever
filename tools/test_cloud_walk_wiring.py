@@ -22,7 +22,7 @@ class CloudWalkWiringTest(unittest.TestCase):
         self.assertIn("IsReaction()", clouds)
         self.assertIn('ai->RunHoldActive() && getName() == "return to stay position"', clouds)
         self.assertIn('!AI_VALUE(LastMovement&, "last movement").stayWalk.reached', clouds)
-        self.assertIn("CreatureGroundCloudsThisTurn(ai, bot)", clouds)
+        self.assertIn("CreatureGroundCloudsThisTurn(ai, bot, !firmClouds)", clouds)
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
         cache = body("::CreatureGroundCloudsThisTurn(", near)
         self.assertLess(cache.index("UpdateTick()"), cache.index("ReadDamagingDynObjHazards("))
@@ -72,7 +72,7 @@ class CloudWalkWiringTest(unittest.TestCase):
         for sensor in ("NearestDynamicObjects::Calculate(", "NearestAreaTriggers::Calculate("):
             self.assertIn("GroundEffectScanRange(bot, range)", body(sensor, near))
 
-    def test_healers_use_base_movement_before_any_new_cloud_read(self):
+    def test_healers_use_corpse_cloud_checks_only(self):
         gate = "CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true))"
         clouds = body("MovementAction::CloudsForWalk(")
         self.assertIn(gate, clouds)
@@ -88,7 +88,7 @@ class CloudWalkWiringTest(unittest.TestCase):
 
         follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
         fallback = follow[follow.index("float const destX = slotSameFloor"):]
-        self.assertIn(f"if (!{gate})\n                    return MoveTo(target->GetMapId(),", fallback)
+        self.assertIn(f"if (!{gate} && !clouds)\n                    return MoveTo(target->GetMapId(),", fallback)
 
 
 if __name__ == "__main__":

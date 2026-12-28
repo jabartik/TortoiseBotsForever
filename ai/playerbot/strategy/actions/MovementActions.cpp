@@ -4185,8 +4185,11 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 std::vector<AoeHazardCircle> const* MovementAction::CloudsForWalk()
 {
     if (IsReaction() || leashSource == StandLeashSource::Hazard || bot->IsFlying() || bot->IsInFlight() ||
-        bot->GetTransport() || !TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm ||
-        !TortoiseBots::aoe::KeepLandingOn(bot) || !CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
+        bot->GetTransport() || !bot->GetMap())
+        return nullptr;
+    bool const firmClouds = TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+        TortoiseBots::aoe::KeepLandingOn(bot) && CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true));
+    if (!firmClouds && (!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
         return nullptr;
 
     // A run's come order uses the stay walk until the member reaches the ordered point.
@@ -4194,7 +4197,9 @@ std::vector<AoeHazardCircle> const* MovementAction::CloudsForWalk()
         !AI_VALUE(LastMovement&, "last movement").stayWalk.reached)
         return nullptr;
 
-    auto const& clouds = CreatureGroundCloudsThisTurn(ai, bot);
+    auto const& clouds = CreatureGroundCloudsThisTurn(ai, bot, !firmClouds);
+    if (!firmClouds && !clouds.empty() && LeaveBossMoves(ai, bot))
+        return nullptr;
     return clouds.empty() ? nullptr : &clouds;
 }
 
@@ -4218,6 +4223,15 @@ CloudWalk MovementAction::CloudWalkVerdict(std::vector<AoeHazardCircle> const* c
     bool const tankFighting = bot->IsInCombat() && PlayerbotAI::IsTank(bot);
     bool const reaching = target || leashSource == StandLeashSource::HostileReach ||
         getName() == "set behind" || getName() == "rear flank";
+    if (std::any_of(clouds->begin(), clouds->end(), [&](AoeHazardCircle cloud)
+        {
+            cloud.radius += cloud.landOutYd;
+            return cloud.corpseCloud && InsideAoeHazard(cloud, x, y, z);
+        }) && !LeaveBossMoves(ai, bot))
+    {
+        Unit* const melee = reaching && !PlayerbotAI::IsHeal(bot, true) ? CloudWalkMeleeTarget() : nullptr;
+        return melee && (!target || target == melee) ? CloudWalk::FindMeleePoint : CloudWalk::Refuse;
+    }
     Unit* const melee = reaching && !tankFighting ? CloudWalkMeleeTarget() : nullptr;
     if (melee && (!target || target == melee))
         return CloudWalkFor(true, tankFighting, *clouds,
@@ -6570,7 +6584,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 float const destX = slotSameFloor ? fx : target->GetPositionX();
                 float const destY = slotSameFloor ? fy : target->GetPositionY();
                 float const destZ = slotSameFloor ? slotFloorZ : target->GetPositionZ();
-                if (!CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
+                if (!CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)) && !clouds)
                     return MoveTo(target->GetMapId(), destX, destY, destZ, false, false, false, false, "move_follow");
                 return MoveTo2(WorldPosition(target->GetMapId(), destX, destY, destZ),
                     false, false, false, false, nullptr, "move_follow", nullptr, false, false, target);
@@ -9737,7 +9751,7 @@ bool FleeFromAreaAction::isUseful()
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
     for (AoeHazardCircle const& cloud : clouds)
     {
-        if (InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+        if (cloud.affectsBot || InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
             return false;
     }
     // A tank that holds its boss does not run off it: fleeing drops the
@@ -9776,7 +9790,8 @@ bool AvoidAoeAction::PackGuardOn() const
     // (Scholomance: 11 yd east out of a cloud woke nine).
     // A mine and a creature keep-out keep their own picks, under the run's rule too.
     bool const runRule = TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot);
-    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine, !keepoutSource.IsEmpty());
+    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule || corpseCloud,
+        hazardIsMine, !keepoutSource.IsEmpty());
 }
 
 bool AvoidAoeAction::PackSearchBackedOff() const
@@ -9798,7 +9813,8 @@ bool AvoidAoeAction::ShouldReactionInterruptMovement() const
 {
     // #1265 HazardWalkOutFirm: a walk under way that leads out of the clouds (the run's walk out) is not cut by a new search,
     // which may find nothing and leave him standing.
-    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
+    if ((corpseCloud || (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+        TortoiseBots::aoe::KeepLandingOn(bot))) &&
         bot->movespline->Initialized() && !bot->movespline->Finalized())
     {
         G3D::Vector3 const to = bot->movespline->FinalDestination();
@@ -9915,7 +9931,8 @@ bool AvoidAoeAction::Execute(Event& event)
             SetDuration(sPlayerbotAIConfig.reactDelay);
         uint32 const splineId = bot->movespline->GetId();
         bool const keptWalk = ownedBefore && splineId == splineBefore;
-        bool const newWalk = splineId != splineBefore && ((keepLanding && fromEffect) || ai->PartyReclaimHeld());
+        bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
+        bool const newWalk = splineId != splineBefore && (keepEffectWalk || ai->PartyReclaimHeld());
         if ((keptWalk || newWalk) && bot->movespline->Initialized() && !bot->movespline->Finalized())
         {
             if (keptWalk)
@@ -9925,7 +9942,7 @@ bool AvoidAoeAction::Execute(Event& event)
             keptStep.landing = { to.x, to.y, to.z };
             keptStep.last = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
             keptStep.movedMs = WorldTimer::getMSTime();
-            if (keepLanding && fromEffect)
+            if (keepEffectWalk)
                 SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
         }
     }
@@ -10015,16 +10032,24 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
     // to the normal engines, so the open world and PvP stay unchanged.
     hazardFlat = false;
     stepFromCloud = false;
+    corpseCloud = false;
     std::vector<AoeHazardCircle> clouds;
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
     for (AoeHazardCircle const& circle : clouds)
     {
-        if (!InsideAoeHazard(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+        if (!circle.affectsBot && !InsideAoeHazard(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+            continue;
+        if (circle.corpseCloud && LeaveBossMoves(ai, bot))
             continue;
         outRadius = circle.radius + circle.landOutYd; // where a landing is clear of it
         hazardFlat = circle.flat;
         stepFromCloud = true;
-        outCenter = WorldPosition(bot->GetMapId(), circle.x, circle.y, circle.z);
+        corpseCloud = circle.corpseCloud;
+        float const z = circle.affectsBot ? bot->GetPositionZ() : circle.z;
+        if (circle.affectsBot)
+            outRadius = std::max(outRadius, std::hypot(circle.x - bot->GetPositionX(), circle.y - bot->GetPositionY()) +
+                circle.landOutYd);
+        outCenter = WorldPosition(bot->GetMapId(), circle.x, circle.y, z);
         return true;
     }
     return false;
@@ -10251,7 +10276,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // Ordered offsets (policy): strafes off the target first, straight
     // lines after; straight landings must stay in the combat band.
     float offsets[kAoeFallbackHeadings] = {};
-    int count = 0;
+    int count;
     bool const melee = ai->IsMelee(bot);
     bool tanking = false;
     if (target && target->GetVictim() == bot &&
@@ -10272,7 +10297,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     float const step = dragTargetOut
         ? TankDragStep(radius, target->GetCombatReach(), bot->GetCombatReach())
         : AoeEscapeStep(radius, sPlayerbotAIConfig.fleeDistance);
-    if (!target)
+    if (corpseCloud)
+        count = 0;
+    else if (!target)
     {
         // Donor shape: with no target a single away-from-hazard candidate.
         // The full anchored list would step into the zone (the ranged PI
@@ -10398,6 +10425,12 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             return IsWithinLOSCompat(sleeperUnits[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
         }, packMarginYd);
     };
+    auto crossesCloud = [&](std::vector<AoePoint> const& way)
+    {
+        return corpseCloud && (RouteEntersAoeHazard(hazardCircle, way) ||
+            std::any_of(damagingHazards.begin(), damagingHazards.end(),
+                [&](AoeHazardCircle const& hazard) { return RouteEntersAoeHazard(hazard, way); }));
+    };
     // A guarded walk: the judged route is handed to the dispatch, and what it really launches is judged again right before
     // the launch (end in no effect, read round the end itself; way past nobody). True only for a walk that was launched.
     auto guardedMove = [&](float x, float y, float z, std::vector<WorldPosition> const& route)
@@ -10424,7 +10457,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 {
                     keptStep.way = way; // what is launched, and the margin it is judged with
                     keptStep.marginYd = packMarginYd;
-                    return wakesPack(way);
+                    return wakesPack(way) || crossesCloud(way);
                 });
             return launched;
         };
@@ -10492,7 +10525,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         route = botPos.getPathTo(to, bot);
         return to.isPathTo(route) ? AoeWayLength(wayTo(route)) : -1.0f;
     };
-    if (packGuard && !hazardIsMine && keepoutSource.IsEmpty() && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+    if (!corpseCloud && packGuard && !hazardIsMine && keepoutSource.IsEmpty() &&
+        TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
         TortoiseBots::aoe::KeepLandingOn(bot) &&
         TortoiseBots::run::TankFightAnchorOfMember(bot, anchorX, anchorY, anchorZ))
     {
@@ -10857,17 +10891,25 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         AoeFallbackHeadings(headings);
         // One route per mine landing (AoeLanding::route): a mine's escape is dispatched exactly.
         std::vector<std::vector<WorldPosition>> landingRoutes;
+        float const contactYd = AoeHazardDistance(hazardCircle, botPos.getX(), botPos.getY(), botPos.getZ());
+        bool requireDrag = corpseCloud && dragTargetOut;
         float const steps[3] = { step, kAoeFallbackStepYd, kAoeFallbackWideStepYd };
+        float const shortStep = std::clamp(radius - contactYd + 0.5f, 1.0f, kWidestAoeStepYd);
+        float const corpseSteps[3] = { shortStep, step, kAoeFallbackWideStepYd };
         auto collect = [&](float stepYd, std::vector<AoeLanding>& landings)
         {
             for (int i = 0; i < kAoeFallbackHeadings; ++i)
             {
-                WorldPosition cand = botPos +
-                    WorldPosition(0, stepYd * cos(headings[i]), stepYd * sin(headings[i]), 0.0f);
+                float const heading = corpseCloud ? angleFromHazard + headings[i] : headings[i];
+                WorldPosition cand = botPos + WorldPosition(0, stepYd * cos(heading), stepYd * sin(heading), 0.0f);
                 float candZ = 0.0f;
                 if (!SameLevelFloorHeight(bot->GetMap(), cand.getX(), cand.getY(), botPos.getZ(), candZ))
                     continue;
                 cand.setZ(candZ);
+                if (requireDrag && !TankLandingDragsTargetOut(
+                        AoeHazardDistance(hazardCircle, cand.getX(), cand.getY(), candZ),
+                        radius, target->GetCombatReach(), bot->GetCombatReach()))
+                    continue;
                 if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
                     continue;
                 std::vector<WorldPosition> route;
@@ -10882,9 +10924,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                     if (!cand.isPathTo(route) || stepOverLedge(cand))
                         continue;
                     std::vector<AoePoint> const way = wayTo(route);
-                    if (wakesPack(way))
+                    if (wakesPack(way) || crossesCloud(way))
                         continue;
-                    packExitYd = AoeExitYd(hazardCircle, way);
+                    packExitYd = corpseCloud ? AoeWayLength(way) : AoeExitYd(hazardCircle, way);
                 }
                 else if (hazardIsMine)
                 {
@@ -10937,7 +10979,18 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             return ai::AoeDispatch::Moved;
         };
         AoeHazardCircle const current = hazardCircle;
-        if (!anchorFailed && ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch))
+        auto searchRing = [&]()
+        {
+            return AoeRingSearch(damagingHazards, current, corpseCloud ? corpseSteps : steps,
+                ledgeLeftOut, collect, dispatch);
+        };
+        bool found = !anchorFailed && searchRing();
+        if (!found && requireDrag)
+        {
+            requireDrag = false;
+            found = searchRing();
+        }
+        if (found)
         {
             if (outcome)
                 *outcome = AoeStepOutcome::Moved;
@@ -11025,7 +11078,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             {
                 packMarginYd = 0.0f;
                 ringBranch = "no-margin";
-                bool const moved = ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch);
+                bool const moved = searchRing();
                 packMarginYd = anchorFailed ? 0.0f : kAoePackMarginYd;
                 return moved;
             };
