@@ -58,6 +58,7 @@ namespace ai
 
     // At most one path walk per this interval while rescuing...
     constexpr uint32_t kDungeonFollowWalkIntervalMs = 2000;
+    constexpr uint32_t kDungeonRescueSwimCheckMs = 3000;
 
     // ...doubling per walk that could not be started, up to this.
     constexpr uint32_t kDungeonFollowWalkMaxIntervalMs = 8000;
@@ -84,6 +85,21 @@ namespace ai
     {
         return UseDungeonFollowWatch(inDungeon, inCombat) && !moveStarted && !held && leaderDistance > sightDistance;
     }
+
+    struct DungeonRescueSwimWatch
+    {
+        uint32_t spline = 0;
+        uint32_t checkedMs = 0;
+        float startDistance = 0.0f;
+
+        bool Reconsider(uint32_t now, float distance)
+        {
+            if (now - checkedMs < kDungeonRescueSwimCheckMs)
+                return false;
+            checkedMs = now;
+            return distance > startDistance;
+        }
+    };
 
     struct DungeonFollowStallWatch
     {

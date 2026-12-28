@@ -945,6 +945,8 @@ bool FollowAction::isUseful()
         return false;
     if (ai->PartyFlightActive())
         return false;
+    if (rescueSwim.spline && bot->movespline->GetId() == rescueSwim.spline && WaterMovementLive(followTarget, true))
+        return true;
     // The walk on the player's own way holds the bot: the follow below would pull it off the way, and the core follow that is "trusted"
     // while it runs does not exist for a bot with no route.
     if (ai->OwnerShoreReady() || ai->OwnerStepsWalking())
@@ -1083,6 +1085,36 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
 
     bool const inWater = InWaterForApproach(bot);
     bool const swimming = inWater && bot->GetMap() == followTarget->FindMap() && InWaterForApproach(followTarget);
+    bool const swimmable = InSwimmableWater(bot, true);
+    bool const playerFollow = (swimmable || rescueSwim.spline) && PlayerDungeonSwimFollow(followTarget);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 const splineBefore = bot->movespline->GetId();
+    float const distance = playerFollow ? WorldPosition(bot).distance(WorldPosition(followTarget)) : 0.0f;
+    if (rescueSwim.spline)
+    {
+        if (playerFollow && rescueSwim.spline == splineBefore && WaterMovementLive(followTarget, true))
+        {
+            if (!rescueSwim.Reconsider(nowMs, distance))
+            {
+                SetDuration(kDungeonRescueSwimCheckMs - (nowMs - rescueSwim.checkedMs));
+                moved = true;
+                return true;
+            }
+            ai->StopMoving();
+            ai::NoteFollowPlace(bot, followTarget, followTarget->GetPositionX(), followTarget->GetPositionY(),
+                followTarget->GetPositionZ(), "follow-swim-recheck");
+        }
+        rescueSwim = {};
+    }
+    auto const watchSwim = [&]
+    {
+        if (swimmable && playerFollow && bot->movespline->GetId() != splineBefore &&
+            WaterMovementResult(moved, splineBefore, followTarget, true))
+        {
+            rescueSwim = {bot->movespline->GetId(), nowMs, distance};
+            SetDuration(kDungeonRescueSwimCheckMs);
+        }
+    };
     if (swimming && WaterMovementLive(followTarget, true))
     {
         moved = true;
@@ -1107,7 +1139,6 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
 
     // Between walks the normal follow runs (it does not re-issue a core
     // follow that is already running).
-    uint32 const nowMs = WorldTimer::getMSTime();
     if (!followStallWatch.WalkDue(nowMs))
         return false;
 
@@ -1151,10 +1182,11 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
             start.y + (goal.y - start.y) * fraction, start.z + (goal.z - start.z) * fraction);
         if (refused(end))
             return true;
-        if (auto const swim = TrySwimLeg(end, "move_follow"))
+        if (auto const swim = TrySwimLeg(end, "move_follow", false, playerFollow))
         {
             moved = *swim;
             followStallWatch.Walked(nowMs, moved);
+            watchSwim();
             ai::NoteFollowPlace(bot, followTarget, end.x, end.y, end.z, "follow-rescue");
             return true;
         }
@@ -1168,6 +1200,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
         nullptr, false, false, followTarget);
     followStallWatch.Walked(nowMs, moved);
+    watchSwim();
     if (!moved)
         moved = RecoverPlayerFollow(followTarget).value_or(false);
     else

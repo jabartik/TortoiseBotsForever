@@ -43,6 +43,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
+When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
+A rescue swim checks the distance to you every three seconds and chooses again if the gap is greater than when the swim began. Coming up for air still takes priority.
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.

@@ -422,9 +422,12 @@ namespace ai
         std::optional<bool> TrySwimApproach(Unit* target, float stopYd, char const* site, bool following = false,
             std::function<bool(WorldPosition const&)> const& clear = {}, bool preferDirect = false);
         bool SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface, bool playerSwim,
-            bool fromShore = false);
+            bool fromShore = false, bool toShore = false);
         std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false,
             bool playerSwim = false, bool fromShore = false);
+        bool PlayerDungeonSwimFollow(Unit* target);
+        std::optional<bool> PlayerSwimShortcut(Unit* target, WorldPosition const& start,
+            std::vector<WorldPosition> const& path, char const* site, float stopYd = 0.0f);
         // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
         // under way and breaks a cast only once launched.
         LaunchGuard launchGuard;
