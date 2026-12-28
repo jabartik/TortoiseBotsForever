@@ -336,11 +336,14 @@ ai::StandChaseVeto StandChaseVetoFor(const Run& r);
 bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, std::uint32_t spawnId,
     std::uint32_t formationSpawnId, bool rowSurvivor, float tx, float ty, float tz);
 
+bool StandPullStillPullActive(const Run& r);
+
 bool StandPullAwayPullActive(const Run& r);
 
 bool StandPullMissingRouteRequested(const Run& r);
 
-bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId);
+bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId,
+    bool matchesPulledBody = false);
 
 bool AuthoredStandStep(const Run& r);
 

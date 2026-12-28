@@ -107,6 +107,41 @@ class PolicyUse(unittest.TestCase):
     def test_request_cleared_on_step_and_hold_reset(self):
         self.assertGreaterEqual(self.policy.count("r.standPullAwayLocateWanted = 0;"), 4)
 
+    def test_standing_body_does_not_block_its_own_walk(self):
+        match = function_body(self.policy, "StandPullAwayOwnUnitFor")
+        self.assertIn("StandPullStillPullActive(r)", match)
+        self.assertIn("return matchesPulledBody;", match)
+        host = text("forever/src/host/run/TbRunFacts.cpp")
+        own = function_body(host, "StandPullAwayOwnUnit")
+        self.assertIn("StandPullStillPullActive(rec->run)", own)
+        self.assertIn("PulledBodyOrSummon(creature, targetGuid)", own)
+        self.assertIn("creature->GetFormation() == formation", own)
+        body = function_body(host, "PulledBodyOrSummon")
+        for link in ("GetGUID()", "GetOwnerGUID()", "GetCreatorGUID()", "GetSummonerGUID()"):
+            self.assertIn(link + " == body", body)
+        self.assertIn("PulledBodyOrSummon(", function_body(host, "ScanPullRoutes"))
+
+    def test_single_point_body_approach_checks_the_foot_route(self):
+        movement = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        dispatch = function_body(movement, "DispatchMovement")
+        single = dispatch[dispatch.index("if (singlePointMove)"):dispatch.index("bool const hazardRewrote")]
+        for part in ('generatePath && getName() == "reach pull"', "pull->IsCommandBodyOrder()",
+                     "pull->GetTarget() == groundFightTarget", "StandPullAwayPullLead(bot)",
+                     "!checkBodyRoute", "allowShortDetour, supportWalkRouteGuard, followTarget"):
+            self.assertIn(part, single)
+        self.assertIn("StandLeashRouteVetoed(ai, bot, leashSource, route)", function_body(movement, "WalkChecked"))
+
+    def test_exhausted_standing_body_pull_pauses_before_patrol_wait(self):
+        fight = function_body(self.policy, "FightStep")
+        self.assertIn("AwaitPull(r, f, still && standAttempt, still)", fight)
+        await_pull = function_body(self.policy, "AwaitPull")
+        self.assertIn("the tank does not reach it", await_pull)
+        exhausted = function_body(self.policy, "StandPullStandingExhausted")
+        for part in ("StandPullStillPullActive(r)", "r.standPullStill.moved", "kPullTriesPerUnit", "!unit->patrols"):
+            self.assertIn(part, exhausted)
+        still = function_body(self.policy, "StandPullStillBody")
+        self.assertIn("still.moved |=", still)
+
     def test_missing_stand_pull_uses_the_checked_body_pull(self):
         wait = function_body(self.policy, "StandPullAwayWait")
         self.assertIn("StandPullMissingRetryTick(r, f, away, dt, *order)", wait)

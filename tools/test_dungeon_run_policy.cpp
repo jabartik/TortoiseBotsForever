@@ -113975,6 +113975,7 @@ static void TestStandPullStillPack()
         if (!moves && !noWalk)
         {
             UnitFact u = PatrolUnit(body.guid, body.entry, 22.0f, body.formation, false);
+            u.patrols = false;
             u.x = body.x;
             u.y = body.y;
             u.z = body.z;
@@ -114065,14 +114066,81 @@ static void TestStandPullStillPack()
                 continue;
             }
             f.standPullAwayLocateBlocked = true;
-            CHECK(Tick(r, f) == "stay");
-            CHECK(r.state == State::Running && r.step == 1);
+            CHECK(Tick(r, f).empty());
+            CHECK(r.state == State::Paused && r.step == 1);
+            CHECK(r.note.find("a live pack holds the way now") != std::string::npos);
             continue;
         }
         CHECK(order.empty() && r.state == State::Running);
         r.standPullMs = kStandPullWaitMs - kTickMs;
         CHECK(Tick(r, f).empty());
         CHECK(r.state == State::Paused && r.step == 1);
+    }
+}
+
+static void TestStandPullStandingBodyTimeout()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[0].x = 512.0f;
+    plan.steps[0].y = 559.0f;
+    plan.steps[0].z = 28.0f;
+    plan.steps[1].x = 477.0f;
+    plan.steps[1].y = 566.0f;
+    plan.steps[1].z = 28.0f;
+    plan.steps[1].entries = {11448};
+    for (int variant = 0; variant < 6; ++variant)
+    {
+        Run r = Start(&plan, 1);
+        r.phase = Phase::AwaitPull;
+        r.phaseMs = r.runMs = kPullNoFightMs;
+        r.pullGuid = r.standPullAwayPullGuid = r.standPullAwayPullFor = 3;
+        r.pullEntry = 11448;
+        r.pullTries[3] = 2;
+        r.standPullStill.guid = 3;
+        r.standPullStill.x = 477.0f;
+        r.standPullStill.y = 566.0f;
+        r.standPullStill.z = 28.0f;
+        r.standPullStill.ms = kStandPullStillMs;
+        r.standPullStill.lastReadMs = r.runMs - kTickMs;
+        r.standPullStill.failed = r.standPullStill.tried = true;
+
+        Facts f = PatrolPullFacts(31.0f);
+        f.leadX = 512.0f;
+        f.leadY = 559.0f;
+        f.leadZ = 28.0f;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.standPullOwnRead = f.standPullOwnAlive = {3};
+        StandPullOwnBody body{3, 3, 11448, 477.0f, 566.0f, 28.0f, true};
+        if (variant == 1)
+            body.x += 4.0f;
+        if (variant == 2)
+        {
+            f.raid.on = true;
+            f.total = f.alive = 40;
+            f.raid.tanksTotal = 4;
+            f.raid.healersTotal = 10;
+        }
+        if (variant == 3)
+            f.players = {PlayerFact()};
+        if (variant == 4)
+            r.pullTries[3] = 1;
+        if (variant == 5)
+            f.units = {PatrolUnit(body.guid, body.entry, 31.0f, body.formation, false)};
+        f.standPullOwnBodies = {body};
+
+        std::string order;
+        FightStep(r, f, plan.steps[1], {}, kTickMs, order);
+        if (variant == 0)
+        {
+            CHECK(r.state == State::Paused && r.step == 1 && order.empty());
+            CHECK(r.note.find("the tank does not reach it") != std::string::npos);
+            CHECK(r.standPullMs == 0 && !r.pullGuid);
+        }
+        else
+            CHECK(r.state == State::Running);
     }
 }
 
@@ -114811,6 +114879,28 @@ static void TestStandPullAwayLocateReview()
         r.step = 1;
         SetTuning(BeforeOnePointOh());
         CHECK(!StandPullAwayOwnUnitFor(r, 4477, 0)); // key off
+    }
+    // A summon beside the target can wake on the walked route even without an authored spawn or formation.
+    {
+        TuningGuard guard;
+        SetTuning(RunTuning{});
+        Run r;
+        r.pullGuid = r.standPullAwayPullGuid = r.standPullStill.guid = 3;
+        r.standPullStill.tried = true;
+        ai::StandPullWalkPoint const route[] = {{512.0f, 559.0f, 28.0f}, {477.0f, 566.0f, 28.0f}};
+        ai::StandPullIdlePack const pack{480.3f, 565.4f, 10.0f, 27.9f};
+        bool const crosses = ai::StandPullSupportWalkPassesIdlePack(route, 2, pack);
+        CHECK(crosses);
+        ai::StandPullLeash leash;
+        ai::StandLeashMoveFacts move;
+        move.isLead = move.offLapPull = move.routeStated = true;
+        move.source = ai::StandLeashSource::HostileReach;
+        move.routeCrossesIdlePack = crosses && !StandPullAwayOwnUnitFor(r, 0, 0, true);
+        CHECK(!ai::StandLeashRouteHeld(leash, move));
+        move.routeCrossesIdlePack = crosses && !StandPullAwayOwnUnitFor(r, 0, 0, false);
+        CHECK(ai::StandLeashRouteHeld(leash, move));
+        r.pullGuid = 0;
+        CHECK(!StandPullAwayOwnUnitFor(r, 0, 0, true));
     }
 }
 
@@ -133274,6 +133364,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestRunTuningReplanWalkToStand)
     RUN_CASE(TestRunTuningReviveStandRead)
     RUN_CASE(TestStandPullStillPack)
+    RUN_CASE(TestStandPullStandingBodyTimeout)
     RUN_CASE(TestStandPullRetriesMissingFormationOnACheckedRoute)
     RUN_CASE(TestStandPullAwayLocate)
     RUN_CASE(TestStandPullAwayLocateFixes)

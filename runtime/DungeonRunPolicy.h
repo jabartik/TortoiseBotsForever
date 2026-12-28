@@ -5323,6 +5323,7 @@ struct Run
         std::uint32_t missingMs = 0;
         bool failed = false;
         bool tried = false;
+        bool moved = false;
         bool missingRetry = false;
     };
     StandPullStill standPullStill;
@@ -27881,14 +27882,16 @@ TB_RUN_FN bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, s
     return !StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, rowSurvivor) && StandChaseVetoed(v, tx, ty, tz);
 }
 
-// TortoiseBots.Run.StandPullAwayLocate: whether `spawnId` (or a member of `formationSpawnId`, its formation's leader
-// spawn id) is one of the off-lap pull's own creatures while that pull is in flight. The lead's route guard leaves them
-// out of its idle-pack scan: the pull target is idle and out of combat by definition, so the way to it ends inside its
-// own waking radius and would hold every off-lap pull (the host's AwayRoute leaves out the same own formation).
+TB_RUN_FN bool StandPullStillPullActive(const Run& r)
+{
+    return r.standPullStill.tried && r.pullGuid && r.pullGuid == r.standPullStill.guid &&
+        r.pullGuid == r.standPullAwayPullGuid;
+}
+
 TB_RUN_FN bool StandPullAwayPullActive(const Run& r)
 {
     return r.standPullAwayPullGuid && r.pullGuid == r.standPullAwayPullGuid &&
-        (Tuning().standPullAwayLocate || (r.standPullStill.tried && r.pullGuid == r.standPullStill.guid));
+        (Tuning().standPullAwayLocate || StandPullStillPullActive(r));
 }
 
 TB_RUN_FN bool StandPullMissingRouteRequested(const Run& r)
@@ -27898,10 +27901,14 @@ TB_RUN_FN bool StandPullMissingRouteRequested(const Run& r)
         (attempt.missingTick == r.tickNo || (attempt.missingRetry && StandPullAwayPullActive(r)));
 }
 
-TB_RUN_FN bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId)
+TB_RUN_FN bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId,
+    bool matchesPulledBody = false)
 {
     if (!StandPullAwayPullActive(r))
         return false;
+    // The checked route ends inside the target's waking radius, even when no authored spawn identifies it.
+    if (StandPullStillPullActive(r))
+        return matchesPulledBody;
     return StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, false);
 }
 
@@ -30327,7 +30334,17 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f, std::string* order = nullpt
     return true;
 }
 
-inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)
+inline bool StandPullStandingExhausted(const Run& r, const Facts& f, const StandPullOwnBody* standing)
+{
+    auto const tried = r.pullTries.find(r.pullGuid);
+    if (!standing || !StandPullStillPullActive(r) || r.standPullStill.moved || r.standPullStill.missingRetry ||
+        f.anyInCombat || f.leadInCombat || tried == r.pullTries.end() || tried->second < kPullTriesPerUnit)
+        return false;
+    const UnitFact* const unit = StepUnit(f, standing->guid);
+    return !r.patrolSeen.count(standing->guid) && (!unit || !unit->patrols);
+}
+
+inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false, const StandPullOwnBody* standing = nullptr)
 {
     if (DeadZonePullCancelTick(r, f) || PullNoAnswerTick(r, f))
         return;
@@ -30362,7 +30379,17 @@ inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)
     bool const walkerPull = r.pullGuid != 0 && r.pullGuid == r.waitWalkerOutGuid;
     r.waitWalkerOutGuid = 0;
     auto it = r.pullTries.find(r.pullGuid);
-    if (!stillBody && !walkerPull && it != r.pullTries.end() && it->second >= kPullTriesPerUnit)
+    bool const standingFailed = StandPullStandingExhausted(r, f, standing);
+    std::string standingFailure;
+    if (standingFailed)
+    {
+        float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, standing->x, standing->y, standing->z);
+        standingFailure = "pull: " + std::to_string(standing->entry) +
+            (!r.pullSwung && !f.pullSwung && yd > kClosePullRetryYd
+                ? " is still alive: the tank does not reach it"
+                : " is still alive: the pull did not start a fight");
+    }
+    if (!standingFailed && !stillBody && !walkerPull && it != r.pullTries.end() && it->second >= kPullTriesPerUnit)
     {
         // A pull row the plan never defers (FailedPullPauses) never passes its unit either: the unit stays owed
         // through the retry (the first no answer sent it again, PullNoAnswerTick), so a retry that draws no swing,
@@ -30412,6 +30439,14 @@ inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)
     r.pullHop = false;
     r.bodyPullOrder.clear(); // a body-pull retry whose pull ended is no order refused later
     EnterPhase(r, Phase::Begin);
+    if (standingFailed)
+    {
+        r.standPullAwayLocateWanted = 0;
+        r.standPullAwayPullFor = 0;
+        r.standPullAwayCheckMs = 0;
+        r.standPullAwayCheckPending = false;
+        Pause(r, standingFailure);
+    }
 }
 
 // Forwarded for StandPullShotWalkBound (their definitions are with the stand-pull gate below).
@@ -40400,15 +40435,19 @@ inline const StandPullOwnBody* StandPullStillBody(Run& r, const Facts& f, std::u
         return nullptr;
     RememberStandPullStillAttempt(r);
     auto& still = r.standPullStill;
-    if (!still.guid || still.tried)
+    if (!still.guid || (still.tried && !StandPullStillPullActive(r)))
         return nullptr;
     for (const StandPullOwnBody& b : f.standPullOwnBodies)
     {
         if (b.guid != still.guid || !b.formation || !StandPullAwayBodyEligible(r, f, b) || PlanBossEntry(r, b.entry) ||
             ai::PlanDistance(s->x, s->y, s->z, b.x, b.y, b.z) > kAwayLocateMaxYd)
             continue;
-        if (!still.lastReadMs || r.runMs - still.lastReadMs > dt ||
-            ai::PlanDistance(still.x, still.y, still.z, b.x, b.y, b.z) > kStandPullStillYd)
+        bool const moved = still.lastReadMs &&
+            ai::PlanDistance(still.x, still.y, still.z, b.x, b.y, b.z) > kStandPullStillYd;
+        still.moved |= moved;
+        if (still.tried)
+            return still.ms >= kStandPullStillMs && !still.moved ? &b : nullptr;
+        if (!still.lastReadMs || r.runMs - still.lastReadMs > dt || moved)
         {
             still.x = b.x;
             still.y = b.y;
@@ -40511,7 +40550,8 @@ inline bool StandPullMissingRetryTick(Run& r, const Facts& f, std::uint64_t away
 // pull actually walks (a firing position or a moving target's way, and its re-paths: the host's live spline scan and the
 // lead's route guard) must still be clear; a blocked or unreadable way, or a body no longer eligible, passes the row.
 // The host read is asked on kAwayPullRecheckMs and answered the next tick (Facts::standPullAwayLocateRead/For).
-inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order,
+    const StandPullOwnBody* standing = nullptr)
 {
     bool const inFlight = r.phase == Phase::AwaitPull && StandPullAwayPullActive(r) && !f.anyInCombat;
     if (!inFlight)
@@ -40537,6 +40577,7 @@ inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std:
     bool const still = r.standPullStill.tried && r.pullGuid == r.standPullStill.guid;
     auto const abort = [&](const std::string& whyPass)
     {
+        bool const exhausted = StandPullStandingExhausted(r, f, standing);
         std::uint64_t const formation = r.standPullAwayPullFor;
         const PlanStep* const s = Current(r);
         float const rowX = s ? s->x : f.leadX;
@@ -40546,7 +40587,7 @@ inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std:
         float const yd = b ? ai::PlanDistance(rowX, rowY, rowZ, b->x, b->y, b->z) : -1.0f;
         ClearStandTankHold(r);
         ClearStandLeash(r);
-        if (still)
+        if (still && !exhausted)
             r.passed.insert(r.pullGuid);
         r.pullGuid = 0;
         r.pullLosFailedGuid = 0;
@@ -40563,10 +40604,16 @@ inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std:
         if (still)
         {
             EnterPhase(r, Phase::Begin);
-            r.note = (r.standPullStill.missingRetry ? "patrol pull: " : "standing pack: ") +
+            std::string const note = (r.standPullStill.missingRetry ? "patrol pull: " : "standing pack: ") +
                 std::string("the pull stopped because ") + whyPass;
             r.standPullStill.missingRetry = false;
-            order = "stay";
+            if (exhausted)
+                Pause(r, note);
+            else
+            {
+                r.note = note;
+                order = "stay";
+            }
             return true;
         }
         r.notCleared.insert(r.step);
@@ -45915,7 +45962,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         return;
     }
     r.deadZoneRetryAt = 0;
-    if (StandPullAwayPullTick(r, f, dt, order))
+    if (StandPullAwayPullTick(r, f, dt, order, still))
         return;
     if (StandPullShotWalkBound(r, f, s, dt, order))
         return;
@@ -45927,7 +45974,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         return;
     if (r.phase == Phase::AwaitPull)
     {
-        AwaitPull(r, f, still && standAttempt);
+        AwaitPull(r, f, still && standAttempt, still);
         if (standAttempt && !r.pullGuid)
             r.standPullStill.failed = true;
         if (r.state != State::Running)

@@ -299,6 +299,7 @@ The bot with the order to open a gate is not held by the shut-door check of that
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Each retry checks the approach again.
 A failed stand pull can retry its missing target with the existing body pull and route checks after a minute of waiting in a bots-only dungeon.
+After the usual pull attempts fail against an enemy that stayed in place, the run pauses with the reason.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 Bot-led followers keep the core's usual follow and use the lead's feet for a goal that falls over three yards below the lead on foot.
 After the existing two-second stall watch, a follower in a bot-led five-player run can join a fresh on-foot segment within four yards in 3D.

@@ -183,7 +183,7 @@ class PolicyUsesIt(unittest.TestCase):
         self.assertIn("StandPullShotUnitText(r, f, s, failedGuid)", body)
         self.assertIn("yd from the stand", body)
         fight = self.policy.index("inline void FightStep(")
-        ticks = self.policy[fight:self.policy.index("if (StandPullAwayPullTick(r, f, dt, order))", fight)]
+        ticks = self.policy[fight:self.policy.index("if (StandPullAwayPullTick(r, f, dt, order, still))", fight)]
         self.assertIn("StandPullShotLosFailedTick(r, f, s)", ticks)
         self.assertIn("r.pullLosFailedGuid = 0;", self.policy[self.policy.index("TB_RUN_FN void ResetStep(Run& r)"):self.policy.index("TB_RUN_FN void ResetStep(Run& r)") + 40000])
 
