@@ -164,6 +164,7 @@ struct LastMovement
 {
     FormationStationMemory formationStation;
     struct { uint32 splineId = 0; } playerDungeonDoors;
+    uint32 directFollowerSplineId = 0;
 };
 struct Formation
 {
@@ -309,9 +310,19 @@ struct MovementAction
     WorldPosition swimEnd, walkEnd;
     std::vector<WorldPosition> rescueRoute;
     uint32 duration = 0;
+    uint32 waterMovementSplineId = 0;
     unsigned walks = 0, doorRefusals = 0;
-    bool WaterMovementLive(Unit* target, bool = false) { return target == leader && !bot->spline.finalized; }
-    bool WaterMovementResult(bool moved, uint32, Unit*, bool = false) { return moved; }
+    bool WaterMovementLive(Unit* target, bool = false)
+    {
+        return target == leader && waterMovementSplineId != 0 &&
+            bot->spline.id == waterMovementSplineId && !bot->spline.finalized;
+    }
+    bool WaterMovementResult(bool moved, uint32 before, Unit*, bool = false)
+    {
+        if (moved && bot->spline.id != before && !bot->spline.finalized)
+            waterMovementSplineId = bot->spline.id;
+        return moved;
+    }
     void SetDuration(uint32 ms) { duration = ms; }
     bool PlayerDungeonSwimFollow(Unit* target)
     {
@@ -319,11 +330,14 @@ struct MovementAction
             !ai->botLed && !ai->combat && !bot->fighting && !target->fighting;
     }
     std::optional<bool> RecoverPlayerFollow(Unit*) { return std::nullopt; }
-    bool MoveTo2(WorldPosition const& end, bool, bool, bool, bool, void*, char const* site,
-        std::vector<WorldPosition> const*, bool, bool, Unit* followed, bool = false, bool swim = false)
+    bool MoveTo2(WorldPosition const& end, bool, bool, bool noPath, bool, void*, char const* site,
+        std::vector<WorldPosition> const* exactRoute, bool, bool, Unit* followed,
+        bool fixedSpline = false, bool swim = false)
     {
         if (swim)
         {
+            assert(noPath && fixedSpline && exactRoute && exactRoute->size() == 2);
+            assert(exactRoute->front().distance(WorldPosition(bot)) < 0.01f && exactRoute->back().distance(end) < 0.01f);
             if (bot->map->shutDoor && std::string_view(site) == "move_follow")
             {
                 ++doorRefusals;
@@ -671,11 +685,12 @@ static void TestSurfaceRescueDetour()
     WorldPosition const start(&bot), goal(&player);
     // The capture gives positions, so the surface and obstructions are supplied by the stub map.
     std::vector<WorldPosition> const detour{start, {1, -749.6f, -100.7f, -37.5f},
-        {1, -733.9f, -116.4f, -34.7f}, {1, -706.4f, -91.6f, -37.2f}, {1, -687.8f, -43.9f, -36.8f}};
+        {1, -733.9f, -116.4f, -34.7f}, {1, -706.4f, -91.6f, -37.2f}, {1, -687.8f, -43.9f, -36.8f}, goal};
     assert(start.GetPathLength(detour) > 1.5f * start.distance(goal));
     assert(!InWaterForApproach(&player) && InSwimmableWater(&player, true));
     WorldTimer::now = 64190;
-    for (int scenario = 0; scenario < 5; ++scenario)
+    Event event;
+    for (int scenario = 0; scenario < 6; ++scenario)
     {
         map.roofZ = scenario == 1 ? std::optional<float>{-30.5f} : std::nullopt;
         map.shutDoor = scenario == 2;
@@ -684,17 +699,17 @@ static void TestSurfaceRescueDetour()
         bot.spline.finalized = true;
         FollowAction follow(&brain, &bot, &player);
         follow.followStallWatch.rescuing = true;
-        follow.rescueRoute = detour;
-        bool moved = false;
-        assert(follow.RescueStalledDungeonFollow(&player, moved) && moved);
+        follow.rescueRoute = scenario == 5 ? std::vector<WorldPosition>{start, goal} : detour;
+        unsigned const searches = WorldPosition::pathSearches;
+        assert(follow.Execute(event));
+        assert(WorldPosition::pathSearches == searches);
         assert(follow.firstSwimMs.has_value() == (scenario == 0));
         assert(follow.walks == 1);
         if (scenario == 0)
         {
             assert(follow.swimEnd.distance(goal) < 0.01f);
-            assert(follow.duration == 3000);
+            assert(follow.duration == 3000 && follow.rescueSwim.spline == bot.movespline->GetId());
             brain.breathHold = true;
-            Event event;
             assert(!follow.Execute(event));
             brain.breathHold = false;
         }
@@ -867,6 +882,7 @@ int main()
     assert(map.phasedSight == std::make_pair(stranded.z + 2.0f, -56.0f + 2.0f));
 
     strandedFollow.firstSwimMs.reset();
+    stranded.spline.finalized = true;
     map.unevenBottom = true;
     unsigned const oldRescues = strandedFollow.rescueCalls, oldFollows = strandedFollow.followCalls;
     WorldTimer::now = 20300;
@@ -885,6 +901,7 @@ int main()
     assert(strandedFollow.swimEnd.distance(WorldPosition(48, -430.5f, 288.0f, -62.0f)) == 0.0f);
 
     strandedFollow.firstSwimMs.reset();
+    stranded.spline.finalized = true;
     stranded.x = -430.5f;
     stranded.y = 288.0f;
     stranded.z = -62.0f;
