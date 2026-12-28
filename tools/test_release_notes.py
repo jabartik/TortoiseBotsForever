@@ -96,6 +96,20 @@ def switched_off():
 
 
 class ReleaseNotes(unittest.TestCase):
+    def test_player_summary_lists_the_shipped_dungeons(self):
+        heading = "\n## What's new for players\n"
+        self.assertTrue(NOTES.split("\n## ", 1)[1].startswith(heading.removeprefix("\n## ")))
+        summary = NOTES.split(heading, 1)[1].split("\n## ", 1)[0].strip()
+        self.assertLessEqual(len(summary.splitlines()), 12)
+
+        reference = (ROOT / "docs/play/dungeon-reference.md").read_text(encoding="utf-8")
+        table = reference.split("<!-- BEGIN generated: shipped-plans -->", 1)[1].split("<!-- END", 1)[0]
+        shipped = [line.split("|")[1].strip() for line in table.splitlines()
+                   if line.startswith("| ")][2:]
+        names = summary.split("These dungeons can be run by bots.", 1)[1].split("\n- ", 1)[0]
+        listed = " ".join(names.split()).removesuffix(".").split(", ")
+        self.assertCountEqual(shipped, listed)
+
     def test_every_setting_name_is_in_a_template(self):
         self.assertEqual([], unknown_names(NOTES))
 

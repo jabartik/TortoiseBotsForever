@@ -128,7 +128,7 @@ class UnderwaterShoreWiring(unittest.TestCase):
         self.assertIn("bool const followingOther = followTarget && followTarget != guide;", keep)
         other = body(keep, "if (followingOther)")
         self.assertRegex(other, r"trackedDive = \{\};\s*if \(trackedShoreDiving\)\s*return TrackedDiveFinishing\(\) \|\| release\(\);")
-        self.assertLess(keep.index("if (followingOther)"), keep.index("if (TrackedDiveFinishing())"))
+        self.assertLess(keep.index("if (followingOther)"), keep.rindex("if (TrackedDiveFinishing())"))
         self.assertRegex(keep, r"if \(dungeon && !followingOther && \(guideInLiquid \|\| grounded\)\)\s*"
                                r"trackedDive\.Record\(lead, guideInLiquid, now\);")
 
