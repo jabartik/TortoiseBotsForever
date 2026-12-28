@@ -26,7 +26,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 Outside bot-led runs, a mage grouped with a player in a dungeon or raid skips *Blink* when the spell would land more than 5 yards above or below the mage or when the floor cannot be read. It checks the intended direction, away from the attacker for *Blink Back*, using the spell's distance and where walls stop it. This check is skipped while floating, falling or swimming.
 
-With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), mages in a five-player dungeon you lead skip their own
+With `TortoiseBots.Player.KeepClearOfIdle = 1` (the default), mages in a five-player dungeon you lead skip their own
 *Blink* and *Blink Back* if the path or landing would wake a sleeping group.
 
 ### Frost Mage

@@ -3482,6 +3482,24 @@ bool ai::PlayerChaseMarked(Player* bot, Unit* target)
     return false;
 }
 
+std::vector<ai::StandPullIdlePack> const& PlayerbotAI::PlayerChaseIdlePacks()
+{
+    if (playerChasePackTick == UpdateTick())
+        return playerChasePacks;
+    playerChasePacks.clear();
+    for (ObjectGuid const& guid : ai::AttackersValue::NearbyTargets(this, true))
+    {
+        float const radius = StandPullIdlePackRadius(this, bot, guid);
+        if (radius <= 0.0f)
+            continue;
+        Unit* const unit = GetUnit(guid);
+        playerChasePacks.push_back({unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
+            TortoiseBots::guid::Key(guid), StandPullIdlePackFloorYd(bot, unit, true)});
+    }
+    playerChasePackTick = UpdateTick();
+    return playerChasePacks;
+}
+
 namespace
 {
 constexpr float kPlayerChaseHelpYd = 30.0f;
@@ -3509,21 +3527,6 @@ bool PlayerChasePartyHit(PlayerbotAI* ai, Player* leader, Unit* target, bool fle
         nearbyMember(victim->GetCharmerOrOwnerPlayerOrPlayerItself()))
         return true;
     return nearbyMember(ai->RecentPlayerChaseVictim(target));
-}
-
-std::vector<ai::StandPullIdlePack> PlayerChaseIdlePacks(PlayerbotAI* ai, Player* bot)
-{
-    std::vector<ai::StandPullIdlePack> packs;
-    for (ObjectGuid const& guid : ai::AttackersValue::NearbyTargets(ai, true))
-    {
-        float const radius = StandPullIdlePackRadius(ai, bot, guid);
-        if (radius <= 0.0f)
-            continue;
-        Unit* const unit = ai->GetUnit(guid);
-        packs.push_back({unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
-            TortoiseBots::guid::Key(guid), StandPullIdlePackFloorYd(bot, unit, true)});
-    }
-    return packs;
 }
 
 bool PlayerChaseLegWakes(Player* bot, ai::StandPullWalkPoint const& start, ai::StandPullWalkPoint const& end,
@@ -3563,7 +3566,7 @@ bool PlayerChaseLegWakes(Player* bot, ai::StandPullWalkPoint const& start, ai::S
 bool PlayerChaseWalkWakes(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPullWalkPoint const& start,
     ai::StandPullWalkPoint const& end, std::vector<WorldPosition> const* route)
 {
-    for (ai::StandPullIdlePack const& pack : PlayerChaseIdlePacks(ai, bot))
+    for (ai::StandPullIdlePack const& pack : ai->PlayerChaseIdlePacks())
     {
         if (pack.id == TortoiseBots::guid::Key(target->GetGUID()))
             continue;
@@ -3762,7 +3765,7 @@ bool ai::ReachTargetAction::WaitNearPlayer(Unit* target)
     if (!ai->CanMove() || ai->HasStrategy("stay", ai->GetState()))
         return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
 
-    auto const packs = PlayerChaseIdlePacks(ai, bot);
+    auto const& packs = ai->PlayerChaseIdlePacks();
     auto const walk = [&](float x, float y, float z, bool cover)
     {
         launchGuard = [&](std::vector<G3D::Vector3> const& path)

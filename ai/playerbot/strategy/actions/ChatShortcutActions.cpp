@@ -55,7 +55,10 @@ bool FollowChatShortcutAction::Execute(Event& event)
     if (!requester)
         return false;
     if (ai::UnderwaterClimbHolds(ai, bot))
+    {
+        ai->DeferFollow(event);
         return true;
+    }
 
     ai->Reset();
     // Keep the owner-controlled movement mode coherent in every engine. The

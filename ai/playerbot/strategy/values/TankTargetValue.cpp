@@ -877,8 +877,6 @@ Unit* TankTargetValue::Calculate()
     if (rti && (AttackersValue::IsKeepoutSetAside(rti, bot) || AttackersValue::IgnoresTrainingDummy(rti, bot) ||
             PossibleAttackTargetsValue::LeftAsImmune(rti, bot)))   // nor a marked dummy, or an immune unit, without an order
         rti = nullptr;
-    if (rti && PlayerChaseLeader(ai, bot) && PlayerChaseMarked(bot, rti))
-        return pickMark(rti);
     if (Unit* const runner = PlayerChaseReturnedRunner(ai, bot))
         return pick(runner, targetchange::TargetPick::Runner);
     // A kill-first boss on this tank keeps him: a mark on another enemy does not walk him off it.

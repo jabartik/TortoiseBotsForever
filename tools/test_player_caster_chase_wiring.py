@@ -11,6 +11,7 @@ REACH = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 REACH_H = REACH.replace(".cpp", ".h")
 VALUES = "ai/playerbot/strategy/values/"
 FEED = "forever/src/host/TbHostBehaviourFeed.cpp"
+AI = "ai/playerbot/PlayerbotAI.cpp"
 POLICY = "runtime/IdleClearPolicy.h"
 
 
@@ -30,6 +31,24 @@ def body(file, signature):
 
 
 class PlayerChase(unittest.TestCase):
+    def test_recent_contact_uses_hit_outcomes_and_last_five_seconds(self):
+        recent = body(AI, "Player* PlayerbotAI::RecentPlayerChaseVictim(")
+        self.assertRegex(recent, r"WorldTimer::getMSTime\(\) - hit->second.second > 5000\b")
+        outcome = body("forever/src/TbScripts.cpp", "void OnHitOutcome(")
+        self.assertIn("tbhost::botai::NotePlayerChaseContact(attacker, victim)", outcome)
+        self.assertNotRegex(outcome, r"if \([^\n]*\bdamage\b")
+        self.assertIn("playerKeepClearOfIdle", body(FEED, "void NotePlayerChaseContact("))
+
+    def test_idle_pack_snapshot_is_shared_for_each_bots_update(self):
+        self.assertTrue("PlayerbotAI::PlayerChaseIdlePacks()" in read(REACH), "missing per-bot pack cache")
+        cache = body(REACH, "PlayerbotAI::PlayerChaseIdlePacks()")
+        self.assertLess(cache.index("playerChasePackTick == UpdateTick()"), cache.index("NearbyTargets("))
+        self.assertIn("playerChasePackTick = UpdateTick()", cache)
+        self.assertIn("++aiUpdateTick", body(AI, "void PlayerbotAI::UpdateAI("))
+        self.assertIn("ai->PlayerChaseIdlePacks()", body(REACH, "bool PlayerChaseWalkWakes("))
+        wait = body(REACH, "bool ai::ReachTargetAction::WaitNearPlayer(")
+        self.assertIn("auto const& packs = ai->PlayerChaseIdlePacks()", wait)
+
     def test_scholomance_runner_and_melee_use_the_same_twenty_yard_boundary(self):
         policy = read(POLICY)
         limit = float(re.search(r"kPlayerChaseLimitYd = ([\d.]+)f", policy)[1])
@@ -75,7 +94,10 @@ class PlayerChase(unittest.TestCase):
         for exemption in ("IsBossUnit(target)", "PlayerChasePartyHit(", "StandPullPlayerOrdered(ai, target)",
                           "PlayerChaseMarked(bot, target)", "PlayerChaseChecksPacks("):
             self.assertLess(held.index(exemption), pack_read)
-        self.assertIn("\nTortoiseBots.Player.KeepClearOfIdle = 0\n", read("forever/conf/tortoisebots.conf.dist"))
+        key = "TortoiseBots.Player.KeepClearOfIdle"
+        self.assertIn(f"\n{key} = 1\n", read("forever/conf/tortoisebots.conf.dist"))
+        self.assertIn(f'flag("{key}", true)', read("forever/src/host/TbLiveKeys.cpp"))
+        self.assertIn("bool playerKeepClearOfIdle = true;", read("forever/src/host/TbLiveKeys.h"))
 
     def test_pack_check_reuses_the_cached_list_and_checks_the_way_and_destination(self):
         check = body(REACH, "bool PlayerChaseWalkWakes(")
@@ -86,7 +108,7 @@ class PlayerChase(unittest.TestCase):
             self.assertIn(needle, leg)
         self.assertNotIn("GetPathTo", check)
         self.assertNotIn("PathGenerator", check)
-        self.assertIn("NearbyTargets(ai, true)", body(REACH, "PlayerChaseIdlePacks("))
+        self.assertIn("NearbyTargets(this, true)", body(REACH, "PlayerbotAI::PlayerChaseIdlePacks()"))
         attackers = VALUES + "AttackersValue.cpp"
         self.assertIn("NearbyTargets(playerBot)", body(attackers, "void AttackersValue::AddTargetsOf(Player*"))
         self.assertIn("HasCachedValue() ? nearby->LazyGet()", body(attackers, "AttackersValue::NearbyTargets("))

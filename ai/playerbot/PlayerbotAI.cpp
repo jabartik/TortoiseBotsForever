@@ -903,6 +903,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdatePlayerSwimTrail();
     UpdateOwnerShoreTrail();
     bool const trackedShoreWalking = KeepTrackedShore();
+    if (deferredFollow && !ai::UnderwaterClimbHolds(this, bot))
+    {
+        Event const event = *deferredFollow;
+        deferredFollow.reset();
+        if (bot->IsInWorld() && bot->IsAlive() && !bot->IsBeingTeleported() && !bot->IsInFlight())
+            DoSpecificAction("follow chat shortcut", event, true);
+    }
     UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
@@ -1640,12 +1647,16 @@ bool PlayerbotAI::KeepTrackedShore()
         return player && player->IsInWorld() && player->IsAlive() && !player->IsBeingTeleported() &&
             !player->GetTransport() && !player->GetVehicle() && !player->IsInFlight() && !player->IsFlying();
     };
+    char const* const anchor = HasStrategy("stay", BOT_STATE_NON_COMBAT) ? "stay" :
+        (HasStrategy("guard", BOT_STATE_NON_COMBAT) ? "guard" : nullptr);
     Group* const group = bot->GetGroup();
     Player* guide = group ? GetLiveMaster() : nullptr;
     if (group && (!guide || guide->GetGroup() != group || !IsRealPlayer(guide)))
         guide = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
     Map const* const map = bot->FindMap();
-    if (!group || !canTrack(bot) || !canTrack(guide) || !map || guide->FindMap() != map ||
+    if ((!anchor && !HasStrategy("follow", BOT_STATE_NON_COMBAT)) ||
+        HasStrategy("wander", BOT_STATE_NON_COMBAT) || HasStrategy("runaway", BOT_STATE_NON_COMBAT) ||
+        !group || !canTrack(bot) || !canTrack(guide) || !map || guide->FindMap() != map ||
         guide == bot || guide->GetGroup() != group || !IsRealPlayer(guide) || IsRealPlayer())
     {
         trackedShore.lastWet.reset();
@@ -1702,8 +1713,6 @@ bool PlayerbotAI::KeepTrackedShore()
         !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty())
         return refuse("shore refused: held");
 
-    char const* const anchor = HasStrategy("stay", BOT_STATE_NON_COMBAT) ? "stay" :
-        (HasStrategy("guard", BOT_STATE_NON_COMBAT) ? "guard" : nullptr);
     if (anchor)
     {
         auto const& positions = aiObjectContext->GetValue<PositionMap&>("position")->Get();
@@ -3158,7 +3167,7 @@ void PlayerbotAI::NotePlayerChaseHit(ObjectGuid target, ObjectGuid member)
 Player* PlayerbotAI::RecentPlayerChaseVictim(Unit const* target)
 {
     auto const hit = playerChaseHits.find(target->GetGUID());
-    if (hit == playerChaseHits.end() || WorldTimer::getMSTime() - hit->second.second > 2000)
+    if (hit == playerChaseHits.end() || WorldTimer::getMSTime() - hit->second.second > 5000)
         return nullptr;
     return ObjectAccessor::FindPlayer(hit->second.first);
 }
@@ -4159,6 +4168,8 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
+    deferredFollow.reset();
+    playerChasePackTick.reset();
     playerSwimTrail.Clear();
     ownerShore = {};
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
@@ -4268,6 +4279,7 @@ void PlayerbotAI::ForgetStoredRoute()
 
 void PlayerbotAI::Reset(bool full)
 {
+    deferredFollow.reset();
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
@@ -5814,6 +5826,7 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
     bool const namesMovementMode = ai::StrategyListNamesMovementMode(edit);
     if (namesMovementMode)
     {
+        deferredFollow.reset();
         runHoldActive_ = false;
         ++movementEpoch_;   // a newer owner of the bot's movement: a deferred cleanup that read an older epoch is not its to run (MovementEpoch)
         // The engines a hold's owed movement lives in: an edit of the combat engine alone leaves that debt standing (a player's `co +stay` is no word on
@@ -8114,6 +8127,7 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
 
 size_t PlayerbotAI::DropQueuedMovementOrders()
 {
+    deferredFollow.reset();
     size_t const dropped = TortoiseBots::DropQueuedMovementOrders(chatCommands,
         [](ChatCommandHolder& holder) { return holder.GetCommand(); });
     // HandleCommands may already have turned a queued order into a pending

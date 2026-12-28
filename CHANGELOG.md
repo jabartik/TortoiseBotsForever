@@ -4,9 +4,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
-- When enabled, tank and melee bots in player-led dungeons avoid long chases to casters that would wake idle enemies and fight nearby instead.
-- Ranged bots shoot and interrupt the held caster in reach, and the tank can shoot the last caster or move out of its sight.
-- Bosses, enemies that hurt the party and the player's attacks and orders take priority.
 - In dungeons and raids, bots following a player stop before unsupported climbs or drops of more than six yards.
 - Followers try your steps across gaps up to 15 yards wide, then look for a safe ledge step before saying they will wait. Catch-up can still run if enabled.
 - Followers can copy your latest drop after you continue uphill or downhill from the landing.
@@ -109,6 +106,12 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Chase safety is on by default in five-player dungeons you lead. Tanks can leave a marked enemy to pick up adds. Bots can shoot or interrupt a caster in reach while waiting for a clear route.
+ - Only bots on follow, stay or guard retrace your exit from the water.
+ - A follow order given during a climb out of the water takes effect when the climb ends.
+ - Enemy attacks on nearby party members count for five seconds, including attacks that deal no damage.
+ - Each bot checks which nearby enemies are idle once per update and reuses that list for its chase checks.
+ - The Shaper's Terrace scout report uses the new step numbers after the two entrance moves were added.
  - A pool reset leaves out bots claimed into a guild after the reset was planned.
  - A pool prune preview leaves registry rows and tables untouched.
  - Mail and trade refuse gold amounts with repeated or out-of-order units or digits without a final unit.

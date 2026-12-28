@@ -49,6 +49,26 @@ def body(source, signature):
 
 
 class UnderwaterShoreWiring(unittest.TestCase):
+    def test_tracked_shore_requires_follow_stay_or_guard(self):
+        keep = body(AI, "bool PlayerbotAI::KeepTrackedShore(")
+        track = keep[:keep.index("trackedShore.Record(")]
+        for mode in ("follow", "stay", "guard", "wander", "runaway"):
+            self.assertIn(f'HasStrategy("{mode}", BOT_STATE_NON_COMBAT)', track)
+        self.assertRegex(track, r'if \(\(!anchor && !HasStrategy\("follow", BOT_STATE_NON_COMBAT\)\) \|\|')
+
+    def test_follow_order_is_replayed_once_after_the_climb(self):
+        shortcut = body(CHAT, "bool FollowChatShortcutAction::Execute(")
+        self.assertRegex(shortcut, r"if \(ai::UnderwaterClimbHolds\(ai, bot\)\)\s*\{\s*ai->DeferFollow\(event\);")
+        tick = body(AI, "void PlayerbotAI::UpdateAI(")
+        self.assertIn("!ai::UnderwaterClimbHolds(this, bot)", tick)
+        replay = tick.index('DoSpecificAction("follow chat shortcut", event, true)')
+        self.assertLess(tick.index("KeepTrackedShore()"), replay)
+        self.assertLess(tick.index("deferredFollow.reset()"), replay)
+        self.assertLess(replay, tick.index("if(aiInternalUpdateDelay > elapsed)"))
+        for signature in ("void PlayerbotAI::Reset(", "void PlayerbotAI::ChangeStrategy(",
+                          "size_t PlayerbotAI::DropQueuedMovementOrders("):
+            self.assertIn("deferredFollow.reset()", body(AI, signature))
+
     def test_tracked_shore_owns_the_recorded_rejoin_moves(self):
         move = body(MOVES_CPP, "bool MovementAction::MoveTo2(")
         self.assertIn("KeepTrackedShore()", move)
