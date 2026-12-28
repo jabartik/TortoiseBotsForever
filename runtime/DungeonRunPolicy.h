@@ -30206,8 +30206,8 @@ inline bool RetryBodyPull(Run& r, const Facts& f, UnitFact const* unit, std::str
         (f.dead && !InEvent(r)) || UnitDeepUnderWater(f, *unit))
         return false;
     float const exactYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z);
-    bool const far = unit->distLead > kClosePullRetryYd || exactYd > kClosePullRetryYd;
-    if (far && (!f.farBodyRetryClear || !FarBodyRetryDue(r, f, r.phaseMs) ||
+    bool const farBody = unit->distLead > kClosePullRetryYd || exactYd > kClosePullRetryYd;
+    if (farBody && (!f.farBodyRetryClear || !FarBodyRetryDue(r, f, r.phaseMs) ||
         unit->distLead <= kClosePullRetryYd || unit->distLead > kFarBodyRetryYd))
         return false;
     auto const tried = r.pullTries.find(unit->guid);

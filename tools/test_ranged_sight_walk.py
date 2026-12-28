@@ -301,6 +301,8 @@ static int gDispatchSearches = 0;
 static float gToX = 0, gToY = 0;
 static struct { float targetPosRecalcDistance = 0.1f; } sPlayerbotAIConfig;
 
+static bool GroundReachHeld(PlayerbotAI*, Unit*) { return false; } // only true with a player leading (MovementActions.cpp)
+
 class MovementAction
 {
 public:
