@@ -271,7 +271,8 @@ class ChaseOnlyWiring(unittest.TestCase):
         self.assertIn("ai::LedgeHoldRouteRefused(botAi, bot, points)", land_rules)
         self.assertIn("ai::LedgeHoldStepOutRefused(botAi, bot, points, true)", land_rules)
         self.assertIn("ai::SideRoomRouteRefused(botAi, bot, points)", land_rules)
-        self.assertIn("!ai::LedgeHoldRouteRefused(ai, bot, line)", detour)
+        common = body(moves, r"static bool FollowRouteClear\(")
+        self.assertIn("!ai::LedgeHoldRouteRefused(ai, bot, line)", common)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
         self.assertIn("return routeClear(line);", detour)
 

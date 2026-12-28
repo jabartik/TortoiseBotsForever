@@ -167,7 +167,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
 - In dungeons and raids you lead, bots check for unsupported drops before following or walking into range to fight or heal.
 - A bot that stops on a supported walkway stays on the floor.
-- Bots wait at least two seconds before trying the same refused follow or chase again.
+- Bots wait at least two seconds before trying the same refused chase again.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
 - Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their
@@ -178,16 +178,16 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
 - If the route is over 2.5 times the straight distance and adds more than 20 yards, they try a clear straight walk, then a spot beside you on your floor.
 - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.
-- A bot that stops because of a detour waits two seconds before trying the same follow again.
 - Follow and formation check the route they will walk for [shut doors](../dungeons-and-raids.md#closed-doors) in five-player
   dungeons you lead, including when a follower switches to your trail or a shorter walk.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
 - Between fights in dungeons you lead, bots on foot catch up if over 20 yards away or over six yards up or down
   and they have not come two yards closer for three seconds.
 - Bots keep their formation walk while getting closer and keep gathering within their allowed range.
-- A follower that cannot find a ground route tries your recent walk if it is safe and checks again after two seconds.
-- After 20 seconds without progress, the follower tells you once, “I cannot get to you from here”.
-- Followers try your steps across gaps up to 15 yards on the same level, then look for a short ledge step.
+- When a ground route fails, followers try your recent steps, including crossings up to 15 yards on the same level.
+- In five-player dungeons you lead, they then try another bot’s recent walk.
+- Followers then test a safe start two to five yards aside and can still take a short ledge step.
+- They retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
 - Followers can copy your latest drop after you continue uphill or downhill from the landing.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.

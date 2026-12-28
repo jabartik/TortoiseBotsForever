@@ -78,7 +78,7 @@ constexpr float kOwnerGapTrailYd = kFollowTrailLeaderYd;
 
 template <typename Reachable>
 int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailStep const& leader, float walked,
-    Reachable reachable)
+    Reachable reachable, bool refused = false)
 {
     float const gap = TrailDist(bot.x, bot.y, bot.z, leader.x, leader.y, leader.z);
     if (trail.falling || gap > kFollowTrailLeaderYd || walked <= kFollowTrailDetourRatio * gap)
@@ -86,7 +86,7 @@ int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailSt
 
     int join = -1;
     float nearest = kFollowTrailJoinYd;
-    for (int i = int(trail.steps.size()) - 1; i >= 0; --i)
+    for (int i = int(trail.steps.size()) - (refused ? 2 : 1); i >= 0; --i)
     {
         auto const& step = trail.steps[i];
         float const distance = TrailDist(bot.x, bot.y, bot.z, step.x, step.y, step.z);

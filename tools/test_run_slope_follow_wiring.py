@@ -1,5 +1,4 @@
 """Bot-led follow regressions from the Shaper's Terrace entrance."""
-import hashlib
 import math
 from pathlib import Path
 import re
@@ -47,49 +46,19 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertIn("return GuardedFollow(target, distance, angle);", follow)
         self.assertNotIn("else if (checkedStation ||", execute)
 
-    def test_follow_source_matches_release_outside_the_two_repairs(self):
-        # Pin the bodies from f1d0968389 so the comparison also works in a shallow checkout.
+    def test_a_follower_whose_follow_works_keeps_the_native_walk(self):
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
-        follow = re.sub(r"^    bool sunkRunGoal = false;\n", "", follow, flags=re.M)
-        follow = re.sub(r"^( +)if \(sunkRunGoal\)\n\1    return walkToLeadFeet\(\);\n", "", follow, flags=re.M)
-        follow = re.sub(r"^    auto const walkToLeadFeet = \[&\]\n    \{\n"
-                        r'        ai::NoteFollowPlace\(bot, target, tarPos\.x, tarPos\.y, tarPos\.z, "follow-run-feet"\);\n'
-                        r"        return MoveTo2\(tarPos,[^\n]*\n"
-                        r"    \};\n", "", follow, flags=re.M)
-        follow = re.sub(r"^( {16}float) (dest[XYZ] = slotSameFloor)", r"\1 const \2", follow, flags=re.M)
-        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
-        rescue = re.sub(r"^    if \(!ground && !inWater && watch\.WalkDue\(nowMs\) && "
-                        r"nowMs - watch\.anchorMs >= kDungeonFollowStallMs\)\n    \{\n"
-                        r"        if \(auto const track = WalkStalledRunFollow\(followTarget\)\)\n"
-                        r"        \{\n            moved = \*track;\n            watch\.Walked\(nowMs, moved\);\n"
-                        r"            return true;\n        \}\n    \}\n", "", rescue, flags=re.M)
-        move_to = body(MOVE, "bool MovementAction::MoveTo2(")
-        move_to = move_to.replace(", bool recordedRunFollow", "")
-        move_to = move_to.replace("(groundFollow || recordedRunFollow) && followWalk && exactRoute &&\n       ",
-                                  "groundFollow && followWalk && exactRoute &&")
-        move_to = move_to.replace("bool leadTrackPath = recordedRunFollow && exactPath;", "bool leadTrackPath = false;")
-        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
-        dispatch = dispatch.replace("    // The recorded walk already checked support at these heights.\n"
-                                    "    bool const recordedRunFollow = exactRoute && leadTrackPath;\n", "")
-        cases = (
-            (follow, "a6fb12a8043d1cb20e4137375da1519b05f61402fc924332eaf1bfe8381dd07a"),
-            (body(MOVE, "bool MovementAction::GuardedFollow("),
-             "2eff8971accba25b8a14d2def120c807571d8a4a886852cdb3e263e822fe8956"),
-            (body(MOVE, "bool MovementAction::FollowOutsideCloud("),
-             "82cd84b040b90363472251fab1098355125db30ae01064135d12e709da2bc5b0"),
-            (move_to, "3b62749615b3e873f873078f615e8f3203caa49aede02b91abab264ef6fec17e"),
-            (dispatch, "89b0ea62a95e1e6c91ef56682beb3cb653bc5e566a36d619ceb9baf9ae0c43fd"),
-            (body(FOLLOW, "bool FollowAction::ExecuteFollow("),
-             "2f88c0e729ee3a833b4b6c32405fadb37cdb176ed674fd4b764695327b80d38b"),
-            (rescue, "1a5a7e86793f9a4bbfc9f4936d85638830641d35e7c02bf0f158dcfddc7cab42"),
-            (body(FOLLOW, "bool FollowAction::isUseful()"),
-             "3b25555cd980a24cb5ea5e603c8f3c2beedff5d98c63ec9b517de4bc505a3e0d"),
-        )
-        for current, expected in cases:
-            with self.subTest(function=current.splitlines()[0]):
-                unchanged = re.sub(r"^ +(?:sunkRunGoal = )?CorrectRunFollowGoal\([^\n]*;\n", "", current, flags=re.M)
-                unchanged = unchanged.replace(" && !recordedRunFollow", "")
-                self.assertEqual(hashlib.sha256(unchanged.encode()).hexdigest(), expected)
+        # The lead's feet are walked to only for a goal that sank under him; every other order ends in the core's follow.
+        self.assertEqual(follow.count("return walkToLeadFeet();"), 2)
+        for part in follow.split("return walkToLeadFeet();")[:-1]:
+            self.assertRegex(part[-80:], r"if \(sunkRunGoal\)\s*$")
+        self.assertIn("bool sunkRunGoal = false;", follow)
+        self.assertIn("GuardedFollow(", follow[follow.rindex("return walkToLeadFeet();"):])
+        correct = body(MOVE, "bool MovementAction::CorrectRunFollowGoal(")
+        self.assertLess(correct.index("PreserveGroundedFollowHeight(target->GetPositionZ(), z) == z"),
+                        correct.index("return false;"))
+        for guard in ("BotLedRunLead(bot)", "BotInRunningRun(bot)", "IsNonRaidDungeon()"):
+            self.assertIn(guard, correct)
 
     def test_stalled_run_attempts_the_recorded_descent(self):
         start = (-5912.0, -980.0, 60.0)

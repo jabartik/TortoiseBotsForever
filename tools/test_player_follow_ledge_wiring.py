@@ -73,26 +73,18 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn('return !AI_VALUE(bool, "can free move");', urgent)
         self.assertNotIn("GroundFollowCatchUpNeeded(", urgent)
 
-    def test_player_ground_rescue_rechecks_and_reports_once(self):
+    def test_ground_stall_shares_the_refusal_retry(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
-        self.assertLess(rescue.index("TryRecordedFollowWalk("), rescue.index("GroundNoticeDue("))
-        self.assertEqual(rescue.count('"I cannot get to you from here"'), 1)
-        notice = STALL.split("bool GroundNoticeDue(", 1)[1].split("\n        }", 1)[0]
-        self.assertIn("noticeSent", notice)
-        self.assertIn("kGroundFollowNoticeMs = 20000", STALL)
-        self.assertRegex(STALL, r"if \(ground\)\s*return kDungeonFollowWalkIntervalMs;")
-        self.assertIn("kDungeonFollowWalkIntervalMs = 2000", STALL)
-        self.assertIn("ai::kDungeonFollowWalkIntervalMs : ai::kShaftRefusalMs", MOVE)
-        self.assertRegex(rescue, r"if \(!watch\.WalkDue\(nowMs\)\)\s*return ground;")
-
-    def test_failed_ground_route_tries_the_checked_player_walk(self):
-        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
-        self.assertLess(rescue.index("moved = MoveTo2(destination"), rescue.index("TryRecordedFollowWalk("))
-        trail = body(MOVE, "bool MovementAction::TryRecordedFollowWalk(")
-        self.assertIn("FollowDetourReplacement(", trail)
-        self.assertIn("MoveTo2(", trail)
-        self.assertIn("dispatchLaunched", trail)
-        self.assertNotIn("followOwnerSteps", trail)
+        self.assertIn("RecoverPlayerFollow(followTarget, &destination)", rescue)
+        self.assertIn("!ground && !watch.WalkDue(nowMs)", rescue)
+        self.assertNotIn("GroundNoticeDue(", rescue)
+        self.assertNotIn("TryRecordedFollowWalk(", MOVE)
+        retry = body(POLICY, "struct FollowRefusalRetry")
+        self.assertIn("now - checkedMs >= kFollowRefusalRetryMs", retry)
+        self.assertIn("dx * dx + dy * dy + dz * dz >= 1.0f", retry)
+        self.assertIn("now - *sinceMs >= 10000u", retry)
+        self.assertIn("kFollowRefusalRetryMs = 2000u", POLICY)
+        self.assertIn("followRefusal.WakeDue(", body(MOVE, "bool ai::UpdatePlayerFollowWalk("))
         move_to = body(MOVE, "bool MovementAction::MoveTo2(")
         self.assertIn("!recheckRecordedRoute && ai::ShaftRefusalActive(", move_to)
 
@@ -142,6 +134,44 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         stopped = body(GROUND, "bool StopGroundWalk(")
         self.assertLess(stopped.index("GroundStopFloor("), stopped.index("stop();"))
         self.assertLess(stopped.index("stop();"), stopped.index("GroundStopBelowFloor("))
+
+    def test_stratholme_refusal_uses_one_order_and_clock(self):
+        tank = (3517.1, -3405.9, 134.1)
+        stopped = (3519.4, -3403.8, 134.0)
+        guides = ((3512.0, -3401.0, 134.8), (3511.1, -3400.0, 134.6),
+                  (3514.8, -3403.1, 134.2), (3510.9, -3400.6, 134.6))
+        goals = ((3549.5, -3378.7, 133.0), (3554.8, -3384.6, 133.4), (3549.0, -3386.3, 133.2))
+        for start in (tank, stopped):
+            self.assertTrue(all(math.dist(start, p) < limit(TRAIL, "kFollowTrailJoinYd") for p in guides))
+        for goal in goals:
+            self.assertGreater(math.dist(stopped, goal), limit(POLICY, "kFollowDetourSpotYd"))
+            self.assertLess(abs(stopped[2] - goal[2]), limit(POLICY, "kGroundWalkCheckDz"))
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recover.index("followRefusal.ProbeDue("), recover.index("FollowWalkTrail("))
+        self.assertLess(recover.index("FollowWalkTrail("), recover.index("GetRecentFollowTrail("))
+        self.assertLess(recover.index("GetRecentFollowTrail("), recover.index("TryFollowStartAside("))
+        self.assertLess(recover.index("followRefusal.CanTell("), recover.index("I cannot find a safe way"))
+        self.assertNotIn("GroundNoticeDue", FOLLOW)
+        self.assertNotIn("gapRetryMs", MOVE)
+
+    def test_follow_recovery_checks_the_final_line_and_records_only_in_player_led_dungeons(self):
+        route = body(MOVE, "static bool FollowRouteClear(")
+        for check in ("GroundWalkSupported(", "PathCrossesExit(", "PlayerDungeonFollowRouteBlocked(",
+                      "RunWalkDoorVetoed(", "SideRoomRouteRefused(", "LedgeHoldRouteRefused(", "HealSightWalkWakes("):
+            self.assertIn(check, route)
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recover.index("FollowRouteClear("), recover.index("TryFollowStartAside("))
+        aside = body(MOVE, "bool MovementAction::TryFollowStartAside(")
+        self.assertIn("{2.0f, 5.0f}", aside)
+        self.assertIn("LaunchFollowRecovery(", aside)
+        launch = body(MOVE, "bool MovementAction::LaunchFollowRecovery(")
+        self.assertIn("FollowGroundLineClear(", launch)
+        self.assertIn("savedGuard(launched)", launch)
+        self.assertIn("dispatchLaunched", launch)
+        record = body(AI, "void PlayerbotAI::UpdateOwnTrail(")
+        appending = record[:record.index("TrailRecord(recentFollowTrail,")]
+        for check in ("IsNonRaidDungeon()", "group->GetLeaderGUID()", "IsRealPlayer(", "OwnerRunRole::BotLed"):
+            self.assertIn(check, appending)
 
     def test_gnomeregan_follow_recovers_from_the_unmeshed_start(self):
         arrival = (-329.1, -3.2, -152.9)
@@ -303,7 +333,6 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         before, after = (10.1, -590.9, 30.7), (22.2, -582.9, 30.9)
         self.assertLess(math.dist(before, after), hop)
         follow_hop = body(MOVE, "bool MovementAction::TryPlayerFollowGapHop(")
-        self.assertIn("gapWaitSaid", follow_hop)
         self.assertIn("TryGroundGapHop(leader, leader)", follow_hop)
         cross = body(MOVE, "bool MovementAction::TryGroundGapHop(")
         self.assertNotIn("sPlayerbotAIConfig.followOwnerSteps", cross)
@@ -324,12 +353,12 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertGreaterEqual(limit(LEDGE, "kLedgeStepMaxDrop"), 4.0)
         step = body(MOVE, "bool MovementAction::StepDownOffLedge(")
         self.assertIn("bool const ledge = UseLedgeStepDown(", step)
-        self.assertLess(step.index("TryPlayerFollowGapHop(playerLeader)"), step.index("SelectLedgeRecovery(ledge,"))
         self.assertIn("result.normal = static_cast<uint32>(probe.GetPathType()) == PATHFIND_NORMAL;", step)
         recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
-        self.assertLess(recover.index("TryPlayerFollowGapHop(leader)"), recover.index("StepDownOffLedge(target)"))
-        self.assertLess(recover.index("StepDownOffLedge(target)"), recover.index("movement.gapWaitSaid ="))
-        self.assertLess(recover.index("!ledgeStepDown.probed"), recover.index("movement.gapWaitSaid ="))
+        self.assertLess(recover.index("TryPlayerFollowGapHop(leader)"), recover.index("StepDownOffLedge("))
+        self.assertLess(recover.index("StepDownOffLedge("), recover.index("movement.followRefusal.CanTell("))
+        self.assertLess(step.index("(*recoveryGuard)(legs)"), step.index("init.MovebyPath(legs)"))
+        self.assertIn("from.z - choice.point.z > ai::kGroundWalkCheckDz", step)
         self.assertNotIn("gapWaitSaid", body(AI, "void PlayerbotAI::UpdateOwnerSteps(").split("if (catchUpOn)", 1)[1])
 
     def test_ledge_step_cannot_reach_the_floor_below_the_deck(self):
@@ -436,10 +465,11 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for check in ("kFollowTrailJoinYd", "reachable(", ".jump", "walked > kFollowTrailDetourRatio * length"):
             self.assertIn(check, join)
         helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
-        for check in ("FollowWalkTrail(", "GroundWalkSupported(", "GroundFollowFloor(", "MapLineOfSight(",
-                      "TerrainLiquidStatus(", "PathCrossesExit(", "RunWalkDoorVetoed(",
-                      "PlayerDungeonFollowRouteBlocked(", "HealSightWalkWakes("):
-            self.assertIn(check, helper)
+        self.assertIn("FollowWalkTrail(", helper)
+        self.assertIn("FollowRouteClear(", helper)
+        line = body(MOVE, "static bool FollowGroundLineClear(")
+        for check in ("GroundFollowFloor(", "MapLineOfSight(", "TerrainLiquidStatus("):
+            self.assertIn(check, line)
 
     def test_follow_detour_counts_the_walk_to_the_first_step(self):
         join = body(TRAIL, "int FollowTrailDetourJoin(")
@@ -455,15 +485,10 @@ class PlayerFollowLedgeTest(unittest.TestCase):
 
     def test_empty_detour_delays_the_same_core_follow(self):
         swap = body(MOVE, "static bool SwapFollowDetour(")
-        self.assertRegex(swap, r"if \(replacement->empty\(\)\)\s*\{\s*"
-                               r"move\.gapBlockedFollow = followed->GetGUID\(\);\s*"
-                               r"move\.gapBlockedInstanceId = bot->GetInstanceId\(\);\s*"
-                               r"move\.gapBlockedMs = WorldTimer::getMSTime\(\);")
+        self.assertRegex(swap, r"if \(replacement->empty\(\)\)\s*move\.BlockFollow\(followLeader->GetGUID\(\)\);")
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
-        for check in ("gapBlockedFollow == target->GetGUID()", "gapBlockedInstanceId == bot->GetInstanceId()",
-                      "movement.gapBlockedMs < ai::kGroundFightRetryMs"):
-            self.assertLess(follow.index(check), follow.index("MoveFollow("))
-        self.assertIn("kGroundFightRetryMs = 2000u", POLICY)
+        self.assertLess(follow.index("RecoverPlayerFollow(target, &spot)"), follow.index("MoveFollow("))
+        self.assertIn("WalkStartLeft(bot, start)", swap)
 
     def test_follow_detour_tries_original_then_side_then_hold(self):
         helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
@@ -472,8 +497,8 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertLess(helper.index("FollowDetourHoldNear("), helper.index("HealSightWalkWakes(ai, bot, goal, &points)"))
         self.assertIn("bot->IsWithinLOSInMap(leader)", helper)
         self.assertIn("GroundFollowFloor(", helper)
-        self.assertIn("MapLineOfSight(", helper)
-        self.assertIn("HealSightWalkWakes(ai, bot, spot, &line)", helper)
+        self.assertIn("FollowGroundLineClear(", helper)
+        self.assertIn("HealSightWalkWakes(ai, bot, spot, &line)", body(MOVE, "static bool FollowRouteClear("))
         gate = body(MOVE, "static bool CanJudgeFollowDetour(")
         for check in ("bot->IsInCombat()", "InWaterForApproach(bot)", "InWaterForApproach(leader)", "OwnerShoreReady()"):
             self.assertIn(check, gate)

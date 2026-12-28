@@ -162,6 +162,7 @@ struct TravelPath
 struct LastMovement
 {
     FormationStationMemory formationStation;
+    struct { bool IsEmpty() const { return true; } } gapBlocked;
     DungeonFollowStallWatch groundFollowStall;
     struct { uint32 splineId = 0; } playerDungeonDoors;
     uint32 directFollowerSplineId = 0;
@@ -329,8 +330,7 @@ struct MovementAction
         return target && target == ai->target && target == leader && bot->map == target->map && bot->map->IsDungeon() &&
             !ai->botLed && !ai->combat && !bot->fighting && !target->fighting;
     }
-    std::optional<bool> RecoverPlayerFollow(Unit*) { return std::nullopt; }
-    bool TryRecordedFollowWalk(Unit*) { return false; }
+    std::optional<bool> RecoverPlayerFollow(Unit*, WorldPosition const* = nullptr) { return std::nullopt; }
     std::optional<bool> WalkStalledRunFollow(Unit*) { return std::nullopt; }
     bool CorrectRunFollowGoal(Unit*, float&, float&, float&) const { return false; }
     bool MoveTo2(WorldPosition const& end, bool, bool, bool noPath, bool, void*, char const* site,

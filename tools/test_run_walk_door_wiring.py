@@ -169,19 +169,19 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_follow_replacement_checks_its_own_route_before_launch(self):
         moves = read(MOVES)
         detour = function_body(moves, r"FollowDetourReplacement\(")
-        route = function_body(detour, r"auto const routeClear = ")
+        route = function_body(moves, r"static bool FollowRouteClear\(")
         self.assertIn("!ai::PathCrossesExit(bot, line)", route)
         self.assertIn("!ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot)", route)
         self.assertIn('!ai::RunWalkDoorVetoed(ai, bot, line, "follow", false)', route)
-        self.assertIn("(!guard || (*guard)(line))", route)
+        detour_guard = function_body(detour, r"auto const routeClear = ")
+        self.assertIn("FollowRouteClear(ai, bot, line) && (!guard || (*guard)(line))", detour_guard)
         for check in ("SideRoomRouteRefused(ai, bot, line)", "LedgeHoldRouteRefused(ai, bot, line)",
-                      "HealSightWalkWakes(ai, bot, spot, &line)"):
+                      "HealSightWalkWakes(ai, bot, spot, &line)", "WalkCloudLandingRefused(ai, bot, end)"):
             self.assertIn(check, route)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
         self.assertIn("return routeClear(line);", detour)
         swap = function_body(moves, r"bool SwapFollowDetour\(")
-        call = "FollowDetourReplacement(ai, bot, followLeader, points, true, &cloudGuard)"
-        self.assertIn("WalkCloudLandingRefused(ai, bot, line.back())", swap[:swap.index(call)])
+        call = "FollowDetourReplacement(ai, bot, followLeader, points, true, nullptr)"
         self.assertLess(swap.index(call), swap.index("init.MovebyPath(*replacement)"))
         land = function_body(moves, r"bool MovementAction::LaunchLandWalk\(")
         final_land = land[land.index("points = std::move(*replacement);"):land.index("init.MovebyPath(points)")]
@@ -200,16 +200,18 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_recorded_follow_after_path_failure_checks_shut_doors(self):
         moves = read(MOVES)
-        recorded = function_body(moves, r"bool MovementAction::TryRecordedFollowWalk\(")
-        checked_route = "FollowDetourReplacement(ai, bot, leader, {}, false, nullptr)"
-        self.assertIn(checked_route, recorded)
-        self.assertLess(recorded.index(checked_route), recorded.index("MoveTo2("))
-        self.assertIn('"move_follow", &route, false, false, target, true)', recorded)
+        recorded = function_body(moves, r"MovementAction::RecoverPlayerFollow\(")
+        checked_route = "FollowDetourReplacement(ai, bot, guide, {}, false, nullptr, trail)"
+        self.assertLess(recorded.index(checked_route), recorded.index("LaunchFollowRecovery("))
+        self.assertIn("FollowRouteClear(ai, bot, line)", recorded)
+        launch = function_body(moves, r"bool MovementAction::LaunchFollowRecovery\(")
+        self.assertIn("savedGuard(launched)", launch)
+        self.assertIn('"move_follow",\n        &route, true, true, leader, true)', launch)
         detour = function_body(moves, r"FollowDetourReplacement\(")
         self.assertIn("if (points.size() == 1)", detour)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
         self.assertIn("!ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot)",
-                      function_body(detour, r"auto const routeClear = "))
+                      function_body(moves, r"static bool FollowRouteClear\("))
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         scoped, point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(").split("if (RunWalkDoorGate(", 1)

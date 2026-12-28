@@ -442,13 +442,30 @@ namespace ai
         GroundFollowRead gapRead;
         std::optional<uint32> gapDropSpline;
         std::optional<uint32> gapTrailSpline;
-        std::optional<uint32> gapRetryMs;
         std::optional<uint32> followStartProbeMs;
         ObjectGuid gapBlocked;
         ObjectGuid gapBlockedFollow;
         uint32 gapBlockedInstanceId = 0;
         uint32 gapBlockedMs = 0;
         ObjectGuid gapWaitSaid;
+        FollowRefusalRetry followRefusal;
+
+        void ClearFollowRefusal()
+        {
+            gapBlocked.Clear();
+            gapWaitSaid.Clear();
+            followRefusal = {};
+        }
+
+        void BlockFollow(ObjectGuid leader)
+        {
+            if (gapBlocked != leader)
+            {
+                ClearFollowRefusal();
+                gapBlocked = leader;
+            }
+        }
+
         ai::DungeonFollowStallWatch groundFollowStall;
         ObjectGuid groundFollowTarget;
         uint32 groundFollowInstance = 0;

@@ -183,8 +183,11 @@ causes an unsafe change of route.
 - Between fights in a dungeon you lead, bots on foot try to catch up if they are over 20 yards away or over six yards
   above or below you and have not come two yards closer in three seconds.
 - Bots keep walking to their formation places while making progress and finish gathering within their allowed range.
-- If the ground route fails, a follower tries your recent steps, checks that route for shut doors, and asks for a route again after two seconds.
-- A follower that makes no progress for 20 seconds tells you once, “I cannot get to you from here”.
+- If the ground route fails, a follower tries your recent steps.
+- In five-player dungeons you lead, the follower then tries a route another bot in your group just walked.
+- Next it checks for a safe route starting two to five yards to either side.
+- Each route still needs to be safe to walk, including at shut doors and unsupported drops.
+- The follower checks again after two seconds or when you move a yard, and whispers once after ten seconds without a way.
 - With `TortoiseBots.Player.ReturnThroughPortal = 1` (off by default), living party bots that were moved to you outside can
   follow you back into the same five-player dungeon copy from beyond 40 yd. They wait for combat to end and use the portal
   that lands closest to you. Stay orders, other trips, guild orders and dungeon entry rules still apply.
@@ -192,7 +195,6 @@ causes an unsafe change of route.
 <span id="closed-doors"></span>
 
 - In a five-player dungeon you lead, bots move a blocked formation or follow spot toward you, using your spot if needed.
-- A stuck follower can step onto nearby floor with a clear route to you if the step avoids waking enemies.
 - If separated by a shut door, bots take a clear route around it or wait and tell you once. You can use `.bot summon`.
 - Bots resume following when the door opens.
 - A healer does not walk through a shut door to raise somebody. She takes a clear way if there is one.

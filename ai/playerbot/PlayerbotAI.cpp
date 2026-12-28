@@ -109,6 +109,7 @@
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
 #include "host/TbHostTransport.h"
+#include "host/TbGroundFollowWalk.h"
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
 #include "host/TbFreeAmmo.h"
 #include "host/run/TbRunPlan.h"
@@ -1942,10 +1943,56 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         ownerShore.UpdateStall(now, position);
 }
 
+ai::OwnerTrail const* PlayerbotAI::GetRecentFollowTrail() const
+{
+    auto const& steps = recentFollowTrail.steps;
+    auto* const group = bot->GetGroup();
+    if (steps.size() < 2 || WorldTimer::getMSTime() - steps.front().ms > 10000u || !group ||
+        group->GetLeaderGUID() != recentFollowLeader || group->GetGUID() != recentFollowGroup ||
+        bot->FindMap() != recentFollowMap)
+        return nullptr;
+    return &recentFollowTrail;
+}
+
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
 // (AiPlayerbot.AvoidAoePackGuard). A leader records no lead trail, so his own is the only one. Nothing with the key off.
 void PlayerbotAI::UpdateOwnTrail()
 {
+    auto const* map = bot ? bot->FindMap() : nullptr;
+    auto* const group = bot ? bot->GetGroup() : nullptr;
+    if (map && map->IsNonRaidDungeon() && group)
+    {
+        uint32 const now = WorldTimer::getMSTime();
+        if (!recentFollowSampleMs || now - *recentFollowSampleMs >= 250u)
+        {
+            recentFollowSampleMs = now;
+            Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+            if (leader && leader != bot && IsRealPlayer(leader) && leader->FindMap() == map &&
+                ai::GroundFollowOnFoot(bot) && !bot->IsInCombat() &&
+                TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+            {
+                if (map != recentFollowMap || group->GetGUID() != recentFollowGroup ||
+                    group->GetLeaderGUID() != recentFollowLeader)
+                    recentFollowTrail.Clear();
+                recentFollowMap = map;
+                recentFollowGroup = group->GetGUID();
+                recentFollowLeader = group->GetLeaderGUID();
+                auto& steps = recentFollowTrail.steps;
+                while (!steps.empty() && now - steps.front().ms > 10000u)
+                    steps.pop_front();
+                TrailRecord(recentFollowTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    bot->IsFalling(), true, now);
+            }
+            else
+                recentFollowTrail.Clear();
+        }
+    }
+    else if (recentFollowSampleMs)
+    {
+        recentFollowTrail.Clear();
+        recentFollowSampleMs.reset();
+    }
+
     if (!sPlayerbotAIConfig.avoidAoePackGuard || !bot || !bot->FindMap() || !bot->IsAlive() || bot->GetTransport())
     {
         ownTrail.clear();
@@ -2024,9 +2071,7 @@ void PlayerbotAI::UpdateOwnerSteps()
         if (gapTrail)
         {
             auto& move = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-            move.gapBlocked.Clear();
-            move.gapWaitSaid.Clear();
-            move.gapRetryMs.reset();
+            move.ClearFollowRefusal();
         }
         ownerSteps.Reset();
         ownerSteps.ownerKey = ownerKey;
@@ -2051,8 +2096,7 @@ void PlayerbotAI::UpdateOwnerSteps()
     if (gapTrail && ownerUsable && gap <= GetRange("follow"))
     {
         auto& move = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-        move.gapBlocked.Clear();
-        move.gapWaitSaid.Clear();
+        move.ClearFollowRefusal();
     }
     if (recordSteps)
     {

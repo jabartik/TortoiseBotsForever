@@ -390,6 +390,8 @@ public:
     // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
 
+    ai::OwnerTrail const* GetRecentFollowTrail() const;
+
     void HandleCommands();
     bool CheckQueuedChatCommand(Player& sender, std::string const& command, uint32 type);
     // Chat commands waiting for the next reaction pass (HandleCommands drains them).
@@ -1561,6 +1563,11 @@ private:
     std::vector<FollowTrailPoint> leadTrail;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
+    ai::OwnerTrail recentFollowTrail;
+    Map const* recentFollowMap = nullptr;
+    ObjectGuid recentFollowGroup;
+    ObjectGuid recentFollowLeader;
+    std::optional<uint32> recentFollowSampleMs;
     OwnerStepsState ownerSteps;
     ai::PlayerSwimTrail playerSwimTrail;
     ai::OwnerShoreTrail ownerShore;

@@ -7,6 +7,7 @@
 //   g++ -std=c++17 -Wall -Wextra tools/test_route_replay_policy.cpp -o /tmp/test_route_replay_policy && /tmp/test_route_replay_policy
 
 #include "../ai/playerbot/RouteReplayPolicy.h"
+#include "../ai/playerbot/policy/move/OwnerTrailPolicy.h"
 
 #include <array>
 #include <cstddef>
@@ -248,9 +249,44 @@ static void TestLowerBlackrockSpireDeck()
     CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return lowerFloor; }, twoFloors) == 0);
 }
 
+static void TestStratholmeRefusedFollow()
+{
+    TrailStep const tank{3517.1f, -3405.9f, 134.1f};
+    TrailStep const stopped{3519.4f, -3403.8f, 134.0f};
+    TrailStep const goal{3549.5f, -3378.7f, 133.0f};
+    OwnerTrail player;
+    player.steps = {{3512.0f, -3401.0f, 134.8f}, {3521.9f, -3395.1f, 133.0f},
+        {3532.6f, -3388.7f, 132.7f}, goal};
+    OwnerTrail mage;
+    mage.steps = {{3514.8f, -3403.1f, 134.2f}, {3521.4f, -3401.4f, 133.6f},
+        {3523.1f, -3398.9f, 133.1f}, {3546.0f, -3380.8f, 132.6f}};
+    float const noRoute = std::numeric_limits<float>::infinity();
+    auto const clear = [](TrailStep const&) { return true; };
+    CHECK(FollowTrailDetourJoin(player, tank, goal, 0.0f, clear) == -1);
+    CHECK(FollowTrailDetourJoin(player, tank, goal, noRoute, clear, true) == 0);
+    CHECK(FollowTrailDetourJoin(mage, stopped, mage.steps.back(), noRoute, clear, true) == 1);
+    player.steps[2].jump = true;
+    CHECK(FollowTrailDetourJoin(player, tank, goal, noRoute, clear, true) == -1);
+
+    FollowRefusalRetry retry;
+    uint32_t const start = 1446214;
+    CHECK(retry.WakeDue(start, goal.x, goal.y, goal.z));
+    CHECK(retry.ProbeDue(start, goal.x, goal.y, goal.z));
+    retry.Probed(start, goal.x, goal.y, goal.z);
+    CHECK(!retry.WakeDue(start + 1999, goal.x, goal.y, goal.z));
+    CHECK(retry.WakeDue(start + 2000, goal.x, goal.y, goal.z));
+    CHECK(!retry.WakeDue(start + 2001, goal.x, goal.y, goal.z));
+    retry.Probed(start + 2001, goal.x, goal.y, goal.z);
+    CHECK(retry.WakeDue(start + 2100, goal.x + 1.0f, goal.y, goal.z));
+    retry.Probed(start + 2100, goal.x + 1.0f, goal.y, goal.z);
+    CHECK(!retry.CanTell(start + 9999));
+    CHECK(retry.CanTell(start + 10000));
+}
+
 int main()
 {
     TestRazorfenKraulFollowDetour();
+    TestStratholmeRefusedFollow();
     GroundPoint const rogue[] = {{22.1f, -589.3f, 31.6f}, {21.3f, -589.1f, 29.3f},
         {21.2f, -588.9f, 26.6f}, {21.2f, -588.7f, 24.2f}};
     GroundPoint const tank[] = {{24.0f, -589.5f, 31.7f}, {24.4f, -589.4f, 30.4f},

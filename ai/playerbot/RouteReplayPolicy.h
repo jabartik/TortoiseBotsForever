@@ -106,6 +106,54 @@ namespace ai
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
     inline constexpr uint32_t kGroundFightRetryMs = 2000u;
 
+    inline constexpr uint32_t kFollowRefusalRetryMs = 2000u;
+
+    struct FollowRefusalRetry
+    {
+        std::optional<uint32_t> sinceMs;
+        uint32_t checkedMs = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        bool wakePending = false;
+
+        bool Changed(uint32_t now, float leaderX, float leaderY, float leaderZ) const
+        {
+            float const dx = leaderX - x, dy = leaderY - y, dz = leaderZ - z;
+            return now - checkedMs >= kFollowRefusalRetryMs || dx * dx + dy * dy + dz * dz >= 1.0f;
+        }
+
+        bool ProbeDue(uint32_t now, float leaderX, float leaderY, float leaderZ) const
+        {
+            return wakePending || !sinceMs || Changed(now, leaderX, leaderY, leaderZ);
+        }
+
+        void Read(uint32_t now, float leaderX, float leaderY, float leaderZ)
+        {
+            checkedMs = now;
+            x = leaderX;
+            y = leaderY;
+            z = leaderZ;
+        }
+
+        bool WakeDue(uint32_t now, float leaderX, float leaderY, float leaderZ)
+        {
+            if ((sinceMs || wakePending) && !Changed(now, leaderX, leaderY, leaderZ))
+                return false;
+            Read(now, leaderX, leaderY, leaderZ);
+            wakePending = true;
+            return true;
+        }
+
+        void Probed(uint32_t now, float leaderX, float leaderY, float leaderZ)
+        {
+            if (!sinceMs)
+                sinceMs = now;
+            Read(now, leaderX, leaderY, leaderZ);
+            wakePending = false;
+        }
+
+        bool CanTell(uint32_t now) const { return sinceMs && now - *sinceMs >= 10000u; }
+    };
+
     inline constexpr float kFollowDetourSpotYd = 25.0f;
     inline constexpr float kFollowDetourRatio = 2.5f;
     inline constexpr float kFollowDetourExtraYd = 20.0f;

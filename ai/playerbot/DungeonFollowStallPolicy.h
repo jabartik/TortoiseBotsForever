@@ -73,7 +73,6 @@ namespace ai
     constexpr float kGroundFollowHeightYd = 6.0f;
     constexpr float kGroundFollowProgressYd = 2.0f;
     constexpr uint32_t kGroundFollowStallMs = 3000;
-    constexpr uint32_t kGroundFollowNoticeMs = 20000;
 
     inline bool GroundFollowSeparated(float distance, float dz)
     {
@@ -128,7 +127,6 @@ namespace ai
         bool ground = false;
         float groundDistance = 0.0f;
         uint32_t groundSpline = 0;
-        bool noticeSent = false;
 
         void Reset() { *this = DungeonFollowStallWatch(); }
 
@@ -191,14 +189,6 @@ namespace ai
             return rescuing;
         }
 
-        bool GroundNoticeDue(uint32_t nowMs)
-        {
-            if (!ground || !rescuing || noticeSent || nowMs - anchorMs < kGroundFollowNoticeMs)
-                return false;
-            noticeSent = true;
-            return true;
-        }
-
         // A follow beyond sight range (SightDistance, 60 yd) that could not
         // start moving: MovementAction::Follow's MoveTo fails silently there
         // (a partial path, the target past a navmesh hole), and the stand-still
@@ -219,8 +209,6 @@ namespace ai
 
         uint32_t WalkInterval() const
         {
-            if (ground)
-                return kDungeonFollowWalkIntervalMs;
             uint32_t interval = kDungeonFollowWalkIntervalMs;
             for (uint32_t i = 0; i < failedWalks && interval < kDungeonFollowWalkMaxIntervalMs; ++i)
                 interval *= 2;
@@ -239,8 +227,6 @@ namespace ai
         {
             walked = true;
             lastWalkMs = nowMs;
-            if (ground)
-                return;
             if (started)
             {
                 failedWalks = 0;

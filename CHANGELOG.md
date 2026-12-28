@@ -21,9 +21,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Between fights in dungeons you lead, bots catch up when over 20 yards away or over six yards up or down
   and they have not come two yards closer for three seconds.
 - Bots keep walking to their formation places while getting closer and finish gathering within their allowed range.
-- When a ground route fails, followers try your recent walk and check for a route again after two seconds.
-- A follower that makes no progress for 20 seconds tells you once that it cannot get to you.
-- Followers try your steps across gaps up to 15 yards wide, then look for a safe ledge step.
+- When a ground route fails, followers try your recent steps, including crossings up to 15 yards.
+- In five-player dungeons you lead, they then try another bot’s recent walk before testing a start two to five yards aside.
+- Followers retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
 - Followers can copy your latest drop after you continue uphill or downhill from the landing.
 - Followers check for ground above the walking line on steep slopes before stopping.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or

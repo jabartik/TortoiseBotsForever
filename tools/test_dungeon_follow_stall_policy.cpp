@@ -83,18 +83,9 @@ int main()
         {
             bool const stalled = watch.ObserveGround(t, distance, dz, false);
             CHECK(stalled == (t >= 3000));
-            if (watch.WalkDue(t))
-            {
-                CHECK((t - 3000) % 2000 == 0);
-                watch.Walked(t, false);
-            }
-            CHECK(watch.GroundNoticeDue(t) == (t == 20000));
         }
-        CHECK(!watch.givenUp);
-        CHECK(!watch.GroundNoticeDue(22000));
         watch.Reset();
         CHECK(!watch.ObserveGround(23000, distance, dz, false));
-        CHECK(!watch.GroundNoticeDue(23000));
         CHECK(!watch.ObserveGround(26000, distance, dz, true));
         CHECK(!watch.ObserveGround(28999, distance, dz, false));
         CHECK(watch.ObserveGround(29000, distance, dz, false));

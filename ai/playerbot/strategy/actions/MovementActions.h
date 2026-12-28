@@ -33,6 +33,7 @@ class Pet;
 namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
     bool BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix);
@@ -494,13 +495,14 @@ namespace ai
         bool GuardedFollow(Unit* target, float distance, float angle);
         Unit* groundFightTarget = nullptr;
         bool TryFollowFromOffMesh(Unit* target);
-        bool TryRecordedFollowWalk(Unit* target);
+        bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
+        bool TryFollowStartAside(Player* leader);
         bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;
         std::optional<bool> WalkStalledRunFollow(Unit* target);
         bool TryPlayerFollowGapHop(Player* leader);
         bool TryGroundGapHop(Player* leader, Unit* target);
         bool RecoverGroundFight(Player* leader, Unit* target);
-        std::optional<bool> RecoverPlayerFollow(Unit* target);
+        std::optional<bool> RecoverPlayerFollow(Unit* target, WorldPosition const* retryDestination = nullptr);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
         virtual float MeshHoleSpellRange() const { return 0.0f; }
         std::optional<bool> MeshHoleUnitWalk(Unit* target, float stopDistance, float spellRange, bool follow = false,
