@@ -114076,6 +114076,98 @@ static void TestStandPullStillPack()
     }
 }
 
+static void TestStandPullRetriesMissingFormationOnACheckedRoute()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    for (int variant = 0; variant < 6; ++variant)
+    {
+        bool const blocked = variant == 1;
+        bool const incomplete = variant == 2;
+        bool const returns = variant == 3;
+        bool const raid = variant == 4;
+        bool const withPlayer = variant == 5;
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        UnitFact const target = f.units.front();
+        f.standPullOwnRead = f.standPullOwnAlive = {target.formation};
+        r.pulls = 1; // The other formation was pulled and killed on this row.
+        if (variant == 0)
+            r.pullTries[target.guid] = 1; // The checked recovery can spend the last try after a failed stand pull.
+        CHECK(Tick(r, f) == "pullback 9");
+        f.units.clear();
+        f.standPatrols.clear();
+        for (std::uint32_t ms = 0; r.phase == Phase::AwaitPull && ms <= kPullNoFightMs; ms += kTickMs)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.standPullStill.failed);
+        f.raid.on = raid;
+        if (raid)
+        {
+            f.total = f.alive = 40;
+            f.raid.tanksTotal = 4;
+            f.raid.healersTotal = 10;
+        }
+        if (withPlayer)
+            f.players = {PlayerFact()};
+        StandPullOwnBody body;
+        body.formation = target.formation;
+        body.guid = target.guid;
+        body.entry = target.entry;
+        body.x = -12285.6f;
+        body.y = f.leadY;
+        body.z = f.leadZ;
+        body.attackable = true;
+        f.standPullOwnBodies = {body};
+        for (std::uint32_t ms = 0; ms < 58000; ms += kTickMs)
+        {
+            f.standPullOwnBodies.front().x = body.x + ((ms / kTickMs) % 2 ? 4.0f : 0.0f);
+            CHECK(Tick(r, f).empty());
+            CHECK(!r.standPullAwayLocateWanted);
+        }
+        if (returns)
+        {
+            f.units = f.standPatrols = {target};
+            CHECK(Tick(r, f) == "pullback 9");
+            CHECK(!r.standPullAwayLocateWanted);
+            continue;
+        }
+        std::string order;
+        bool requested = false;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs && r.state == State::Running && order.empty(); ms += kTickMs)
+        {
+            f.standPullOwnBodies.front().x = body.x + ((ms / kTickMs) % 2 ? 4.0f : 0.0f);
+            f.standPullAwayLocateFor = r.standPullAwayLocateWanted;
+            f.standPullAwayLocateRead = f.standPullAwayLocateFor != 0;
+            f.standPullAwayLocatePathOk = !incomplete;
+            f.standPullAwayLocateBlocked = blocked;
+            if (raid || withPlayer)
+                CHECK(!f.standPullAwayLocateRead);
+            if (f.standPullAwayLocateRead)
+                CHECK(StandPullMissingRouteRequested(r));
+            requested = requested || f.standPullAwayLocateRead;
+            order = Tick(r, f);
+        }
+        CHECK(requested == (!raid && !withPlayer));
+        if (variant == 0)
+        {
+            CHECK(order == "pull 9 body");
+            CHECK(r.standPullMs < 65000 && r.state == State::Running && r.step == 1);
+            CHECK(StandPullAwayPullActive(r) && r.pullTries.at(target.guid) == 3);
+            CHECK(Tick(r, f, kAwayPullRecheckMs).empty());
+            CHECK(r.standPullAwayLocateWanted == target.formation);
+            CHECK(StandPullMissingRouteRequested(r));
+            f.standPullAwayLocateBlocked = true;
+            CHECK(Tick(r, f) == "stay");
+            CHECK(r.state == State::Running && r.step == 1 && !StandPullAwayPullActive(r));
+            continue;
+        }
+        CHECK(order.empty() && r.state == State::Paused && r.step == 1);
+        CHECK(r.note == "patrol pull: the pack's formation 0x0000000000000064 is alive but did not come within sight "
+            "of the stand in 600 s: pull it, then .bot run resume, or .bot run skip");
+    }
+}
+
 // TortoiseBots.Run.StandPullAwayLocate: an own formation alive out of sight at its wait's end is located by its body
 // and pulled where it is when the way is safe; otherwise the row is passed (skipped, not cleared), never paused. Key off
 // keeps today's pause, and a NoWalk row follows the key.
@@ -133174,6 +133266,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestRunTuningReplanWalkToStand)
     RUN_CASE(TestRunTuningReviveStandRead)
     RUN_CASE(TestStandPullStillPack)
+    RUN_CASE(TestStandPullRetriesMissingFormationOnACheckedRoute)
     RUN_CASE(TestStandPullAwayLocate)
     RUN_CASE(TestStandPullAwayLocateFixes)
     RUN_CASE(TestStandPullAwayLocateReview)

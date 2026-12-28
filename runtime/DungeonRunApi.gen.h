@@ -336,6 +336,8 @@ bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, std::uint32
 
 bool StandPullAwayPullActive(const Run& r);
 
+bool StandPullMissingRouteRequested(const Run& r);
+
 bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId);
 
 bool AuthoredStandStep(const Run& r);

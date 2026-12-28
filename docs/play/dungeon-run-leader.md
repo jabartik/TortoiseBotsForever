@@ -752,6 +752,9 @@ but the planner receives no counts from those searches.
 After a failed stand pull in a bot-led dungeon, the tank walks in if the enemy belongs to the pack, stayed within 3 yards
 for 20 seconds, and the row allows walking. The stand's wait and pause still apply if a complete route clear of other live
 packs cannot be found.
+In a bots-only dungeon, if the target of a failed stand pull stays out of sight for about 60 seconds, the tank tries
+a walking pull on a complete route clear of other packs. If the route is unsafe or incomplete, the usual wait and
+pause still apply.
 A leftover combat flag stops holding the stand after 20 seconds with no enemy engaged. The group can also go on if
 only calm or unreachable enemies left in the water, or the standing enemy, keep the flag on without fighting.
 The 25-second pull timeout and route checks continue while the flag stays on. A fight takes over if one starts.
