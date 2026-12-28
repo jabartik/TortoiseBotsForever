@@ -68,8 +68,21 @@ class HazardWalkFirmWiring(unittest.TestCase):
         self.assertLess(ring, last_resort)
         self.assertLess(last_resort, ledge)
         self.assertLess(ledge, step.index("*outcome = AoeStepOutcome::LedgeHeld;"))
-        self.assertIn("spot.free = spot.free && !wakesPack(wayTo(route)) && !doorVetoed(x, y, z);", step)
         self.assertIn("if (!packGuard)\n            readSleepers();", step)
+
+    def test_the_ledge_cloud_exit_checks_candidates_and_the_launched_route(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        step = moves[moves.index("bool AvoidAoeAction::StrafeToSafety("):moves.index("bool FleeWithPetAction::Execute(")]
+        ledge = step[step.index("if (ledgeLeftOut && !hazardIsMine"):]
+        self.assertRegex(ledge, r"if \(wakesPack\(way\) \|\| crossesCloud\(way\) \|\| doorVetoed\(x, y, z\)\)\s*continue;")
+        self.assertLess(ledge.index("crossesCloud(way)"), ledge.index("spots.push_back(spot);"))
+
+        guard = step[step.index("LaunchGuard const exitAllowed"):step.index("auto guardedMove =")]
+        self.assertIn("AoeLaunchAllowed(", guard)
+        self.assertIn("return wakesPack(way) || crossesCloud(way);", guard)
+        self.assertRegex(ledge, r"LaunchLandWalk\([^;]+&exitAllowed,[^;]+LedgeHoldGate::None")
+        self.assertLess(ledge.index("LaunchLandWalk("), ledge.index("bot->InterruptNonMeleeSpells(false);"))
+        self.assertRegex(ledge, r"\.free = false;\s*pick = AoeLineExitPick\(spots, botPos.getZ\(\)\);\s*continue;")
 
     def test_no_meal_drink_or_bandage_inside_a_cloud(self):
         use = text("ai/playerbot/strategy/actions/UseItemAction.h")

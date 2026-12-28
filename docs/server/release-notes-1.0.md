@@ -73,6 +73,7 @@ Raid routes remain experimental and are off by default.
 - Tanks can fight nearby pull targets in melee, draw casters around corners and wait for approaching patrols before pulling.
 - The party waits for stragglers before sneaking or crossing drops, and healers have more time to drink and renew buffs at rests.
 - Bots take safer steps on ramps and out of fire or poison, and healers can step around corners to reach injured companions.
+- Bots reject ledge escape routes that cross another damaging cloud left by a defeated enemy.
 - Bots take turns interrupting dangerous casts and respond to some boss effects. Your own skull mark stays in place.
 - Run reports count wipes, skipped walks, enemies left alive and crossings through shut doors so you can see where the run fell short.
 - A run continues after you open a locked door it was waiting at. It can open several locked doors in one part and

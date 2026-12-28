@@ -152,6 +152,7 @@ The addon's `interrupt` action picks one party member that can interrupt the cur
 In five-player dungeons, bots use a ground aura on them to find a damaging cloud left by a defeated enemy.
 They take the shortest checked way out they find on their floor, clear of unpulled enemies.
 The tank draws its target out when it can. Melee can fight from a clear side, and healers and ranged bots keep clear.
+If the only way out is past the ledge line, bots check for other damaging clouds along that route before taking it.
 
 Bots step out of harmful ground effects automatically. `AiPlayerbot.AvoidCreatureAuras` (on by default) also covers listed
 creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) checks that the way out stays clear of unpulled

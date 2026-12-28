@@ -166,6 +166,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
+- When escaping a cloud left by a defeated enemy, bots check the route past the ledge line for other damaging clouds.
 - In dungeons and raids you lead, bots check for unsupported drops before following or walking into range to fight or heal.
 - A bot that stops on a supported walkway stays on the floor.
 - Bots wait at least two seconds before trying the same refused chase again.
