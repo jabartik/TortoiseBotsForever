@@ -1702,7 +1702,7 @@ bool PlayerbotAI::KeepTrackedShore()
     bool const dungeon = map->IsDungeon() && !map->IsRaid();
     // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
     // Looked at every tick while he climbs out, else four times a second (his last dry point is what a dive starts from).
-    bool const climbingOut = trackedShore.lastWet && !trackedShore.firstDry;
+    bool const climbingOut = trackedShore.AwaitingDry(now);
     bool const lookAtGround = climbingOut || (dungeon && now - trackedGroundMs >= 250);
     bool const grounded = lookAtGround && !guideInLiquid && !guide->IsFalling() && [&]
     {
@@ -1762,6 +1762,12 @@ bool PlayerbotAI::KeepTrackedShore()
     // Asked at the launch only: he walks on while the last bots still climb out behind him.
     if (!early && !TrackedShoreRunning() && !(diving ? trackedDive.Nearby(here, lead) : trackedShore.Nearby(here, lead)))
         return refuse(diving ? "dive refused: far" : "shore refused: far");
+    if (diving && !bot->movespline->Finalized())
+    {
+        auto const* avoid = dynamic_cast<AvoidAoeAction*>(aiObjectContext->GetAction("avoid aoe"));
+        if (avoid && avoid->OwnsHazardWalk())
+            return release();
+    }
     if (diving ? TrackedDiveFighting(guide) : (bot->IsInCombat() || guide->IsInCombat() || IsStateActive(BOT_STATE_COMBAT)))
         return refuse(diving ? "dive refused: combat" : "shore refused: combat");
     if (ai::SurfacingForBreath(this) || LiquidEscapeRunning())

@@ -36,16 +36,18 @@ namespace ai
             }
             else if (lastWet && !firstDry)
             {
-                if (now - wetMs <= 3000 && Distance(*lastWet, point) <= 20.0f)
+                if (AwaitingDry(now) && Distance(*lastWet, point) <= 20.0f)
                     firstDry = point;
                 else
                     lastWet.reset();
             }
         }
 
+        bool AwaitingDry(std::uint32_t now) const { return lastWet && !firstDry && now - wetMs <= 3000; }
+
         void RecordAir(FollowTrailPoint const& point, std::uint32_t now)
         {
-            if (lastWet && !firstDry && now - wetMs <= 3000 && Distance(*lastWet, point) <= 20.0f)
+            if (AwaitingDry(now) && Distance(*lastWet, point) <= 20.0f)
                 overWater = point;
         }
 
