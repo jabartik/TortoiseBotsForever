@@ -145,7 +145,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
-- In dungeons and raids, followers stop before unsupported climbs or drops of more than six yards.
+- In dungeons and raids you lead, bots on foot stop before steep unsupported climbs or drops of more than six yards, during fights too.
+- After stopping, a melee bot tries your recorded crossing for an enemy on the same floor within 15 yards. If it cannot cross safely, it takes a reachable enemy or waits by you and checks again after one second.
 - Between fights in dungeons and raids you lead, bots on foot check for detours to follow spots within 25 yards.
 - If the route is over 2.5 times the straight distance and adds more than 20 yards, they try a clear straight walk, then a spot beside you on your floor.
 - If neither walk is clear, bots within 15 yards that can see you wait. Other bots can take the detour if it avoids idle enemies.

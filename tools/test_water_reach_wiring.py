@@ -222,7 +222,7 @@ class WaterReachWiring(unittest.TestCase):
     def test_breath_holds_the_approach_until_the_flag_clears(self):
         for source, signature in ((REACH, "bool Execute(Event& event) final"),
                                   (FOLLOW, "bool FollowAction::Execute(")):
-            self.assertRegex(body(source, signature), r"if \(SurfacingForBreath\(ai\)\)\s+return false;")
+            self.assertRegex(body(source, signature), r"if \((?:water && )?SurfacingForBreath\(ai\)\)\s+return false;")
         swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
         self.assertLess(swim.index("SurfacingForBreath(ai)"), swim.index("WaterMovementLive("))
 

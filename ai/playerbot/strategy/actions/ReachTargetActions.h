@@ -256,13 +256,18 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
+            if (GroundFightHeld(ai, target))
+                return false;
             bool const water = InWaterForApproach(bot) || InWaterForApproach(target);
             if (water && SurfacingForBreath(ai))
                 return false;
             uint32 const splineBefore = bot->movespline->GetId();
+            groundFightTarget = target;
             bool const moved = ExecuteReach(event);
+            groundFightTarget = nullptr;
             uint32 const splineAfter = bot->movespline->GetId();
-            if (target && splineBefore != splineAfter && PlayerChaseLeader(ai, bot) && bot->IsValidAttackTarget(target))
+            if (target && splineBefore != splineAfter && bot->IsValidAttackTarget(target) &&
+                (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
             {
                 auto& wait = AI_VALUE(LastMovement&, "last movement").playerChaseWait;
                 if (wait.splineId != splineAfter)

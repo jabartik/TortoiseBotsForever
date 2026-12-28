@@ -106,6 +106,9 @@ class UnderwaterShoreWiring(unittest.TestCase):
             self.assertIn(check, sight)
         self.assertIn('"dive refused: ', launch)
         self.assertNotIn("Teleport", launch)
+        # The guard that runs during a walk must leave this checked drop into deep water alone.
+        self.assertLess(dispatch, launch.index("gapDropSpline = bot->movespline->GetId()"))
+        self.assertIn("move.gapDropSpline == id", body(MOVES_CPP, "bool ai::UpdatePlayerFollowWalk("))
 
     def test_tracked_shore_owns_the_recorded_rejoin_moves(self):
         move = body(MOVES_CPP, "bool MovementAction::MoveTo2(")

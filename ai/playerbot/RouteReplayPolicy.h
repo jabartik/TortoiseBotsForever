@@ -101,6 +101,7 @@ namespace ai
 
     inline constexpr float kGroundWalkCheckDz = 6.0f;
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
+    inline constexpr uint32_t kGroundFightRetryMs = 1000u;
 
     inline constexpr float kFollowDetourSpotYd = 25.0f;
     inline constexpr float kFollowDetourRatio = 2.5f;
@@ -155,6 +156,35 @@ namespace ai
                 return false;
         }
         return true;
+    }
+
+    template <typename Point, typename At, typename HasFloor, typename AllowsDrop>
+    int32_t FirstUnsupportedGroundLeg(Point from, int32_t first, int32_t end, At at, HasFloor floor, AllowsDrop allowsDrop)
+    {
+        auto steepFrom = from;
+        int32_t steepFirst = first;
+        for (int32_t i = first; i < end; ++i)
+        {
+            Point const to = at(i);
+            if (GroundWalkLegSteep(from.x, from.y, from.z, to.x, to.y, to.z))
+            {
+                if ((from.z - steepFrom.z) * (to.z - from.z) < 0.0f)
+                {
+                    steepFrom = from;
+                    steepFirst = i;
+                }
+                if (!GroundWalkLegSupported(steepFrom.x, steepFrom.y, steepFrom.z, to.x, to.y, to.z, floor) &&
+                    !allowsDrop(steepFrom, to, steepFirst))
+                    return steepFirst;
+            }
+            else if (from.x != to.x || from.y != to.y || from.z != to.z)
+            {
+                steepFrom = to;
+                steepFirst = i + 1;
+            }
+            from = to;
+        }
+        return end;
     }
 
     // Where a multi-point dispatch cuts its path at a shaft: the end point of the first sheer

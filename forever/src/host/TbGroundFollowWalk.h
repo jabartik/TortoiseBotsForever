@@ -6,6 +6,7 @@
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "MotionMaster.h"
+#include "PathGenerator.h"
 #include "Player.h"
 
 namespace ai
@@ -28,35 +29,45 @@ inline bool GroundFollowFloor(Player* bot, float x, float y, float z)
     return height > INVALID_HEIGHT && std::fabs(height - z) <= 2.5f;
 }
 
+inline bool GroundFightHopTarget(Player* bot, Unit* target)
+{
+    return !target->IsFlying() && !target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING) &&
+        !target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR) && bot->GetExactDist(target) <= kOwnerGapHopYd &&
+        std::fabs(bot->GetPositionZ() - target->GetPositionZ()) <= kGroundWalkCheckDz &&
+        GroundFollowFloor(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+}
+
 template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
     TrailStep const* legStart = nullptr)
 {
-    auto from = GroundFollowPoint(bot);
-    // A fall can be cut into many short legs. Steep legs in a row are judged together, from where the first one began.
-    auto steepFrom = from;
-    int32 steepFirst = first;
-    for (int32 i = first; i < end; ++i)
-    {
-        auto const point = at(i);
-        TrailStep const to{point.x, point.y, point.z};
-        if (!GroundWalkLegSteep(from.x, from.y, from.z, to.x, to.y, to.z))
+    return FirstUnsupportedGroundLeg(GroundFollowPoint(bot), first, end,
+        [&](int32 i)
         {
-            steepFrom = from;
-            steepFirst = i;
-        }
-        if (!GroundWalkLegSupported(steepFrom.x, steepFrom.y, steepFrom.z, to.x, to.y, to.z,
-                [bot](float x, float y, float z) { return GroundFollowFloor(bot, x, y, z); }) &&
-            !(trail && OwnerTrailFollowsDrop(*trail, steepFirst == first && legStart ? *legStart : steepFrom, to)))
-            return steepFirst;
-        if (!GroundWalkLegSteep(from.x, from.y, from.z, to.x, to.y, to.z))
+            auto const p = at(i);
+            return TrailStep{p.x, p.y, p.z};
+        },
+        [bot](float x, float y, float z) { return GroundFollowFloor(bot, x, y, z); },
+        [&](TrailStep const& from, TrailStep const& to, int32 i)
         {
-            steepFrom = to;
-            steepFirst = i + 1;
-        }
-        from = to;
-    }
-    return end;
+            return trail && OwnerTrailFollowsDrop(*trail, i == first && legStart ? *legStart : from, to);
+        });
+}
+
+inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk, float searchRange)
+{
+    if (bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return true;
+    if (!canWalk || bot->GetExactDist(target) > searchRange)
+        return false;
+    PathGenerator path(bot);
+    if (!path.CalculatePath(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()) ||
+        path.GetPathType() != PATHFIND_NORMAL || path.GetPath().size() < 2)
+        return false;
+    auto const& points = path.GetPath();
+    auto const& end = points.back();
+    return target->GetExactDist(end.x, end.y, end.z) <= bot->GetMeleeRange(target) &&
+        GroundWalkBlockedAt(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }) == int32(points.size());
 }
 
 inline int32 GroundSplineBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end)
@@ -78,7 +89,7 @@ inline bool GroundFollowMoving(Player* bot)
 }
 
 template <typename Stop>
-uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool follows, Stop stop)
+uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool keepPrefix, Stop stop)
 {
     auto const& spline = bot->movespline->_Spline();
     auto const start = GroundFollowPoint(bot);
@@ -87,7 +98,7 @@ uint32 BrakeGroundFollow(Player* bot, int32 first, int32 blocked, bool follows, 
     bool const stepBack = blocked == first && !GroundFollowFloor(bot, start.x, start.y, start.z) &&
         GroundFollowFloor(bot, previous.x, previous.y, previous.z);
     Movement::PointsArray prefix;
-    if (follows && blocked > first)
+    if (keepPrefix && blocked > first)
     {
         prefix.emplace_back(start.x, start.y, start.z);
         for (int32 i = first; i < blocked; ++i)

@@ -4309,12 +4309,14 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
     auto const& spline = me->movespline->_Spline();
     int32 const first = std::max(0, me->movespline->_currentSplineIdx()) + 1;
     int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
-    int32 const blocked = ai::GroundSplineBlockedAt(me, &guard.trail, first, end);
+    MotionMaster& motion = *me->GetMotionMaster();
+    auto const type = motion.GetCurrentMovementGeneratorType();
+    bool const wasFollowing = type == FOLLOW_MOTION_TYPE;
+    int32 const blocked = ai::GroundSplineBlockedAt(me, wasFollowing ? &guard.trail : nullptr, first, end);
     if (blocked == end)
         return;
 
-    MotionMaster& motion = *me->GetMotionMaster();
-    bool const wasFollowing = motion.GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE;
+    Unit* const enemy = type == CHASE_MOTION_TYPE ? me->GetVictim() : nullptr;
     guard.hopSpline = ai::BrakeGroundFollow(me, first, blocked, wasFollowing, [&] {
         motion.Clear();
         motion.Clear(MOTION_SLOT_DEFAULT);
@@ -4322,15 +4324,20 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
         motion.MoveIdle();
     });
     bot.following = false;
-    if (!bot.chasing.IsEmpty())
+    if (enemy)
     {
+        guard.blockedEnemy = enemy->GetGUID();
+        guard.blockedMs = now;
+        guard.findAlternate = true;
         bot.chasing.Clear();
-        return;
     }
-    if (!wasFollowing || guard.hopSpline)
+    if ((!wasFollowing && !enemy) || guard.hopSpline)
         return;
     auto const start = ai::GroundFollowPoint(me);
-    auto const* landing = ai::OwnerGapLanding(guard.trail, start, goal, [&](ai::TrailStep const& step) {
+    auto const destination = enemy ? ai::GroundFollowPoint(enemy) : goal;
+    if (enemy && !ai::GroundFightHopTarget(me, enemy))
+        return;
+    auto const* landing = ai::OwnerGapLanding(guard.trail, start, destination, [&](ai::TrailStep const& step) {
         return ai::GroundFollowFloor(me, step.x, step.y, step.z) &&
             me->IsWithinLOS(step.x, step.y, step.z + 0.5f, LINEOFSIGHT_ALL_CHECKS);
     });
@@ -4342,11 +4349,12 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
         if (init.Launch() > 0)
         {
             guard.hopSpline = me->movespline->GetId();
+            guard.blockedEnemy.Clear();
             guard.waiting = false;
             return;
         }
     }
-    if (!guard.waiting && !leader->IsFalling())
+    if (wasFollowing && !guard.waiting && !leader->IsFalling())
     {
         guard.waiting = true;
         ChatHandler(leader->GetSession()).SendSysMessage("I cannot find a safe way to you. I will wait here.");
@@ -4804,7 +4812,34 @@ void BotMgr::Think(Bot& bot, Player* me)
     if (!me->IsAlive())
         return;
 
+    if (bot.basicFollowWalk && bot.basicFollowWalk->hopSpline && !me->movespline->Finalized() &&
+        bot.basicFollowWalk->hopSpline == me->movespline->GetId())
+        return;
+
     Unit* target = master->GetVictim();
+    if (bot.basicFollowWalk)
+    {
+        auto& guard = *bot.basicFollowWalk;
+        if (target && guard.blockedEnemy == target->GetGUID() && getMSTime() - guard.blockedMs < ai::kGroundFightRetryMs)
+        {
+            target = me->GetVictim();
+            if (target && (target->GetGUID() == guard.blockedEnemy || !target->IsAlive()))
+                target = nullptr;
+            if (!target && std::exchange(guard.findAlternate, false))
+            {
+                bool const canWalk = ai::GroundFollowOnFoot(me);
+                for (Unit* const other : me->getAttackers())
+                    if (other && other->GetGUID() != guard.blockedEnemy && other->IsAlive() &&
+                        me->IsValidAttackTarget(other) && ai::GroundFightReachable(me, other, canWalk, ai::kOwnerGapHopYd))
+                    {
+                        target = other;
+                        break;
+                    }
+            }
+            if (!target && me->GetVictim() && me->GetVictim()->GetGUID() == guard.blockedEnemy)
+                me->AttackStop();
+        }
+    }
     if (target && target->IsAlive() && me->IsValidAttackTarget(target))
     {
         if (bot.chasing != target->GetGUID() || me->GetVictim() != target)
@@ -4824,10 +4859,6 @@ void BotMgr::Think(Bot& bot, Player* me)
         me->AttackStop();
         me->SetSelection(ObjectGuid::Empty);
     }
-
-    if (bot.basicFollowWalk && bot.basicFollowWalk->hopSpline && !me->movespline->Finalized() &&
-        bot.basicFollowWalk->hopSpline == me->movespline->GetId())
-        return;
 
     // Far behind and out of combat: walk the master's own path instead of a straight line (the same rule and numbers
     // as the Turtle build, from the shared FollowTrailPolicy.h).
