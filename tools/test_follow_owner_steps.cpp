@@ -473,16 +473,27 @@ static void TestGapTrailDistanceAndDeliberateDrop()
     TrailRecord(trail, takeoff.x, takeoff.y, takeoff.z, false, true, 1000);
     TrailRecord(trail, takeoff.x, takeoff.y, takeoff.z - 2.0f, true, true, 1100);
     TrailRecord(trail, landing.x, landing.y, landing.z, false, true, 2000);
-    CHECK(OwnerTrailFollowsDrop(trail, takeoff, landing, landing));
-    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, {17.4f, -585.5f, -17.8f}, landing));
-    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, landing, {37.4f, -577.7f, 31.2f}));
+    CHECK(OwnerTrailFollowsDrop(trail, takeoff, landing));
+    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, {17.4f, -585.5f, -17.8f}));
     CHECK(!OwnerGapLanding(trail, takeoff, landing, [](TrailStep const&) { return true; }));
+
+    auto slope = trail;
+    TrailRecord(slope, landing.x + 5.0f, landing.y, landing.z + 5.0f, false, true, 2100);
+    CHECK(OwnerTrailFollowsDrop(slope, takeoff, landing));
+    TrailRecord(slope, landing.x + 10.0f, landing.y, landing.z - 5.0f, false, true, 2200);
+    CHECK(OwnerTrailFollowsDrop(slope, takeoff, landing));
+    auto const nextTakeoff = slope.steps.back();
+    TrailRecord(slope, nextTakeoff.x, nextTakeoff.y, nextTakeoff.z - 2.0f, true, true, 2300);
+    TrailStep const nextLanding{nextTakeoff.x + 2.0f, nextTakeoff.y, nextTakeoff.z - 8.0f};
+    TrailRecord(slope, nextLanding.x, nextLanding.y, nextLanding.z, false, true, 2400);
+    CHECK(OwnerTrailFollowsDrop(slope, nextTakeoff, nextLanding));
+    CHECK(!OwnerTrailFollowsDrop(slope, takeoff, landing));
 
     TrailPush(trail, landing.x + 29.0f, landing.y, landing.z, 3000, false, 0);
     TrailPush(trail, landing.x, landing.y, landing.z, 4000, false, 0);
     TrimOwnerGapTrail(trail, landing.x, landing.y, landing.z);
     CHECK(trail.steps.size() == 3);
-    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, landing, landing));
+    CHECK(!OwnerTrailFollowsDrop(trail, takeoff, landing));
 }
 
 int main()

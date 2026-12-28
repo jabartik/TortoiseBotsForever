@@ -141,7 +141,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
-- Followers can copy your steps across gaps of up to 15 yards on the same level. They wait and tell you once if they cannot cross safely.
+- Followers try copying your steps across gaps of up to 15 yards on the same level first. If that fails, they look for a short ledge step with a route onward before telling you they will wait. Catch-up can still run if enabled.
+- Followers can copy your latest drop after you continue uphill or downhill from the landing.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders

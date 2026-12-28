@@ -471,6 +471,7 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
+        bool TryPlayerFollowGapHop(Player* leader);
         std::optional<bool> RecoverPlayerFollow(Unit* target);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
         virtual float MeshHoleSpellRange() const { return 0.0f; }

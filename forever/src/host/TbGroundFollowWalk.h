@@ -24,12 +24,12 @@ inline bool GroundFollowOnFoot(Player* player)
 
 inline bool GroundFollowFloor(Player* bot, float x, float y, float z)
 {
-    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 0.5f, true, 2.0f);
-    return height > INVALID_HEIGHT && std::fabs(height - z) <= 1.5f;
+    float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 2.0f, true, 4.5f);
+    return height > INVALID_HEIGHT && std::fabs(height - z) <= 2.5f;
 }
 
 template <typename At>
-int32 GroundWalkBlockedAt(Player* bot, TrailStep const& goal, OwnerTrail const* trail, int32 first, int32 end, At at,
+int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
     TrailStep const* legStart = nullptr)
 {
     auto from = GroundFollowPoint(bot);
@@ -47,7 +47,7 @@ int32 GroundWalkBlockedAt(Player* bot, TrailStep const& goal, OwnerTrail const* 
         }
         if (!GroundWalkLegSupported(steepFrom.x, steepFrom.y, steepFrom.z, to.x, to.y, to.z,
                 [bot](float x, float y, float z) { return GroundFollowFloor(bot, x, y, z); }) &&
-            !(trail && OwnerTrailFollowsDrop(*trail, steepFirst == first && legStart ? *legStart : steepFrom, to, goal)))
+            !(trail && OwnerTrailFollowsDrop(*trail, steepFirst == first && legStart ? *legStart : steepFrom, to)))
             return steepFirst;
         if (!GroundWalkLegSteep(from.x, from.y, from.z, to.x, to.y, to.z))
         {
@@ -59,14 +59,14 @@ int32 GroundWalkBlockedAt(Player* bot, TrailStep const& goal, OwnerTrail const* 
     return end;
 }
 
-inline int32 GroundSplineBlockedAt(Player* bot, TrailStep const& goal, OwnerTrail const* trail, int32 first, int32 end)
+inline int32 GroundSplineBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end)
 {
     if (first >= end)
         return end;
     auto const& spline = bot->movespline->_Spline();
     auto const& point = spline.getPoint(first - 1);
     TrailStep const legStart{point.x, point.y, point.z};
-    return GroundWalkBlockedAt(bot, goal, trail, first, end, [&](int32 i) { return spline.getPoint(i); }, &legStart);
+    return GroundWalkBlockedAt(bot, trail, first, end, [&](int32 i) { return spline.getPoint(i); }, &legStart);
 }
 
 inline bool GroundFollowMoving(Player* bot)

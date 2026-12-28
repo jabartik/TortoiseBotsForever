@@ -11,6 +11,7 @@ AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 REACH_H = (ACTIONS / "ReachTargetActions.h").read_text()
 POLICY = (ROOT / "ai/playerbot/RouteReplayPolicy.h").read_text()
+LEDGE = (ROOT / "ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h").read_text()
 TRAIL = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
 RAISE = (ROOT / "ai/playerbot/policy/death/PartyRaisePolicy.h").read_text()
 MANAGER = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
@@ -70,7 +71,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertEqual(hop, 15.0)
         before, after = (10.1, -590.9, 30.7), (22.2, -582.9, 30.9)
         self.assertLess(math.dist(before, after), hop)
-        cross = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        cross = body(MOVE, "bool MovementAction::TryPlayerFollowGapHop(")
         self.assertNotIn("sPlayerbotAIConfig.followOwnerSteps", cross)
         self.assertIn("OwnerGapLanding(", cross)
         self.assertIn("gapWaitSaid", cross)
@@ -84,6 +85,46 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         guard = body(GROUND, "int32 GroundWalkBlockedAt(")
         self.assertIn("OwnerTrailFollowsDrop(", guard)
         self.assertIn("followsDown", body(MOVE, "bool MovementAction::StepDownOffLedge("))
+
+    def test_four_yard_floor_without_trail_uses_the_ledge_step(self):
+        self.assertLessEqual(limit(LEDGE, "kLedgeStepMinDrop"), 4.0)
+        self.assertGreaterEqual(limit(LEDGE, "kLedgeStepMaxDrop"), 4.0)
+        step = body(MOVE, "bool MovementAction::StepDownOffLedge(")
+        self.assertIn("bool const ledge = UseLedgeStepDown(", step)
+        self.assertLess(step.index("TryPlayerFollowGapHop(playerLeader)"), step.index("SelectLedgeRecovery(ledge,"))
+        self.assertIn("result.normal = static_cast<uint32>(probe.GetPathType()) == PATHFIND_NORMAL;", step)
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recover.index("TryPlayerFollowGapHop(leader)"), recover.index("StepDownOffLedge(target)"))
+        self.assertLess(recover.index("StepDownOffLedge(target)"), recover.index("movement.gapWaitSaid ="))
+        self.assertLess(recover.index("!ledgeStepDown.probed"), recover.index("movement.gapWaitSaid ="))
+        self.assertNotIn("gapWaitSaid", body(AI, "void PlayerbotAI::UpdateOwnerSteps(").split("if (catchUpOn)", 1)[1])
+
+    def test_ledge_step_cannot_reach_the_floor_below_the_deck(self):
+        maximum = limit(LEDGE, "kLedgeStepMaxDrop")
+        for start, end in DECK_DROPS:
+            self.assertGreater(start[2] - end[2], maximum)
+        selector = body(LEDGE, "inline LedgeStepDownChoice SelectLedgeStepDownPoint(")
+        candidate_check = selector.index("!IsLedgeStepDownPoint(bot, candidate)")
+        self.assertLess(candidate_check, selector.index("pathFromLanding(candidate)"))
+        self.assertIn("drop <= kLedgeStepMaxDrop", body(LEDGE, "inline bool IsLedgeStepDownPoint("))
+
+    def test_drop_permission_uses_the_latest_drop_after_the_player_runs_upslope(self):
+        match = body(TRAIL, "inline bool OwnerTrailFollowsDrop(")
+        self.assertNotIn("owner.z", match)
+        self.assertIn("return near(from, takeoff) && near(to, landing);", match)
+        step = body(MOVE, "bool MovementAction::StepDownOffLedge(")
+        self.assertIn("ai::OwnerTrailFollowsDrop(", step)
+
+    def test_floor_probe_sees_a_bulging_slope(self):
+        floor = body(GROUND, "inline bool GroundFollowFloor(")
+        offset, depth = map(float, re.search(r"z \+ ([\d.]+)f, true, ([\d.]+)f", floor).groups())
+        tolerance = float(re.search(r"std::fabs\(height - z\) <= ([\d.]+)f", floor)[1])
+        z = 10.0
+        for height in (z + 1.75, z - 2.5):
+            self.assertLessEqual(height, z + offset)
+            self.assertGreaterEqual(height, z + offset - depth)
+            self.assertLessEqual(abs(height - z), tolerance)
+        self.assertEqual((offset, tolerance), (2.0, 2.5))
 
     def test_open_world_and_bot_led_runs_skip_the_guard(self):
         leader = body(MOVE, "Player* ai::GroundFollowLeader(")

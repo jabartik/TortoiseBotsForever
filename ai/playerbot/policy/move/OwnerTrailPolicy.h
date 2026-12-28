@@ -91,8 +91,7 @@ inline void TrimOwnerGapTrail(OwnerTrail& trail, float x, float y, float z)
     }
 }
 
-inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from, TrailStep const& to,
-    TrailStep const& owner)
+inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from, TrailStep const& to)
 {
     if (trail.falling || from.z - to.z <= kOwnerGapHeightYd)
         return false;
@@ -103,9 +102,8 @@ inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from
     {
         auto const& landing = trail.steps[i - 1];
         auto const& takeoff = trail.steps[i - 2];
-        if (landing.jump && takeoff.z - landing.z > kOwnerGapHeightYd && near(from, takeoff) && near(to, landing) &&
-            std::fabs(owner.z - landing.z) <= kTrailArriveDz)
-            return true;
+        if (landing.jump && takeoff.z - landing.z > kOwnerGapHeightYd)
+            return near(from, takeoff) && near(to, landing);
     }
     return false;
 }

@@ -1896,11 +1896,8 @@ void PlayerbotAI::UpdateOwnerSteps()
     // and the run's summons own that) and stands down while he or the bot is fighting, falling, carried or teleporting.
     if (catchUpOn)
     {
-        LastMovement const& lastMove = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
         bool const ownerSettled = !ownerGone && !carried(owner) && !owner->IsInCombat() && !owner->IsFalling();
-        bool const sameFloorBlocked = gapTrail && lastMove.gapWaitSaid == owner->GetGUID() &&
-            std::fabs(bot->GetPositionZ() - owner->GetPositionZ()) <= kOwnerGapHeightYd;
-        bool eligible = ownerSettled && !sameFloorBlocked && bot->IsAlive() &&
+        bool eligible = ownerSettled && bot->IsAlive() &&
             !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() &&
             !bot->IsFalling() && !bot->IsBeingTeleported() && !bot->GetVehicle() && !IsJumping() &&
             // A movement ban (a run's revive hold, a root, a stun, a fear) means someone else owns the bot: no looks count.

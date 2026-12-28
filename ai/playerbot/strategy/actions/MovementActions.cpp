@@ -947,8 +947,7 @@ static ai::OwnerTrail const* FollowWalkTrail(PlayerbotAI* ai, Player* bot, Playe
 template <typename At>
 static bool GroundWalkSupported(PlayerbotAI* ai, Player* bot, Player* leader, int32 first, int32 end, At at)
 {
-    return ai::GroundWalkBlockedAt(bot, ai::GroundFollowPoint(leader), FollowWalkTrail(ai, bot, leader),
-        first, end, at) == end;
+    return ai::GroundWalkBlockedAt(bot, FollowWalkTrail(ai, bot, leader), first, end, at) == end;
 }
 
 bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
@@ -969,8 +968,7 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     auto const& spline = bot->movespline->_Spline();
     int32 const first = std::max(0, bot->movespline->_currentSplineIdx()) + 1;
     int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
-    int32 const blocked = GroundSplineBlockedAt(bot, GroundFollowPoint(leader), FollowWalkTrail(ai, bot, leader),
-        first, end);
+    int32 const blocked = GroundSplineBlockedAt(bot, FollowWalkTrail(ai, bot, leader), first, end);
     if (blocked == end)
         return false;
 
@@ -5455,9 +5453,9 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         uint32 const now = WorldTimer::getMSTime();
         if (movement.gapRetryMs && now - *movement.gapRetryMs < ai::kOwnerStepsProbeMs)
             return false;
-        movement.gapRetryMs = now;
         if (RecoverPlayerFollow(target).value_or(false))
             return true;
+        movement.gapRetryMs = now;
     }
     bot->GetMotionMaster()->Clear();
     if (target)
@@ -5465,53 +5463,73 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
     return true;
 }
 
+bool MovementAction::TryPlayerFollowGapHop(Player* leader)
+{
+    if (!ai::GroundFollowOnFoot(leader) || leader->IsFalling() || !bot->movespline->Finalized() ||
+        bot->GetDistance(leader) <= ai->GetRange("follow") ||
+        std::fabs(bot->GetPositionZ() - leader->GetPositionZ()) > ai::kGroundWalkCheckDz)
+        return false;
+    auto& movement = AI_VALUE(LastMovement&, "last movement");
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (movement.gapRetryMs && nowMs - *movement.gapRetryMs < ai::kOwnerStepsProbeMs)
+        return false;
+    movement.gapRetryMs = nowMs;
+    auto const* trail = FollowWalkTrail(ai, bot, leader);
+    if (!trail)
+        return false;
+    WorldPosition const from(bot);
+    WorldPosition const goal(leader);
+    auto const* landing = ai::OwnerGapLanding(*trail, {from.x, from.y, from.z}, {goal.x, goal.y, goal.z},
+        [&](ai::TrailStep const& step)
+        {
+            float ground = step.z;
+            return SameLevelFloorHeight(bot->GetMap(), step.x, step.y, step.z, ground, 1.5f) &&
+                MapLineOfSight(bot->GetMap(), from.x, from.y, from.z + 0.5f, step.x, step.y, step.z + 0.5f) &&
+                bot->IsWithinLOS(step.x, step.y, step.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+        });
+    if (!landing)
+        return false;
+    WorldPosition const end(from.GetMapId(), landing->x, landing->y, landing->z);
+    std::vector<WorldPosition> const leg{from, end};
+    auto const points = from.toPointsArray(leg);
+    LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
+    if (IsHazardNearPosition(end) || ai::HealSightWalkWakes(ai, bot, end, &points) ||
+        !MoveTo2(end, false, false, false, false, nullptr, "move_follow", &leg, false, false, leader, true))
+        return false;
+    movement.directFollowerSplineId = bot->movespline->GetId();
+    movement.gapBlocked.Clear();
+    movement.gapWaitSaid.Clear();
+    return true;
+}
+
 std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target)
 {
     Player* const leader = ai::GroundFollowLeader(ai, bot, target);
-    if (!leader || !leader->IsAlive() || !ai->CanMove() || leader->IsFalling() || leader->GetTransport() ||
-        leader->IsInWater() || leader->IsFlying() || leader->IsInFlight())
+    if (!leader || !ai::GroundFollowOnFoot(leader) || leader->IsFalling() || !ai->CanMove() ||
+        !bot->movespline->Finalized() || bot->GetDistance(leader) <= ai->GetRange("follow") ||
+        std::fabs(bot->GetPositionZ() - leader->GetPositionZ()) > ai::kGroundWalkCheckDz)
         return std::nullopt;
     auto& movement = AI_VALUE(LastMovement&, "last movement");
-    if (bot->GetDistance(leader) <= ai->GetRange("follow") ||
-        std::fabs(bot->GetPositionZ() - leader->GetPositionZ()) > ai::kGroundWalkCheckDz ||
-        (movement.gapBlocked != leader->GetGUID() && movement.moveFailReason != MOVE_FAIL_NO_LAND_PATH &&
-            movement.moveFailReason != MOVE_FAIL_EMPTY_ROUTE && movement.moveFailReason != MOVE_FAIL_DISPATCH_SHORT))
-        return std::nullopt;
-    if (!bot->movespline->Finalized())
+    if (movement.gapBlocked != leader->GetGUID() && movement.moveFailReason != MOVE_FAIL_NO_LAND_PATH &&
+        movement.moveFailReason != MOVE_FAIL_EMPTY_ROUTE && movement.moveFailReason != MOVE_FAIL_DISPATCH_SHORT)
         return std::nullopt;
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
+    if (TryPlayerFollowGapHop(leader))
+        return true;
+    target = target ? target : leader;
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
-    auto const& steps = ai->GetOwnerSteps();
-    WorldPosition const from(bot);
-    WorldPosition const goal(leader);
-    if (steps.ownerKey == leader->GetGUID().GetCounter() &&
-        steps.mapId == bot->GetMapId() && steps.instanceId == bot->GetInstanceId())
+    if (StepDownOffLedge(target))
     {
-        auto const* landing = ai::OwnerGapLanding(steps.trail, {from.x, from.y, from.z}, {goal.x, goal.y, goal.z},
-            [&](ai::TrailStep const& step)
-            {
-                float ground = step.z;
-                return SameLevelFloorHeight(bot->GetMap(), step.x, step.y, step.z, ground, 1.5f) &&
-                    MapLineOfSight(bot->GetMap(), from.x, from.y, from.z + 0.5f, step.x, step.y, step.z + 0.5f) &&
-                    bot->IsWithinLOS(step.x, step.y, step.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
-            });
-        if (landing)
-        {
-            WorldPosition const end(from.GetMapId(), landing->x, landing->y, landing->z);
-            std::vector<WorldPosition> const leg{from, end};
-            auto const points = from.toPointsArray(leg);
-            if (!IsHazardNearPosition(end) && !ai::HealSightWalkWakes(ai, bot, end, &points) &&
-                MoveTo2(end, false, false, false, false, nullptr, "move_follow",
-                    &leg, false, false, leader, true))
-            {
-                movement.directFollowerSplineId = bot->movespline->GetId();
-                movement.gapBlocked.Clear();
-                movement.gapWaitSaid.Clear();
-                return true;
-            }
-        }
+        movement.directFollowerSplineId = bot->movespline->GetId();
+        movement.gapBlocked.Clear();
+        movement.gapWaitSaid.Clear();
+        return true;
     }
+    // The ledge clock gives a newly stranded bot time to stand still before probing.
+    if (bot->GetMap()->IsDungeon() && (ledgeStepDown.target != tbhost::GuidKey(target->GetGUID()) ||
+            !ledgeStepDown.probed || int32(ledgeStepDown.lastProbeMs - ledgeStepDown.stillSinceMs) < 0))
+        return false;
     if (movement.gapWaitSaid != leader->GetGUID())
     {
         movement.gapWaitSaid = leader->GetGUID();
@@ -8651,8 +8669,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     }
 
     Player* const playerLeader = ai::GroundFollowLeader(ai, bot);
-    bool const sameFloorFollow = playerLeader && getName() == "follow" && from.z - goal.z <= ai::kGroundWalkCheckDz;
-    bool const ledge = !sameFloorFollow && UseLedgeStepDown(true, incomplete, partialEndDistance, beingHit);
+    bool const ledge = UseLedgeStepDown(true, incomplete, partialEndDistance, beingHit);
     bool const followSideStep = incomplete && getName() == "follow" &&
         map->IsNonRaidDungeon() && !bot->IsInCombat() &&
         !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
@@ -8663,6 +8680,8 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
     }
+    if (playerLeader && getName() == "follow" && TryPlayerFollowGapHop(playerLeader))
+        return true;
 
     auto const groundAt = [map](float x, float y, float z, float& outZ)
     {
@@ -8783,8 +8802,9 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
     legs.push_back(G3D::Vector3(choice.point.x, choice.point.y, choice.point.z));
 
-    bool const followsDown = target == playerLeader && from.z - goal.z > ai::kGroundWalkCheckDz &&
-        std::fabs(choice.point.z - goal.z) <= ai::kTrailArriveDz;
+    auto const* trail = target == playerLeader ? FollowWalkTrail(ai, bot, playerLeader) : nullptr;
+    bool const followsDown = trail && ai::OwnerTrailFollowsDrop(*trail, {from.x, from.y, from.z},
+        {choice.point.x, choice.point.y, choice.point.z});
     if (playerLeader && !followsDown &&
         !GroundWalkSupported(ai, bot, playerLeader, 1, legs.size(), [&](int32 i) { return legs[i]; }))
     {
@@ -8813,9 +8833,16 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
     }
+    ledgeStepDown.Probed(nowMs, LedgeProbeResult::Stepped);
     if (followsDown)
         AI_VALUE(LastMovement&, "last movement").gapDropSpline = bot->movespline->GetId();
-    ledgeStepDown.Probed(nowMs, LedgeProbeResult::Stepped);
+    if (playerLeader && getName() == "follow")
+    {
+        auto& movement = AI_VALUE(LastMovement&, "last movement");
+        movement.directFollowerSplineId = bot->movespline->GetId();
+        movement.gapBlocked.Clear();
+        movement.gapWaitSaid.Clear();
+    }
     // Codex r14: the step's spline is a guarded route like any other: recorded, the supervision reads it again against the live idle packs
     // (a patrol that walks into a leg after the launch check).
     if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))

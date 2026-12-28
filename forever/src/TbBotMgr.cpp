@@ -4309,7 +4309,7 @@ void BotMgr::CheckBasicFollowWalk(Bot& bot, Player* me, uint32 now)
     auto const& spline = me->movespline->_Spline();
     int32 const first = std::max(0, me->movespline->_currentSplineIdx()) + 1;
     int32 const end = std::min<int32>(spline.last() + 1, spline.getPointCount());
-    int32 const blocked = ai::GroundSplineBlockedAt(me, goal, &guard.trail, first, end);
+    int32 const blocked = ai::GroundSplineBlockedAt(me, &guard.trail, first, end);
     if (blocked == end)
         return;
 

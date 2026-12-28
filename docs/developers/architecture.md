@@ -105,6 +105,7 @@ The hazard rest checks each candidate walk against the same door collision model
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 Player-group dungeon and raid walks check new splines and recheck them every 300 ms at most, with floor reads only on steep legs.
+The ground check can use the player's latest recorded drop even after the player walks on from the landing.
 
 Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.

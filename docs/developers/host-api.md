@@ -216,6 +216,8 @@ own records when the table is available. See [resistance gear recovery](../play/
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
+The follow ground check starts the core's height search two yards above the walking line and accepts ground within two and a half yards of it.
+
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).
 
