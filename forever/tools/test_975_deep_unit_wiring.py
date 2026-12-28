@@ -64,7 +64,7 @@ class DeepUnitWiring(unittest.TestCase):
         tick = policy.split("inline void CalmWaterTick(", 1)[1].split("inline bool StepFightRecordHolds(", 1)[0]
         self.assertIn("ResetWaterPlace(f, u)", tick)
         self.assertNotIn("canReset = place", tick)
-        self.assertIn("u.health == u.maxHealth", tick)
+        self.assertIn("HealthReset(st.low, u.health, u.maxHealth)", tick)
         self.assertIn("DungeonRun::HealthReset(water->second.low, e.health, e.maxHealth)", read("host/run/TbRunFacts.cpp"))
 
     def test_the_log_is_guarded_for_map_threads(self):
