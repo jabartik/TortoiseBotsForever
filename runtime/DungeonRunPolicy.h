@@ -5325,7 +5325,9 @@ struct Run
     // Leave-later (TortoiseBots.Run.StandPullLeaveLaterRow): the step whose leave-later event went out (once per row).
     std::size_t standPullLeaveLaterStep = static_cast<std::size_t>(-1);
     std::uint32_t patrolWaitMs = 0; // a pull step: time spent waiting for a patroller outside the radius (WaitForPatroller)
-    std::uint32_t packRepulls = 0;  // ... and residue pulls this step (PackResidueTick)
+    std::uint32_t packRepulls = 0; // residue pulls since the last qualifying kill, or all pulls under the legacy rule
+    std::uint32_t packRepullsTotal = 0;
+    std::size_t packRepullsStep = static_cast<std::size_t>(-1);
     std::uint64_t residuePullGuid = 0; // ... the residue unit the pull out now is for (0: a step unit's, or none)
     std::uint32_t residuePullEntry = 0; // ... and its entry (the refusal's note)
     // ... residue units left for this step, out of the party's reach, and why (PullbackRefusedUnreachable: its
@@ -5714,7 +5716,8 @@ struct Run
         bool anyStep = false;
         bool hasSaved = false;
         std::uint32_t wipesAtReturn = 0; // Run::wipes when the return began: a later count is a wipe on the way back
-        std::uint32_t savedPulls = 0, savedFruitlessPulls = 0, savedFruitlessFights = 0, savedPackRepulls = 0, savedOpenAtLastPull = 0;
+        std::uint32_t savedPulls = 0, savedFruitlessPulls = 0, savedFruitlessFights = 0, savedOpenAtLastPull = 0;
+        std::uint32_t savedPackRepulls = 0, savedPackRepullsTotal = 0;
         PullAddFight savedPullAddFight;
         std::unordered_map<std::uint64_t, std::uint32_t> savedPullTries;
         std::unordered_set<std::uint64_t> savedPassed;
@@ -9320,6 +9323,12 @@ TB_RUN_FN void ResetStep(Run& r)
     r.patrolWaitMs = 0;
     ResetStragglerPull(r);
     r.packRepulls = 0;
+    // A resume can reset this step without giving it a fresh hard limit.
+    if (r.packRepullsStep != r.step)
+    {
+        r.packRepullsStep = r.step;
+        r.packRepullsTotal = 0;
+    }
     r.residuePullGuid = 0;
     r.residueOutOfReach.clear();
     r.spawnHoldMs = 0;
@@ -17063,6 +17072,7 @@ inline void SaveDeferredCounters(Run& r, Run::DeferredOpen& d)
     d.savedPullAddFight = r.pullAddFight;
     d.savedFruitlessFights = r.fruitlessFights;
     d.savedPackRepulls = r.packRepulls;
+    d.savedPackRepullsTotal = r.packRepullsTotal;
     d.savedOpenAtLastPull = static_cast<std::uint32_t>(r.openAtLastPull);
     d.savedPullTries = r.pullTries;
     d.savedPassed = r.passed;
@@ -17081,6 +17091,8 @@ inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d)
     r.pullAddFight = d.savedPullAddFight;
     r.fruitlessFights = d.savedFruitlessFights;
     r.packRepulls = d.savedPackRepulls;
+    r.packRepullsTotal = d.savedPackRepullsTotal;
+    r.packRepullsStep = r.step;
     r.openAtLastPull = d.savedOpenAtLastPull;
     r.pullTries = d.savedPullTries;
     r.passed = d.savedPassed;
@@ -31997,6 +32009,53 @@ inline bool ApproachWalkStuck(Run& r, const Facts& f, float dist, float x, float
     ApproachNoWay(r, f, *s, why);
     return true;
 }
+inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid);
+
+enum class PackRepullEvent { Check, Sent, Refused, FightEnded };
+
+inline std::string PackRepullBudget(Run& r, PackRepullEvent event, const Facts* f = nullptr)
+{
+    constexpr std::uint32_t hardLimit = 12;
+    if (event == PackRepullEvent::Sent)
+    {
+        ++r.packRepulls;
+        ++r.packRepullsTotal;
+        return {};
+    }
+    if (event == PackRepullEvent::Refused)
+    {
+        if (r.packRepulls)
+            --r.packRepulls;
+        if (r.packRepullsTotal)
+            --r.packRepullsTotal;
+        return {};
+    }
+    if (!f)
+        return {};
+    bool const progressMode = !r.playerLed && !f->raid.on && f->total <= 5;
+    if (event == PackRepullEvent::FightEnded)
+    {
+        // An unrelated fight can break out while a re-pull is waiting for its target.
+        if (progressMode && r.residuePullGuid && r.residuePullGuid == r.pullGuid &&
+            (r.fightEngagedGuids.count(r.pullGuid) || r.fightEngagedGone.count(r.pullGuid) ||
+                r.fightShape.killed.count(r.pullGuid)))
+            for (std::uint64_t guid : r.fightShape.killed)
+                if (r.stepFightLast.count(guid) && !r.stepFightForeign.count(guid) && !StepFightRecordForeign(r, guid) &&
+                    !r.stepFightReleased.count(guid) && !r.stepFightRouteReplay.count(guid))
+                {
+                    r.packRepulls = 0;
+                    break;
+                }
+        return {};
+    }
+    if (progressMode && r.packRepullsTotal >= hardLimit)
+        return std::to_string(hardLimit) + " re-pulls in this step";
+    if (r.packRepulls >= f->packClearRepulls)
+        return std::to_string(f->packClearRepulls) +
+            (progressMode ? " re-pulls without a kill" : " re-pulls did not clear it");
+    return {};
+}
+
 // Stormwrought Ruins r36 slot J step 553, Windhorn Canyon r36 slot G step 1854, Hateforge Quarry r35 slot 4b steps
 // 264/265, Blackrock Depths r35 slot 6 step 91 (2026-10-24): the step's pull went out with the pack in sight but out of
 // the tank's shot, its firing stands spent (HoldForShot: none found, used up, unreachable, or where it stands); the
@@ -32050,8 +32109,7 @@ inline bool PullbackRefusedUnreachable(Run& r, const std::string& order, const s
     if (r.residuePullGuid == guid && s->kind == PlanStepKind::Pull)
     {
         r.residuePullGuid = 0;
-        if (r.packRepulls > 0)
-            --r.packRepulls;
+        PackRepullBudget(r, PackRepullEvent::Refused);
         r.residueOutOfReach[guid] = "its pullback refused unreachable";
         r.note = "residue " + std::to_string(r.residuePullEntry) + " " + GuidArg(guid) + " left for this step: " + why;
         return true;
@@ -38995,7 +39053,7 @@ inline bool PackResidueTick(Run& r, const Facts& f, const PlanStep& s, std::uint
         if (openResidue(u))
             band = std::max(band, u.distSpot);
     std::string const left = std::to_string(open) + " left within " + Num(band) + " yd of the pull centre";
-    if (r.packRepulls >= f.packClearRepulls)
+    if (std::string const cap = PackRepullBudget(r, PackRepullEvent::Check, &f); !cap.empty())
     {
         // A flier above the height bound that re-pulls went out for and did not bring down (ZG walk 5 step 37: a
         // hovering Bloodseeker Bat, pullbacks out, never in reach) is left for the step, not paused for: the party
@@ -39004,8 +39062,7 @@ inline bool PackResidueTick(Run& r, const Facts& f, const PlanStep& s, std::uint
         {
             auto const tried = r.pullTries.find(u.guid);
             if (u.aloft && tried != r.pullTries.end() && tried->second > 0 && openResidue(u))
-                r.residueOutOfReach[u.guid] = "flying, " + std::to_string(f.packClearRepulls) +
-                    " re-pulls did not bring it down";
+                r.residueOutOfReach[u.guid] = "flying, " + cap;
         }
         std::size_t kept = 0;
         for (const UnitFact& u : f.packResidue)
@@ -39031,8 +39088,8 @@ inline bool PackResidueTick(Run& r, const Facts& f, const PlanStep& s, std::uint
                 (u->maxHealth ? std::to_string(u->health) + "%" : std::string("hp not read")) + " " +
                 GuidArg(u->guid) + " " + Num(u->distSpot) + " yd";
         }
-        Pause(r, "pack left alive: " + list + " (" + keptLeft + "; " + std::to_string(f.packClearRepulls) +
-            " re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+        Pause(r, "pack left alive: " + list + " (" + keptLeft + "; " + cap +
+            "): clear it, then .bot run resume, or .bot run skip");
         return true;
     }
     const UnitFact* pick = nullptr;
@@ -39072,7 +39129,7 @@ inline bool PackResidueTick(Run& r, const Facts& f, const PlanStep& s, std::uint
         return true; // no pull went out (a gather, a death, a sap): not a re-pull
     r.residuePullGuid = pick->guid; // a refusal of it leaves it for the step (PullbackRefusedUnreachable)
     r.residuePullEntry = pick->entry;
-    ++r.packRepulls;
+    PackRepullBudget(r, PackRepullEvent::Sent);
     r.note = "pack not cleared: " + left + " (re-pull " + std::to_string(r.packRepulls) + " of " +
         std::to_string(f.packClearRepulls) + "); " + r.note;
     return true;
@@ -40847,10 +40904,10 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     // Bounded and spent: the row's pull goes out on the formation's known unit where it walks (no pack cleared with
     // it alive), on the re-pull terms of StepFightHoldTick.
     std::string const what = std::to_string(known->entry) + " " + GuidArg(known->guid);
-    if (r.packRepulls >= f.packClearRepulls)
+    if (std::string const cap = PackRepullBudget(r, PackRepullEvent::Check, &f); !cap.empty())
     {
-        Pause(r, "patrol pull: the pack's formation " + GuidArg(away) + " stayed out of sight of the stand and " +
-            std::to_string(f.packClearRepulls) + " pulls of " + what + " did not bring it: pull it, then .bot run resume, or .bot run skip");
+        Pause(r, "patrol pull: the pack's formation " + GuidArg(away) + " stayed out of sight of the stand (" + cap +
+            "): pull " + what + ", then .bot run resume, or .bot run skip");
         return StandPullAwayOutcome::Other;
     }
     // A patrol that stayed out of sight for the whole wait is what walks into the party later: unless the plain-pull key is on
@@ -40882,7 +40939,7 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     {
         r.residuePullGuid = u.guid;
         r.residuePullEntry = u.entry;
-        ++r.packRepulls;
+        PackRepullBudget(r, PackRepullEvent::Sent);
     }
     // The note names the time the row spent at the stand, not the wait a read after a resume now proposes for a target it
     // never waited on.
@@ -43157,7 +43214,6 @@ TB_RUN_FN void FillStepFightFormation(OwnUnitFact& u, bool standPull, bool inGro
     u.formationRead = true;
 }
 
-inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid); // defined below (the stand-pull foreign formations)
 // Whether a record unit is a member of one of the row's own formations: by the handle the row kept (Run::standPullOwn) or by
 // its leader's stable spawn id (the handle changes when the leader's corpse despawns).
 inline bool StepFightOwnFormationUnit(Run const& r, Facts const& f, OwnUnitFact const& u)
@@ -44694,11 +44750,10 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
             {
                 std::string const what = std::to_string(liveSource->entry) + " spawn " +
                     std::to_string(liveSource->spawnId) + " " + GuidArg(liveSource->guid);
-                if (r.packRepulls >= f.packClearRepulls)
+                if (std::string const cap = PackRepullBudget(r, PackRepullEvent::Check, &f); !cap.empty())
                 {
-                    Pause(r, "pack left alive: " + what + " (its own spawn is alive; " +
-                        std::to_string(f.packClearRepulls) +
-                        " re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+                    Pause(r, "pack left alive: " + what + " (its own spawn is alive; " + cap +
+                        "): clear it, then .bot run resume, or .bot run skip");
                     return true;
                 }
                 UnitFact u;
@@ -44719,7 +44774,7 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
                     return true;
                 r.residuePullGuid = u.guid;
                 r.residuePullEntry = u.entry;
-                ++r.packRepulls;
+                PackRepullBudget(r, PackRepullEvent::Sent);
                 r.note = "pack not cleared: " + what + " is alive (re-pull " + std::to_string(r.packRepulls) +
                     " of " + std::to_string(f.packClearRepulls) + "); " + StepFightHoldNote(r, f);
                 return true;
@@ -44780,11 +44835,11 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
         }
         return std::make_pair(n, list);
     };
-    if (r.packRepulls >= f.packClearRepulls)
+    if (std::string const cap = PackRepullBudget(r, PackRepullEvent::Check, &f); !cap.empty())
     {
         auto const [n, list] = heldList();
         Pause(r, "pack left alive: " + list + " (" + std::to_string(n) + (n == 1 ? " unit" : " units") + " alive; " +
-            std::to_string(f.packClearRepulls) + " re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+            cap + "): clear it, then .bot run resume, or .bot run skip");
         return true;
     }
     // The unit's own place, entry and health, as the glue's lookup read them: the residue pick's own pull commands
@@ -44808,7 +44863,7 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
         return true; // no pull went out (a gather, the way back, a death): not a re-pull
     r.residuePullGuid = u.guid; // a refusal of it leaves it for the step (PullbackRefusedUnreachable)
     r.residuePullEntry = u.entry;
-    ++r.packRepulls;
+    PackRepullBudget(r, PackRepullEvent::Sent);
     r.note = "pack not cleared: " + std::to_string(u.entry) + " " +
         (pick->health ? std::to_string(pick->health) + "% " : std::string()) + GuidArg(u.guid) +
         " is still alive (re-pull " + std::to_string(r.packRepulls) + " of " + std::to_string(f.packClearRepulls) +
@@ -46081,7 +46136,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         return false;
     };
     bool const pickResidue = pick && residuePick(*pick);
-    if (pickResidue && r.packRepulls >= f.packClearRepulls)
+    if (pickResidue && !PackRepullBudget(r, PackRepullEvent::Check, &f).empty())
     {
         if (PackResidueTick(r, f, s, dt, order))
             return;
@@ -46342,7 +46397,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         {
             r.residuePullGuid = pick->guid;
             r.residuePullEntry = pick->entry;
-            ++r.packRepulls;
+            PackRepullBudget(r, PackRepullEvent::Sent);
         }
         if (f.autoCc && r.ccSent.size() > sentBefore)
             ++r.ccAutoOrders;
@@ -67895,6 +67950,7 @@ inline std::string TickBody(Run& r, const Facts& input, std::uint32_t dt, const 
         // A leftover flag can open the fight block before its grace is spent. Keep the unanswered stand order's clock.
         bool const awaitStand = standPullQuiet && !r.fightFought && r.phase == Phase::AwaitPull && r.pullGuid &&
             r.pullGuid == r.standPullStill.guid;
+        PackRepullBudget(r, PackRepullEvent::FightEnded, &f);
         // The pull/rest/fight-end loop (FruitlessFightsTick): a non-wipe fight that killed nothing counts, whatever
         // held it (the row's own pack, an other-step or leashed unit, a pet's target, an empty engaged list) and
         // whether or not the party was hurt. Only a fight that hit nothing is the phantom a threat list holds (#830
