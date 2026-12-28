@@ -1700,12 +1700,21 @@ bool PlayerbotAI::KeepTrackedShore()
         trackedShoreGuide = guide->GetGUID();
     }
 
+    bool const dungeon = map->IsDungeon() && !map->IsRaid();
+    Unit* const followTarget = dungeon ? aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
+    bool const followingOther = followTarget && followTarget != guide;
+    if (followingOther)
+    {
+        trackedDive = {};
+        if (trackedShoreDiving)
+            return TrackedDiveFinishing() || release(); // the new order starts when he has landed
+    }
+
     uint32 const now = WorldTimer::getMSTime();
     FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
     bool const guideWet = ai::InWaterForApproach(guide);
     bool const guideInLiquid = guide->IsInWater() || guide->IsUnderWater() ||
         (trackedDive.firstWet && ai::InSwimmableWater(guide));
-    bool const dungeon = map->IsDungeon() && !map->IsRaid();
     // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
     // Looked at every tick while he climbs out, else four times a second (his last dry point is what a dive starts from).
     bool const climbingOut = trackedShore.AwaitingDry(now);
@@ -1723,7 +1732,7 @@ bool PlayerbotAI::KeepTrackedShore()
     }();
     if ((!guideInLiquid && trackedDive.firstWet) || (guideWet && !trackedDive.firstWet))
         trackedShoreWhy = nullptr;
-    if (dungeon && (guideInLiquid || grounded))
+    if (dungeon && !followingOther && (guideInLiquid || grounded))
         trackedDive.Record(lead, guideInLiquid, now);
     bool const diving = guideInLiquid && trackedDive.firstWet;
     bool const ashore = !guideWet && !guide->IsFalling() && (grounded || trackedShore.firstDry);

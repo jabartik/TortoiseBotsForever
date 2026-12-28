@@ -59,6 +59,7 @@ the direct distance. A stay order takes priority.
 A follower still on land stops its dive if it has been hit recently, an enemy is in reach, or you leave the water.
 A follower past the edge finishes at the point checked when the dive started.
 It also finishes the dive if you change maps while it is in the air.
+Bots skip or stop a dive after you when their follow target is another party member.
 If the walk to the edge would wake idle enemies, the bot skips the dive and waits out the first five seconds.
 A rescue swim checks the distance to you every three seconds and chooses again if the gap is greater than when the swim began. Coming up for air still takes priority.
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
