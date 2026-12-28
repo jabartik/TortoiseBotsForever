@@ -80,6 +80,21 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertIn("MoveTo2(", walk)
         self.assertNotIn("Teleport", walk)
 
+    def test_magma_refusal_retries_the_leads_actual_position(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        first_walk = rescue.index("moved = MoveTo2(destination,")
+        retry = "if (!moved && !inWater)\n        moved = RetryRunFollowAfterMagma(followTarget, destination);"
+        self.assertIn(retry, rescue[first_walk:rescue.index("watch.Walked(nowMs, moved);", first_walk)])
+        fallback = body(MOVE, "bool MovementAction::RetryRunFollowAfterMagma(")
+        launch = fallback.index('MoveTo2(lead, false, false, false, false, nullptr, "move_follow",')
+        for guard in ("moveFailReason != MOVE_FAIL_MAGMA", "IsNonRaidDungeon()", "BotLedRunLead(bot)",
+                      "BotInRunningRun(bot)", "StandLeashHoldsMember(ai, bot)", "FormationWalkRefused(ai, bot,",
+                      "lead.distance(refusedGoal)", "lastMove.setPath(TravelPath());"):
+            self.assertIn(guard, fallback[:launch])
+        self.assertIn("WorldPosition const lead(leader);", fallback[:launch])
+        self.assertIn("nullptr, true, false, leader, true)", fallback[launch:])
+        self.assertIn("bot->movespline->Finalized()", fallback[launch:])
+
     def test_door_readers_keep_their_original_trail(self):
         record = body(HOST, "static void NoteLeadTrail(")
         self.assertIn("FollowShutDoorWaitSec()", record)

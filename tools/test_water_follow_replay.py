@@ -332,6 +332,7 @@ struct MovementAction
     }
     std::optional<bool> RecoverPlayerFollow(Unit*, WorldPosition const* = nullptr) { return std::nullopt; }
     std::optional<bool> WalkStalledRunFollow(Unit*) { return std::nullopt; }
+    bool RetryRunFollowAfterMagma(Unit*, WorldPosition const&) { return false; }
     bool CorrectRunFollowGoal(Unit*, float&, float&, float&) const { return false; }
     bool MoveTo2(WorldPosition const& end, bool, bool, bool noPath, bool, void*, char const* site,
         std::vector<WorldPosition> const* exactRoute, bool, bool, Unit* followed,

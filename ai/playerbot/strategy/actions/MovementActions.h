@@ -499,6 +499,7 @@ namespace ai
         bool TryFollowStartAside(Player* leader);
         bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;
         std::optional<bool> WalkStalledRunFollow(Unit* target);
+        bool RetryRunFollowAfterMagma(Unit* target, WorldPosition const& refusedGoal);
         bool TryPlayerFollowGapHop(Player* leader);
         bool TryGroundGapHop(Player* leader, Unit* target);
         bool RecoverGroundFight(Player* leader, Unit* target);

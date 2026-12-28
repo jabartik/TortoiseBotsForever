@@ -6357,6 +6357,35 @@ bool MovementAction::CorrectRunFollowGoal(Unit* target, float& x, float& y, floa
     return true;
 }
 
+bool MovementAction::RetryRunFollowAfterMagma(Unit* target, WorldPosition const& refusedGoal)
+{
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    if (lastMove.moveFailReason != MOVE_FAIL_MAGMA)
+        return false;
+    Player* const leader = target ? target->ToPlayer() : nullptr;
+    if (!leader || !leader->IsInWorld() || bot->GetMap() != leader->FindMap() || !bot->GetMap()->IsNonRaidDungeon() ||
+        leader->GetGUID() != TortoiseBots::BotCommands::BotLedRunLead(bot) || !TortoiseBots::run::BotInRunningRun(bot) ||
+        !ai::GroundFollowOnFoot(bot) || !ai::GroundFollowOnFoot(leader) || leader->IsFalling() ||
+        ai::StandLeashHoldsMember(ai, bot))
+        return false;
+
+    WorldPosition const lead(leader);
+    if (lead.distance(refusedGoal) <= sPlayerbotAIConfig.targetPosRecalcDistance ||
+        ai::FormationWalkRefused(ai, bot, lead.x, lead.y, lead.z))
+        return false;
+
+    // A nearby goal can reuse the refused slot's cached path.
+    lastMove.setPath(TravelPath());
+    LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
+    uint32 const before = bot->movespline->GetId();
+    if (!MoveTo2(lead, false, false, false, false, nullptr, "move_follow", nullptr, true, false, leader, true) ||
+        bot->movespline->GetId() == before || bot->movespline->Finalized())
+        return false;
+    lastMove.directFollowerSplineId = bot->movespline->GetId();
+    ai::NoteFollowPlace(bot, leader, lead.x, lead.y, lead.z, "follow-rescue-lead");
+    return true;
+}
+
 std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
 {
     if (!target || !target->IsInWorld() || bot->GetMap() != target->FindMap() || !bot->GetMap()->IsNonRaidDungeon() ||

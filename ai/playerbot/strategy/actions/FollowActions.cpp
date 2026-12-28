@@ -1245,6 +1245,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
         nullptr, false, false, followTarget);
+    if (!moved && !inWater)
+        moved = RetryRunFollowAfterMagma(followTarget, destination);
     watch.Walked(nowMs, moved);
     watchSwim();
     if (!moved)

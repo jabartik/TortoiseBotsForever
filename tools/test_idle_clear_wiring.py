@@ -143,7 +143,7 @@ class IdleClearWiring(unittest.TestCase):
         # Both walks of the rescue ask before they start: the swim leg and the walk to the follow place.
         self.assertRegex(rescues, r"if \(refused\(end\)\)\s*return true;\s*"
                                   r"if \(auto const swim = TrySwimLeg\(end, \"move_follow\", false, playerFollow\)\)")
-        self.assertLess(rescues.index("if (refused(destination))"), rescues.index("moved = MoveTo2(destination,"))
+        self.assertLess(rescues.index("if (doorHeld || refused(destination))"), rescues.index("moved = MoveTo2(destination,"))
         self.assertEqual(rescues.count("TrySwimLeg("), 1)
         self.assertEqual(rescues.count("MoveTo2("), 1)
         holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")
