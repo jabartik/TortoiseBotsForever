@@ -85,6 +85,36 @@ class ChestWonLootWiringTest(unittest.TestCase):
         rule = body(POLICY, "inline bool AllowReopenOrderedChest(")
         self.assertIn("return isChest && activated && playerOrder && lootLeftForBot && !anotherLooter;", rule)
 
+    def test_player_led_dungeon_leaves_the_gunpowder_crate(self):
+        refresh = body(STACK, "void LootObject::Refresh(")
+        self.assertRegex(refresh, r"IsPlayerLedDungeonLoot\(bot\) && HasDungeonObjectItem\(go\)\)\s+this->guid.Clear\(\);")
+        check = body(STACK, "static bool HasDungeonObjectItem(")
+        for token in ("LOCK_KEY_ITEM", "ITEM_SPELLTRIGGER_ON_USE", "TARGET_FLAG_GAMEOBJECT", "GetExplicitTargetMask()"):
+            self.assertIn(token, check)
+
+    def test_order_can_still_loot_the_crate(self):
+        refresh = body(STACK, "void LootObject::Refresh(")
+        self.assertRegex(refresh, r"if \([^\n]*&& !playerOrder[^\n]*\n\s+IsPlayerLedDungeonLoot\(bot\)")
+        queue = body(STACK, "std::vector<LootObject> LootObjectStack::OrderByDistance(")
+        self.assertIn("LootObject lootObject(bot, guid, i->playerOrder);", queue)
+
+    def test_normal_chest_keeps_its_existing_checks(self):
+        refresh = body(STACK, "void LootObject::Refresh(")
+        self.assertIn("HasDungeonObjectItem(go)", refresh)
+        self.assertLess(refresh.index("IsCommonWorldProp("), refresh.index("HasDungeonObjectItem("))
+        common = body(STACK, "static bool IsCommonWorldProp(")
+        self.assertIn("ItemUsageValue::IsNeededForQuest(bot, itemId)", common)
+        check = body(STACK, "static bool HasDungeonObjectItem(")
+        self.assertIn("byEntry.try_emplace(go->GetEntry(), false)", check)
+        self.assertIn("return cached->second;", check)
+
+    def test_bot_led_run_bypasses_the_crate_check(self):
+        self.assertIn("static bool IsPlayerLedDungeonLoot(", STACK)
+        scope = body(STACK, "static bool IsPlayerLedDungeonLoot(")
+        self.assertIn("!map->IsDungeon() || map->IsRaid()", scope)
+        self.assertIn("!leader->GetSession()->IsBot()", scope)
+        self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", scope)
+
 
 if __name__ == "__main__":
     unittest.main()

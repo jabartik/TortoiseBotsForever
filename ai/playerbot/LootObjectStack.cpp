@@ -23,6 +23,7 @@
 #include "host/TbPartyChatPure.h"
 
 #include "playerbot/policy/loot/GatherLootPolicy.h"
+#include <unordered_map>
 
 using namespace ai;
 
@@ -172,6 +173,62 @@ static bool CollectCommonChestLoot(LootTemplateAccess const* access, std::vector
                 return false;
     }
     return true;
+}
+
+static bool IsPlayerLedDungeonLoot(Player* bot)
+{
+    Group const* group = bot->GetGroup();
+    if (Map const* map = bot->FindMap(); !group || group->isRaidGroup() || !map || !map->IsDungeon() || map->IsRaid())
+        return false;
+    Player const* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    return leader && leader->GetSession() && !leader->GetSession()->IsBot() &&
+        TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+}
+
+static bool HasDungeonObjectItem(GameObject const* go)
+{
+    static std::unordered_map<uint32, bool> byEntry;
+    auto [cached, inserted] = byEntry.try_emplace(go->GetEntry(), false);
+    if (!inserted)
+        return cached->second;
+    static auto const lockKeys = []
+    {
+        std::set<uint32> keys;
+        for (LockEntry const* lock : sLockStore)
+            for (uint32 i = 0; lock && i < MAX_LOCK_CASE; ++i)
+                if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] > 0)
+                    keys.insert(uint32(lock->Index[i]));
+        return keys;
+    }();
+    auto const hasKey = [](auto const& scan, uint32 lootId, unsigned depth) -> bool
+    {
+        auto const& table = tbs9::LootTableOf(depth ? "reference_loot_template" : "gameobject_loot_template");
+        auto const rows = table.byEntry.find(lootId);
+        return rows != table.byEntry.end() && std::any_of(rows->second.begin(), rows->second.end(), [&](auto const& row)
+        {
+            if (row.item.mincountOrRef < 0)
+                return depth == 8 || scan(scan, uint32(-row.item.mincountOrRef), depth + 1);
+            if (lockKeys.count(row.item.itemid))
+                return true;
+            ItemTemplate const* item = sObjectMgr->GetItemTemplate(row.item.itemid);
+            if (!item || item->HasFlag(ITEM_FLAG_LEGACY))
+                return false;
+            for (ItemEffectEntry const* effect : item->Effects)
+            {
+                if (!effect || effect->SpellID <= 0 || (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE &&
+                    effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE))
+                    continue;
+                SpellInfo const* spell = sSpellMgr->GetSpellInfo(uint32(effect->SpellID), DIFFICULTY_NONE);
+                if (spell && (spell->GetExplicitTargetMask() & (TARGET_FLAG_GAMEOBJECT | TARGET_FLAG_GAMEOBJECT_ITEM)))
+                    return true;
+            }
+            return false;
+        });
+    };
+    auto const& chest = go->GetGOInfo()->chest;
+    cached->second = hasKey(hasKey, chest.chestLoot, 0) || hasKey(hasKey, chest.chestPersonalLoot, 0) ||
+        hasKey(hasKey, chest.chestPushLoot, 0);
+    return cached->second;
 }
 
 // An open chest holding only common/poor items and nothing a quest of this
@@ -455,6 +512,9 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
             this->guid = ObjectGuid();
         }
     }
+    if (this->guid.IsGameObject() && !playerOrder && skillId != SKILL_MINING && skillId != SKILL_HERBALISM &&
+        IsPlayerLedDungeonLoot(bot) && HasDungeonObjectItem(go))
+        this->guid.Clear();
 }
 
 WorldObject* LootObject::GetWorldObject(Player* bot)
