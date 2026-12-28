@@ -161,6 +161,11 @@ int main()
     CHECK(!GroundWalkLegSupported(22.9f, -588.9f, 17.2f, 21.1f, -584.8f, -17.9f, noFloor));
     CHECK(GroundWalkLegSupported(0.0f, 0.0f, 0.0f, 12.0f, 0.0f, 7.0f, floor));
     CHECK(GroundWalkLegSupported(0.0f, 0.0f, 0.0f, 12.0f, 0.0f, 6.0f, noFloor));
+    // The same fall cut into short legs: each one alone is under 6 yd, so steep legs are judged together.
+    CHECK(GroundWalkLegSupported(14.8f, -588.9f, 27.1f, 15.0f, -588.7f, 22.2f, noFloor));
+    CHECK(GroundWalkLegSteep(14.8f, -588.9f, 27.1f, 15.0f, -588.7f, 22.2f));
+    CHECK(!GroundWalkLegSupported(14.8f, -588.9f, 27.1f, 15.4f, -588.3f, 17.3f, noFloor));
+    CHECK(!GroundWalkLegSteep(0.0f, 0.0f, 0.0f, 4.0f, 0.0f, 3.0f));
     GroundFollowRead groundRead;
     CHECK(groundRead.Due(0, 0));
     CHECK(!groundRead.Due(0, 299));

@@ -118,6 +118,13 @@ namespace ai
         }
     };
 
+    // Steeper than anybody can walk: more height than way.
+    inline bool GroundWalkLegSteep(float ax, float ay, float az, float bx, float by, float bz)
+    {
+        float const dx = bx - ax, dy = by - ay;
+        return std::fabs(bz - az) > 1.2f * std::sqrt(dx * dx + dy * dy);
+    }
+
     template <typename HasFloor>
     bool GroundWalkLegSupported(float ax, float ay, float az, float bx, float by, float bz, HasFloor const& floor)
     {

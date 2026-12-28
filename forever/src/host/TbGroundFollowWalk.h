@@ -33,14 +33,27 @@ int32 GroundWalkBlockedAt(Player* bot, TrailStep const& goal, OwnerTrail const* 
     TrailStep const* legStart = nullptr)
 {
     auto from = GroundFollowPoint(bot);
+    // A fall can be cut into many short legs. Steep legs in a row are judged together, from where the first one began.
+    auto steepFrom = from;
+    int32 steepFirst = first;
     for (int32 i = first; i < end; ++i)
     {
         auto const point = at(i);
         TrailStep const to{point.x, point.y, point.z};
-        if (!GroundWalkLegSupported(from.x, from.y, from.z, to.x, to.y, to.z,
+        if (!GroundWalkLegSteep(from.x, from.y, from.z, to.x, to.y, to.z))
+        {
+            steepFrom = from;
+            steepFirst = i;
+        }
+        if (!GroundWalkLegSupported(steepFrom.x, steepFrom.y, steepFrom.z, to.x, to.y, to.z,
                 [bot](float x, float y, float z) { return GroundFollowFloor(bot, x, y, z); }) &&
-            !(trail && OwnerTrailFollowsDrop(*trail, i == first && legStart ? *legStart : from, to, goal)))
-            return i;
+            !(trail && OwnerTrailFollowsDrop(*trail, steepFirst == first && legStart ? *legStart : steepFrom, to, goal)))
+            return steepFirst;
+        if (!GroundWalkLegSteep(from.x, from.y, from.z, to.x, to.y, to.z))
+        {
+            steepFrom = to;
+            steepFirst = i + 1;
+        }
         from = to;
     }
     return end;
