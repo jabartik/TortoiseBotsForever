@@ -23,6 +23,7 @@
 
 #include <cmath>
 #include <map>
+#include <optional>
 #include <vector>
 
 namespace TortoiseBots
@@ -65,6 +66,7 @@ bool TriggersSpell(SpellEffectInfo const& effect)
 Facts FactsOf(SpellInfo const* info)
 {
     Facts f;
+    bool areaTrigger = false, periodicDummy = false;
     for (SpellEffectInfo const& effect : info->GetEffects())
     {
         f.direct |= IsDirectEffect(effect.Effect);
@@ -73,9 +75,13 @@ Facts FactsOf(SpellInfo const* info)
         f.healPeriodic |= IsHotEffect(effect);
         f.triggered |= TriggersSpell(effect);
         f.groundArea |= effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA;
+        areaTrigger |= effect.Effect == SPELL_EFFECT_CREATE_AREATRIGGER;
+        periodicDummy |= effect.ApplyAuraName == SPELL_AURA_PERIODIC_DUMMY;
         f.pet |= effect.Effect && (effect.TargetA.GetTarget() == TARGET_UNIT_PET || effect.TargetB.GetTarget() == TARGET_UNIT_PET);
     }
-    f.comboPoints = info->HasAttribute(SPELL_ATTR1_FINISHING_MOVE_DAMAGE) || info->HasAttribute(SPELL_ATTR1_FINISHING_MOVE_DURATION);
+    f.groundTicks = f.direct && areaTrigger && periodicDummy;
+    f.comboPoints = !IsRupture(info->Id) && (info->HasAttribute(SPELL_ATTR1_FINISHING_MOVE_DAMAGE) ||
+        info->HasAttribute(SPELL_ATTR1_FINISHING_MOVE_DURATION));
     f.stealth = info->HasAttribute(SPELL_ATTR0_ONLY_STEALTHED);
     return f;
 }
@@ -189,23 +195,42 @@ Range DataDamage(Player* bot, Creature* dummy, SpellInfo const* info, SpellEffec
         if (effect.BonusCoefficientFromAP > 0.0f)
         {
             bonus.apCoeff = talented(effect.BonusCoefficientFromAP);
-            bonus.ap = bot->GetTotalAttackPowerValue(info->IsRangedWeaponSpell() && info->DmgClass != SPELL_DAMAGE_CLASS_MELEE
-                ? RANGED_ATTACK : BASE_ATTACK);
+            bool const ranged = info->Id == 25295 ||
+                (info->IsRangedWeaponSpell() && info->DmgClass != SPELL_DAMAGE_CLASS_MELEE);
+            bonus.ap = bot->GetTotalAttackPowerValue(ranged ? RANGED_ATTACK : BASE_ATTACK);
         }
         bonus.pct = bot->SpellDamagePctDone(dummy, info, type, effect);
+        if (effect.EffectIndex == EFFECT_0)
+        {
+            if (IsArcaneWrath(info->Id))
+                bonus.extra = ManaDamageBonus(bot->GetMaxPower(POWER_MANA), info->GetEffect(EFFECT_1).CalcValue(bot),
+                    effect.BonusCoefficient);
+            else
+            {
+                uint32 const points = IsRupture(info->Id) ? bot->GetPower(POWER_COMBO_POINTS) : 0;
+                bonus.extra = ScriptedMeleeBonus(info->Id, bot->GetTotalAttackPowerValue(BASE_ATTACK), points);
+            }
+        }
         result.coeff = std::max({ result.coeff, data, double(effect.BonusCoefficientFromAP) });
         result.power = data > 0.0 ? bonus.power : bonus.ap;
     }
 
     double const taken = dummy->SpellDamageBonusTaken(bot, info, kProbe, type) / double(kProbe);
+    auto const modified = [bot, info, type, taken](float value)
+    {
+        bot->ApplySpellMod(info, type == DOT ? SpellModOp::PeriodicHealingAndDamage : SpellModOp::HealingAndDamage, value);
+        return value * taken;
+    };
+    if (info->Id == 25295 && type == DOT && bonus.apCoeff > 0.0)
+    {
+        result.tickBaseAp = bonus.ap;
+        // Subtract the flat spell modifiers so they do not also scale the change in attack power.
+        result.tickApPerPoint += bonus.apCoeff * bonus.pct * (modified(kProbe) - modified(0)) / kProbe;
+    }
     Range r = WithBonus(base, bonus);
     for (double* value : { &r.lo, &r.mean, &r.hi })
-    {
-        float modded = float(*value);
-        bot->ApplySpellMod(info, type == DOT ? SpellModOp::PeriodicHealingAndDamage : SpellModOp::HealingAndDamage, modded);
-        *value = modded * taken;
-    }
-    double const flat = bonus.coeff * bonus.power + bonus.apCoeff * bonus.ap;
+        *value = modified(float(*value));
+    double const flat = bonus.coeff * bonus.power + bonus.apCoeff * bonus.ap + bonus.extra;
     bonusPart += base.mean + flat > 0.0 ? r.mean * flat / (base.mean + flat) : 0.0;
     return r;
 }
@@ -226,6 +251,8 @@ Range DataHeal(Player* bot, SpellInfo const* info, SpellEffectInfo const& effect
         float scaled = float(data.coeff) * 100.0f;
         bot->ApplySpellMod(info, SpellModOp::BonusCoefficient, scaled);
         coeff = double(scaled) / 100.0;
+        if (info->SpellFamilyName == SPELLFAMILY_PRIEST)
+            coeff *= PriestRankShare(info->MaxLevel, bot->GetLevel());
         power = bot->SpellBaseHealingBonusDone(info->GetSchoolMask());
         result.coeff = std::max(result.coeff, data.coeff);
         if (data.coeff > 0.0)
@@ -273,7 +300,7 @@ double TargetFactor(Player* bot, Creature* dummy, SpellInfo const* info)
 }
 
 // The expectation as things stand when the spell is picked, on the clean dummy.
-void Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r)
+uint32 Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r)
 {
     Range hit, tick;
     double hitBonus = 0.0, tickBonus = 0.0;
@@ -300,6 +327,9 @@ void Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r)
     if (r.floor)
         hit = Add(hit, WeaponHit(bot, dummy, info));
 
+    bool const initialTick = info->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD);
+    if (period)
+        r.ticks = DotTicks(uint32(std::max(info->CalcDuration(bot), 0)), period, initialTick);
     if (r.heal)
     {
         r.resist = 0.0;
@@ -309,9 +339,7 @@ void Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r)
         r.hitBonus = hitBonus;
         r.tickBonus = tickBonus;
         r.critMult = double(Unit::SpellCriticalHealingBonus(bot, info, kProbe, bot)) / kProbe;
-        r.ticks = period ? uint32(std::max(info->CalcDuration(bot), 0)) / period +
-            (info->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD) ? 1u : 0u) : 0u;
-        return;
+        return period;
     }
 
     // Binary spells and physical damage have no partial resist; a tick rolls a share of it only.
@@ -322,11 +350,11 @@ void Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r)
     double const direct = armor * (1.0 - r.resist), periodic = armor * (1.0 - r.resist * r.tickShare);
     r.hit = Scale(hit, direct);
     r.tick = Scale(tick, periodic);
+    r.tickApPerPoint *= periodic;
     r.hitBonus = hitBonus * direct;
     r.tickBonus = tickBonus * periodic;
     r.critMult = double(Unit::SpellCriticalDamageBonus(bot, info, kProbe, dummy)) / kProbe;      // of a tick
-    r.ticks = period ? uint32(std::max(info->CalcDuration(bot), 0)) / period +
-        (info->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD) ? 1u : 0u) : 0u;
+    return period;
 }
 
 // The highest rank of each name the bot knows that `args` asks for; without a spell named, its class's damage spells.
@@ -346,7 +374,8 @@ std::vector<SpellInfo const*> Pick(Player* bot, Args const& args)
         {
             Facts const f = FactsOf(info);
             if (!own || info->SpellFamilyName != own->SpellClassSet ||
-                !(f.direct || f.periodic || f.healDirect || f.healPeriodic || f.triggered || f.groundArea))
+                !(f.direct || f.periodic || f.healDirect || f.healPeriodic || f.triggered || f.groundArea ||
+                    KnownCoreFault(info->Id)))
                 continue;
         }
         else if (name != args.spell)
@@ -385,6 +414,8 @@ struct Session
     bool held = false;                      // the dummy was in combat at the last look
     bool hitRolled = false;                 // the next damage is the direct hit, not a tick
     bool crit = false;                      // and it was a crit
+    uint32 rupturePeriodMs = 0;
+    std::optional<int32> originalComboPoints;
     Attempt attempt;
     ChannelAttempt channel;
 };
@@ -484,12 +515,20 @@ void Prepare(Session& s, Player* bot, Creature* dummy)
         bot->SetSelection(dummy->GetGUID());
         bot->Attack(dummy, !ranged);        // on-next-swing spells land with the swing
     }
+    if (IsRupture(s.info->Id))
+    {
+        if (!s.originalComboPoints)
+            s.originalComboPoints = bot->GetPower(POWER_COMBO_POINTS);
+        bot->SetFullPower(POWER_COMBO_POINTS);
+    }
 }
 
 // The next spell: its data against the reference first, then how many casts a judgement takes.
 void Next(Session& s, Player* bot, Creature* dummy)
 {
     SpellInfo const* info = s.spells[s.next++];
+    if (char const* reason = KnownCoreFault(info->Id))
+        return Skip(s, info, reason);
     Facts const facts = FactsOf(info);
     if (char const* reason = SkipReason(facts))
         return Skip(s, info, reason);
@@ -506,6 +545,7 @@ void Next(Session& s, Player* bot, Creature* dummy)
     s.result.heal = heals;
     s.result.direct = facts.direct || facts.healDirect;
     s.result.dot = facts.periodic || facts.healPeriodic;
+    s.result.groundTicks = facts.groundTicks;
     s.tickSpells.clear();
     if (s.result.dot && info->IsChanneled())
         for (SpellEffectInfo const& effect : info->GetEffects())
@@ -514,7 +554,8 @@ void Next(Session& s, Player* bot, Creature* dummy)
     Prepare(s, bot, dummy);
     if (s.result.heal)
         SetHealHealth(bot);
-    Expect(bot, dummy, info, s.result);
+    uint32 const period = Expect(bot, dummy, info, s.result);
+    s.rupturePeriodMs = IsRupture(info->Id) ? period : 0;
     s.wanted = CastsWanted(s.result, s.casts);
     if (!s.wanted)
         return Skip(s, info, "not-enough-spell-power-to-judge");
@@ -574,6 +615,13 @@ void Collect(Session& s, Player* bot, Creature* dummy)
     }
     bool const hitIn = !s.result.direct || a.hit || a.crit;
     Unit* const auraTarget = s.result.heal ? static_cast<Unit*>(bot) : static_cast<Unit*>(dummy);
+    if (s.rupturePeriodMs)
+        if (Aura const* aura = auraTarget->GetAura(s.info->Id, bot->GetGUID()); aura && aura->GetMaxDuration() > 0)
+        {
+            bool const initialTick = s.info->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD);
+            s.result.ticks = DotTicks(uint32(aura->GetMaxDuration()), s.rupturePeriodMs, initialTick);
+            s.rupturePeriodMs = 0;
+        }
     bool const dotOut = !s.result.dot || (!auraTarget->HasAura(s.info->Id, bot->GetGUID()) &&
         (a.application > 0.0 || s.waitMs >= 3000));
     if (!over && !(missedOnly || (hitIn && dotOut)))
@@ -664,14 +712,17 @@ void OnHit(Session& s, uint32 spellId, uint8 outcome)
     }
 }
 
-void OnDamage(Session& s, uint32 spellId, uint32 damage)
+void OnDamage(Session& s, Player* bot, uint32 spellId, uint32 damage)
 {
     if (!s.info || !s.waiting || !damage || s.result.heal)
         return;
     bool const fromCast = s.info->Id == spellId;
     if (!fromCast && !IsTriggeredTick(s.tickSpells, spellId))
         return;
-    if (fromCast && s.result.direct && (s.hitRolled || !s.result.dot))
+    DamageUse const use = ClassifyDamage(s.result, fromCast, s.hitRolled);
+    if (use == DamageUse::Ignore)
+        return;
+    if (use == DamageUse::DirectHit)
     {
         if (s.hitRolled && s.crit)
             s.attempt.crit = true;          // the average is judged on the other hits
@@ -683,7 +734,14 @@ void OnDamage(Session& s, uint32 spellId, uint32 damage)
         s.hitRolled = false;
     }
     else
-        s.attempt.application += NormalTick(damage, s.result);
+    {
+        double const stage = TickStage(spellId, ++s.attempt.ticksSeen);
+        double adjustment = 0.0;
+        if (s.result.tickApPerPoint)
+            adjustment = s.result.tickApPerPoint * (bot->GetTotalAttackPowerValue(RANGED_ATTACK) - s.result.tickBaseAp);
+        s.attempt.tickAdjustment += adjustment;
+        s.attempt.application += NormalTick(damage, s.result, stage, adjustment);
+    }
 }
 
 // A heal that landed: `raw` is its worth before the target's missing health capped it, so overheal still measures it.
@@ -713,6 +771,8 @@ void Cleanup(Session& s, Player* bot)
 {
     if (!bot)
         return;
+    if (s.originalComboPoints)
+        bot->SetPower(POWER_COMBO_POINTS, *s.originalComboPoints);
     for (SpellInfo const* info : s.spells)
         if (info)
             bot->RemoveAurasDueToSpell(info->Id, bot->GetGUID());

@@ -69,6 +69,119 @@ int main()
             ++rows;
     CHECK(shipped.size() == rows);
 
+    {
+        double const factor = 145.5 / (7 * 21);
+        double const tick = (21 + ScriptedMeleeBonus(11574, 278, 0)) * factor;
+        SpellResult rend;
+        rend.dot = true;
+        rend.tick = { tick, tick, tick };
+        rend.ticks = 7;
+        rend.applications.Add(184.0);
+        rend.applications.Add(184.0);
+        CHECK(Fixed(DotMean(rend)) == "184.0" && Judge(rend, why) == Verdict::Pass);
+
+        double const clapHit = (103 + ScriptedMeleeBonus(11581, 702, 0)) * (60.8 / 103);
+        SpellResult clap;
+        clap.direct = true;
+        clap.hit = { clapHit, clapHit, clapHit };
+        clap.hits = Tally{ 5, 5 * 89.8 };
+        CHECK(Fixed(clapHit) == "89.8" && Judge(clap, why) == Verdict::Pass);
+
+        CHECK(IsRupture(1943) && IsRupture(11275) && !IsRupture(11294));
+        CHECK(ScriptedMeleeBonus(11275, 1000, 5) == ScriptedMeleeBonus(11275, 1000, 3));
+        CHECK(Fixed(ScriptedMeleeBonus(11275, 1000, 3)) == "35.4");
+        CHECK(DotTicks(16000, 2000, false) == 8 && DotTicks(12000, 2000, false) == 6);
+        CHECK(DotTicks(16000, 2000, true) == 9);
+        SpellResult rupture;
+        rupture.dot = true;
+        rupture.ticks = DotTicks(16000, 2000, false);
+        double const modeledTick = 41 + ScriptedMeleeBonus(11275, 1680, 5);
+        rupture.tick = { modeledTick, modeledTick, modeledTick };
+        rupture.applications = Tally{ 2, 2 * 804.0 };
+        CHECK(Fixed(DotMean(rupture)) == "803.8" && Judge(rupture, why) == Verdict::Pass);
+    }
+
+    {
+        SpellResult sting;
+        sting.dot = true;
+        sting.ticks = 5;
+        double const factor = 1225.8 / (5 * (135 + 0.05 * 1208));
+        double const oldTick = 1225.8 / 5;
+        sting.tick = { oldTick, oldTick, oldTick };
+        Attempt cast;
+        cast.application = 1181.7;
+        CHECK(Record(sting, cast) && Judge(sting, why) == Verdict::Fail);
+        sting.applications = Tally{};
+        cast.tickAdjustment = 5 * 0.05 * (1067 - 1208) * factor;
+        CHECK(Record(sting, cast) && Record(sting, cast));
+        CHECK(Fixed(DotMean(sting)) == "1181.6" && Judge(sting, why) == Verdict::Pass);
+        CHECK(NormalTick(300, sting) == 300);
+    }
+
+    {
+        SpellResult agony;
+        agony.dot = true;
+        agony.ticks = 12;
+        agony.tick = { 88.0, 88.0, 88.0 };
+        double oldTotal = 0.0, correctedTotal = 0.0;
+        std::uint32_t tick = 0;
+        for (double damage : { 66., 44., 44., 44., 88., 88., 88., 88., 132., 132., 132., 132. })
+        {
+            oldTotal += damage > 88.0 * 1.25 ? damage / 1.5 : damage;
+            correctedTotal += NormalTick(damage, agony, TickStage(11713, ++tick));
+        }
+        CHECK(oldTotal == 902.0 && correctedTotal == 1056.0);
+        agony.applications = Tally{ 2, 2 * correctedTotal };
+        CHECK(Judge(agony, why) == Verdict::Pass);
+    }
+
+    {
+        for (std::uint32_t spell : { 6064u, 2053u })
+        {
+            auto const& row = shipped.at({ spell, 0 });
+            Range const base{ row.lo, (row.lo + row.hi) / 2.0, row.hi };
+            SpellResult priest;
+            priest.heal = priest.direct = true;
+            priest.hits = Tally{ 5, 5 * (spell == 6064 ? 1111.2 : 230.0) };
+            priest.hit = HealExpected(base, row.coeff, 677, 1.10);
+            CHECK(Fixed(priest.hit.mean) == (spell == 6064 ? "1379.1" : "518.0"));
+            CHECK(Judge(priest, why) == Verdict::Fail);
+            double const share = PriestRankShare(spell == 6064 ? 39 : 10, 60);
+            priest.hit = HealExpected(base, row.coeff * share, 677, 1.10);
+            CHECK(Fixed(priest.hit.mean) == (spell == 6064 ? "1091.9" : "219.1"));
+            CHECK(Judge(priest, why) == Verdict::Pass);
+        }
+        CHECK(PriestRankShare(0, 60) == 1.0 && PriestRankShare(60, 60) == 1.0);
+    }
+
+    {
+        CHECK(IsArcaneWrath(1326079) && IsArcaneWrath(1326082) && !IsArcaneWrath(10202));
+        double const mana = ManaDamageBonus(8000, 3, 1);
+        CHECK(mana == 240 && ManaDamageBonus(8001, 5, 0.5) == 200);
+        double const factor = 938.8 / (451 + 300);
+        SpellResult wrath;
+        wrath.direct = true;
+        wrath.hit = Add(Range{ 882.2, 938.8, 995.3 }, Scale(Range{ mana, mana, mana }, factor));
+        wrath.hits = Tally{ 5, 5 * 1238.2 };
+        CHECK(Fixed(wrath.hit.mean) == "1238.8" && Judge(wrath, why) == Verdict::Pass);
+
+        SpellResult flamestrike;
+        flamestrike.direct = flamestrike.groundTicks = true;
+        flamestrike.hit = { 535.3, 588.6, 641.9 };
+        Tally const mixed{ 69, 33 * 588.6 + 36 * 60.0 };
+        CHECK(Fixed(mixed.Avg()) == "312.8");
+        flamestrike.hits = mixed;
+        CHECK(Judge(flamestrike, why) == Verdict::Fail);
+        CHECK(ClassifyDamage(flamestrike, true, false) == DamageUse::Ignore);
+        CHECK(ClassifyDamage(flamestrike, true, true) == DamageUse::DirectHit);
+        flamestrike.hits = Tally{ 33, 33 * 588.6 };
+        CHECK(Judge(flamestrike, why) == Verdict::Pass);
+    }
+
+    CHECK(SkipLine("Bot", 1293527, "Summon Hawk", KnownCoreFault(1293527)) ==
+        "[SPELLCHECK] SKIP bot=Bot spell=1293527 name=Summon_Hawk reason=server-core-fault");
+    CHECK(KnownCoreFault(1293525) && !KnownCoreFault(25295));
+
     // Core data against the reference file: the ticket's proof that a deliberately broken coefficient FAILs.
     std::vector<DataRow> now{ ref.at({ 900001u, 0u }) };
     CHECK(CheckData(now, ref, diff) == DataState::Same && diff.empty());

@@ -97,6 +97,14 @@ All notable changes to TortoiseBotsForever are documented here.
  - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
  - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.
  - During a pause, bots routinely check these buffs at most once a second in player groups and bot-led runs, and every four seconds elsewhere.
+ - The spell check includes the attack power added to Rend and Thunder Clap.
+ - The spell check uses the hunter's ranged attack power at each Serpent Sting tick.
+ - The spell check skips Summon Hawk and names the server core fault.
+ - The spell check supplies combo points for Rupture and uses the applied bleed duration.
+ - The spell check accounts for Curse of Agony growing stronger over its duration.
+ - The spell check accounts for the reduced healing power of Heal and Lesser Heal at level 60.
+ - The spell check includes Arcane Wrath's maximum mana bonus.
+ - The spell check scores the Flamestrike impact separately from burning ground.
  - The install and update guides state the memory needed for one machine and how long startup and the first database import take.
  - The performance and log message guides explain a world stop after heavy swapping and what helps, in order.
  - The README lists the server memory requirement.

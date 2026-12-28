@@ -66,6 +66,9 @@ The core knows a session can have no socket and that a player can be driven by a
 
 The `isBot` flag is read by generic mechanics that must treat a socketless actor correctly, not by bot AI: session teardown and `online` bookkeeping, the group rolecheck/repop participants, battleground queue accounting, achievements, pet handling, death recap, and auto-equipping of new bags. Anything the engine needs from the world arrives through script hooks, public `Player`/`Unit` APIs, or the module's own compat layer.
 
+The arena keeps spell-check casts and damage samples in a module-owned test session. It uses the core's normal spell
+casts and combat hooks while the bot's AI is paused.
+
 ## 3. Module-owned bot sessions
 
 `TortoiseBots::BotSession` subclasses `WorldSession`, uses its public members and sets the core's `isBot` flag. It:

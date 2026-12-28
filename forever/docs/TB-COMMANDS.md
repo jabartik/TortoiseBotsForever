@@ -182,6 +182,9 @@ first, and a `set` is validated for every target before the first value changes.
 | `.tb perf`, `.tb unported` | tick cost window / the unported-feature counters |
 | `.tb text <bot> <key> [arg1 ...]` | in-game GM diagnostic (#43): `<bot>` whispers the catalog row `<key>` (with optional `{1}`..`{9}` args) to the caller in the caller's effective locale, and replies `TortoiseBots: text <Bot>: ok <locale> <key>` (or `refused usage\|not-found\|unknown-key\|no-player`) |
 
+Spell check reports `SKIP ... reason=server-core-fault` for Summon Hawk. The Flamestrike result covers the direct hit.
+See [Admin commands](../../docs/server/admin-commands.md#diagnostics) for the other spell calculations.
+
 The administrator command `.tb arena group <bot>[,<bot>...] dummy [seconds]` runs a shared dummy test.
 See [Admin commands](../../docs/server/admin-commands.md#diagnostics).
 

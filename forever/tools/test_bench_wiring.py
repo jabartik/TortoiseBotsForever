@@ -336,6 +336,68 @@ class BenchWiringTest(unittest.TestCase):
         for core in ("SpellHealingBonusDone(", "SpellHealingBonusTaken(", "CalcValueAsInt("):
             self.assertNotIn(core, heal)
 
+    def test_spell_check_adds_warrior_script_attack_power(self):
+        pure = read("forever/src/host/cmd/TbSpellCheckPure.h")
+        self.assertIn("case 11574: return 0.02 * meleeAp;", pure)
+        self.assertIn("case 11581: return 0.07 * meleeAp;", pure)
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        damage = cpp[cpp.index("Range DataDamage("):cpp.index("Range DataHeal(")]
+        self.assertIn("ScriptedMeleeBonus(info->Id,", damage)
+        self.assertIn("GetTotalAttackPowerValue(BASE_ATTACK)", damage)
+
+    def test_spell_check_uses_serpent_sting_tick_attack_power(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        damage = cpp[cpp.index("void OnDamage("):cpp.index("void OnHeal(")]
+        self.assertIn("GetTotalAttackPowerValue(RANGED_ATTACK)", damage)
+        self.assertIn("s.attempt.tickAdjustment += adjustment;", damage)
+        self.assertIn("NormalTick(damage, s.result, stage, adjustment)", damage)
+        pure = read("forever/src/host/cmd/TbSpellCheckPure.h")
+        self.assertIn("off(r.applications, DotMean(r), DotSigma(r))", pure)
+
+    def test_spell_check_names_the_hawk_core_fault_before_casting(self):
+        pure = read("forever/src/host/cmd/TbSpellCheckPure.h")
+        self.assertIn("ai::IsHunterHawkSpell(spell)", pure)
+        self.assertIn('return "server-core-fault";', pure)
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        next_spell = cpp[cpp.index("void Next("):cpp.index("void Cast(")]
+        self.assertLess(next_spell.index("KnownCoreFault(info->Id)"), next_spell.index("Prepare(s, bot, dummy)"))
+
+    def test_spell_check_controls_rupture_combo_points_and_reads_its_aura(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        prepare = cpp[cpp.index("void Prepare("):cpp.index("void Next(")]
+        self.assertIn("if (IsRupture(s.info->Id))", prepare)
+        self.assertIn("bot->SetFullPower(POWER_COMBO_POINTS)", prepare)
+        collect = cpp[cpp.index("void Collect("):cpp.index("std::shared_ptr<Session> Open(")]
+        self.assertIn("aura->GetMaxDuration()", collect)
+        self.assertIn("DotTicks(", collect)
+
+    def test_spell_check_normalizes_agony_crit_by_tick_stage(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        damage = cpp[cpp.index("void OnDamage("):cpp.index("void OnHeal(")]
+        self.assertIn("TickStage(spellId, ++s.attempt.ticksSeen)", damage)
+        self.assertIn("NormalTick(damage, s.result, stage, adjustment)", damage)
+
+    def test_spell_check_applies_heal_rank_penalty_to_the_coefficient(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        heal = cpp[cpp.index("Range DataHeal("):cpp.index("Range WeaponHit(")]
+        self.assertIn("coeff *= PriestRankShare(info->MaxLevel, bot->GetLevel())", heal)
+        self.assertIn("info->SpellFamilyName == SPELLFAMILY_PRIEST", heal)
+
+    def test_spell_check_uses_arcane_wraths_calculated_mana_percent(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        damage = cpp[cpp.index("Range DataDamage("):cpp.index("Range DataHeal(")]
+        self.assertIn("info->GetEffect(EFFECT_1).CalcValue(bot)", damage)
+        self.assertIn("bot->GetMaxPower(POWER_MANA)", damage)
+        self.assertIn("ManaDamageBonus(", damage)
+
+    def test_spell_check_only_scores_the_direct_flamestrike_hit(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        self.assertIn("effect.Effect == SPELL_EFFECT_CREATE_AREATRIGGER", cpp)
+        self.assertIn("effect.ApplyAuraName == SPELL_AURA_PERIODIC_DUMMY", cpp)
+        damage = cpp[cpp.index("void OnDamage("):cpp.index("void OnHeal(")]
+        self.assertIn("ClassifyDamage(s.result, fromCast, s.hitRolled)", damage)
+        self.assertIn("use == DamageUse::Ignore", damage)
+
     def test_spell_check_empty_reference_is_not_a_pass(self):
         engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
         # RED on the old code: `all done ended=finished` was printed whatever was skipped.

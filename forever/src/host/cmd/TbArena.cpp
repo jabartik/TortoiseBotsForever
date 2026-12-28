@@ -1697,7 +1697,7 @@ void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const*
     uint32 const spellId = spellInfo ? spellInfo->Id : 0;
     char const* name = spellInfo ? TbSpellHelpers::SpellName(spellInfo) : (isPet ? "pet_melee" : "melee");
     if (f->check && !isPet)
-        spellcheck::OnDamage(*f->check, spellId, damage);
+        spellcheck::OnDamage(*f->check, owner, spellId, damage);
     // A missed swing arrives here with 0 damage and is no hit. It is still marked as seen below, so OnDamage does not count it either.
     if (spellInfo || !f->swingMiss.Take(attacker->GetGUID(), damage))
         f->bench.RecordDamage(spellId, name, damage, isPet, false);
