@@ -22,6 +22,27 @@ def body(text, start, end):
 
 
 class FormationStationWiringTest(unittest.TestCase):
+    def test_player_station_checks_the_final_slot_has_a_short_return(self):
+        station = body(TRIGGERS, "FormationStationTick(memory, formation->GetSerial()", "memory.doorRevision")
+        self.assertLess(station.index("readSlot("), station.index("PlayerDungeonFormationSpot("))
+        self.assertLess(station.index("PlayerDungeonFollowSpot(ai, bot, spot, true)"),
+                        station.index("PlayerDungeonFormationSpot("))
+        self.assertIn("PlayerDungeonFormationSpot(ai, bot, followTarget, spot, true)", station)
+        self.assertIn("read = FormationSlotRead::Replaced", station)
+        self.assertIn("z = spot.z;", station)
+
+    def test_return_uses_the_slot_as_its_start_and_caches_the_answer(self):
+        spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(", "\n}\n")
+        self.assertIn("GroundFollowLeader(ai, bot, followed)", spot)
+        self.assertIn("IsNonRaidDungeon()", spot)
+        self.assertIn("station ? movement.stationReturn : movement.followReturn", spot)
+        self.assertLess(spot.index("FormationStationSameFloor("), spot.index("PathGenerator path(bot)"))
+        self.assertLess(spot.index("age < kFormationStationReaimMs"), spot.index("PathGenerator path(bot)"))
+        self.assertIn("path.CalculatePath(goal.x, goal.y, goal.z, player.x, player.y, player.z, false)", spot)
+        self.assertIn("PathIsCompleteCompat(path)", spot)
+        self.assertIn("FormationStationReturnShort(", spot)
+        self.assertIn("goal = player;", spot)
+
     def test_player_dungeon_formation_looks_from_the_slot_toward_the_player(self):
         station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
         self.assertIn("PlayerDungeonFollowSpot(ai, bot, spot, true)", station)

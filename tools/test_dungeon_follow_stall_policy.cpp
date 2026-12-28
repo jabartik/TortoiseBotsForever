@@ -51,6 +51,24 @@ int main()
     }
 
     {
+        // Razorfen Kraul entrance. The slot is 3.7 yd below the player.
+        float const direct = std::hypot(std::hypot(1959.0f - 1956.5f, 1588.0f - 1589.3f), 78.4f - 82.1f);
+        CHECK(!ai::FormationStationSameFloor(82.1f, 78.4f));
+        CHECK(!ai::FormationStationReturnShort(false, direct, 6.0f, 0.0f, 11.4f));
+        CHECK(!ai::FormationStationReturnShort(false, direct, 6.0f, 0.0f, 0.4f));
+        CHECK(!ai::FormationStationReturnShort(true, direct, 6.0f, 0.0f, 11.4f));
+        CHECK(!ai::FormationStationReturnShort(true, direct, 6.0f, 2.0f, 0.0f));
+        CHECK(!ai::FormationStationReturnShort(true, direct, 15.0f, 0.0f, 0.0f));
+        // A connected ramp with the same endpoints and a short walk is a safe station.
+        CHECK(ai::FormationStationReturnShort(true, direct, 6.0f, 0.2f, 0.3f));
+
+        DungeonFollowStallWatch watch;
+        CHECK(!watch.ObserveGround(82500, 12.2f, 71.9f - 82.4f, false));
+        CHECK(watch.ObserveGround(85500, 12.2f, 71.9f - 82.4f, false));
+        CHECK(!watch.ObserveGround(220366, 12.9f, 77.1f - 82.4f, false));
+    }
+
+    {
         float const dx = 772.8f - 783.3f, dy = -170.7f - (-192.0f), dz = -56.7f - (-75.4f);
         float const distance = std::sqrt(dx * dx + dy * dy + dz * dz);
         CHECK(ai::GroundFollowSeparated(distance, 0.0f));

@@ -542,6 +542,12 @@ namespace ai
         return routeYd <= 2.0f * directYd + kFormationStationExitYd;
     }
 
+    inline bool FormationStationReturnShort(bool complete, float directYd, float routeYd, float startGap, float endGap)
+    {
+        return complete && startGap <= 1.5f && endGap <= 1.5f &&
+            FormationStationRouteShort(directYd, startGap + routeYd + endGap);
+    }
+
     template <class Sees, class PathClear>
     inline bool FormationStationBackSpot(float leaderX, float leaderY, float leaderZ, float facing,
         StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken, std::size_t takenCount,

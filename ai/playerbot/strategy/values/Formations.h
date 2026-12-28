@@ -17,6 +17,8 @@ namespace ai
     FormationStationShutDoors RunFormationStationShutDoors(Player* bot);
     bool RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ,
         float x, float y, float z, unsigned int& searchesLeft);
+    // True when the formation goal had to move to the leader's feet.
+    bool PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal, bool station = false);
 
     // Raid/dungeon follow wedge (AiPlayerbot.RaidFollowWedge, RaidFollowWedgePolicy.h):
     // a group inside an instance follows in the near formation behind the leader.

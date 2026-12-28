@@ -43,6 +43,16 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def test_player_follow_uses_the_same_floor_fallback_as_the_station(self):
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        check = execute.index("PlayerDungeonFormationSpot(ai, bot, followTarget, loc)")
+        self.assertLess(check, execute.index("MoveTo2(loc,", check))
+        self.assertLess(check, execute.index("formation->getOffset()", check))
+        for action in ("RescueStalledDungeonFollow", "FollowHoldingBeforePacks"):
+            follow = body(FOLLOW, f"bool FollowAction::{action}(")
+            self.assertLess(follow.index("PlayerDungeonFormationSpot(ai, bot, followTarget, destination)"),
+                            follow.index("PlayerDungeonFollowSpot(ai, bot, destination, false)"))
+
     def test_maraudon_ramp_can_override_formation_after_a_stall(self):
         bot = (783.3, -192.0, -75.4)
         player = (772.8, -170.7, -56.7)
