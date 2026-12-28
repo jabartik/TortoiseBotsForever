@@ -501,22 +501,20 @@ static void TestAFullWipeIsUnchanged()
     CHECK(log.leadNote.find("the lead bot is stranded at ") == 0);
 }
 
-// A stand return with no death (a resume's regroup) is the old teleport: no way is asked for and everybody moves.
-static void TestNoDeathIsUnchanged()
+// A regroup that saw no death (a resume) owes no stand return: nobody is teleported and no way is asked for.
+static void TestNoDeathMovesNobody()
 {
     DungeonPlan const plan = Plan();
     Run r = Begin(plan);
     BeginRegroup(r);
     r.walkBackDue = true;
     Facts up = Party(kLeadX, kLeadY, kLeadZ);
-    for (int i = 0; i < 10 && !r.strandDue; ++i)
+    for (int i = 0; i < 10; ++i)
         Tick(r, up);
-    CHECK(r.strandDue && r.wipeReturnStandRow && !r.raiseReturn.walk);
+    CHECK(!r.strandDue && !r.wipeReturnStandRow && !r.raiseReturn.walk);
     Log log;
     Run_(r, up, Way{}, 60, log);
-    CHECK(log.moves.empty() && log.rescues.size() == 5);
-    CHECK(log.leadNote == "the lead bot is stranded at 536.2 492.0 29.5 with no way back: teleporting it to the last "
-        "reached point (step 2)");
+    CHECK(log.rescues.empty());
 }
 
 // A glue that answers no walk back (the replay of an old capture): the return teleports at once, as before.
@@ -698,7 +696,7 @@ int main()
     TestAWayTurnedBadStopsTheWalkFirst();
     TestTheWalkWaitsForHealth();
     TestAFullWipeIsUnchanged();
-    TestNoDeathIsUnchanged();
+    TestNoDeathMovesNobody();
     TestNoHostReadIsUnchanged();
     TestAFarLeadIsTeleportedAtOnce();
     TestTheTimeFitsTheWay();
