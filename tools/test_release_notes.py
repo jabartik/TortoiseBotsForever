@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Checks the 1.0 release notes' setting names against the templates, and the change list for doubles."""
+from decimal import Decimal, InvalidOperation
 import re
 import unittest
 from pathlib import Path
@@ -9,6 +10,74 @@ NOTES = (ROOT / "docs/server/release-notes-1.0.md").read_text(encoding="utf-8")
 DIST = "".join((ROOT / "forever/conf" / name).read_text(encoding="utf-8")
                for name in ("aiplayerbot.conf.dist", "tortoisebots.conf.dist"))
 NAME = re.compile(r"`((?:AiPlayerbot|TortoiseBots)\.[A-Za-z0-9_.]+)")
+BASELINE = ROOT / "forever/data/switch-keys-0.4.1.txt"
+INSTALL = ROOT / "docs/server/install.md"
+
+
+def active_values():
+    values = {}
+    for path in sorted((ROOT / "forever/conf").glob("*.conf.dist")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.lstrip().startswith(("#", ";", "[")) or "=" not in line:
+                continue
+            name, value = line.split("=", 1)
+            value = value.partition("#")[0].strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            if name.strip():
+                values[name.strip().lower()] = value
+    return values
+
+
+def baseline_values():
+    values = {}
+    for line in BASELINE.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, _, value = line.partition("\t")
+        values[name.strip().lower()] = value.strip() or None
+    return values
+
+
+def changed_defaults_table():
+    section = INSTALL.read_text(encoding="utf-8").split(
+        "### Defaults that changed since the last release", 1)[1]
+    rows = {}
+    for line in section.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            cells = [cell.strip().strip("`") for cell in stripped.strip("|").split("|")]
+            if len(cells) >= 4 and cells[0] != "Setting" and not set(cells[0]) <= set("-: "):
+                rows[cells[0].lower()] = (cells[0], cells[1], cells[2])
+        elif rows:
+            break
+    return rows
+
+
+def same_value(left, right):
+    if left is None or right is None:
+        return left is right
+    if left == right:
+        return True
+    try:
+        return Decimal(left) == Decimal(right)
+    except InvalidOperation:
+        return False
+
+
+def missing_default_rows(current, baseline, table):
+    missing = []
+    for key, old in sorted(baseline.items()):
+        if old is None:
+            continue
+        new = current.get(key)
+        if same_value(old, new):
+            continue
+        expected = "no line" if new is None else new
+        row = table.get(key)
+        if row is None or not same_value(row[1], old) or not same_value(row[2], expected):
+            missing.append(f"{key}: {old} -> {expected}")
+    return missing
 
 
 def unknown_names(text):
@@ -47,6 +116,29 @@ class ReleaseNotes(unittest.TestCase):
         section = changes.split("\n## Unreleased (1.0)\n", 1)[1].split("\n## ", 1)[0]
         points = [line for line in section.splitlines() if line.startswith("- ")]
         self.assertEqual([], sorted({point for point in points if points.count(point) > 1}))
+
+    def test_changed_defaults_have_an_update_note(self):
+        self.assertEqual([], missing_default_rows(active_values(), baseline_values(), changed_defaults_table()))
+
+    def test_updated_defaults_table_has_the_current_values(self):
+        current = active_values()
+        table = changed_defaults_table()
+        stale = []
+        for key, (name, _old, new) in sorted(table.items()):
+            actual = current.get(key)
+            expected = "no line" if actual is None else actual
+            if not same_value(new, expected):
+                stale.append(f"{name}: table says {new}, template has {expected}")
+        self.assertEqual([], stale)
+
+    def test_changed_defaults_test_catches_a_missing_row(self):
+        current = {"a.b": "2", "gone": None, "same": "5"}
+        baseline = {"a.b": "1", "gone": "3", "same": "5", "unknown": None}
+        table = {"a.b": ("a.b", "1", "2"), "same": ("same", "5", "5")}
+        self.assertEqual(["gone: 3 -> no line"], missing_default_rows(current, baseline, table))
+        del table["a.b"]
+        self.assertEqual(["a.b: 1 -> 2", "gone: 3 -> no line"],
+                         missing_default_rows(current, baseline, table))
 
 
 if __name__ == "__main__":
