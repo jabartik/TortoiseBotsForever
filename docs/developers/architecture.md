@@ -281,6 +281,8 @@ Forever raid groups are module-only: the host converts and seats through the cor
 ## Dungeon run movement
 
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
+Fight-back pulls with an authored kill order and `cc_always` entries use the existing pre-pull Sap wait and opening
+mark dispatch in bot-led five-player runs.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
 The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.

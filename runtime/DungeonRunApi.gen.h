@@ -268,6 +268,8 @@ void CcOrderTaken(Run& r, std::string const& order, bool accepted);
 bool OwnSpawnIsTheBoss(std::uint32_t currentEntry, std::uint32_t changedFrom, std::uint32_t stepEntry,
     float spawnFromSpotYd = 0.0f);
 
+bool PlanFightBackCc(const Run& r, std::size_t partySize, bool raid);
+
 std::vector<std::pair<int, std::uint64_t>> CcIconsToClear(const Run& r);
 
 const PlanStep* StandPullStand(const Run& r, const PlanStep& s);

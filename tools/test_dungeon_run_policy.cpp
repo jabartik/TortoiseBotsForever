@@ -32837,7 +32837,7 @@ static MemberFact CcMem(const std::string& name, CcFamily family, bool inCombat 
         m.polymorph = true;
     else
         m.cc = CcBit(family);
-    m.canSap = family == CcFamily::Sap; // a live client master (HasRealPlayerMaster)
+    m.canSap = family == CcFamily::Sap;
     m.inCombat = inCombat;
     return m;
 }
@@ -33019,6 +33019,49 @@ static void TestRogueSapsBeforeThePull()
     CHECK(PickCc(c, g, 0) == nullptr);
     g.members[0].inCombat = false;
     CHECK(PickCc(c, g, 0) != nullptr);
+}
+
+static void TestPlannedFightBackCcWithAutoCcOff()
+{
+    DungeonPlan plan = CcPlan({11450, 11448});
+    plan.ccAlways = {11450};
+    plan.steps[0].flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullFightBack;
+    plan.steps[0].entries = {11450, 11448};
+    plan.steps.insert(plan.steps.begin(), {Step(PlanStepKind::Rest, 1.0f, 0.0f, 0.0f),
+        Step(PlanStepKind::Move, 37.7f, 0.0f, 0.0f)});
+    Run r = Start(&plan, 2);
+    Facts f = Party(0);
+    f.total = 5;
+    f.autoCc = false;
+    f.members = {CcMem("mage", CcFamily::Polymorph), CcMem("rogue", CcFamily::Sap)};
+    f.units = {Typed(1, 11450, 23, kCreatureHumanoid), Typed(2, 11450, 25, kCreatureHumanoid),
+        Typed(3, 11450, 26, kCreatureHumanoid), Typed(4, 11448, 31, kCreatureHumanoid)};
+    CHECK(!PlanFightBackCc(r, f.total, false));
+    plan.steps[2].flags |= ai::kPlanFlagKillOrder;
+    CHECK(PlanFightBackCc(r, f.total, false));
+    CHECK(!PlanFightBackCc(r, 40, true));
+    r.playerLed = true;
+    CHECK(!PlanFightBackCc(r, f.total, false));
+    r.playerLed = false;
+
+    CcPick const sheep = PickCcOrder(r, f, 1);
+    CHECK(sheep.unit && sheep.unit->guid == 2 && sheep.family == CcFamily::Polymorph);
+    RegisterCcOrder(r, sheep, 2);
+    CcPick const sap = PickCcOrder(r, f, 1);
+    CHECK(sap.unit && sap.unit->guid == 3 && sap.family == CcFamily::Sap);
+    RegisterCcOrder(r, sap, 3);
+    CHECK(!PickCcOrder(r, f, 1).unit);
+    f.units[2].polymorphed = true;
+    f.anyInCombat = true;
+    f.raidIconsRead = true;
+    f.raidIcons[CcMarkIcon(sheep.mark)] = 2;
+    f.raidIcons[CcMarkIcon(sap.mark)] = 3;
+    r.ccOpenDue = true;
+    r.ccOpenPrepull = {2, 3};
+    std::string order;
+    CHECK(RunAutoCcPrePullOpenTick(r, f, kTickMs, order));
+    CHECK(order == "cc moon 2 mage polymorph" && r.ccAutoPending.order.empty());
+    CHECK(!RunAutoCcPrePullOpenTick(r, f, kTickMs, order));
 }
 
 static void TestSapThatNeverLandsLetsThePullGo()
@@ -33269,8 +33312,7 @@ static void TestRefusedCcClearKeepsTheIconForTheRunsEnd()
     CHECK(k.ccIcons.count(4));
 }
 
-// The rogue's pre-pull Sap trigger runs only for a bot with a live client
-// master (HasRealPlayerMaster): without one no Sap is ordered (no 15 s lost).
+// Without a ready rogue no Sap is ordered.
 static void TestNoSapWithoutALiveMaster()
 {
     DungeonPlan plan = CcPlan({100});
@@ -133885,6 +133927,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestImmuneTypeIsNeverPicked)
     RUN_CASE(TestCcPriorityOrderComesBeforeTheSpell)
     RUN_CASE(TestRogueSapsBeforeThePull)
+    RUN_CASE(TestPlannedFightBackCcWithAutoCcOff)
     RUN_CASE(TestSapThatNeverLandsLetsThePullGo)
     RUN_CASE(TestCcResendUsesItsOwnMark)
     RUN_CASE(TestSapTimeoutClearsTheRogueBeforeTheGather)

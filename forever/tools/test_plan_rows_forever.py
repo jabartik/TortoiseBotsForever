@@ -40756,6 +40756,8 @@ def main():
                       ('shadowfang_keep yard door', test_shadowfang_keep_yard_door),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
+                      ('dire_maul_north Reaver room', test_dire_maul_north_reaver_room),
+                      ('planned fight-back crowd control scope', test_plan_fight_back_cc_scope),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
                       ('gnomeregan patrol splits', test_gnomeregan_patrol_splits),
                       ('blackrock_depths strict full run route', test_blackrock_depths_route_1226),
@@ -43805,6 +43807,101 @@ def test_dire_maul_north_route_1225():
             != sorted(stored('ai_dungeon_step_unit', u) for u in expected_units)):
         problems.append('the split pull or later steps have the wrong unit rows')
     return problems
+
+
+def test_dire_maul_north_reaver_room():
+    """Step 183 keeps its route and explicitly lists Reavers for the opening control."""
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
+    import test_route_guard as R
+
+    plan = 'dire_maul_north'
+    name = '2026_12_28_14_tortoisebots_plan_dire_maul_north_reaver_room.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    rest, stand, pull = (3, 20), (3, 21), (3, 22)
+    if sorted(rows)[181:184] != [rest, stand, pull]:
+        return ['step 183 must follow the Reaver room rest and stand']
+
+    problems = R.problems(_sql_text(path), name)
+    counts = (len({leg for leg, _ in rows}), len(rows), sum(r['kind'] == 'pull' for r in rows.values()), len(units))
+    if counts != (5, 196, 75, 235) or header_counts(path, plan) != counts:
+        problems.append(f'the Reaver room must keep the route counts (found {counts})')
+    flags = DMN_STAND_PULL | 32768 | DMN_STAND_PULL_FIGHT_BACK
+    expected = dict(before[pull], flags=flags, rest_hp_pct=100, rest_mana_pct=100, entries='11450,11448',
+                    comment='Control Reavers on the pull, fight back at the earlier rest point and '
+                            'focus active Reavers first')
+    if rows != (before | {pull: expected}) or units != before_units:
+        problems.append('only the Reaver room pull settings may change')
+    scope = lambda key: key[0] == 3
+    old_clearance = set(PC.clearance_errors(before, before_units, 429, scope=scope))
+    problems.extend(sorted(set(PC.clearance_errors(rows, units, 429, scope=scope)) - old_clearance))
+
+    replay = R.Replay()
+    for earlier in R.world_files():
+        if os.path.basename(earlier) < name and plan in _sql_text(earlier):
+            replay.apply_path(earlier)
+    tables = ('ai_dungeon_plan', 'ai_dungeon_step', 'ai_dungeon_step_unit')
+    where = "WHERE plan = 'dire_maul_north' AND leg = 3 AND seq = 22"
+    for label, edit, skip in (
+            ('shipped', '', 0),
+            ('first repair', f"UPDATE ai_dungeon_step SET flags = 67117056, rest_hp_pct = 100, rest_mana_pct = 100, "
+                             f"comment = 'Pull the linked formation from seq 21 and fight back at the seq 20 rest point' "
+                             f"{where}", 0),
+            ('second repair', f"UPDATE ai_dungeon_step SET flags = 67149824, rest_hp_pct = 100, rest_mana_pct = 100, "
+                              f"entries = '11450,11448', comment = 'Pull from the stand, fight back at the earlier "
+                              f"rest point and focus active Reavers first' {where}", 0),
+            ('edited unit', f"UPDATE ai_dungeon_step_unit SET comment = 'local edit' {where} AND idx = 1", 1),
+            ('edited pull', f'UPDATE ai_dungeon_step SET radius = radius + 0.001 {where}', 1),
+            ('edited plan', "UPDATE ai_dungeon_plan SET cc_always = '11448' WHERE plan = 'dire_maul_north'", 1)):
+        case = R.Replay(schema_ready=False)
+        replay.db.backup(case.db)
+        if edit:
+            case.db.execute(edit)
+        wanted = {table: case.rows(table) for table in tables}
+        if not skip:
+            next(r for r in wanted['ai_dungeon_plan'] if r['plan'] == plan)['cc_always'] = '11450'
+            row = next(r for r in wanted['ai_dungeon_step'] if r['plan'] == plan and (r['leg'], r['seq']) == pull)
+            row.update({k: expected[k] for k in ('flags', 'rest_hp_pct', 'rest_mana_pct', 'entries', 'comment')})
+        for run in (1, 2):
+            wrong = case.apply_path(path)
+            skips = [(r['map'], r['skipped']) for r in case.rows('ai_route_skip') if r['file'] == name]
+            if any(case.rows(table) != wanted[table] for table in tables) or skips != [(429, skip)] or (wrong and not skip):
+                problems.append(f'{label}, apply {run}: unexpected route or skip records {skips}: {wrong}')
+        case.db.close()
+    replay.db.close()
+    return problems
+
+
+def test_plan_fight_back_cc_scope():
+    """Only Dire Maul North step 183 opts into planned fight-back crowd control."""
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
+    import test_route_guard as R
+
+    replay = R.Replay()
+    with closing(replay.db):
+        for path in R.world_files():
+            replay.apply_path(path)
+        plans = {r['plan']: set(P.entries_of({'entries': r['cc_always']})[:16])
+                 for r in replay.rows('ai_dungeon_plan') if r['cc_always']}
+        steps = collections.defaultdict(list)
+        for row in replay.rows('ai_dungeon_step'):
+            steps[row['plan']].append(row)
+
+    matches = []
+    flags = DMN_STAND_PULL | DMN_STAND_PULL_FIGHT_BACK | 32768
+    for plan, always in sorted(plans.items()):
+        rows = sorted(steps[plan], key=lambda r: (r['leg'], r['seq']))
+        for idx in range(2, len(rows)):
+            fight, stand, pull = rows[idx - 2:idx + 1]
+            if (pull['kind'] == 'pull' and pull['flags'] & flags == flags
+                    and pull['leg'] == stand['leg'] == fight['leg'] and stand['kind'] == 'move'
+                    and fight['kind'] in ('move', 'rest') and any(fight[axis] for axis in 'xyz')
+                    and always.intersection(P.entries_of(pull))):
+                matches.append((plan, idx, pull['leg'], pull['seq']))
+    if matches != [('dire_maul_north', 183, 3, 22)]:
+        return [f'unexpected planned fight-back crowd control steps (plan, step, leg, seq): {matches}']
+    return []
 
 
 def test_gnomeregan_patrol_splits():

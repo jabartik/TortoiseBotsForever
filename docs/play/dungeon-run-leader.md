@@ -696,6 +696,10 @@ Never marked: the pull target, the tank's own target, the party's focus, the pla
 
 Off: the run places no automatic mark and uses only the plan's own crowd-control rows; the bots still use their class crowd control when a player sets a mark.
 
+In a bot-led five-player dungeon, a stand pull with a fight-back point and a kill order can Sap one of the entries
+listed in `cc_always` before the shot and start Polymorph on another marked entry as the fight opens, with automatic
+crowd control off. The shipped plans use this only at Dire Maul North step 183.
+
 ### Rest gate
 
 The rest gate runs after every fight and before every step.
