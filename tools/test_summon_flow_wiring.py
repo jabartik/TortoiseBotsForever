@@ -92,6 +92,15 @@ class SummonFlowWiring(unittest.TestCase):
             "only the clicking player's own bots answer a summoning object")
         self.assertIn("CheckHearthstone(", self.flow)
 
+    def test_clicks_served_by_the_enabled_ritual_fill_skip_summon_routes(self):
+        click = self.flow.split("void ApplyClick(", 1)[1].split("\n}\n", 1)[0]
+        refusal = re.search(r"if \(ritualfill::HandlesObject\(go\)\)\s+return;", click)
+        self.assertIsNotNone(refusal)
+        self.assertLess(refusal.end(), click.index("SummonRoute("))
+        fill = read("forever/src/host/TbHostRitualFill.cpp")
+        classifier = fill.split("std::uint32_t RitualCasters(", 1)[1].split("\n}\n", 1)[0]
+        self.assertNotIn("isSpawned()", classifier)
+
 
 if __name__ == "__main__":
     unittest.main()

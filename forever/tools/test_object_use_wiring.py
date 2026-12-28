@@ -156,8 +156,6 @@ def check_no_core_use(src):
 
 
 def check_auth(src):
-    # Ownership, not group membership: the bot's master or the commander its binding names (chat/TbChatIn.cpp's first two
-    # answers, and the rule `ritual`/`soulstone` already use). One definition, shared by the fill and every word.
     service = strip_comments(src["service"])
     use = strip_comments(src["use"])
     header = strip_comments(src["header"])
@@ -165,8 +163,9 @@ def check_auth(src):
     assert service.count("bool OwnedBy(Player* bot, Player* player)") == 1, "one ownership check, not a second copy"
     assert "BotMgr::Instance().MasterOf(bot->GetGUID()) == player->GetGUID()" in service, "its master owns it"
     assert "cmd::IsCommandedBy(player, bot)" in service, "the commander its binding names owns it"
-    assert "candidate.authorized = OwnedBy(member, initiator);" in service, \
-        "the automatic fill takes only the starter's own bots, never another player's"
+    assert re.search(r"candidate\.authorized = automatic\s*\? TortoiseBots::BotMgr::Instance\(\)"
+                     r"\.MasterOf\(member->GetGUID\(\)\) == initiator->GetGUID\(\)"
+                     r"\s*: OwnedBy\(member, initiator\);", service)
     assert "Player* initiator = caster;" in service and "MasterOf(caster->GetGUID())" in service, \
         "a bot caster's ritual fills with its master's own bots"
     assert "initiator->GetGroup()" in service, "only the initiator's own group is filled"
@@ -184,12 +183,14 @@ def check_hold_facts(src):
     # range it began with. Named holds have no private release path (the policy test walks each exit).
     service = strip_comments(src["service"])
     pure = strip_comments(src["pure"])
-    for line in ("facts.inCombat = bot->IsInCombat();", "facts.dead = !bot->IsAlive();",
-                 "facts.objectPresent = go && go->isSpawned();",
-                 "facts.objectReady = go && go->GetGoState() == GO_STATE_READY;",
+    for line in ("facts.inCombat = bot->IsInCombat() || (hold.casters > 1 && GroupInCombat(bot));",
+                 "facts.dead = !bot->IsAlive();",
+                 "facts.objectPresent = go && go->isSpawned() && (hold.named || go->InSamePhase(bot));",
+                 "facts.objectReady = hold.casters > 1 ? RitualReady(go) : go && go->GetGoState() == GO_STATE_READY;",
                  "facts.outOfRange = go && !bot->IsBeingTeleported() && bot->GetDistance(go) > hold.rangeYd;",
                  "facts.ownerPresent = initiator != nullptr;",
-                 "facts.ownerAuthorized = OwnedBy(bot, initiator);",
+                 "facts.ownerAuthorized = hold.named ? OwnedBy(bot, initiator)",
+                 "MasterOf(hold.bot) == hold.initiator;",
                  "facts.ownerHere = OwnerHere(bot, initiator, hold.mapId);",
                  "facts.ownerWasHere = hold.ownerHere;",
                  "facts.holdElapsed = now - hold.bornMs >= HoldMs();"):
@@ -248,26 +249,26 @@ def check_target_memory(src):
 
 def check_config(src):
     conf = src["conf"]
-    for key, value in (("TortoiseBots.RitualFill.Enable", "0"), ("TortoiseBots.RitualFill.Range", "30"),
+    for key, value in (("TortoiseBots.RitualFill.Enable", "1"), ("TortoiseBots.RitualFill.Range", "30"),
                        ("TortoiseBots.RitualFill.HoldSeconds", "120"), ("TortoiseBots.ObjectUse.Commands", "0")):
         assert f"{key} = {value}" in conf, f"{key} = {value} in the template"
     service = strip_comments(src["service"])
-    assert 'tbhost::livekeys::Get().ritualFill' in service, \
-        "the automatic fill is off in the code fallback"
+    assert 'tbhost::livekeys::Get().ritualFill' in service
+    live = ROOT / "forever/src/host"
+    assert 'flag("TortoiseBots.RitualFill.Enable", true)' in read(live / "TbLiveKeys.cpp", src, "live_cpp")
+    assert "bool ritualFill = true;" in read(live / "TbLiveKeys.h")
     block = re.search(r"#\s+TortoiseBots\.RitualFill\.Enable\n(.*?)\n\n", conf, re.S)
-    assert block and re.search(r"Default:\s+0\b", block.group(1)), "the template states the fill's off default"
+    assert block and re.search(r"Default:\s+1\b", block.group(1)), "the template states the fill's on default"
     assert "livekeys::Get().ritualFillRangeYd" in service
     assert "livekeys::Get().ritualFillHoldSeconds" in service
     addon = src["addon"]
     for feature in ("ritual-fill", "ritual-fill-range", "ritual-fill-hold", "object-use"):
         assert f'"{feature}"' in addon, feature
-    assert re.search(r'\{\s*"ritual-fill",\s*"TortoiseBots\.RitualFill\.Enable",\s*true,\s*0,', addon), \
-        "TbAddonInfo.cpp lists the fill off by default"
-    assert "`TortoiseBots.RitualFill.Enable = 0`" in src["features_doc"], "features.md row reads off"
-    assert "`TortoiseBots.RitualFill.Enable` | `0`" in src["config_doc"], "configuration.md default is 0"
-    assert "`TortoiseBots.RitualFill.Enable` | `0`" in src["whispers_doc"], "whispers.md default is 0"
-    assert "`TortoiseBots.RitualFill.Enable` | `1`" not in src["whispers_doc"] + src["config_doc"], \
-        "a page still claims the fill is on by default"
+    assert re.search(r'\{\s*"ritual-fill",\s*"TortoiseBots\.RitualFill\.Enable",\s*true,\s*1,', addon), \
+        "TbAddonInfo.cpp lists the fill on by default"
+    assert "`TortoiseBots.RitualFill.Enable = 1`" in src["features_doc"]
+    assert "`TortoiseBots.RitualFill.Enable` | `1`" in src["config_doc"]
+    assert "`TortoiseBots.RitualFill.Enable` | `1`" in src["whispers_doc"]
 
 
 def check_no_engine_key(src):
@@ -275,10 +276,11 @@ def check_no_engine_key(src):
     for name in ("SLICE-W4.txt",):
         assert "TbHostRitualFill" not in (ROOT / "forever" / name).read_text()
         assert "TbHostObjectUse" not in (ROOT / "forever" / name).read_text()
-    assert "AiObjectContext" not in strip_comments(src["service"])
-    use = strip_comments(src["use"])
-    for forbidden in ("creators[", "RegisterStrategy", "RegisterTrigger", "RegisterAction"):
-        assert forbidden not in use, f"the chat words add no engine key ({forbidden})"
+    # Reading a value (a player's own attack order) is fine; adding a key is not.
+    for name in ("service", "use"):
+        code = strip_comments(src[name])
+        for forbidden in ("creators[", "RegisterStrategy", "RegisterTrigger", "RegisterAction"):
+            assert forbidden not in code, f"{name} adds no engine key ({forbidden})"
 
 
 # ---- round 2: the chat words ----
@@ -380,9 +382,9 @@ def check_click_queue_bound(src):
     assert "bool PlayerHasBots(" in service
     drain = service[service.find("void DrainClicks("):service.find("void ScanOwnedRituals(")]
     assert "!PlayerHasBots(player)" in drain, "a clicker with no bots in reach is dropped"
-    assert "BotGuids()" in service and "MasterOf(guid) == player->GetGUID()" in service, \
-        "a bot owner counts even when it is not grouped with its bots"
-    assert "group->GetMembers()" in service
+    player_has_bots = service.split("bool PlayerHasBots(", 1)[1].split("\n}\n", 1)[0]
+    assert "bots.IsBot(member->GetGUID())" in player_has_bots
+    assert "group->GetMembers()" in player_has_bots
 
 def check_chat_slice_only(src):
     assert USE_PATH.exists() and USE_PATH.name.startswith("TbHost") and USE_PATH.parent.name == "host"
@@ -479,6 +481,66 @@ def check_default_off(src):
 
 
 class Wiring(unittest.TestCase):
+    def test_135017_only_meeting_stones_can_start_summon_routes(self):
+        """The 13:50:17 click on altar 130511 must be silent in both fill modes."""
+        flow = read(SRC / "host/TbHostSummonFlow.cpp")
+        click = flow.split("void ApplyClick(", 1)[1].split("\n}\n", 1)[0]
+        gate = "if (go->GetGoType() != GAMEOBJECT_TYPE_MEETINGSTONE)"
+        self.assertIn(gate, click)
+        self.assertLess(click.index(gate), click.index("SummonRoute(player, bot)"))
+        self.assertNotIn("ritualfill::", click)
+
+    def test_135018_completion_closes_the_target_and_releases_its_bots(self):
+        """At 13:50:18 the Keepers wake. Scripted altars can reach completion with a zero core count."""
+        src = sources()
+        service = strip_comments(src["service"])
+        self.assertIn("void CheckTargetEnd(", service)
+        finish = service.split("void CheckTargetEnd(", 1)[1].split("\n}\n", 1)[0]
+        for signal in ("RitualReady(go)", "CompletionSpellCast(", "objuse::Users(facts) >= target.casters"):
+            with self.subTest(signal=signal):
+                self.assertIn(signal, finish)
+        self.assertIn("ritualfill::NoteSpellCast(player, spell->GetSpellInfo()->Id)", src["scripts"])
+        self.assertIn("watch.casts.Record(", service)
+        self.assertIn("target.completionSpell = go->GetGOInfo()->ritual.spell", service)
+        count = service.split("FillFacts CountUsers(", 1)[1].split("\n}\n", 1)[0]
+        for used in ("++facts.recordedUsers", "++facts.heldBotsUsed", "++facts.walking"):
+            self.assertIn(used, count)
+        step = service.split("void StepHolds()", 1)[1].split("\n}\n", 1)[0]
+        used = step.split("SendGameObjectUse(bot, go)", 1)[1]
+        self.assertLess(used.index("hold.used = true"), used.index("CheckTargetEnd("))
+        release = service.split("void ReleaseEndedHolds(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("ReleaseHold(hold++, target->second.endReason)", release)
+
+    def test_135041_135058_135122_party_fight_blocks_later_walks_and_uses(self):
+        """The healer at 13:50:41 and tank at 13:50:58 and 13:51:22 must leave the altar alone."""
+        service = strip_comments(sources()["service"])
+        self.assertIn("void CheckTargetEnd(", service)
+        finish = service.split("void CheckTargetEnd(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("GroupInCombat(initiator)", finish)
+        fill = service.split("void FillTarget(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("CheckTargetEnd(", fill.split("WalkToRitual(", 1)[0])
+        step = service.split("void StepHolds()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("GroupInCombat(bot)", step.split("SendGameObjectUse(", 1)[0])
+        self.assertIn("target->second.endReason", step.split("SendGameObjectUse(", 1)[0])
+        self.assertLess(step.index("objuse::JudgeHold("), step.index("WalkToRitual("))
+        tick = service.split("void Tick(std::uint32_t diffMs)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("EndFightingTargets();", tick.split("if (ElapsedMs() < kTickMs)", 1)[0])
+        self.assertIn("ReleaseEndedHolds();", tick.split("if (ElapsedMs() < kTickMs)", 1)[0])
+
+    def test_portal_scan_cannot_reopen_a_closed_target(self):
+        service = strip_comments(sources()["service"])
+        prune = service.split("void PruneTargets(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("target.owned && FindObject(FindPlayer(target.owner)", prune)
+        self.assertIn("it = Targets().erase(it);", prune)
+        scan = service.split("void ScanOwnedRituals()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (target.endReason)", scan)
+        self.assertNotIn("endReason =", scan)
+        click = service.split("void DrainClicks()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (target.endReason)", click)
+        self.assertIn("target.owned || click.ms <= target.endedMs", click)
+        self.assertIn("target = Target{};", click)
+        self.assertIn("clicks = Clicks().Drain();", click)
+
     def test_slice_only(self):
         check_slice_only(sources())
 
@@ -514,6 +576,48 @@ class Wiring(unittest.TestCase):
 
     def test_config(self):
         check_config(sources())
+
+    def test_automatic_fill_respects_existing_orders_and_runs(self):
+        service = strip_comments(sources()["service"])
+        self.assertIn('LastOrder(guid).result == "queued"', service)
+        self.assertIn("QueuedChatCommandCount()", service)
+        self.assertIn('"explicit attack target"', service)
+        self.assertIn("IsPullPlayerOrdered()", service)
+        self.assertIn("order.Holds()", service)
+        self.assertIn("if (!hold.named && BusyWithOrderOrRun(bot))", service)
+
+    def test_automatic_fill_uses_a_checked_route(self):
+        service = strip_comments(sources()["service"])
+        walk = service.split("bool RitualRouteClear(", 1)[-1].split("\n}\n", 1)[0]
+        self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", walk)
+        self.assertIn("PlayerDungeonFollowRouteBlocked(", walk)
+        self.assertIn("HealSightWalkWakes(", walk)
+        self.assertIn("MovementAction::LaunchLandWalk(", service)
+        self.assertIn("!WalkToRitual(bot, go, hold)", service)
+
+    def test_automatic_fill_rechecks_the_rest_of_the_walk(self):
+        service = strip_comments(sources()["service"])
+        self.assertIn("_currentSplineIdx()", service)
+        self.assertIn("RitualRouteClear(brain, bot, remaining)", service)
+        self.assertIn("!RitualWalkStillClear(bot, hold)", service)
+
+    def test_altars_use_core_interaction_range_without_a_ray_into_the_model(self):
+        service = strip_comments(sources()["service"])
+        use = service.split("bool CanUseRitual(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("GetGameObjectIfCanInteractWith(", use)
+        self.assertNotIn("LOS", use)
+
+    def test_automatic_fill_starts_only_on_supported_objects(self):
+        service = strip_comments(sources()["service"])
+        classify = service.split("std::uint32_t RitualCasters(", 1)[-1].split("\n}\n", 1)[0]
+        self.assertIn("GAMEOBJECT_TYPE_RITUAL", classify)
+        self.assertIn("!go->GetOwnerGUID().IsEmpty()", classify)
+        self.assertIn("IsDungeon()", classify)
+        for entry in ("130511", "133234", "175706"):
+            self.assertIn(entry, classify)
+        self.assertIn("RitualCasters(go)", service.split("void DrainClicks()", 1)[1].split("\n}\n", 1)[0])
+        self.assertIn("RitualCasters(go)", service.split("void ScanOwnedRituals()", 1)[1].split("\n}\n", 1)[0])
+        self.assertIn("(!target.owned && !facts.recordedUsers)", service)
 
     def test_no_engine_key(self):
         check_no_engine_key(sources())
@@ -600,7 +704,7 @@ class Mutations(unittest.TestCase):
         self.assertFails(check_hold_before_use)
 
     def test_release_on_combat_dropped(self):
-        self.mutate("service", "facts.inCombat = bot->IsInCombat();\n", "")
+        self.mutate("service", "facts.inCombat = bot->IsInCombat() || (hold.casters > 1 && GroupInCombat(bot));\n", "")
         self.assertFails(check_hold_facts)
 
     def test_named_hold_unbounded(self):
@@ -618,8 +722,8 @@ class Mutations(unittest.TestCase):
         self.assertFails(check_auth)
 
     def test_fill_takes_any_group_member(self):
-        self.mutate("service", "candidate.authorized = OwnedBy(member, initiator);",
-                    "candidate.authorized = true;")
+        self.mutate("service", "? TortoiseBots::BotMgr::Instance().MasterOf(member->GetGUID()) == initiator->GetGUID()",
+                    "? true")
         self.assertFails(check_auth)
 
     def test_use_takes_any_group_member(self):
@@ -675,12 +779,13 @@ class Mutations(unittest.TestCase):
         self.mutate("conf", "TortoiseBots.ObjectUse.Commands = 0", "TortoiseBots.ObjectUse.Commands = 1")
         self.assertFails(check_default_off)
 
-    def test_fill_code_fallback_on(self):
-        self.mutate("service", '"TortoiseBots.RitualFill.Enable", false', '"TortoiseBots.RitualFill.Enable", true')
+    def test_fill_code_fallback_off(self):
+        self.src["live_cpp"] = read(SRC / "host/TbLiveKeys.cpp").replace(
+            '"TortoiseBots.RitualFill.Enable", true', '"TortoiseBots.RitualFill.Enable", false')
         self.assertFails(check_config)
 
-    def test_fill_template_switched_on(self):
-        self.mutate("conf", "TortoiseBots.RitualFill.Enable = 0", "TortoiseBots.RitualFill.Enable = 1")
+    def test_fill_template_switched_off(self):
+        self.mutate("conf", "TortoiseBots.RitualFill.Enable = 1", "TortoiseBots.RitualFill.Enable = 0")
         self.assertFails(check_config)
 
     def test_order_release_dropped(self):

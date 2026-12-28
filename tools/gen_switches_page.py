@@ -159,9 +159,10 @@ def main():
     try:
         reasons = read_reasons(args.root)
         for key, (group, _, _, notice, why) in read_player_switches(args.root).items():
-            if key in reasons:
-                raise ValueError(f"{PLAYER_SWITCHES}: {key} is already listed in {REASONS}")
-            reasons[key] = (group, notice, why)
+            row = (group, notice, why)
+            if key in reasons and reasons[key] != row:
+                raise ValueError(f"{PLAYER_SWITCHES}: {key} differs from {REASONS}")
+            reasons[key] = row
         generated = render(reasons, read_values(args.root, reasons.keys())).encode("utf-8")
         output = args.root / PAGE
         if args.check:

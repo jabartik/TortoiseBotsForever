@@ -18,6 +18,8 @@ These settings shape how bots behave in dungeons and how the run leader paces a 
 
 The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `DungeonRunBetweenRunsVendor`), `DungeonSelfClear` and some others are read again by `.reload config`; the other values are read when the bot engine starts, so a change needs a server restart. See the [key census](../config-keys.md) for keys outside this page.
 
+In a dungeon you lead, your own bots join the altar rituals you start by default. See [Ritual fill](party.md#tortoisebotsritualfillenable).
+
 ## Summary
 
 | Setting | Default | What it does |

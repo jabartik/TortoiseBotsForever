@@ -116,6 +116,11 @@ All notable changes to TortoiseBotsForever are documented here.
  - A pool prune preview leaves registry rows and tables untouched.
  - Mail and trade refuse gold amounts with repeated or out-of-order units or digits without a final unit.
  - Guild orders count every item in a usable mail stack.
+ - Bots help with the Uldaman altar rituals you start by default.
+ - On update, a missing ritual help setting turns it on. An explicit setting keeps its value.
+ - Ritual help yields to combat, dungeon runs and player orders, and waits for a clear path past doors and idle enemies.
+ - Altars and ritual portals give no meeting-stone reply, even with ritual help turned off.
+ - Ritual help ends at completion or group combat. Bots need a new player click to return to an altar.
  - Bot-led dungeon runs can walk to a standing pack after a failed pull even if a leftover combat flag stays on.
  - Priests give every affordable Fortitude cast before other buffs and a new drink during a safe pause.
  - Druids and mages use the same rule for affordable Mark of the Wild and Arcane Intellect before a new drink.

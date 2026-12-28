@@ -392,20 +392,30 @@ The module answers these words itself, before the bot's AI command list, once a 
 the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill
 is off; the fill has its own settings, below, and the two are independent.
 
-With `TortoiseBots.RitualFill.Enable` on, your bots join multi-user objects you use. Turning it off releases the
+By default, your bots join multi-user objects you use. Turning off `TortoiseBots.RitualFill.Enable` releases the
 automatic holds. Holds started by a command continue until their usual release conditions are met.
 
 A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in party chat, and `.bot follow`/`stay`/`attack` too — always frees it, whichever hold it is in and whichever setting is on.
 
 ### Filling an object you use
 
-When you use an object that wants several people at once — the Altar of Archaedas and the Altar of the Keepers in Uldaman, a Ritual of Summoning portal, the scripted Blackrock Altar in UBRS — your own bots in your group within 30 yards of the object walk to it, use it once and stand still. Another player's bots are never taken, even in the same party. Only the missing users are sent; damage dealers go first and your tanks and healers last. Each bot whispers `using <object name>` when it is sent.
+When you use an altar that needs several people, such as either Uldaman altar or the Blackrock Altar in UBRS, your own group
+bots within 30 yards can join. They also help with a summoned ritual while its caster channels. The fill sends only as many
+bots as needed and uses tanks and healers only if there are too few damage dealers. Each bot whispers `using <object name>`
+when it is sent. Bots wait for a clear route past doors and idle enemies, and give priority to dungeon runs and player orders.
 
-A filled bot lets go when the object is done, gone or no longer ready, the bot is out of the fill's range, the summoner stops channeling, the bot fights, dies or changes map, you leave the group or the map or log out, you are no longer the bot's owner, or the hold runs out. The scripted Blackrock Altar never counts its users in the game core, so the module counts the real players still standing at it plus the bots it sent. A hold that `use` or `ritual` started ends on the same list, and also when you order the bot `follow`, `stay` or `attack`.
+Help ends when the ritual casts its final spell, the object becomes unusable, enough users have joined, or any member of
+the group enters combat. Bots stop walking to the object and return to their usual actions. An altar needs another player
+click to get help again. A finished portal is left alone.
+
+An individual bot also lets go if it leaves the fill's range, the summoner stops channeling, the bot dies or changes map,
+you leave the group or the map or log out, you are no longer the bot's owner, or the hold runs out. For the scripted Blackrock
+Altar, the module counts the real players still standing at it and the bots that have used it. Commanded holds also end
+when you order the bot `follow`, `stay` or `attack`.
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
-| `TortoiseBots.RitualFill.Enable` | `0` | The fill itself, off by default. `0` records no use and picks no bot for the fill; `Range` is not read, and a hold a word started still reads `HoldSeconds`. |
+| `TortoiseBots.RitualFill.Enable` | `1` | Enables automatic help with rituals. Set `0` to turn it off. |
 | `TortoiseBots.RitualFill.Range` | `30` | How far from the object a bot may be picked, in yards (1-100). |
 | `TortoiseBots.RitualFill.HoldSeconds` | `120` | The longest any hold lasts, the fill's and `use`'s alike, in seconds (1-600). |
 

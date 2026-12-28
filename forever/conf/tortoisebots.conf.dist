@@ -2963,12 +2963,12 @@ TortoiseBots.Player.BossPlans = 1
 #                     (Range is not read). It covers the automatic fill only: the chat words under
 #                     TortoiseBots.ObjectUse.Commands work on their own, and a hold one of them starts is not released
 #                     when this is off (HoldSeconds still bounds it). The bot's owner saying follow, stay or attack
-#                     always frees a held bot. Off by default: a server turns this on by setting it to 1. Apply with
-#                     .reload config.
-#        Default:     0
+#                     always frees a held bot. On by default. An existing config keeps its set value. If the key
+#                     is missing, the fill is on. Apply with .reload config.
+#        Default:     1
 #
 
-TortoiseBots.RitualFill.Enable = 0
+TortoiseBots.RitualFill.Enable = 1
 
 #    TortoiseBots.RitualFill.Range
 #        Description: How far from the object (yards) a bot may be picked to fill it. 1 to 100. Apply with

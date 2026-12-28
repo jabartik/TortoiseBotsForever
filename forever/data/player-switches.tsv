@@ -158,7 +158,7 @@ TortoiseBots.RaidConsumables	group	0.4.1	0	Bots use raid food, flasks and weapon
 TortoiseBots.RaidConsumables.Dungeons	group	0.4.1	0	Bots use raid consumables in five-player dungeons too.	Opt-in.
 TortoiseBots.RaidConsumables.FreeForOwned	group	0.4.1	0	Owned bots can get free raid consumable buffs.	Opt-in.
 TortoiseBots.RaidResistGear.Enable	group	0.4.1	0	Bots swap to gear that resists a nearby raid boss.	Opt-in.
-TortoiseBots.RitualFill.Enable	group	0.4.1	0	Bots click multi-user objects you use.	Opt-in.
+TortoiseBots.RitualFill.Enable	group	0.4.1	1	Bots click multi-user objects you use.	approved: needed: Uldaman's altars with a player leading; owner 28 Dec 2026
 TortoiseBots.Run.AmmoForeverCrafted	group	1.0	0	Bots can refill with stronger crafted ammo.	Opt-in.
 TortoiseBots.Run.BlinkIdleGuard	group	1.0	0	Mages in runs avoid Blinking into unpulled packs.	Opt-in.
 TortoiseBots.Run.CastPushbackBound	group	1.0	0	Bots can cancel casts delayed by repeated hits.	Opt-in.

@@ -27,7 +27,10 @@ namespace ritualfill
 // A bot's own use is ignored; the object is re-read (and type-checked) on the world thread.
 void OnPacket(WorldSession* session, WorldPacket& packet);
 
-// BotMgr::Update (world thread): the fill runs once a second, `diffMs` only drives that clock.
+// PlayerScript::OnSpellCast may run on a map thread. Record the cast for the world thread to match to a target.
+void NoteSpellCast(Player* player, std::uint32_t spellId);
+
+// BotMgr::Update (world thread): release fighting groups each update and step the fill once a second.
 void Tick(std::uint32_t diffMs);
 
 // PlayerScript::OnLogout: forgets the bot's hold (a later character reusing the guid must not inherit it) and the targets the

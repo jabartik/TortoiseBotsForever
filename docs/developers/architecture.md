@@ -303,6 +303,12 @@ Rest rows wait for the real combat flags to clear for up to 60 seconds before ca
 
 ## Run rituals
 
+For player-started rituals, the module checks the starter's group and bot ownership before assigning any bot.
+The fill yields to active runs and player orders. Automatic walks check the route for shut doors and idle enemies.
+Only spawned multi-user ritual objects in dungeons, supported scripted altars and spell-created rituals qualify.
+Group combat, an unusable object, the final ritual spell or enough counted users ends the target and releases its holds.
+A new real-player click can start an altar again. The channel scan keeps a completed portal closed until the object is gone.
+
 A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a module host task in the slice build (`forever/src/host/run/TbRunTasks.cpp`, rules in `TbRunRitualPure.h`, covered by `forever/tools/test_run_tasks.cpp`). Between world ticks it keeps only GUIDs, run/step identity and plain observations. Participant reservations exclude player autofill while allowing approach movement; the AI hold starts only at the altar. A token identifies the reservation, so cancellation cannot release a newer owner's hold. Every tick rechecks roster ownership, instance and explicit-order sequence. Pause, stop or step change releases the task's reservations and its own movement/casts, and a newer explicit order wins. The task starts only from an encounter at rest (NOT_STARTED, or a FAIL the script keeps), and only the instance event starting counts as success. No core changes or background world access are involved.
 
 Loot bag snapshots identify their plan row. The run credits any holder it reads and can wait up to 10 seconds per row

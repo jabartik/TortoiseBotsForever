@@ -60,7 +60,7 @@ struct Keys
     bool worldAuction = true;               // TortoiseBots.World.Auction
     bool tacticalOrders = true;             // TortoiseBots.Orders.Tactical
     bool objectUseCommands = false;         // TortoiseBots.ObjectUse.Commands
-    bool ritualFill = false;                // TortoiseBots.RitualFill.Enable
+    bool ritualFill = true;                 // TortoiseBots.RitualFill.Enable
     std::int32_t ritualFillRangeYd = 30;    // TortoiseBots.RitualFill.Range, 1..100
     std::int32_t ritualFillHoldSeconds = 120; // TortoiseBots.RitualFill.HoldSeconds, 1..600
     bool poolClientPairs = false;           // TortoiseBots.Pool.ClientPairs

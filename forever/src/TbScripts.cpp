@@ -1066,6 +1066,8 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (spell->GetSpellInfo())
+                tbhost::ritualfill::NoteSpellCast(player, spell->GetSpellInfo()->Id);
             // HoldClearOfIdle: before the core's OwnerAttacked (Spell.cpp after OnPlayerSpellCast) sends a defensive pet, hold it
             // passive when its walk to the spell target would wake an idle pack.
             if (SpellInfo const* info = spell->GetSpellInfo();

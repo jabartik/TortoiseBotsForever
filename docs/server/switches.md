@@ -105,6 +105,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.RitualFill.Enable` | `1` | Bots click multi-user objects you use. | needed: Uldaman's altars with a player leading; owner 28 Dec 2026 | Set `0`. |
 | `TortoiseBots.Run.HazardWalkOutFirm` | `1` | Bots move promptly out of ground hazards. | Bots leave dangerous ground even when casting or resting would delay them. | Set `0`. |
 | `TortoiseBots.Run.MidBindResume` | `1` | A dungeon run can start at the first uncleared step. | The tested runs used this setting to resume without repeating cleared fights. | Set `0`. |
 | `TortoiseBots.Run.RogueShank` | `1` | Rogues add Shank to their attacks. | Rogues use their off-hand strike to recover energy in combat. | Set `0`. |
@@ -224,7 +225,6 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.RaidConsumables.Dungeons` | `0` | Bots use raid consumables in five-player dungeons too. | Opt-in. | Set `1`. |
 | `TortoiseBots.RaidConsumables.FreeForOwned` | `0` | Owned bots can get free raid consumable buffs. | Opt-in. | Set `1`. |
 | `TortoiseBots.RaidResistGear.Enable` | `0` | Bots swap to gear that resists a nearby raid boss. | Opt-in. | Set `1`. |
-| `TortoiseBots.RitualFill.Enable` | `0` | Bots click multi-user objects you use. | Opt-in. | Set `1`. |
 | `TortoiseBots.Run.AmmoForeverCrafted` | `0` | Bots can refill with stronger crafted ammo. | Opt-in. | Set `1`. |
 | `TortoiseBots.Run.BlinkIdleGuard` | `0` | Mages in runs avoid Blinking into unpulled packs. | Opt-in. | Set `1`. |
 | `TortoiseBots.Run.CastPushbackBound` | `0` | Bots can cancel casts delayed by repeated hits. | Opt-in. | Set a positive count and number of seconds, separated by a comma. |
