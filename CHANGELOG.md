@@ -848,6 +848,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- In a bot-led dungeon pull, an enemy in the water that the row does not list and that hurts nobody stops counting as a fight after 20 seconds without a hit from the party or damage to the party: the group walks on with the route and the enemy evades when the party is far enough.
 - A guild charter you offer one of your own alt-bots is no longer lost when another player offers that bot a different charter first: the bot keeps each offer on its own, so it still signs yours and refuses the other instead of dropping both.
 - A bot-led dungeon run no longer stalls on a harmless critter: a rat or another one-hp ambient creature that happens to be in combat with the party is never counted as a fight, so a finished pull ends the fight instead of being paused at the fight time limit.
 - A pool bot no longer lets a trainer it walks past start a primary profession outside the pair it is given at level 5: the nearby-service trainer visit keeps to the bot's own two primaries, so a passing skinning or herbalism trainer can no longer use the slot the pair was meant for. A bot nobody owns still learns any profession a trainer offers, as before. The nearby-service, trainer-trip and trainer-visit checks now share that rule, so a bot does not walk to a trainer that will refuse it.
