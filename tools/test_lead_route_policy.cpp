@@ -90,8 +90,49 @@ static void TestRefusalMemory()
     CHECK(!ai::LeadRouteHoldApplies(r, false, 229, 2000));
 }
 
+// Razorfen Kraul 27 December sample (step 175, 22:38:55): tank (2098.75, 1789.89, 74.69), the four members close by and
+// their way to him round the loop hundreds of yards long. A near tank with a long way waits; a short way, a fight, the
+// tank, a dead or far tank and a player-led group never do. A spiral stair that is the right way walks after 20 s.
+static void TestLeadWayWait()
+{
+    Point const tank{ 2098.75f, 1789.89f, 74.69f };
+    Point const members[4] = { { 2093.81f, 1769.92f, 78.87f }, { 2093.02f, 1784.95f, 75.27f },
+        { 2096.92f, 1785.81f, 75.31f }, { 2098.03f, 1733.86f, 78.36f } };
+    for (Point const& member : members)
+    {
+        float const straight = ai::LeadRouteYd(member, tank);
+        CHECK(straight < ai::kLeadWayNearYd);
+        CHECK(ai::LeadWayWaitWanted(true, false, false, true, straight, 300.0f));
+        CHECK(!ai::LeadWayWaitWanted(true, false, false, true, straight, 60.0f));
+    }
+    CHECK(!ai::LeadWayWaitWanted(true, true, false, true, 27.0f, 300.0f));   // a fight begins
+    CHECK(!ai::LeadWayWaitWanted(true, false, true, true, 27.0f, 300.0f));    // never the tank
+    CHECK(!ai::LeadWayWaitWanted(false, false, false, true, 27.0f, 300.0f));  // player-led: unchanged
+    CHECK(!ai::LeadWayWaitWanted(true, false, false, false, 27.0f, 300.0f));  // tank dead
+    CHECK(!ai::LeadWayWaitWanted(true, false, false, true, 100.0f, 500.0f));  // straight not under 100 yd
+    CHECK(!ai::LeadWayWaitWanted(true, false, false, true, 50.0f, 150.0f));   // not over 3x the straight line
+    CHECK(!ai::LeadWayWaitWanted(true, false, false, true, 50.0f, 120.0f));   // not over 120 yd
+    CHECK(ai::LeadWayWaitWanted(true, false, false, true, 50.0f, 151.0f));
+    // A spiral stair: the only way is right, 160 yd round for 22 yd straight: stands, retries every 2 s, walks at 20 s.
+    Point const top{ 0.0f, 0.0f, 0.0f };
+    Point const below{ 10.0f, 0.0f, -20.0f };
+    float const stairStraight = ai::LeadRouteYd(top, below);
+    CHECK(ai::LeadWayWaitWanted(true, false, false, true, stairStraight, 160.0f));
+    ai::LeadWayRefusal r;
+    ai::LeadWayRefuse(r, 47, below, top, 0);
+    CHECK(ai::LeadWayBefore(r, 47, below, top, stairStraight, 1999) == ai::LeadWayStep::Stand);
+    CHECK(ai::LeadWayBefore(r, 47, below, top, stairStraight, 2000) == ai::LeadWayStep::Read);
+    ai::LeadWayRefuse(r, 47, below, top, 2000);
+    CHECK(ai::LeadWayBefore(r, 47, below, top, stairStraight, 19999) == ai::LeadWayStep::Read);
+    CHECK(ai::LeadWayBefore(r, 47, below, top, stairStraight, 20000) == ai::LeadWayStep::Walk);
+    ai::LeadWayGiveUp(r, 47, below);
+    CHECK(ai::LeadWayBefore(r, 47, below, top, stairStraight, 20001) == ai::LeadWayStep::Walk);
+    CHECK(ai::LeadWayBefore(r, 47, { 10.0f, 6.0f, -20.0f }, top, stairStraight, 20001) == ai::LeadWayStep::Read);
+}
+
 int main()
 {
+    TestLeadWayWait();
     TestEndsInReach();
     TestRefusalMemory();
     TestGallery();

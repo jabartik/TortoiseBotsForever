@@ -22,6 +22,7 @@
 #include "playerbot/SideRoomGlue.h"
 #include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
+#include "playerbot/LeadWayGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
 #include "../../../../runtime/MeshHolePolicy.h"
@@ -4167,6 +4168,13 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     // then finds the member standing), the wrong way round to him is not walked. A refusal just read is not searched again.
     bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
         static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
+    std::string const action = getName();
+    if (!orderedNow && (action == "follow" || action == "reach leader" || action == "move_follow" ||
+            (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0)) && ai::LeadWayWaitBeforeWalk(ai, bot))
+    {
+        lastMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
+        return false;
+    }
     std::uint32_t const holdNowMs = WorldTimer::getMSTime();
     Player* const heldBy = exactPath || orderedNow ? nullptr : LeadHoldingWalk(bot, ai, getName(), lastMove.leadRoute, holdNowMs);
     if (heldBy && ai::LeadRouteRefusedAgain(lastMove.leadRoute, bot->GetMapId(), LeadRoutePointOf(heldBy), LeadRoutePointOf(bot), holdNowMs))
@@ -5432,6 +5440,8 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         if (distance > 0.0f)
             StandLeashFollowDestination(target, bot, distance, angle, destX, destY, destZ);
         if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
+            return true;
+        if (ai::LeadWayWaitBeforeWalk(ai, bot))
             return true;
     }
     ai::FollowShutDoorWalkScope const doorWalk(ai, bot);
