@@ -130312,6 +130312,30 @@ static void TestWaterTargetsBetweenBlackfathomPulls()
     CHECK(WaterTargetsToAvoid(r, f).empty());
 }
 
+static void TestWaterTargetsRequireCompleteTrashRead()
+{
+    DungeonPlan plan = CalmFishPlan({4811});
+    Run r = Start(&plan);
+    Facts f = CalmFishFacts(4827, -38.0f);
+    auto& enemies = f.engagedUnits;
+    CHECK(WaterTargetsToAvoid(r, f).count(enemies.front().guid) == 1);
+
+    f.engagedRead = false;
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+    f.engagedRead = true;
+
+    enemies.front().engagedCoreBoss = true;
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+    enemies.front().engagedCoreBoss = false;
+
+    UnitFact boss = Unit(8, 9999, 10.0f);
+    boss.hostile = boss.coreBoss = boss.engaged = boss.reachesTarget = true;
+    enemies.push_back(boss);
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+    enemies.pop_back();
+    CHECK(WaterTargetsToAvoid(r, f).count(enemies.front().guid) == 1);
+}
+
 static void TestBlackfathom346StandingPackAfterFailedPull()
 {
     TuningGuard guard;
@@ -132678,6 +132702,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestResetWaterPlaceAboveTheSurface)
     RUN_CASE(TestAHealthResetIsReadBelowFull)
     RUN_CASE(TestWaterTargetsBetweenBlackfathomPulls)
+    RUN_CASE(TestWaterTargetsRequireCompleteTrashRead)
     RUN_CASE(TestBlackfathom346StandingPackAfterFailedPull)
     RUN_CASE(TestCalmWaterBitesAndHarm)
     RUN_CASE(TestCalmWaterStartsFreshAfterPause)
