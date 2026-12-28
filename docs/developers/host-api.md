@@ -269,6 +269,7 @@ Temporary party strategy edits affect the live engine. Saving other settings exc
 
 The chat fallback requires a TBM message from the same character during the current server run.
 The observation is kept in memory even when the one-time addon hint is off.
+Deleting a character clears its chat fallback record from memory.
 
 The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.

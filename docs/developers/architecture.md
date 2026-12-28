@@ -189,6 +189,7 @@ The seller skips the shutdown refusal in its log, and hiring returns it directly
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
 Log call sites read the cached level, so logging during a bot tick needs no config lookup.
 The world script also refreshes the live settings before the other loaders. Map and world updates read those values from memory.
+The character deletion hook releases the add-on chat fallback record for that character.
 
 The dungeon teleport order stores the resolved landing, the portal when known on the same map, and the dungeon map. It
 uses the same arrival area for the caller's position and pending teleport destination. The area extends around each point

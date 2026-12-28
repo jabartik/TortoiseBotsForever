@@ -1010,7 +1010,12 @@ public:
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
         if (guid.IsPlayer())
+        {
             TortoiseBots::gear::ForgetGearMode(guid.GetCounter());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            TortoiseBots::addonhint::ForgetDeleted(guid);
+#endif
+        }
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override

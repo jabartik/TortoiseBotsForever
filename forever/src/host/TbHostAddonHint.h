@@ -54,6 +54,9 @@ void Tick(uint32_t nowMs);
 // The character left the world.
 void Forget(ObjectGuid guid);
 
+// The character was deleted, so it no longer needs chat fallback.
+void ForgetDeleted(ObjectGuid guid);
+
 // `.tb addonhint status|reset <character>`.
 bool HandleCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 } // namespace addonhint

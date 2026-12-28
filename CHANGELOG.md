@@ -194,6 +194,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
  - The SQL catalog lists every shipped characters database update.
  - A configuration reload retries an unfinished cleanup report without removing saved rows again.
+ - The server clears the add-on chat fallback record when a character is deleted.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
  - After saved character cleanup finishes, hire contracts read saved boss kills before awarding more credit.
  - Resetting a bot's AI keeps positions and wait times saved in named presets.
