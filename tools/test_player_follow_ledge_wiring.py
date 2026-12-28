@@ -238,7 +238,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
     def test_drop_permission_uses_the_latest_drop_after_the_player_runs_upslope(self):
         match = body(TRAIL, "inline bool OwnerTrailFollowsDrop(")
         self.assertNotIn("owner.z", match)
-        self.assertIn("return near(from, takeoff) && near(to, landing);", match)
+        self.assertIn("return closeToStep(from, takeoff) && closeToStep(to, landing);", match)
         step = body(MOVE, "bool MovementAction::StepDownOffLedge(")
         self.assertIn("ai::OwnerTrailFollowsDrop(", step)
 
