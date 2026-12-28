@@ -415,6 +415,8 @@ namespace ai
         CastHealingSpellAction(PlayerbotAI* ai, std::string spell, uint8 estAmount, HealManaEfficiency efficiency) : CastAuraSpellAction(ai, spell, true), estAmount(estAmount), manaEfficiency(efficiency) {}
         CastHealingSpellAction(PlayerbotAI* ai, std::string spell) : CastAuraSpellAction(ai, spell, true), estAmount(15), manaEfficiency(HealManaEfficiency::MEDIUM) {}
 
+        bool isUseful() override;
+
     protected:
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
         virtual std::string GetTargetName() override { return "self target"; }

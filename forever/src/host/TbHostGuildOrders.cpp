@@ -732,7 +732,8 @@ uint32_t MailItemCount(Player* bot, uint32_t itemId)
     for (tbhost::town::MailView const& mail : tbhost::town::GetMails(bot))
         for (auto const& entry : mail.items)
             if (tbhost::guild_order_supply::MailOffersOrderItem(mail.state, mail.cod, entry.second, itemId))
-                ++total;
+                if (Item* item = tbhost::town::GetMailItem(bot, entry.first))
+                    total = SaturatingAdd(total, item->GetCount());
     return total;
 }
 

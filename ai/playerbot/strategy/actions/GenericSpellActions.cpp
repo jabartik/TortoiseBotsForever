@@ -1313,6 +1313,13 @@ bool CastEnchantItemAction::isPossible()
     return GetSpellID() && AI_VALUE2(Item*, "item for spell", GetSpellID());
 }
 
+bool CastHealingSpellAction::isUseful()
+{
+    Unit* const target = GetTarget();
+    return target && (target != bot || target->GetHealth() < target->GetMaxHealth()) &&
+        CastAuraSpellAction::isUseful();
+}
+
 bool CastAoeHealSpellAction::isUseful()
 {
     return CastSpellAction::isUseful();

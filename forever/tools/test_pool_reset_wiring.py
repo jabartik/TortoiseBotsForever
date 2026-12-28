@@ -80,6 +80,21 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("for (", deleting)
         self.assertIn("DeleteOne(s, ScopeOfPool(), why)", deleting)
 
+    def test_the_startup_reset_rechecks_guild_claims_before_deletion(self):
+        leave = func(RESET, "std::string LeaveOutReason(State const& s, ObjectGuid guid)\n")
+        self.assertIn("ClaimLifecycle::Instance().MayBeClaimed(guid.GetCounter())", leave)
+        step = func(RESET, "Step DeleteOne(")
+        before_delete = step[step.index("world::DecidePoolResetTarget(facts)"):step.index("Player::DeleteFromDB(")]
+        self.assertIn("s.mode == State::Mode::StartupReset &&", before_delete)
+        self.assertIn("ClaimLifecycle::Instance().MayBeClaimed(guid.GetCounter())", before_delete)
+        self.assertIn('NoteLeftOut(s, target, "is a guild bot")', before_delete)
+        self.assertIn("return Step::Skipped;", before_delete)
+
+    def test_a_later_drain_keeps_a_left_out_bot_online(self):
+        drain = func(RESET, "bool Drain(")
+        before_logout = drain[:drain.index("BotMgr::Instance().Logout(")]
+        self.assertIn("if (s.leftOut.count(target.guid))\n                continue;", before_logout)
+
     def test_the_row_is_rechecked_before_each_delete(self):
         body = func(RESET, "Step DeleteOne(")
         # Row still ready, account still the pool's, character still on that account, no human, no auction, guild clear.

@@ -90,7 +90,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
 | `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies. Party leaders' edits to another player's bot last for that group. Saving or resetting requires the owner, hirer, guild controller or a GameMaster. | [Party Actions](party-actions.md) |
 | `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |
-| `.bot trade [bot] [money]` | Opens a trade window with that bot, or with your selected bot, and puts `money` on its side when given. | [Party Actions](party-actions.md) |
+| `.bot trade [bot] [money]` | Opens a trade with that bot, or with your selected bot. Enter money as a copper count or with descending units, such as `2g5s3c`. | [Party Actions](party-actions.md) |
 | `.bot downtime [bot]` | Sends the scoped owned alt on its town errand: class trainer, grey junk at a vendor, gear repair, then back to you. Off by default (`TortoiseBots.World.Downtime`). | [Party Actions](party-actions.md) |
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
 | `.bot status <bot>` | Its lifecycle stage, whether an AI is attached, the movement word, its focus mark and its master. | [Bot Panel](bot-panel.md#bot-status) |

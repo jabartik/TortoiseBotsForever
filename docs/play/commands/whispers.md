@@ -142,6 +142,8 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
 
+For `sendmail` and `trade`, enter a copper count or use each unit once in descending order, as in `2g5s3c`.
+
 If a trade or auction filter matches both your bot's own items and kit items it must keep, the bot confirms any trade or listing it made and mentions the kit refusal in the same reply.
 
 <a id="banking"></a>

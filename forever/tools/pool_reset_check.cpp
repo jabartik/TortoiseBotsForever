@@ -925,6 +925,47 @@ void TestAGuildBotSurvivesTheReset()
     TortoiseBots::fakeClaimedBots.clear();
 }
 
+void TestAClaimDuringDrainKeepsTheBotAfterRelease()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    pool::Reset::PlanAtStartup("once:late-claim");
+    fakeBots = { 101, 102 };
+    TortoiseBots::fakeClaimedBots.insert(102);
+    pool::Reset::Update(1000);
+    CHECK(pool::Reset::StatusLine().find("phase=planning") != std::string::npos);
+    TortoiseBots::fakeClaimedBots.erase(102);
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=complete") != std::string::npos);
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 101);
+    CHECK(HasCoreCharacter(102) && Registered(102) && fakeBots.count(102) == 1);
+}
+
+void TestAClaimDuringTheLastReadPreventsDeletion()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    pool::Reset::PlanAtStartup("once:claim-before-delete");
+    bool claimed = false;
+    CharacterDatabase.refuseRead = [&claimed](std::string const& sql)
+    {
+        if (sql.find("WHERE g.`leaderguid` = 102 AND ") != std::string::npos)
+        {
+            claimed = true;
+            TortoiseBots::fakeClaimedBots.insert(102);
+        }
+        return false;
+    };
+    RunToCompletion();
+    CharacterDatabase.refuseRead = nullptr;
+    CHECK(claimed);
+    CHECK(pool::Reset::StatusLine().find("phase=complete") != std::string::npos);
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 101);
+    CHECK(HasCoreCharacter(102) && Registered(102));
+}
+
 bool PauseStored()
 {
     for (FakePoolDatabase::StateRow const& row : CharacterDatabase.stateRows)
@@ -1332,6 +1373,8 @@ int main()
     TestAHireInTheSavedGroupIsNotAPlayer();
     TestAFailedGroupReadKeepsEveryGroupedBot();
     TestAGuildBotSurvivesTheReset();
+    TestAClaimDuringDrainKeepsTheBotAfterRelease();
+    TestAClaimDuringTheLastReadPreventsDeletion();
     TestPurgePreviewIsReadOnly();
     TestPurgePreviewShowsGuildClaimedBotsAndBlocks();
     TestPurgeConfirmRefusesBlockersAndWritesNothing();

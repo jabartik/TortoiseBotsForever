@@ -210,6 +210,8 @@ Pool creation confirms ownership for up to 30 seconds. If the check is still una
 for reconciliation. It marks a pool character ready after verifying its matching ready account row.
 
 Pool reset checks the target's ownership by character ID and verifies registry removal after sending the delete.
+Before requesting deletion, startup reset checks the current guild claim and skips bots it cannot prove unclaimed.
+Prune previews check the registry schema without repairing it and read the current rows without reconciliation.
 
 The resistance-gear tick retries unanswered scans and recovers records for bots already online. Login reads the bot's
 own records when the table is available. See [resistance gear recovery](../play/resist-gear.md#surviving-a-crash-or-a-restart).

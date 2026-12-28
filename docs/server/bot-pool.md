@@ -165,7 +165,7 @@ A creation the reconciliation cannot finish is marked `failed` and kept. It is n
 .tb pool prune confirm    # remove it (needs the account-delete permission)
 ```
 
-`confirm` re-verifies the database first. `.tb pool prune` alone changes nothing.
+`confirm` reconciles unfinished creations before pruning. A preview leaves the registry rows and tables as they are.
 
 ## Resetting the pool
 
@@ -201,6 +201,8 @@ Before deleting a target, the reset checks its character ID and account. A renam
 including when another character takes the old name. A move to another account stops the reset. An unanswered ownership
 check is retried for up to 120 seconds. If the character is already gone or kept as deleted by the core, the reset clears
 its registry entry.
+
+A bot claimed into a guild during the reset is left out. If released after that, it stays out until the next reset.
 
 Unlike the Turtle build, there is no auction settlement phase: the reset refuses a target with a live listing instead of refunding bidders.
 
