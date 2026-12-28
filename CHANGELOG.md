@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - In dungeons and raids you lead, bots can take a checked short drop toward someone they follow, fight, heal or raise.
 - After a refused walk to a fallen member, a healer retries after two seconds or when either one moves two yards.
+- In player-led dungeons and raids, bots retry refused attack and healing walks after two seconds or two yards of movement.
+- In player-led dungeons and raids, a bot that stops without footing returns to its last supported spot within three yards.
 - Logging out clears cooldowns for notices about followers falling behind in dungeons.
 - A bot-led run keeps attacking its current pull target unless it is deep underwater.
 - The tank steps closer and tries again when a pull within eight yards starts no fight on the first try.

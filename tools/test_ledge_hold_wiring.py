@@ -376,10 +376,10 @@ class HazardStepOut(unittest.TestCase):
         self.assertIn("dispatchLaunched = true;", dispatch)
         self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchLaunched = launchMs > 0;"))
         move = body(moves, r"bool MovementAction::MoveTo2\(")
-        veto = move.index("if ((swimLeg || ledgeStep || launchGuard) && !dispatchLaunched)")
+        veto = move.index("if (!dispatchLaunched &&")
         self.assertLess(move.index("if (!DispatchMovement("), veto)
         self.assertLess(veto, move.index("if (castCutWaits && dispatchLaunched && bot == mover"))
-        self.assertIn("return false;", move[veto:veto + 250])
+        self.assertIn("return false;", move[veto:move.index("if (dispatchLaunched &&", veto)])
         self.assertIn("ai::AoeDispatch::NotLaunched", body(moves, r"bool AvoidAoeAction::StrafeToSafety\("))
 
     def test_a_held_step_and_a_reaction_step_are_named_in_the_trace(self):

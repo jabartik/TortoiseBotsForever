@@ -106,8 +106,6 @@ namespace ai
     inline constexpr float kGroundWalkCheckDz = 6.0f;
     inline constexpr float kGroundDepartureYd = 2.0f;
     inline constexpr uint32_t kGroundWalkCheckMs = 300u;
-    inline constexpr uint32_t kGroundFightRetryMs = 2000u;
-
     inline constexpr float kGroundDropMaxHeightYd = 8.0f;
     inline constexpr float kGroundDropMaxUnsupportedYd = 20.0f;
     inline constexpr float kGroundDropLandingFloorYd = 1.5f;
@@ -135,6 +133,36 @@ namespace ai
     }
 
     inline constexpr uint32_t kFollowRefusalRetryMs = 2000u;
+    inline constexpr uint32_t kGroundFightRetryMs = kFollowRefusalRetryMs;
+
+    template <typename Point>
+    float GroundDistanceSquared(Point const& from, Point const& to)
+    {
+        float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    template <typename Point>
+    struct GroundReachRetry
+    {
+        std::optional<uint32_t> refusedMs;
+        Point from{}, goal{};
+
+        bool Waiting(uint32_t now) const { return refusedMs && now - *refusedMs < kFollowRefusalRetryMs; }
+
+        bool Due(uint32_t now, Point const& bot, Point const& target) const
+        {
+            return !Waiting(now) || (now != *refusedMs &&
+                (GroundDistanceSquared(from, bot) >= 4.0f || GroundDistanceSquared(goal, target) >= 4.0f));
+        }
+
+        void Refused(uint32_t now, Point const& bot, Point const& target)
+        {
+            refusedMs = now;
+            from = bot;
+            goal = target;
+        }
+    };
 
     struct FollowRefusalRetry
     {
@@ -232,6 +260,30 @@ namespace ai
     {
         return z < floor - 0.001f;
     }
+
+    inline bool GroundStopFloorNear(float z, float floor)
+    {
+        return floor <= z + 0.001f && floor >= z - 0.5f;
+    }
+
+    template <typename Point>
+    struct GroundStopAnchor
+    {
+        std::optional<Point> last;
+
+        void Remember(Point const& feet, bool hasFloor)
+        {
+            if (hasFloor)
+                last = feet;
+        }
+
+        std::optional<Point> Correction(Point const& feet, bool hasFloor) const
+        {
+            if (!hasFloor && last && GroundDistanceSquared(*last, feet) <= 9.0f)
+                return last;
+            return std::nullopt;
+        }
+    };
 
     template <typename Point>
     Point GroundCrossingEnd(Point from, Point goal, float range)

@@ -11,6 +11,7 @@ FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 REACH_H = (ACTIONS / "ReachTargetActions.h").read_text()
+MOVE_H = (ACTIONS / "MovementActions.h").read_text()
 POLICY = (ROOT / "ai/playerbot/RouteReplayPolicy.h").read_text()
 LEDGE = (ROOT / "ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h").read_text()
 TRAIL = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
@@ -88,6 +89,89 @@ class PlayerFollowLedgeTest(unittest.TestCase):
             self.assertIn("PartyRaiseDropMoving(", spell)
         self.assertIn("gapDropSpline", body(AI, "bool PlayerbotAI::PartyRaiseDropMoving("))
         self.assertIn("WalkRefusalRetry", (ROOT / "ai/playerbot/policy/move/WalkRefusalRetry.h").read_text())
+
+    def test_combat_reach_refusals_share_a_gate_across_actions(self):
+        reach = REACH_H.split("bool Execute(Event& event) final", 1)[1].split("protected:", 1)[0]
+        self.assertLess(reach.index("GroundReachHeld(ai, target)"), reach.index("GroundFightApproachBlocked("))
+        self.assertLess(reach.index("RememberPlayerGroundWalk(ai)"), reach.index("ExecuteReach(event)"))
+        self.assertIn("NoteGroundReachRefused(ai, target)", reach)
+        useful = REACH_H.split("virtual bool isUseful() override", 1)[1].split("class ", 1)[0]
+        self.assertIn("GroundReachHeld(ai, target)", useful)
+        for action in ("reach melee", "reach spell", "reach party member to heal", "ranged sight walk"):
+            self.assertIn(f'getName() == "{action}"', MOVE_H)
+        gate = body(MOVE, "bool ai::GroundReachHeld(")
+        self.assertIn("Due(GameTime::GetGameTimeMS(), GroundFollowPoint(ai->GetBot()), GroundFollowPoint(target))", gate)
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertIn("NoteGroundReachRefused(ai, target)", brake)
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("NoteGroundReachRefused(ai, target)", update)
+        self.assertIn("NoteGroundReachRefused(ai, target)", body(REACH, "void ai::PlayerChaseSupervise("))
+        leash = body(REACH, "void ai::StandLeashRouteSupervise(")
+        self.assertEqual(leash.count("NoteGroundReachRefused("), 3)
+        move_to = body(MOVE, "bool MovementAction::MoveTo2(")
+        failed = move_to.index("if (!dispatchLaunched &&")
+        self.assertIn("PacesGroundReach() && GroundReachOnFoot(ai, groundFightTarget)", move_to[failed:])
+
+    def test_reach_clock_requires_a_player_led_instance(self):
+        leader = body(MOVE, "static Player* GroundWalkLeader(")
+        for condition in ("map->IsDungeon() || map->IsRaid()", "!group", "ai->IsRealPlayer(player)",
+                          "player->GetGroup() == group", "!= ai::OwnerRunRole::BotLed"):
+            self.assertIn(condition, leader)
+        eligible = body(MOVE, "static bool GroundReachOnFoot(")
+        for condition in ("GroundWalkLeader(ai, bot)", "GroundStopOnFoot(", "InWaterForApproach("):
+            self.assertIn(condition, eligible)
+        for method in ("bool ai::GroundReachHeld(", "void ai::NoteGroundReachRefused(", "void ai::NoteGroundReachSpline("):
+            gate = body(MOVE, method)
+            self.assertLess(gate.index("if (!GroundReachOnFoot(ai, target))"), gate.index("GroundReachState(ai)"), method)
+        spline = body(MOVE, "Unit* ai::GroundReachSplineTarget(")
+        self.assertLess(spline.index("if (!GroundWalkLeader("), spline.index("GroundReachState(ai)"))
+
+    def test_chase_and_mesh_hole_keep_their_ordinary_fallbacks_without_a_player_leader(self):
+        chase = body(MOVE, "bool MovementAction::ChaseNearTarget(")
+        self.assertIn("init.Launch() <= 0 && PacesGroundReach() && GroundReachOnFoot(ai, chased)", chase)
+        self.assertIn("rearSlot || (PacesGroundReach() && GroundReachOnFoot(ai, chased))", chase)
+        guarded = body(MOVE, "bool MovementAction::GuardedChase(")
+        self.assertLess(guarded.index("GroundFightHeld("), guarded.index("MeshHoleUnitWalk("))
+        held = body(MOVE, "bool ai::GroundFightHeld(")
+        self.assertLess(held.index("GroundWalkLeader(ai, bot)"), held.index("fight.retry.Due("))
+        mesh = body(MOVE, "std::optional<bool> MovementAction::MeshHoleUnitWalk(")
+        self.assertIn("return MoveTo2(destination,", mesh)
+
+    def test_ground_fight_retry_cannot_wake_a_bot_led_run(self):
+        note = body(MOVE, "static void NoteGroundFightBlocked(")
+        self.assertLess(note.index("GroundWalkLeader(ai, bot)"), note.index("fight.retry.Due("))
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        recovery = update[update.index("if (fight.pending"):update.index("Unit* const retryTarget")]
+        self.assertRegex(recovery, r"if \(Player\* const leader = GroundWalkLeader\(ai, bot\)\)\s*\{")
+        self.assertIn("fight.wakeAtRetry && GroundWalkLeader(ai, bot)", update)
+
+    def test_ground_stops_restore_before_any_post_stop_refusal(self):
+        for method, stop, next_check in (
+            ("bool MovementAction::LaunchLandWalk(", "GetMotionMaster()->Update(0)", "WalkStartLeft("),
+            ("bool MovementAction::DispatchMovement(", "mm.Update(0)", "WalkStartLeft("),
+            ("bool MovementAction::ChaseNearTarget(", "mm.Update(0)", "PlayerGroundRouteBlocked("),
+            ("bool MovementAction::StepDownOffLedge(", "mm.Update(0)", "WalkStartLeft("),
+            ("bool ai::RunDoorPoint(", "GetMotionMaster()->Update(0)", "PlayerGroundRouteBlocked("),
+            ("std::optional<bool> MeshHoleEscape(", "mm.Update(0)", "WalkStartLeft("),
+            ("static bool SwapFollowDetour(", "GetMotionMaster()->Update(0)", "WalkStartLeft("),
+        ):
+            launch = body(MOVE, method)
+            after_stop = launch.index(stop)
+            self.assertLess(launch.index("RestorePlayerGroundWalk(", after_stop),
+                            launch.index(next_check, after_stop), method)
+        stop = body(MOVE, "void ai::StopPlayerGroundWalk(")
+        self.assertLess(stop.index("RememberPlayerGroundWalk("), stop.index("bot->StopMoving()"))
+        self.assertLess(stop.index("bot->StopMoving()"), stop.index("RestorePlayerGroundWalk("))
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertLess(update.index("footing.checkedStop != id"), update.index("RestorePlayerGroundWalk("))
+        brake = body(GROUND, "uint32 BrakeGroundFollow(")
+        self.assertLess(brake.index("RememberGroundStop("), brake.index("stop();"))
+        self.assertLess(brake.index("stop();"), brake.index("RestoreGroundStop("))
+        on_foot = body(GROUND, "inline bool GroundStopOnFoot(")
+        for condition in ("GroundFollowOnFoot(", "IsFalling()", "UNIT_STATE_JUMPING", "EFFECT_MOTION_TYPE"):
+            self.assertIn(condition, on_foot)
+        floor = body(GROUND, "inline bool RestoreGroundStop(")
+        self.assertLess(floor.index("anchor.Correction("), floor.index("NearTeleportTo("))
 
     def test_player_follow_uses_the_same_floor_fallback_as_the_station(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
@@ -333,9 +417,9 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertLess(recovery.index("TryGroundGapHop("), recovery.index("attack.Attack("))
         self.assertLess(recovery.index("attack.Attack("), recovery.index("Follow(leader)"))
         self.assertNotIn("StepDownOffLedge(", recovery)
-        self.assertIn("kGroundFightRetryMs = 2000", POLICY)
+        self.assertIn("kGroundFightRetryMs = kFollowRefusalRetryMs", POLICY)
         guard = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
-        self.assertIn("now - fight.checkedMs >= kGroundFightRetryMs", guard)
+        self.assertIn("fight.retry.Due(now, GroundFollowPoint(bot), GroundFollowPoint(retryTarget))", guard)
         self.assertIn("return retryDue;", guard)
 
     def test_twenty_short_follow_starts_preserve_deck_height(self):
