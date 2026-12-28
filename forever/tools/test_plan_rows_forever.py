@@ -35103,6 +35103,35 @@ def test_city_of_dalaran_full7_stand_pull_1221():
     return problems
 
 
+def test_city_of_dalaran_circle_ramp_return():
+    """Step 34 returns to the existing dry ramp after a fight below the bridge."""
+    plan = 'city_of_dalaran'
+    migration = '2026_12_28_04_tortoisebots_plan_city_of_dalaran_circle_ramp_return.sql'
+    before, units = final_plan(plan, skip=migration, upto=migration)
+    after, after_units = final_plan(plan, upto=migration)
+    step = sorted(before)[34]
+    ramp = before[1, 21]
+    problems = []
+    if step != (1, 18) or after[step]['kind'] != 'move':
+        problems.append('step 34 must be the move before the first Circle pull')
+    if any(after[step][axis] != ramp[axis] for axis in ('x', 'y', 'z')):
+        problems.append('step 34 must return to the second firing stand on the dry ramp')
+    if {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)} != {step}:
+        problems.append('only step 34 may change')
+    if after_units != units:
+        problems.append('the planned enemies must stay the same')
+    if problems:
+        return problems
+
+    text = _sql_text(os.path.join(ROOT, 'sql', 'world', migration))
+    if apply_migration(after, after_units, text, plan, source=migration) != (after, after_units):
+        problems.append('applying the migration twice changed the route')
+    before[step]['x'] += 0.5
+    if apply_migration(before, units, text, plan, source=migration) != (before, units):
+        problems.append('the guard did not preserve an edited stand')
+    return problems
+
+
 def test_scholomance_live_chain_fold_1220():
     """Scholomance (TBF #1265): the live-edit chain (r8..r23, bp-scholo47, r26, r27-a/b, r28c-b, r28-b,
     r28s-b2-fix2, g32, flag-renumber, scholo-48-10469, flag-renumber) is folded into one generated migration. It
@@ -40705,6 +40734,11 @@ def main():
     bad += bool(problems)
     problems = test_city_of_dalaran_full7_stand_pull_1221()
     print('city_of_dalaran full7 stand pull 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_city_of_dalaran_circle_ramp_return()
+    print('city_of_dalaran circle ramp return:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
