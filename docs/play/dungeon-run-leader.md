@@ -744,6 +744,9 @@ but the planner receives no counts from those searches.
 After a failed stand pull in a bot-led dungeon, the tank walks in if the enemy belongs to the pack, stayed within 3 yards
 for 20 seconds, and the row allows walking. The stand's wait and pause still apply if a complete route clear of other live
 packs cannot be found.
+A leftover combat flag stops holding the stand after 20 seconds with no enemy engaged. The group can also go on if
+only calm enemies in the water or the standing enemy keep the flag on without fighting.
+The 25-second pull timeout and route checks continue while the flag stays on. A fight takes over if one starts.
 Stand-pull order events show which enemy the tank was ordered to pull.
 
 **Not all on ForeverCore yet.** `AiPlayerbot.DungeonRunPullStand`, `DungeonRunStandClearance` and `DungeonRunStandDiscipline` (all off by default) are read, but the readers behind the firing stand are not all ported, so with them on the run may pause; `DungeonRunStandPullPreCc` is not read. The run's automatic crowd control is a separate key; see [Crowd control](#crowd-control). The bots still use their class crowd control.

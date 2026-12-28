@@ -126,7 +126,7 @@ class Run313WiringTest(unittest.TestCase):
         self.assertIn("h4::TeleportBotNextTo(bot, lead, false, rec)", bring)
         self.assertIn("case od::Verb::Bring:", RUN_ORDERS)
         self.assertIn('if (verb == "bring")', ORDERS_PURE)
-        tick_at = POLICY.index("inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{")
+        tick_at = POLICY.rindex("inline std::string TickBody(")
         body_of_tick = POLICY[tick_at:]
         self.assertIn("if (RouteReturnTick(r, f, dt, order))", body_of_tick)
         self.assertLess(body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"), body_of_tick.index("if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))"))

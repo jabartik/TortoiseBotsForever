@@ -4739,7 +4739,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
     bool const stillPull = run.standPullStill.failed &&
         (!run.standPullStill.tried || run.standPullAwayPullGuid == run.standPullStill.guid);
     if (run.standPullAwayLocateWanted && (DungeonRun::Tuning().standPullAwayLocate || stillPull) &&
-        (!f.anyInCombat || (stillPull && f.staleCombat)))
+        (!f.anyInCombat || (stillPull && DungeonRun::StandPullStillCombatQuiet(run, f))))
     {
         f.standPullAwayLocateRead = true;
         f.standPullAwayLocateFor = run.standPullAwayLocateWanted;

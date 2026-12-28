@@ -107,6 +107,17 @@ class PolicyUse(unittest.TestCase):
     def test_request_cleared_on_step_and_hold_reset(self):
         self.assertGreaterEqual(self.policy.count("r.standPullAwayLocateWanted = 0;"), 4)
 
+    def test_standing_pack_uses_the_same_combat_rule_for_the_step_and_route(self):
+        body = function_body(self.policy, "TickBody")
+        self.assertIn("StandPullStillCombatQuiet(r, input)", body)
+        quiet = body.index("StandPullStillCombatQuiet(r, input)")
+        self.assertLess(quiet, body.index("StandPullAwayPullTick(r, f, dt, order)"))
+        self.assertLess(quiet, body.index("FightStep(r, f, *s, {}, dt, order)"))
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("stillPull && DungeonRun::StandPullStillCombatQuiet(run, f)", pure)
+        self.assertIn("bool StandPullStillCombatQuiet(const Run& r, const Facts& f);",
+                      text("runtime/DungeonRunApi.gen.h"))
+
     def test_review_fixes_are_wired(self):
         offlap = function_body(self.policy, "StandPullAwayBodyEligible")
         for part in ("r.residueOutOfReach.count(b.guid)", "r.spawnPatrolGaveUp.count(b.guid)", "Pullable(r, f, u)"):
