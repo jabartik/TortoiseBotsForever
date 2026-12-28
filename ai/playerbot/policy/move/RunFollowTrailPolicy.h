@@ -47,7 +47,7 @@ inline bool RunFollowFootGap(ApproachPoint const& from, ApproachPoint const& to,
         to.z - from.z <= kRunFollowFootRiseYd;
 }
 
-enum class RunFollowFootRead { Moving, Standing, Break };
+enum class RunFollowFootRead { Moving, Standing, Sitting, Break };
 enum class RunFollowLiquid { Dry, Shallow, Refused };
 
 inline RunFollowLiquid RunFollowLiquidOf(std::uint32_t status, float z, float surface, float bed, bool harmlessWater)
@@ -136,14 +136,14 @@ struct RunFollowTrail
             }
         }
 
-        bool const standing = read == RunFollowFootRead::Standing;
+        bool const resting = read == RunFollowFootRead::Standing || read == RunFollowFootRead::Sitting;
         bool const wet = liquid == RunFollowLiquid::Shallow;
         float const gap = samples.empty() ? 0.0f : RunFollowDistance(samples.back().point, *point);
-        if (!linked || gap >= kRunFollowSampleSpacingYd || (gap > 0.0f && (standing || wet != samples.back().wet)))
+        if (!linked || gap >= kRunFollowSampleSpacingYd || (gap > 0.0f && (resting || wet != samples.back().wet)))
             samples.push_back({*point, nowMs, linked, wet});
         else if (gap == 0.0f)
             samples.back().wet = wet;
-        if (standing)
+        if (resting)
         {
             if (!linked || !restSince || RunFollowDistance(*lastFootPoint, *point) > 0.0f)
                 restSince = nowMs;
@@ -291,7 +291,9 @@ std::vector<ApproachPoint> RunFollowGroundRoute(RunFollowTrail const& trail, std
             continue;
         }
         bool const leadLevel = RunFollowDistance(next.point, lead) <= kRunFollowSampleSpacingYd;
-        if (leadLevel || (trail.botsOnly && next.rested) || (walked >= kRunFollowLandingYd && floor(next.point)))
+        bool const rested = trail.botsOnly && next.rested;
+        if (leadLevel || (rested && from.point.z - next.point.z <= 1.0f) ||
+            ((rested || walked >= kRunFollowLandingYd) && floor(next.point)))
             return route;
     }
     return {};

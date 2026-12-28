@@ -271,6 +271,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The run report counts crossings through a shut door (`door-walked-through`).
 - Bots gather inside a boss door before the fight starts.
 - Bots walk much more safely on ramps, stairs, ledges and drops, and in water.
+- In dungeons with only bots, followers can keep using the lead's recorded route after the lead sits to eat or drink.
+- After a recorded drop of more than one yard, a dry resting spot counts as a place to stop only if there is a floor reading.
 - In bot-led Shadowfang Keep runs, bots walk around gaps in the upper floor's walking map.
 - Bots step out of fire and poison and stay out of sleeping groups while they move.
 - Tanks handle pulls better: close targets, patrols, stragglers and casters that do not come.
