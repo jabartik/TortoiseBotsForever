@@ -1041,7 +1041,18 @@ bool ai::GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target)
     }
     bool const held = ai->HasStrategy("stay", ai->GetState()) || ai->IsFollowDrinkHold() || !ai->CanMove() ||
         FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true));
-    return watch.ObserveGround(WorldTimer::getMSTime(), distance, dz, held);
+    uint32 const now = WorldTimer::getMSTime();
+    // A leader who runs ahead leaves the distance as it is. A bot that gets nearer to where they stood is not stalled.
+    float const advanced = watch.ground ? watch.goalAway - bot->GetExactDist(watch.goalX, watch.goalY, watch.goalZ) : 0.0f;
+    bool const stalled = watch.ObserveGround(now, distance, dz, held, advanced);
+    if (watch.ground && watch.anchorMs == now)
+    {
+        watch.goalX = target->GetPositionX();
+        watch.goalY = target->GetPositionY();
+        watch.goalZ = target->GetPositionZ();
+        watch.goalAway = distance;
+    }
+    return stalled;
 }
 
 static ai::OwnerTrail const* FollowWalkTrail(PlayerbotAI* ai, Player* bot, Player* leader)
@@ -3743,7 +3754,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         mm.Clear(MOTION_SLOT_DEFAULT);
         mm.MoveIdle();
         mm.Update(0); // Idle initialization calls StopMoving.
-        if ((WorldPosition(bot).getVector3() - pointPath.front()).squaredLength() > 0.0f)
+        if (WalkStartLeft(bot, pointPath.front()))
+            return false;
+        // The launch starts at the place where the stop left the bot, so the ground is asked once more from there.
+        if (groundLeader && !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(),
+                [&](int32 i) { return pointPath[i]; }))
             return false;
     }
     else
@@ -6504,7 +6519,7 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
         ai::NoteFollowPlace(bot, target, route.back().x, route.back().y, route.back().z, "follow-run-track");
         return true;
     }
-    return false;
+    return std::nullopt; // no point of the track can be joined: the older rescue walk gets its turn
 }
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)

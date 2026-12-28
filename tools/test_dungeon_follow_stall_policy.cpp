@@ -89,6 +89,16 @@ int main()
         CHECK(!watch.ObserveGround(26000, distance, dz, true));
         CHECK(!watch.ObserveGround(28999, distance, dz, false));
         CHECK(watch.ObserveGround(29000, distance, dz, false));
+
+        // A leader who runs ahead at the same speed: the distance stays, but the bot reaches where they were.
+        watch.Reset();
+        for (uint32_t t = 0; t <= 21000; t += 500)
+            CHECK(!watch.ObserveGround(t, 25.0f, 0.0f, false, 3.5f));
+        // Steps to and fro do not bring it nearer: stalled as before.
+        watch.Reset();
+        CHECK(!watch.ObserveGround(0, 25.0f, 0.0f, false, 0.0f));
+        CHECK(!watch.ObserveGround(1500, 25.0f, 0.0f, false, 1.5f));
+        CHECK(watch.ObserveGround(3000, 25.0f, 0.0f, false, -1.0f));
     }
 
     // A bot that keeps walking behind its leader is not stalled.

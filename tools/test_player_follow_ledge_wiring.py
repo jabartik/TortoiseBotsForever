@@ -88,6 +88,19 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         move_to = body(MOVE, "bool MovementAction::MoveTo2(")
         self.assertIn("!recheckRecordedRoute && ai::ShaftRefusalActive(", move_to)
 
+    def test_a_running_bot_may_run_out_two_yards_when_it_stops(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        stop = dispatch.index("mm.Update(0); // Idle initialization calls StopMoving.")
+        left = dispatch.index("WalkStartLeft(bot, pointPath.front())", stop)
+        again = dispatch.index("GroundWalkSupported(bot, groundTrail", left)
+        self.assertLess(again, dispatch.index("init.Launch()", stop))
+        self.assertNotRegex(MOVE, r"pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f")
+
+    def test_a_leader_who_runs_ahead_does_not_make_the_follow_stalled(self):
+        needed = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
+        self.assertIn("watch.goalAway - bot->GetExactDist(watch.goalX, watch.goalY, watch.goalZ)", needed)
+        self.assertIn("ObserveGround(now, distance, dz, held, advanced)", needed)
+
     def test_deck_walks_check_the_launch_start(self):
         for name, check, launch in (
             ("bool MovementAction::LaunchLandWalk(", "GroundWalkSupported(", "init.Launch()"),

@@ -126,6 +126,8 @@ namespace ai
         uint32_t givenUpMs = 0;
         bool ground = false;
         float groundDistance = 0.0f;
+        float goalX = 0.0f, goalY = 0.0f, goalZ = 0.0f; // where the leader stood when the ground clock was last set
+        float goalAway = 0.0f;                          // how far the bot was from there at that moment
         uint32_t groundSpline = 0;
 
         void Reset() { *this = DungeonFollowStallWatch(); }
@@ -170,14 +172,16 @@ namespace ai
             return rescuing;
         }
 
-        bool ObserveGround(uint32_t nowMs, float distance, float dz, bool held)
+        // `advancedYd`: how much nearer the bot came to the place where the leader stood when the clock was last set.
+        bool ObserveGround(uint32_t nowMs, float distance, float dz, bool held, float advancedYd = 0.0f)
         {
             if (!GroundFollowSeparated(distance, dz))
             {
                 Reset();
                 return false;
             }
-            if (!ground || held || groundDistance - distance >= kGroundFollowProgressYd)
+            if (!ground || held || groundDistance - distance >= kGroundFollowProgressYd ||
+                advancedYd >= kGroundFollowProgressYd)
             {
                 ground = true;
                 groundDistance = distance;

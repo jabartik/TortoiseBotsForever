@@ -78,12 +78,14 @@ class ExitFollowWiring(unittest.TestCase):
 
     def test_both_kinds_of_follow_replacement_pass_the_exit_rule(self):
         helper = function(MOVES, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
-        self.assertRegex(helper, r"return !ai::PathCrossesExit\(bot, line\) &&")
+        route = function(MOVES, "static bool FollowRouteClear(")
+        self.assertRegex(route, r"return !ai::PathCrossesExit\(bot, line\) &&")
+        self.assertIn("return FollowRouteClear(ai, bot, line) &&", helper)
         self.assertRegex(helper, r"if \(routeClear\(line\)\)\s*return line;")
         self.assertIn("return routeClear(line);", helper)
         timed = function(MOVES, "static bool SwapFollowDetour(")
         self.assertLess(timed.index("FollowDetourReplacement("), timed.index("init.MovebyPath(*replacement)"))
-        self.assertIn('!ai::RunWalkDoorVetoed(ai, bot, line, "follow", false)', helper)
+        self.assertIn('!ai::RunWalkDoorVetoed(ai, bot, line, "follow", false)', route)
         off_mesh = function(MOVES, "bool MovementAction::TryFollowFromOffMesh(")
         self.assertIn("return !ai::PathCrossesExit(bot, line)", off_mesh)
         self.assertRegex(off_mesh, r"MoveTo2\(end, [^\n]+\n\s*&leg,")

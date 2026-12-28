@@ -79,6 +79,7 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertIn("std::sort(", walk)
         self.assertIn("MoveTo2(", walk)
         self.assertNotIn("Teleport", walk)
+        self.assertRegex(walk, r"return std::nullopt;[^\n]*$")
 
     def test_magma_refusal_retries_the_leads_actual_position(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
