@@ -20,6 +20,7 @@
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "ai/playerbot/policy/move/RunFollowTrailPolicy.h"
+#include "ai/playerbot/policy/move/RunSwimFollowPolicy.h"
 #include "runtime/DungeonRunTypes.h"
 #include "runtime/RunDoorWatchPolicy.h"
 #include "runtime/RunnerWatchPolicy.h"
@@ -124,6 +125,8 @@ struct RunRec
     bool raid = false;
     DungeonRun::Run run;        // the Turtle run: state Running|Paused|Done, phase Begin..Hold, the step index, the note
     ai::RunFollowTrail stalledFollowTrail;
+    ai::RunFollowTrail stalledSwimTrail;
+    std::unordered_map<ObjectGuid, ai::RunSwimFollowWatch> swimFollowers;
     // The current row's own units as full guids: the units its fight took (DungeonRun::Run::stepOwnFought) and the pack its
     // pull took (Run::joinerPack), published on the world thread by every facts read and again after each policy tick
     // (TortoiseBots::run::PublishChaseRowOwn). The map threads' chase veto compares a live target's guid against it, since both

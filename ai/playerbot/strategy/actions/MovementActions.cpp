@@ -43,6 +43,7 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/ExitTriggerSpotPolicy.h"
 #include "playerbot/policy/move/RunFollowTrailPolicy.h"
+#include "playerbot/policy/move/RunSwimFollowPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "ChaseMovementGenerator.h"
 #include "FollowMovementGenerator.h"
@@ -5130,7 +5131,8 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
         static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
     std::string const action = getName();
-    if (!orderedNow && (action == "follow" || action == "reach leader" || action == "move_follow" ||
+    if (!orderedNow && !(swimLeg && recordedRunFollow) &&
+        (action == "follow" || action == "reach leader" || action == "move_follow" ||
             (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0)) && ai::LeadWayWaitBeforeWalk(ai, bot))
     {
         lastMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
@@ -6562,6 +6564,96 @@ std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char co
     bool const moved = MoveTo2(end, false, false, true, false, nullptr, site, &leg, false, false, nullptr, true, true);
     SetDuration(sPlayerbotAIConfig.reactDelay);
     return moved;
+}
+
+bool MovementAction::SwimStalledRunFollow(Unit* target, bool probeOnly)
+{
+    Map* const map = bot->FindMap();
+    if (!target || target == bot || !map || !map->IsNonRaidDungeon() || map != target->FindMap() ||
+        target->IsUnderWater() || !target->IsAlive() || !bot->IsAlive())
+        return false;
+    ai::RunSwimFollowWatch* watch = nullptr;
+    auto const* trail = TortoiseBots::run::BotRunStalledSwimTrail(bot, target, watch);
+    if (!watch)
+        return false;
+    bool const live = watch->spline == bot->movespline->GetId() && !bot->movespline->Finalized();
+    bool const fighting = !trail || bot->IsInCombat() || target->IsInCombat() ||
+        ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    if (live)
+    {
+        if (fighting && !probeOnly)
+            ai->StopMoving();
+        return !fighting;
+    }
+
+    uint32 const now = GameTime::GetGameTimeMS();
+    if (!watch->Ready(now, fighting) || !ai::RunSwimTrailFresh(*trail, now) || !ai::InSwimmableWater(bot, true) ||
+        (!watch->surfaced && !bot->IsInWater() && !bot->IsUnderWater()) ||
+        ai->HasStrategy("stay", ai->GetState()) || ai::ExitLatchBlocks(ai, bot) || !ai->CanMove() ||
+        ai->IsJumping() || SurfacingForBreath(ai) || ai::StandLeashHoldsMember(ai, bot))
+        return false;
+    if (probeOnly)
+        return true;
+
+    watch->lastAttempt = now;
+    if (!watch->firstAttempt)
+        watch->firstAttempt = now;
+    WorldPosition const start(bot);
+    auto const points = ai::RunSwimFollowRoute(*trail, now, {start.x, start.y, start.z},
+        [&](ai::FollowTrailPoint const& point)
+        {
+            WorldPosition const join(start.GetMapId(), point.x, point.y, point.z);
+            return SwimLegClear(start, join, true, true, false, join.z > start.z);
+        });
+    std::vector<WorldPosition> route{start};
+    bool const surface = points.empty();
+    if (surface)
+    {
+        float level = 0.0f, floor = 0.0f;
+        bool hazard = false;
+        if (watch->surfaced || !ai::BotLiquidRead(bot, level, floor, hazard) || hazard || start.z >= level)
+            return false;
+        WorldPosition const rise(start.GetMapId(), start.x, start.y, level);
+        if (!SwimLegClear(start, rise, true, true, false, true))
+            return false;
+        route.push_back(rise);
+    }
+    else
+        for (auto const& point : points)
+        {
+            WorldPosition const next(start.GetMapId(), point.x, point.y, point.z);
+            if (route.back().distance(next) > 0.05f)
+            {
+                if (route.size() > 1 && !TrackedShoreLineClear(ai, bot, route.back(), next))
+                    return false;
+                route.push_back(next);
+            }
+        }
+
+    float const length = start.GetPathLength(route);
+    if (route.size() < 2 || length + watch->usedYd > ai::kRunSwimFollowYd ||
+        ai::RunFollowTrailCrossesShutDoor(bot, route))
+        return false;
+    TravelPath swimPath;
+    swimPath.addPath(route);
+    PackHoldResult pack;
+    swimPath.ClipBeforePack(ai, bot, false, pack, true);
+    if (pack.hold)
+        return false;
+    WorldPosition const& end = route.back();
+    uint32 const before = bot->movespline->GetId();
+    LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+    bool const moved = MoveTo2(end, false, false, true, false, nullptr, "move_follow",
+        &route, false, false, nullptr, true, true, false, true);
+    if (bot->movespline->GetId() == before || !WaterMovementResult(moved, before, target, true))
+        return false;
+
+    watch->spline = bot->movespline->GetId();
+    watch->usedYd += length;
+    watch->surfaced = surface;
+    watch->replayed = !surface;
+    ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, "follow-run-swim-track");
+    return true;
 }
 
 // Where the core's follow generator paths to (FollowMovementGenerator::Update): the member's current bearing when it already stands

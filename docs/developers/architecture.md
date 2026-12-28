@@ -299,6 +299,8 @@ Bot-led followers keep the core's usual follow and use the lead's feet for a goa
 After two seconds without progress, a follower can use the lead's recent on-foot trail when the lead is out of sight
 or more than six yards above or below. A checked descent can exceed the usual slope limit if the route has floor support
 throughout and clears the fall, door, damaging liquid and exit checks.
+A stalled swimmer in a bot-led party can join a visible lead sample within 12 yards and replay up to 40 yards, with a clear vertical rise as a fallback.
+A queued swimmer bring gives the follow attempt at least eight seconds to run before it can move that member.
 In runs with a player in the party, the watch keeps sampling during pauses and the run moves any blocked stay or return point to that bot's current position.
 During a pause, the live run door check uses the current walk's action, and the player's dungeon door checks cover walks to enemies.
 The run keeps successful plain gate clicks by object and leg, gathers held members on their side, and holds the lead until they cross or the wait expires.

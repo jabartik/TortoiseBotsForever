@@ -82,6 +82,7 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
+`follow-run-swim-track` marks a stalled swimmer taking its lead's recorded route or rising to the surface to join it.
 
 `mesh-hole` gives the bot in `a`, the decision in `s`, and the gap number in `s2`. Repeated decisions can each appear.
 

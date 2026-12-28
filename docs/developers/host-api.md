@@ -485,6 +485,7 @@ The host returns the path type for an accepted member walk so the run can detect
 In running bot-led five-player dungeons, the host checks the lead's position every update and keeps two minutes of on-foot
 points for stalled followers. A pause, a missing lead or movement off foot breaks the connection between points.
 Samples are kept at least 1.5 yards apart within a continuous stretch.
+The same recorder keeps a separate swim trail through the first dry step, with wet samples available for 30 seconds.
 Door movement keeps its existing trail and sampling rules.
 
 ### Instance-data holds and combat

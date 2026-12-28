@@ -157,6 +157,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (ai->OwnerShoreReady() && FollowOwnerShore(followTarget))
         return true;
+    if (SwimStalledRunFollow(followTarget))
+        return true;
     if (FollowClimbOut(followTarget)) return true;
     bool moved = false;
     Formation* formation = AI_VALUE(Formation*, "formation");
@@ -965,6 +967,8 @@ bool FollowAction::isUseful()
     // The walk on the player's own way holds the bot: the follow below would pull it off the way, and the core follow that is "trusted"
     // while it runs does not exist for a bot with no route.
     if (ai->OwnerShoreReady() || ai->OwnerStepsWalking())
+        return true;
+    if (SwimStalledRunFollow(followTarget, true))
         return true;
     if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) || ai::GroundFollowRetryDue(ai, bot, followTarget))
         return true;
@@ -1823,6 +1827,8 @@ bool FormationStationAction::Execute(Event& event)
     if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
         return true;
     Unit* const leader = AI_VALUE(Unit*, "follow target");
+    if (SwimStalledRunFollow(leader))
+        return true;
     if (FollowClimbOut(leader))
         return true;
     Formation* formation = AI_VALUE(Formation*, "formation");

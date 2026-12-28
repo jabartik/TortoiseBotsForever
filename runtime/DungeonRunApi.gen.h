@@ -75,6 +75,8 @@ bool LeadOffFloorRead(float leadZ, bool mmapLoaded, float mapFloorZ, bool probeF
 
 bool HasActiveSummonWalk(const Run& r, const std::string& name);
 
+bool OutOfGather(const MemberFact& m);
+
 std::string WaitNote(const Run& r, const Facts& f);
 
 bool IsGatherOrder(const Run& r, const std::string& order);

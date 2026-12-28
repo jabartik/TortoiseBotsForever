@@ -5405,6 +5405,34 @@ static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
     rec.stalledFollowTrail.Note(nowMs, point);
 }
 
+static void NoteStalledSwimTrail(RunRec& rec, uint32 nowMs)
+{
+    Player* const lead = rec.run.state == State::Running && !IsPlayerLed(rec) && !rec.raid && rec.run.plan ?
+        ObjectAccessor::FindPlayer(rec.leader) : nullptr;
+    Group* const group = lead ? lead->GetGroup() : nullptr;
+    if (!lead || !lead->IsInWorld() || !lead->IsAlive() || !lead->FindMap() || !lead->GetMap()->IsNonRaidDungeon() ||
+        !ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec.run.plan->map, rec.instanceId) ||
+        !group || group->isRaidGroup() || !group->IsLeader(rec.leader) ||
+        lead->IsBeingTeleported() || lead->GetTransport() || lead->GetVehicle() ||
+        lead->IsMounted() || lead->IsFalling() || lead->IsFlying() || lead->IsInFlight() ||
+        lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+    {
+        rec.stalledSwimTrail = {};
+        return;
+    }
+    bool const wet = lead->GetLiquidStatus() != LIQUID_MAP_NO_WATER && ai::InSwimmableWater(lead, true);
+    if (!wet && (lead->IsInWater() || lead->IsUnderWater()))
+    {
+        rec.stalledSwimTrail = {};
+        return;
+    }
+    if (wet || ai::RunSwimTrailFresh(rec.stalledSwimTrail, nowMs))
+        rec.stalledSwimTrail.Note(nowMs, ai::ApproachPoint{
+            lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()}, wet);
+    else
+        rec.stalledSwimTrail = {};
+}
+
 void Update(uint32 diffMs)
 {
     // Before the empty-table return: a queue left by a run that ended still
@@ -5463,6 +5491,7 @@ void Update(uint32 diffMs)
         NoteStalledFollowTrail(rec, doorNowMs);
         if (doorWatchTick)
         {
+            NoteStalledSwimTrail(rec, doorNowMs);
             DoorWatchTick(rec, doorNowMs);
             NoteLeadTrail(rec);
         }
@@ -6945,6 +6974,32 @@ ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot)
         !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId))
         return nullptr;
     return &rec->stalledFollowTrail;
+}
+
+ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch)
+{
+    RunRec* const rec = RunOfBot(bot);
+    if (!rec || !lead || rec->leader != lead->GetGUID() || rec->run.state != State::Running ||
+        IsPlayerLed(*rec) || rec->raid || !rec->run.plan || bot->GetGroup()->isRaidGroup() ||
+        !bot->GetGroup()->IsLeader(rec->leader) ||
+        !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return nullptr;
+    auto const found = rec->swimFollowers.find(bot->GetGUID());
+    if (found == rec->swimFollowers.end())
+        return nullptr;
+    watch = &found->second;
+    return PartyGroupInCombat(lead->ToPlayer()) ? nullptr : &rec->stalledSwimTrail;
+}
+
+bool BotRunSwimFollowDue(Player* bot, Unit* lead)
+{
+    if (!bot || !lead || bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER || lead->IsUnderWater() ||
+        bot->IsInCombat() || lead->IsInCombat())
+        return false;
+    ai::RunSwimFollowWatch* watch = nullptr;
+    auto const* trail = BotRunStalledSwimTrail(bot, lead, watch);
+    uint32 const now = GameTime::GetGameTimeMS();
+    return trail && ai::RunSwimTrailFresh(*trail, now) && watch->Ready(now, false);
 }
 
 void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ)

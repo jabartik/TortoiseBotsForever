@@ -19,6 +19,7 @@ struct RunFollowSample
     ApproachPoint point;
     std::uint32_t atMs;
     bool linked;
+    bool wet = false;
 };
 
 inline bool RunFollowSampleFresh(std::uint32_t nowMs, RunFollowSample const& sample)
@@ -35,8 +36,9 @@ struct RunFollowTrail
 {
     std::deque<RunFollowSample> samples;
     std::optional<std::uint32_t> lastReadMs;
+    std::optional<std::uint32_t> lastWetMs;
 
-    void Note(std::uint32_t nowMs, std::optional<ApproachPoint> point)
+    void Note(std::uint32_t nowMs, std::optional<ApproachPoint> point, std::optional<bool> wet = std::nullopt)
     {
         while (!samples.empty() && !RunFollowSampleFresh(nowMs, samples.front()))
             samples.pop_front();
@@ -45,10 +47,16 @@ struct RunFollowTrail
             lastReadMs.reset();
             return;
         }
-        bool const linked = !samples.empty() && lastReadMs && nowMs - *lastReadMs <= 1000;
+        bool const swimSample = wet.has_value();
+        float const gap = samples.empty() ? 0.0f : RunFollowDistance(samples.back().point, *point);
+        bool const linked = !samples.empty() && lastReadMs && nowMs - *lastReadMs <= 1000 &&
+            (!swimSample || gap <= 4.0f);
         lastReadMs = nowMs;
-        if (!linked || RunFollowDistance(samples.back().point, *point) >= kRunFollowSampleSpacingYd)
-            samples.push_back({*point, nowMs, linked});
+        if (wet.value_or(false))
+            lastWetMs = nowMs;
+        if (!linked || gap >= (swimSample ? 0.75f : kRunFollowSampleSpacingYd) ||
+            (swimSample && samples.back().wet != *wet))
+            samples.push_back({*point, nowMs, linked, wet.value_or(false)});
     }
 };
 
