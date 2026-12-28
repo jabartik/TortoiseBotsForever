@@ -5995,6 +5995,139 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
     return true;
 }
 
+bool MovementAction::TryFollowFromOffMesh(Unit* target)
+{
+    Player* const leader = ai::GroundFollowLeader(ai, bot, target);
+    if (!leader || !ai->GroundFollowOnFoot(leader) || bot->IsMounted() || bot->IsInCombat() || leader->IsInCombat() ||
+        ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !bot->movespline->Finalized() ||
+        bot->GetDistance(leader) <= ai->GetRange("follow") || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot))
+        return false;
+
+    auto& movement = AI_VALUE(LastMovement&, "last movement");
+    uint32 const now = WorldTimer::getMSTime();
+    if (movement.followStartProbeMs && now - *movement.followStartProbeMs < ai::kOwnerStepsProbeMs)
+        return false;
+    movement.followStartProbeMs = now;
+
+    WorldPosition const start(bot), goal(leader);
+    G3D::Vector3 const from(start.x, start.y, start.z);
+    G3D::Vector3 meshStart = from;
+    uint32 const instance = bot->GetInstanceId();
+    if (!start.isMmapLoaded(instance) || PathTurnPointOnMesh(bot, meshStart))
+        return false;
+    auto const path = goal.getPathStepFrom(start, bot);
+    uint32 const type = WorldPosition::LastPathStepType();
+    if (path.size() >= 2 && !(type & PATHFIND_FARFROMPOLY_START) &&
+        ai::ClassifyLandPath(type, start.x, start.y, start.z, path.back().x, path.back().y, path.back().z,
+            goal.x, goal.y, goal.z) == ai::LandWalkVerdict::Walk)
+        return false;
+
+    constexpr float range = 15.0f;
+    Map* const map = bot->GetMap();
+    auto const& phase = bot->GetPhaseShift();
+    auto const safe = [&](G3D::Vector3 const& end)
+    {
+        float const distance = (end - from).length();
+        if (distance <= sPlayerbotAIConfig.targetPosRecalcDistance || distance > range ||
+            !GroundWalkSupported(bot, nullptr, 0, 1, [&](int32) { return end; }))
+            return false;
+        auto const sees = [&](float height)
+        {
+            return map->isInLineOfSight(phase, from.x, from.y, from.z + height, end.x, end.y, end.z + height,
+                LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+        };
+        G3D::Vector3 door;
+        G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
+        if (!sees(0.5f) || !sees(bot->GetCollisionHeight()) ||
+            map->FindClosedDoorOnSegment(phase, from + lift, end + lift, door))
+            return false;
+        int const samples = static_cast<int>(std::ceil(distance));
+        for (int i = 0; i <= samples; ++i)
+        {
+            auto const p = from + (end - from) * (static_cast<float>(i) / samples);
+            float const floor = map->GetHeight(phase, p.x, p.y, p.z + 1.0f, true, 2.0f);
+            if (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f)
+                return false;
+            float const z = std::min(floor, p.z);
+            GridMapLiquidData liquid{};
+            auto const status = map->GetLiquidStatus(phase, p.x, p.y, z, {}, &liquid);
+            if (TortoiseBots::run::liquid::PointRefused(static_cast<uint32>(status), liquid.level, z) ||
+                IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)))
+                return false;
+        }
+        WorldPosition const spot(bot->GetMapId(), end.x, end.y, end.z);
+        Movement::PointsArray const line{from, end};
+        return !ai::PathCrossesExit(bot, line) && !ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot) &&
+            !ai::HealSightWalkWakes(ai, bot, spot, &line);
+    };
+
+    auto const walk = [&](G3D::Vector3 const& landing)
+    {
+        if (!safe(landing))
+            return false;
+        WorldPosition const end(bot->GetMapId(), landing.x, landing.y, landing.z);
+        std::vector<WorldPosition> const leg{start, end};
+        uint32 const before = bot->movespline->GetId();
+        LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
+        auto savedGuard = std::move(launchGuard);
+        // Dispatch can adjust the height, so check the actual spline before it starts.
+        launchGuard = [&](std::vector<G3D::Vector3> const& points)
+        {
+            if (points.size() != 2 || !safe(points.back()))
+                return false;
+            G3D::Vector3 meshEnd = points.back();
+            return PathTurnPointOnMesh(bot, meshEnd) && (!savedGuard || savedGuard(points));
+        };
+        bool const moved = MoveTo2(end, false, false, false, false, nullptr, "move_follow",
+            &leg, true, false, leader, true, false, true);
+        launchGuard = std::move(savedGuard);
+        if (!moved || bot->movespline->GetId() == before || bot->movespline->Finalized())
+            return false;
+        movement.directFollowerSplineId = bot->movespline->GetId();
+        movement.gapBlocked.Clear();
+        movement.gapWaitSaid.Clear();
+        ai::NoteFollowPlace(bot, leader, landing.x, landing.y, landing.z, "follow-from-off-mesh");
+        return true;
+    };
+
+    if (auto const* trail = FollowWalkTrail(ai, bot, leader))
+        for (auto const& step : trail->steps)
+        {
+            G3D::Vector3 point(step.x, step.y, step.z);
+            if ((point - from).length() <= range && PathTurnPointOnMesh(bot, point) && walk(point))
+                return true;
+        }
+
+    std::vector<G3D::Vector3> points;
+    {
+        tbhost::travel::NavMeshQueryScope navMesh(bot->GetMapId(), instance);
+        if (!navMesh.Ready())
+            return false;
+        auto const* query = navMesh.Query();
+        dtQueryFilter filter;
+        filter.setIncludeFlags(NAV_GROUND | NAV_ROAD);
+        filter.setExcludeFlags(NAV_MAGMA_SLIME | NAV_GROUND_STEEP | NAV_WATER);
+        float const center[] = {from.y, from.z, from.x};
+        float const extent[] = {range, range, range};
+        dtPolyRef polys[128];
+        int count = 0;
+        dtStatus const status = query->queryPolygons(center, extent, &filter, polys, &count, 128);
+        if (dtStatusFailed(status) || dtStatusDetail(status, DT_BUFFER_TOO_SMALL))
+            return false;
+        for (int i = 0; i < count; ++i)
+        {
+            float point[3];
+            if (dtStatusSucceed(query->closestPointOnPoly(polys[i], center, point, nullptr)))
+                points.emplace_back(point[2], point[0], point[1]);
+        }
+    }
+    std::sort(points.begin(), points.end(), [&](auto const& a, auto const& b)
+    {
+        return (a - from).squaredLength() < (b - from).squaredLength();
+    });
+    return std::any_of(points.begin(), points.end(), walk);
+}
+
 bool MovementAction::TryPlayerFollowGapHop(Player* leader)
 {
     if (!ai::GroundFollowOnFoot(leader) || leader->IsFalling() || !bot->movespline->Finalized() ||

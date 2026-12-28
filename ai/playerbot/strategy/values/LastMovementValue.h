@@ -441,6 +441,7 @@ namespace ai
         std::optional<uint32> gapDropSpline;
         std::optional<uint32> gapTrailSpline;
         std::optional<uint32> gapRetryMs;
+        std::optional<uint32> followStartProbeMs;
         ObjectGuid gapBlocked;
         ObjectGuid gapWaitSaid;
         struct GroundFight

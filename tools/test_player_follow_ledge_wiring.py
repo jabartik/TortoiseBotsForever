@@ -1,4 +1,4 @@
-"""Player-follow ledge regressions from the two deck recordings."""
+"""Player-follow regressions from the deck and Gnomeregan arrival recordings."""
 import math
 import pathlib
 import re
@@ -7,6 +7,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTIONS = ROOT / "ai/playerbot/strategy/actions"
 MOVE = (ACTIONS / "MovementActions.cpp").read_text()
+FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 REACH_H = (ACTIONS / "ReachTargetActions.h").read_text()
@@ -40,6 +41,33 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def test_gnomeregan_follow_recovers_from_the_unmeshed_start(self):
+        arrival = (-329.1, -3.2, -152.9)
+        tank_start = (-328.6, -2.0, -152.3)
+        player_steps = ((-331.9, -1.0, -152.8), (-334.6, 1.1, -152.7), (-340.9, 6.0, -152.3))
+        self.assertLess(math.dist(arrival, tank_start), 2)
+
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertIn("TryFollowFromOffMesh(", follow)
+        self.assertLess(follow.index("FollowOwnerSteps("), follow.index("TryFollowFromOffMesh("))
+        self.assertLess(follow.index("TryFollowFromOffMesh("), follow.index("FollowOwnerLegs("))
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        walk_range = limit(recovery, "range")
+        self.assertEqual(walk_range, 15)
+        self.assertTrue(all(math.dist(arrival, step) <= walk_range for step in player_steps))
+        self.assertIn("GroundFollowLeader(", recovery)
+        self.assertIn("bot->IsInCombat()", recovery)
+        self.assertIn("leader->IsInCombat()", recovery)
+        self.assertIn("PathTurnPointOnMesh(bot, meshStart)", recovery)
+        self.assertLess(recovery.index("getPathStepFrom("), recovery.index("FollowWalkTrail("))
+        self.assertLess(recovery.index("FollowWalkTrail("), recovery.index("queryPolygons("))
+        self.assertLess(recovery.index("std::sort(points.begin()"), recovery.index("std::any_of(points.begin()"))
+        self.assertIn("std::vector<WorldPosition> const leg{start, end}", recovery)
+        self.assertNotIn("Teleport", recovery)
+        for check in ("GroundWalkSupported(", "std::ceil(distance)", "GetLiquidStatus(", "FindClosedDoorOnSegment(",
+                      "0.5f", "GetCollisionHeight()", "directFollowerSplineId"):
+            self.assertIn(check, recovery)
+
     def assert_combat_drop_braked(self, samples):
         drop = limit(POLICY, "kGroundWalkCheckDz")
         self.assertTrue(all(start[2] - end[2] < drop for start, end in zip(samples, samples[1:])))
