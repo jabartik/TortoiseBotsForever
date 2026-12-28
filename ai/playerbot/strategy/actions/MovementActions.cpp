@@ -518,25 +518,16 @@ static std::vector<AoeHazardCircle> const* GroundWalkClouds(PlayerbotAI* ai, Pla
     return &clouds;
 }
 
-static bool WalkLandsInCorpseCloud(std::vector<AoeHazardCircle> const& clouds, float x, float y, float z)
-{
-    return std::any_of(clouds.begin(), clouds.end(), [&](AoeHazardCircle cloud)
-    {
-        cloud.radius += cloud.landOutYd;
-        return cloud.corpseCloud && InsideAoeHazard(cloud, x, y, z);
-    });
-}
-
 static bool WalkCloudLandingRefused(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& end)
 {
     auto const* clouds = GroundWalkClouds(ai, bot);
     if (!clouds)
         return false;
     AoePoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (!CloudWalkEnters(true, *clouds, from, {end.x, end.y, end.z}))
-        return false;
-    return !bot->IsInCombat() || !PlayerbotAI::IsTank(bot) ||
-        (WalkLandsInCorpseCloud(*clouds, end.x, end.y, end.z) && !LeaveBossMoves(ai, bot));
+    AoePoint const to{end.x, end.y, end.z};
+    if (CorpseCloudWalkEnters(*clouds, from, to) && !LeaveBossMoves(ai, bot))
+        return true;
+    return CloudWalkEnters(true, *clouds, from, to) && (!bot->IsInCombat() || !PlayerbotAI::IsTank(bot));
 }
 
 // #1265: the magma on a route walked from the bot's spot, read the one way for starting a walk and for keeping it (the liquid and the slack of
@@ -4363,12 +4354,14 @@ CloudWalk MovementAction::CloudWalkVerdict(std::vector<AoeHazardCircle> const* c
     if (!clouds)
         return CloudWalk::Allow;
     AoePoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (!CloudWalkEnters(true, *clouds, from, {x, y, z}))
+    AoePoint const to{x, y, z};
+    bool const entersCorpseCloud = CorpseCloudWalkEnters(*clouds, from, to) && !LeaveBossMoves(ai, bot);
+    if (!entersCorpseCloud && !CloudWalkEnters(true, *clouds, from, to))
         return CloudWalk::Allow;
     bool const tankFighting = bot->IsInCombat() && PlayerbotAI::IsTank(bot);
     bool const reaching = target || leashSource == StandLeashSource::HostileReach ||
         getName() == "set behind" || getName() == "rear flank";
-    if (WalkLandsInCorpseCloud(*clouds, x, y, z) && !LeaveBossMoves(ai, bot))
+    if (entersCorpseCloud)
     {
         Unit* const melee = reaching && !PlayerbotAI::IsHeal(bot, true) ? CloudWalkMeleeTarget() : nullptr;
         return melee && (!target || target == melee) ? CloudWalk::FindMeleePoint : CloudWalk::Refuse;

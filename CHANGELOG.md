@@ -123,6 +123,8 @@ All notable changes to TortoiseBotsForever are documented here.
  - Bots step out of damaging clouds left by defeated dungeon enemies, including in parties led by a player.
  - Melee bots use a clear side when they can reach the target, and tanks try to draw their target out with them.
  - Healers and ranged bots avoid walking back into these clouds.
+ - Standing in one cloud no longer lets bots choose a landing in another cloud left by a defeated enemy.
+ - Bots check sloped escape paths for damaging clouds at the height where the path crosses them.
  - After a won fight with one or two losses, a bot-led dungeon party rests in place while raised members walk back, healer first.
  - The party waits up to four minutes for the return and resumes once the raised members are within 15 yards.
  - If a raised member is attacked or its route is blocked, the party walks back to it. If that walk also fails, the bring event gives both reasons.

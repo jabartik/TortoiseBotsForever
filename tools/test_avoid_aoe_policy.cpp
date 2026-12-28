@@ -103,6 +103,15 @@ static void TestCloudWalk()
     ai::AoeFloorCircle(padded.front(), clock, true, 8.5f, 0.0f, 1000);
     CHECK(ai::CloudWalkEnters(true, padded, {8.5f, 0, 0}, inside));
 
+    AoeHazardCircle corpse{20, 0, 0, 8};
+    corpse.corpseCloud = true;
+    corpse.landOutYd = 1.5f;
+    std::vector<AoeHazardCircle> const adjacent{clouds.front(), corpse};
+    CHECK(ai::CorpseCloudWalkEnters(adjacent, inside, {11, 0, 0}));
+    CHECK(!ai::CorpseCloudWalkEnters(adjacent, {20, 0, 0}, {21, 0, 0}));
+    CHECK(!ai::CorpseCloudWalkEnters(adjacent, {20, 0, 0}, outside));
+    CHECK(!ai::CorpseCloudWalkEnters(adjacent, outside, inside));
+
     int reads = 0;
     AoePoint landing;
     CHECK(ai::FindCloudMeleePoint(clouds, inside, inside, 5, [&](AoePoint const& point)
@@ -1402,6 +1411,14 @@ int main()
     CHECK(!ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, -15.0f, 0.0f, 0.0f));  // stops short of the ring
     CHECK(!ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, -20.0f, 0.0f, 0.0f)); // no walk at all
     CHECK(!ai::WalkEntersAoeHazard(AoeHazardCircle{}, -20.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f)); // no radius
+
+    AoeHazardCircle flatCloud{0.0f, 0.0f, 0.0f, 4.0f};
+    flatCloud.flat = true;
+    CHECK(ai::RouteEntersAoeHazard(flatCloud, {{-5.0f, 3.99f, 0.0f}, {5.0f, 3.99f, 5.0f}}));
+    CHECK(ai::RouteEntersAoeHazard(flatCloud, {{-8.0f, 0.0f, 2.0f}, {8.0f, 0.0f, 10.0f}}));
+    CHECK(!ai::RouteEntersAoeHazard(flatCloud, {{-8.0f, 0.0f, 6.0f}, {8.0f, 0.0f, 10.0f}}));
+    CHECK(!ai::RouteEntersAoeHazard(flatCloud, {{0.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f}}));
+
     // A mine's step-out is scored on the route it walks: it must leave the ring within one ring radius of ground
     // (the lead time's travel at run speed) and never come back in. Bends toward the mine are the escape itself
     // while inside; outside, only a leg that comes within the ring is a return.
