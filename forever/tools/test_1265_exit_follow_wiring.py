@@ -97,7 +97,7 @@ class ExitFollowWiring(unittest.TestCase):
             stopped = move.rindex(f"{owner}->StopMoving();")
             launch = move.index("init.MovebyPath(", stopped)
             self.assertRegex(move[stopped:launch],
-                             re.escape(f"(WorldPosition(bot).getVector3() - {start}).squaredLength() > 0.0f)")
+                             re.escape(f"WalkStartLeft(bot, {start}))")
                              + r"\s*return false;")
 
     def test_a_master_who_left_is_followed(self):
