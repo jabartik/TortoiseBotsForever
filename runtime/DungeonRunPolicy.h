@@ -3814,6 +3814,8 @@ struct Facts
     // TortoiseBots.Run.StandPullShotLosAhead: the lead bot's pull cast failed with SPELL_FAILED_LINE_OF_SIGHT since its
     // pullback order went out (the glue's read of its session's failed casts; AwaitPull ends the pull at once).
     bool pullCastLosFailed = false;
+    bool pullStartRefused = false;
+    float bodyRetryClearRange = 0.0f;
     // The lead bot dropped its dead-zone pull (PullStrategy::CancelDeadZonePull), read once.
     bool pullDeadZoneCancelled = false;
     bool pullDeadZoneCanWait = false;
@@ -4666,6 +4668,7 @@ struct Run
     bool pullSwung = false;        // this pull's first swing was seen (Facts::pullSwung), at pullSwungMs of its wait
     std::uint32_t pullSwungMs = 0;
     bool closePullRetry = false;
+    float farBodyRetryYd = 0.0f;
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
@@ -8140,6 +8143,7 @@ TB_RUN_FN void EnterPhase(Run& r, Phase p)
     r.pullSwung = false; // a pull's swing is its own: every pull enters AwaitPull anew
     r.pullSwungMs = 0;
     r.closePullRetry = false;
+    r.farBodyRetryYd = 0.0f;
 }
 
 // A rest starts: the rest cap extension's window begins at the party's readings now (RestCapExtend).
@@ -19929,6 +19933,13 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // unavailable) pause as before.
     bool const rangedPullOrder = order.compare(0, 9, "pullback ") == 0;
     bool const bodyPullOrder = !r.bodyPullOrder.empty() && order == r.bodyPullOrder;
+    if (bodyPullOrder && rangedPullOrder && r.farBodyRetryYd > 0.0f && r.phase == Phase::AwaitPull &&
+        (answer.compare(0, 11, "unreachable") == 0 || answer.compare(0, 14, "invalid-target") == 0 ||
+            answer == "fail:pullback"))
+    {
+        r.phaseMs = kPullNoFightMs;
+        return;
+    }
     // The wait's walker pull (`pullback <guid> stand`) refused as an invalid target: the walker may only have unloaded,
     // moved out of the tank's vet or gained a neighbor between the facts read and the dispatch, so a living guard is never
     // left out for the run. The tank re-vets the walker before its opener, so this means no shot went out: the pull is
@@ -30125,13 +30136,39 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     return true;
 }
 
-inline bool RetryClosePull(Run& r, const Facts& f, UnitFact const* unit, std::string& order)
+TB_RUN_FN bool PullRoutePackBlocks(float distanceYd, float reachYd)
 {
-    if (!unit || !unit->attackable || r.closePullRetry || !ActiveRowPull(r, unit->guid) || GateBlocksPull(f) ||
-        (f.dead && !InEvent(r)) ||
-        UnitDeepUnderWater(f, *unit) ||
-        unit->distLead > kClosePullRetryYd ||
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z) > kClosePullRetryYd)
+    return distanceYd <= reachYd + kLiveHostileMarginYd;
+}
+
+TB_RUN_FN bool PlainRowPull(const Run& r)
+{
+    const PlanStep* const s = Current(r);
+    return ActiveRowPull(r, r.pullGuid) && s && s->kind == PlanStepKind::Pull &&
+        !(s->flags & ai::kPlanFlagStandPull) && r.pullGuid != r.waitWalkerOutGuid && !InEvent(r);
+}
+
+TB_RUN_FN bool PullRetryDue(const Run& r, const Facts& f, std::uint32_t phaseMs)
+{
+    return f.pullStartRefused || phaseMs >= kPullNoFightMs ||
+        (r.pullSwung && phaseMs - r.pullSwungMs >= kPullNoAnswerMs);
+}
+
+TB_RUN_FN bool BodyRetryInRange(float distanceYd, float exactYd, float limit)
+{
+    return limit > 0.0f && distanceYd <= limit && exactYd <= limit;
+}
+
+inline bool RetryBodyPull(Run& r, const Facts& f, UnitFact const* unit, std::string& order)
+{
+    if (!unit || !unit->attackable || r.closePullRetry || r.farBodyRetryYd > 0.0f ||
+        !ActiveRowPull(r, unit->guid) ||
+        GateBlocksPull(f) || (f.dead && !InEvent(r)) || UnitDeepUnderWater(f, *unit))
+        return false;
+    float const exactYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z);
+    bool const close = BodyRetryInRange(unit->distLead, exactYd, kClosePullRetryYd);
+    if (!close && (!PlainRowPull(r) || f.raid.on || r.standPullNoWalkAsked ||
+        !BodyRetryInRange(unit->distLead, exactYd, f.bodyRetryClearRange)))
         return false;
     auto const tried = r.pullTries.find(unit->guid);
     if (tried == r.pullTries.end() || tried->second >= kPullTriesPerUnit)
@@ -30142,8 +30179,9 @@ inline bool RetryClosePull(Run& r, const Facts& f, UnitFact const* unit, std::st
     ClearStandLeash(r);
     r.pullLosFailedGuid = 0;
     EnterPhase(r, Phase::AwaitPull);
-    r.closePullRetry = true;
-    order = "pull " + std::to_string(r.pullGuid) + " body";
+    r.closePullRetry = close;
+    r.farBodyRetryYd = close ? 0.0f : f.bodyRetryClearRange;
+    order = std::string(close ? "pull " : "pullback ") + std::to_string(r.pullGuid) + " body";
     r.bodyPullOrder = order; // a refusal of it leaves the unit out or looks for a stand, it does not pause the run
     r.note = "stepping closer to retry the pull at " + PulledUnitText(f, r.pullGuid);
     return true;
@@ -30154,6 +30192,14 @@ inline void NotePullNoAnswer(Run& r, const std::string& answer)
     Run::EventNote event;
     event.name = "pull-no-answer";
     event.why = "step " + std::to_string(r.step) + ": the pull at " + answer;
+    r.runEvents.push_back(event);
+}
+
+inline void NotePullStartRefused(Run& r, const Facts& f)
+{
+    Run::EventNote event;
+    event.name = "pull-start-refused";
+    event.why = PulledUnitText(f, r.pullGuid) + " could not start its approach or opener";
     r.runEvents.push_back(event);
 }
 
@@ -30185,13 +30231,18 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f, std::string* order = nullpt
         r.pullSwungMs = r.phaseMs;
     }
     bool const swungAndWaited = r.pullSwung && r.phaseMs - r.pullSwungMs >= kPullNoAnswerMs;
-    bool const timedOut = r.phaseMs >= kPullNoFightMs;
-    if (!swungAndWaited && !timedOut)
+    if (!PullRetryDue(r, f, r.phaseMs))
         return false;
-    if (order && RetryClosePull(r, f, unit, *order))
+    if (order && RetryBodyPull(r, f, unit, *order))
+    {
+        if (f.pullStartRefused)
+            NotePullStartRefused(r, f);
         return true;
+    }
     if (!swungAndWaited)
         return false;
+    if (f.pullStartRefused)
+        NotePullStartRefused(r, f);
     std::uint64_t const pulled = r.pullGuid;
     bool const hop = r.pullHop;
     std::string const answer = PulledUnitText(f, pulled) +
@@ -30272,8 +30323,11 @@ inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)
         EnterPhase(r, Phase::Begin);
         return;
     }
-    if (r.phaseMs < kPullNoFightMs)
+    bool const refused = PlainRowPull(r) && f.pullStartRefused && !f.anyInCombat && !f.leadInCombat;
+    if (!refused && r.phaseMs < kPullNoFightMs)
         return;
+    if (refused)
+        NotePullStartRefused(r, f);
     // A wait's walker pull that drew no fight is no ban: the same walker may come back into reach, and the wait's own
     // kWaitWalkerPulls (and kMaxPullsPerTarget) are its cap.
     bool const walkerPull = r.pullGuid != 0 && r.pullGuid == r.waitWalkerOutGuid;
@@ -30289,11 +30343,16 @@ inline void AwaitPull(Run& r, const Facts& f, bool stillBody = false)
         bool const pause = r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull &&
             FailedPullPauses(*pending);
         std::string answer;
-        if (pause || r.closePullRetry)
+        if (pause || r.closePullRetry || r.farBodyRetryYd > 0.0f || refused)
         {
-            answer = PulledUnitText(f, r.pullGuid) + " drew no answer in " +
-                std::to_string(kPullNoFightMs / 1000) + " s";
-            if (!r.pullSwung)
+            answer = PulledUnitText(f, r.pullGuid);
+            if (refused)
+                answer += " could not start its approach or opener";
+            else if (r.farBodyRetryYd > 0.0f)
+                answer += " drew no answer on the body retry";
+            else
+                answer += " drew no answer in " + std::to_string(kPullNoFightMs / 1000) + " s";
+            if (!refused && !r.pullSwung)
                 answer += ": no swing or shot was recorded";
             NotePullNoAnswer(r, answer);
         }

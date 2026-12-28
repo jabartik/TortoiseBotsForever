@@ -195,12 +195,14 @@ class HostGlue(unittest.TestCase):
         self.assertIn("AwayRoutePathOk", route)
         self.assertIn("FormationMembers(", route)
         self.assertIn("_f.standPullOwnFormations", route)
-        self.assertIn("ReadRunnerPacksImpl(_c.lead, body,", route)
-        self.assertIn("DungeonRun::kLiveHostileMarginYd", route)
-        self.assertIn("ai::StandPullSegmentDistanceYd", route)
-        self.assertIn("RATE_CREATURE_AGGRO", route)
+        self.assertIn("ScanPullRoutes(_c.lead, body,", route)
+        scan = function_body(glue, "ScanPullRoutes")
+        self.assertIn("ReadRunnerPacksImpl(lead, body,", scan)
+        self.assertIn("DungeonRun::kLiveHostileMarginYd", scan)
+        self.assertIn("ai::StandPullSegmentDistanceYd", scan)
+        self.assertIn("RATE_CREATURE_AGGRO", scan)
         self.assertIn("_c.lead->movespline", route)
-        self.assertIn("kAwayScanMaxYd", route)
+        self.assertIn("kAwayScanMaxYd", scan)
         helper = function_body(pure, "AwayRoutePathOk")
         self.assertIn("!p.incomplete", helper)
         self.assertIn("DungeonRun::NavPathReaches", helper)
@@ -210,6 +212,19 @@ class HostGlue(unittest.TestCase):
         self.assertIn("kAwayLocateMinYd", fill)
         self.assertIn("kAwayLocateMaxYd", fill)
         self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o))", fill)
+
+    def test_long_body_retry_checks_the_actual_walk_with_the_same_pack_scan(self):
+        glue = text("forever/src/host/run/TbRunFacts.cpp")
+        preflight = function_body(glue, "ReadBodyRetryRoute")
+        self.assertIn("AwayRoutePathOk", preflight)
+        self.assertIn("BodyRetryRouteClear", preflight)
+        check = function_body(glue, "BodyRetryRouteClear")
+        for guard in ("IsWithinLOSInMap", "WadePointOnMap", "RouteCrossesShutDoor", "ScanPullRoutes"):
+            self.assertIn(guard, check)
+        reach = function_body(text("ai/playerbot/strategy/actions/ReachTargetActions.h"), "WalkBodyRetry")
+        self.assertIn("PATHFIND_INCOMPLETE", reach)
+        self.assertIn("RunBodyRetryRouteClear(bot, target, points)", reach)
+        self.assertIn("LaunchLandWalk", reach)
 
 
 class FactsDocs(unittest.TestCase):

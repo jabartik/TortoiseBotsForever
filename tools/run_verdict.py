@@ -47,6 +47,7 @@ NO_HELP = END_KINDS | {
     "loot", "loot-ahead", "los-pull-end", "move-retry", "object", "off-map", "open", "order",
     "patrol-gate-counted", "patrol-gate-narrow", "patrol-gate-second-over", "pause", "post-clear-tether",
     "post-clear-tether-end", "pull", "pull-cancelled", "pull-no-answer", "pull-skipped", "pull-step-cap",
+    "pull-start-refused",
     "quest", "raise-walk", "release", "report", "repull", "respawned-pack-cleared", "rest", "rest-walk-skipped",
     "rest-walk-stop-refused", "resume", "return-gate", "ritual", "roster", "runner", "self-recover-stop",
     "side-room", "skip-refused",

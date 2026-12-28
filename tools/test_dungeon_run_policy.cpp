@@ -75585,6 +75585,59 @@ static void TestBlackfathom57ClosePullRetriesBeforeItCanSkip()
     }
 }
 
+static void TestBlackfathom56RefusedPullRetriesOnAClearWay()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = ai::kPlanFlagSwimOk;
+    plan.steps[1].entry = 4822;
+    plan.steps[1].entries = {4822};
+    Facts f = Party(0);
+    f.leadX = -555.3f;
+    f.leadY = 224.4f;
+    f.leadZ = -55.0f;
+    UnitFact crab = Unit(9, 4822, 14.3f);
+    crab.hostile = crab.attackable = true;
+    crab.x = -571.8f;
+    crab.y = 219.9f;
+    crab.z = -52.9f;
+    f.units = {crab};
+    f.pullStartRefused = true;
+
+    Run blocked = UnansweredPull(plan);
+    UnitFact other = Unit(10, 4807, 9.0f);
+    other.hostile = other.attackable = true;
+    other.x = -563.5f;
+    other.y = 223.2f;
+    other.z = -54.0f;
+    f.units.push_back(other);
+    float const otherYd = ai::StandPullSegmentDistanceYd({f.leadX, f.leadY, f.leadZ}, {crab.x, crab.y, crab.z},
+        {other.x, other.y, other.z});
+    f.bodyRetryClearRange = PullRoutePackBlocks(otherYd, 8.0f) ? 0.0f : 30.0f;
+    std::string order;
+    blocked.phaseMs = 51;
+    CHECK(!PullNoAnswerTick(blocked, f, &order) && order.empty());
+    AwaitPull(blocked, f);
+    CHECK(blocked.phase == Phase::Begin && blocked.pullTries[9] == 1 && !blocked.passed.count(9));
+
+    Run clear = UnansweredPull(plan);
+    f.units.pop_back();
+    f.bodyRetryClearRange = 16.0f;
+    CHECK(!PullNoAnswerTick(clear, f, &order) && order.empty());
+    f.bodyRetryClearRange = 30.0f;
+    clear.phaseMs = 51;
+    CHECK(PullNoAnswerTick(clear, f, &order) && order == "pullback 9 body");
+    CHECK(clear.phase == Phase::AwaitPull && clear.phaseMs == 0 && clear.pullTries[9] == 2);
+    CHECK(clear.step == 1 && clear.notCleared.empty() && !clear.passed.count(9));
+    CHECK(clear.runEvents.size() == 1 && clear.runEvents.front().name == "pull-start-refused");
+
+    Run refused = clear;
+    OrderRefused(refused, order, "unreachable");
+    CHECK(refused.state == State::Running && refused.pullTries[9] == 2 && refused.phaseMs == kPullNoFightMs);
+
+    AwaitPull(clear, f);
+    CHECK(clear.phase == Phase::Begin && clear.passed.count(9));
+}
+
 // A pull target that cannot be hit or never fights back is passed after one try: kPullNoAnswerMs after the first swing.
 static void TestAPullThatNeverAnswersIsPassedAfterOneTry()
 {
@@ -135501,6 +135554,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestUldamanScorpidDeadZoneRetries)
     RUN_CASE(TestAPullThatNeverAnswersIsPassedAfterOneTry)
     RUN_CASE(TestBlackfathom57ClosePullRetriesBeforeItCanSkip)
+    RUN_CASE(TestBlackfathom56RefusedPullRetriesOnAClearWay)
     RUN_CASE(TestAPassedLivingUnitIsASkippedRowNotACleared)
     RUN_CASE(TestAPackPassedForNoAnswerPlaysTheNextRowOnce)
     RUN_CASE(TestPullNoDeferRowPausesForNoAnswer)

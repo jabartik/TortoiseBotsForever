@@ -225,6 +225,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Bot-led dungeon runs retry promptly when the tank cannot start a pull walk or shot.
+- For a longer retry, the tank walks up and returns to the party when the target is in sight and the full route is clear.
+- On a close retry, the tank stops pursuing a target that moves beyond eight yards.
 - Bots with a combat healing strategy pause mana-costing damage spells against five or more attackers when a player
   in their group is in the same dungeon instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and
   player attack orders keep their usual rules.

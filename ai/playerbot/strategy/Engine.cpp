@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include <stdarg.h>
 #include <cstring>
 #include <iomanip>
@@ -316,6 +317,9 @@ void Engine::NoteOutcome(Action* action, char result)
     if (!action)
         return;
     std::string const& name = action->getName();
+    if ((result == 'F' || result == 'O') && name == "reach pull")
+        if (PullStrategy* pull = PullStrategy::Get(ai))
+            pull->NoteRunPullReach(result == 'O');
     std::strncpy(lastOutcomeName, name.c_str(), sizeof(lastOutcomeName) - 1);
     lastOutcomeName[sizeof(lastOutcomeName) - 1] = '\0';
     lastOutcomeResult = result;
@@ -1133,6 +1137,9 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
                     // E2E green: PerformanceMonitor stub
                     Spell const* const channelBefore = ai->GetBot()->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
                     bool executionResult = ListenAndExecute(action, event);
+                    if (name == "reach pull")
+                        if (PullStrategy* pull = PullStrategy::Get(ai))
+                            pull->NoteRunPullReach(executionResult);
                     if (ordered)
                         ai->NoteOrderedChannel(channelBefore);
 // E2E green: pmo stub

@@ -84,6 +84,10 @@ namespace ai
         // start check reads it before it lets an airborne target's launch wait for the next tick.
         bool HasReachPullAttempted() const { return reachPullAttempted; }
         void NoteReachPullAttempted() { reachPullAttempted = true; }
+        void NoteRunPullRequest(bool accepted) { runPullRequest = accepted; }
+        void NoteRunPullReach(bool moved);
+        void NoteRunPullShotRefused();
+        bool RunPullStartRefused() const { return runPullStartRefused && !pullActionCompleted && !HasPullActionCast(); }
         // Ranged pull: the cast only opens the core's ranged auto-repeat, the
         // arrow flies a swing later (Unit::_UpdateAutoRepeatSpell) and any
         // other cast or movement cancels it. The pull action records the cast
@@ -204,6 +208,9 @@ namespace ai
         bool pendingToStart;
         bool pullActionCompleted;
         bool reachPullAttempted;
+        bool runPullRequest = false;
+        bool runPullReachStarted = false;
+        bool runPullStartRefused = false;
         time_t pullStartTime;
         // Approach-headway clock: last time the walk closed in, and the
         // distance of that sample (-1 = none yet). See PullReachPolicy.h.

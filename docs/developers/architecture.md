@@ -280,6 +280,9 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+An ordinary bot-led dungeon pull reports a refused start to the run on its next tick. A body retry beyond eight yards
+uses the same pack clearance scan as an off-stand pull and checks the actual walk again before launch.
+
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
 The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.

@@ -7,6 +7,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunMidBind.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunHooks.h"
 #include "Log.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -3096,6 +3097,9 @@ void ReadLead(Ctx& c, Facts& f)
     if (PlayerbotAI* const pullAi = PlayerbotAIStorage::Instance().GetAI(lead))
         if (ai::PullStrategy* const pull = ai::PullStrategy::Get(pullAi))
         {
+            if (c.rec && DungeonRun::PlainRowPull(c.rec->run) && pull->RunPullStartRefused())
+                if (Unit const* target = pull->GetTarget())
+                    f.pullStartRefused = FindHandle(c.rec->leader, target->GetGUID()) == c.rec->run.pullGuid;
             ai::DeadZoneCancellation dropped = pull->TakeDeadZoneCancel();
             if (!dropped.target.IsEmpty() && c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull &&
                 c.H(dropped.target) == c.rec->run.pullGuid)
@@ -4010,19 +4014,6 @@ public:
         bool const routeOk = fx::AwayRoutePathOk(path, x, y, z);
         if (!routeOk)
             return true;
-        // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
-        // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
-        // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
-        // creatures. When the resulting radius exceeds the supported coverage, refuse the route (never a blind walk).
-        constexpr float kAwayAggroCapYd = 45.0f;
-        constexpr float kAwayCombatOtherYd = 60.0f;
-        constexpr float kAwaySampleStepYd = 10.0f;
-        constexpr float kAwayScanMaxYd = 240.0f;
-        float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
-        float const scanYd = kAwayAggroCapYd * aggroRate * aggroRate + kAwayCombatOtherYd +
-            DungeonRun::kLiveHostileMarginYd + kAwaySampleStepYd * 0.5f;
-        if (scanYd > kAwayScanMaxYd)
-            return true;
         std::vector<std::vector<DungeonRun::PathPoint>> routes;
         routes.push_back(path.points);
         // The route the tank actually walks (the firing-position walk or the moving target's queued route, and any
@@ -4067,13 +4058,32 @@ public:
                 own.insert(GuidKeyCompat(guid));
         }
         own.insert(GuidKeyCompat(body));
+        return ScanPullRoutes(_c.lead, body, routes, own, out);
+    }
+
+    static bool ScanPullRoutes(Player* lead, ObjectGuid body, std::vector<std::vector<DungeonRun::PathPoint>> const& routes,
+        std::unordered_set<uint64> const& own, fx::AwayRouteObs& out)
+    {
+        // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
+        // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
+        // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
+        // creatures. When the resulting radius exceeds the supported coverage, refuse the route (never a blind walk).
+        constexpr float kAwayAggroCapYd = 45.0f;
+        constexpr float kAwayCombatOtherYd = 60.0f;
+        constexpr float kAwaySampleStepYd = 10.0f;
+        constexpr float kAwayScanMaxYd = 240.0f;
+        float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
+        float const scanYd = kAwayAggroCapYd * aggroRate * aggroRate + kAwayCombatOtherYd +
+            DungeonRun::kLiveHostileMarginYd + kAwaySampleStepYd * 0.5f;
+        if (scanYd > kAwayScanMaxYd)
+            return true;
         struct Pack { std::uint64_t guid; std::uint32_t entry; float x, y, z, reachYd; };
         std::vector<Pack> active;
         std::unordered_set<std::uint64_t> seen;
         auto addAt = [&](float cx, float cy, float cz) -> bool
         {
             std::vector<RunnerPackObs> packs;
-            if (!ReadRunnerPacksImpl(_c.lead, body, cx, cy, cz, scanYd, packs))
+            if (!ReadRunnerPacksImpl(lead, body, cx, cy, cz, scanYd, packs))
                 return false;
             for (RunnerPackObs const& p : packs)
             {
@@ -4142,7 +4152,7 @@ public:
                 {
                     ai::StandPullWalkPoint const at{ pack.x, pack.y, pack.z };
                     float const yd = ai::StandPullSegmentDistanceYd(pa, pb, at);
-                    if (yd <= pack.reachYd + DungeonRun::kLiveHostileMarginYd)
+                if (DungeonRun::PullRoutePackBlocks(yd, pack.reachYd))
                     {
                         out.blocked = true;
                         out.blockEntry = pack.entry;
@@ -5473,7 +5483,78 @@ void ReadStep(Ctx& c, Facts& f)
             FillLootAheadPackRows(c, run.lootStepCorpse.x, run.lootStepCorpse.y, run.lootStepCorpse.z, f);
     }
 }
+bool BodyRetryRouteClear(Player* lead, Unit* target, std::vector<DungeonRun::PathPoint> path)
+{
+    if (!lead || !target || !target->IsInWorld() || !target->IsAlive() || lead->FindMap() != target->FindMap() ||
+        path.size() < 2 || !lead->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return false;
+    auto const& end = path.back();
+    if (DistanceTo(target, end.x, end.y, end.z) > DungeonRun::kArriveYd)
+        return false;
+    path.push_back({target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()});
+    Map* map = lead->GetMap();
+    if (liquid::PathRefused(path, path.size(), [map](float x, float y, float z)
+        { return liquid::WadePointOnMap(map, x, y, z) == liquid::WadeWay::Refused; }))
+        return false;
+    std::vector<WorldPosition> route;
+    for (auto const& p : path)
+        route.emplace_back(lead->GetMapId(), p.x, p.y, p.z);
+    if (ai::RouteCrossesShutDoor(lead, route, WorldPosition(target)))
+        return false;
+    std::unordered_set<uint64> own;
+    if (Creature* creature = target->ToCreature())
+        if (CreatureGroup* formation = creature->GetFormation())
+            for (std::uint32_t spawnId : FormationMembers(std::uint32_t(formation->GetLeaderSpawnId())))
+                if (Creature* member = map->GetCreatureBySpawnId(spawnId))
+                    own.insert(GuidKeyCompat(member->GetGUID()));
+    fx::AwayRouteObs read;
+    std::vector<std::vector<DungeonRun::PathPoint>> routes;
+    routes.push_back(std::move(path));
+    CoreStepWorld::ScanPullRoutes(lead, target->GetGUID(), routes, own, read);
+    return read.pathOk && !read.blocked;
+}
 }   // namespace
+
+void ReadBodyRetryRoute(RunRec& rec, Player* lead, Facts& f, std::uint32_t dt)
+{
+    auto const& run = rec.run;
+    if (!DungeonRun::PlainRowPull(run) || f.raid.on || !f.leadAlive || f.dead || f.anyInCombat || f.leadInCombat ||
+        f.heldMemberAtGate || !DungeonRun::PullRetryDue(run, f, run.phaseMs + dt))
+        return;
+    auto const tried = run.pullTries.find(run.pullGuid);
+    if (tried == run.pullTries.end() || tried->second != 1)
+        return;
+    ObjectGuid guid;
+    if (!ResolveHandle(rec.leader, run.pullGuid, guid))
+        return;
+    Unit* target = ObjectAccessor::GetUnit(*lead, guid);
+    if (!target || !target->IsInWorld() || !target->IsAlive() || target->FindMap() != lead->FindMap() ||
+        !lead->IsValidAttackTarget(target))
+        return;
+    float const dist = lead->GetDistance(target);
+    float const exact = lead->GetExactDist(target);
+    if (DungeonRun::BodyRetryInRange(dist, exact, DungeonRun::kClosePullRetryYd))
+        return;
+    PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(lead);
+    ai::PullStrategy const* pull = ai::PullStrategy::Get(botAi);
+    float const range = pull ? pull->GetRangedOpeningRange() : 0.0f;
+    if (!DungeonRun::BodyRetryInRange(dist, exact, range) || !lead->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return;
+    Ctx c;
+    c.map = lead->GetMap();
+    float const x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
+    fx::PathObs path = QueryPath(c, lead, x, y, z);
+    if (fx::AwayRoutePathOk(path, x, y, z) && BodyRetryRouteClear(lead, target, std::move(path.points)))
+        f.bodyRetryClearRange = range;
+}
+
+bool RunBodyRetryRouteClear(Player* lead, Unit* target, std::vector<G3D::Vector3> const& vertices)
+{
+    std::vector<DungeonRun::PathPoint> path;
+    for (auto const& point : vertices)
+        path.push_back({point.x, point.y, point.z});
+    return BodyRetryRouteClear(lead, target, std::move(path));
+}
 
 LeadFloorNow ReadLeadFloorNow(Player* lead)
 {
