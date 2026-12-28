@@ -388,7 +388,7 @@ The database commands read the user, password and host from your MySQL option fi
    See [How configuration works](configuration.md#install-and-update).
 
    At startup, if a checked dungeon setting has an explicit value that differs from the tested one, the module logs
-   `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`.
+   `TortoiseBots: N dungeon settings in your file differ from the tested defaults: <key>, your <value>, tested <tested value>`, with `; ` between settings, in order of the lower-cased key.
 
    ### Defaults that changed since the last release
 
