@@ -91,6 +91,21 @@ class Wiring(unittest.TestCase):
         self.assertIn("GetIntDefault(\"TortoiseBots.Player.DungeonTeleportMinGroup\", 5, true), 0, 40", load)
         self.assertIn("inline constexpr std::uint32_t kCooldownCapS = 3600;", self.pure)
 
+    def test_old_cooldowns_expire_even_without_an_open_trip(self):
+        tick = function_body(self.dungeon_cpp, r"void Tick\(\)\s*\{")
+        self.assertIn("PruneCooldowns(nowMs);", tick)
+        self.assertLess(tick.index("PruneCooldowns(nowMs);"), tick.index("if (s_trips.empty())"))
+        prune = function_body(self.dungeon_cpp, r"void PruneCooldowns\(std::uint64_t nowMs\)\s*\{")
+        self.assertIn("if (nowMs < nextPruneMs)", prune)
+        self.assertIn("CooldownLeft(nowMs, it->second, dtele::kCooldownCapS)", prune)
+        self.assertIn("it = s_lastUseMs.erase(it);", prune)
+
+    def test_dungeon_summon_uses_the_normal_raid_subgroup_rule(self):
+        guard = function_body(self.cpp, r"bool MaySummonFromParty\(Player\* requester, Player\* bot\)\s*\{")
+        self.assertIn("InCallersOwnParty(group && bot->GetGroup() == group,", guard)
+        self.assertIn("group && group->isRaidGroup(), group && group->SameSubGroup(requester, bot)", guard)
+        self.assertIn("DecideSummon(caller, FactsOf(requester, bot, scope), inCallersParty)", guard)
+
     def test_addon_verb_registered_and_passthrough(self):
         self.assertIn('void HandleDungeon(Player* requester, std::string_view args) { RunVerb("dungeon", requester, args); }',
                       self.verbs_cpp)

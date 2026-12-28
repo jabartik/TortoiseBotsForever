@@ -102,6 +102,23 @@ std::uint64_t NowMs()
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+void PruneCooldowns(std::uint64_t nowMs)
+{
+    static std::uint64_t nextPruneMs = 0;
+    if (nowMs < nextPruneMs)
+        return;
+    nextPruneMs = nowMs + 60'000;
+
+    // Keep stamps while a config reload can still extend their cooldown.
+    for (auto it = s_lastUseMs.begin(); it != s_lastUseMs.end();)
+    {
+        if (!CooldownLeft(nowMs, it->second, dtele::kCooldownCapS))
+            it = s_lastUseMs.erase(it);
+        else
+            ++it;
+    }
+}
+
 std::string_view FirstWordOf(std::string_view text)
 {
     std::size_t start = text.find_first_not_of(' ');
@@ -450,10 +467,13 @@ bool Handle(Player* player, bool gm, std::string_view tail)
 
 void Tick()
 {
+    if (s_trips.empty() && s_lastUseMs.empty())
+        return;
+    std::uint64_t const nowMs = NowMs();
+    PruneCooldowns(nowMs);
     if (s_trips.empty())
         return;
     auto const tripsBefore = s_trips.size();
-    std::uint64_t const nowMs = NowMs();
     for (auto it = s_trips.begin(); it != s_trips.end();)
     {
         // A far teleport takes the caller out of the world until the client answers: still connected, so the trip waits.
