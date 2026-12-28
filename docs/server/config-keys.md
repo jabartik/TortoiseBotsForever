@@ -626,7 +626,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.RemoteCommander` | `0` | bool | yes | `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/TbOrders.cpp`, `runtime/RemoteCommanderPolicy.h` |
 | `AiPlayerbot.RemoteCommanderViewMs` | `static_cast<int>(TortoiseBots::RemoteCommander::View::kDefaultIntervalMs)` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/cmd/TbCmdFeeds.cpp` |
 | `AiPlayerbot.RaidEntryByCommander` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.RunTrace.Enabled` | `0` | bool | yes | `forever/src/host/cmd/TbCmdTrace.cpp`, `runtime/RunTrace.cpp` |
+| `AiPlayerbot.RunTrace.Enabled` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `forever/src/host/cmd/TbCmdTrace.cpp`, `runtime/RunTrace.cpp` |
 | `AiPlayerbot.RunTrace.IntervalMs` | `static_cast<int>(TortoiseBots::RunTrace::kDefaultIntervalMs)` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `runtime/RunTrace.cpp` |
 | `AiPlayerbot.RunTrace.Dir` | `traces` | string | yes | `runtime/RunTrace.cpp` |
 | `AiPlayerbot.RunTrace.GmOnly` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
