@@ -41,6 +41,7 @@
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFollowLiquid.h"
 #include "host/run/TbRunSneak.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunObservePure.h"
@@ -5404,27 +5405,31 @@ static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
 
     std::optional<ai::ApproachPoint> point;
     auto read = ai::RunFollowFootRead::Break;
+    auto liquid = ai::RunFollowLiquid::Dry;
     if (lead && lead->IsInWorld() && lead->FindMap() && lead->GetMap()->IsNonRaidDungeon() &&
         ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec.run.plan->map, rec.instanceId) &&
-        group && !group->isRaidGroup() && !lead->IsBeingTeleported() && ai::GroundFollowOnFoot(lead) &&
+        group && !group->isRaidGroup() && !lead->IsBeingTeleported() &&
         !lead->IsMounted() && !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
     {
+        ai::ApproachPoint const here{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+        if (botsOnly && lead->GetLiquidStatus() != LIQUID_MAP_NO_WATER)
+            liquid = ai::RunFollowLiquidAt(*lead, here);
         bool const splineDone = !lead->movespline || lead->movespline->Finalized();
         bool const fallSpline = lead->movespline && lead->movespline->isFalling();
         bool const forced = botsOnly && !fallSpline &&
             lead->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE;
-        if (!forced)
+        if (!forced && ai::GroundFollowOnFoot(lead, liquid == ai::RunFollowLiquid::Shallow))
         {
             read = ai::RunFollowFootRead::Moving;
             if (!lead->IsFalling() && (!botsOnly || splineDone || !fallSpline))
             {
-                point = ai::ApproachPoint{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+                point = here;
                 if (splineDone && lead->GetStandState() == UNIT_STAND_STATE_STAND)
                     read = ai::RunFollowFootRead::Standing;
             }
         }
     }
-    rec.stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read);
+    rec.stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read, liquid);
 }
 
 static void NoteStalledSwimTrail(RunRec& rec, uint32 nowMs)
