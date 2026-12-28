@@ -77,7 +77,8 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
     def test_the_verdicts_map_to_wait_release_and_fall_through(self):
         u = self.useful
         self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)\n                return false;", u)
-        self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)\n                return true;", u)
+        self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)\n"
+            "                return !castHolds();", u)
         # The old Dungeon-lease line is gone (Decide holds it now), so there is one gate only.
         self.assertNotIn("== TortoiseBots::BotActivity::Dungeon)\n                return !DungeonCrewHasLivingResurrecter()", u)
 
@@ -129,7 +130,7 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         backstop = body(BOTMGR, "void BotMgr::DeadBackstop(Bot& bot, Player* me)", "\n}\n")
         self.assertLess(backstop.index("RunReleaseHold::HeldByRun(me)"), backstop.index("HandleRepopRequest("))
         stale = body(self.useful, "if (bot->GetCorpse())", "\n            }\n")
-        self.assertIn("&& !TortoiseBots::RunReleaseHold::HeldByRun(bot);", stale)
+        self.assertIn("!TortoiseBots::RunReleaseHold::HeldByRun(bot) && !castHolds();", stale)
         # a player's own order is no auto release: nothing before the auto action asks the hold
         self.assertNotIn("HeldByRun", ACTION[:ACTION.index("class AutoReleaseSpiritAction")])
 

@@ -4,6 +4,7 @@
 #include "host/TbHostCatchUpPure.h"
 #include "host/TbEntrancePure.h"
 #include "host/TbBackstopPure.h"
+#include "host/TbRaiseCast.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
@@ -2999,6 +3000,11 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
         return;
     if (me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->IsResurrectRequested() || me->IsBeingTeleported() || !me->GetSession() || !ReleaseHasEntrance(me) ||
         tbhost::pet::PetLoadPending(me) || RunReleaseHold::HeldByRun(me)) // #1265: the run's entrance way has it
+        return;
+    // A living member of the group may be casting a raise on this bot now: its offer comes only when the cast lands.
+    // Wait for the cast, at most 15 s past the bound, then release as before. The engine's auto release asks the same
+    // question outside a dungeon too.
+    if (bot.deadMs < _deadBackstopMs + RunReleaseHold::kRaiseCastWaitMs && GroupMemberCastingRaiseOn(me))
         return;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (master)

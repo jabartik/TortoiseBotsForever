@@ -61,6 +61,26 @@ inline constexpr std::uint32_t kPlayerLedDeadBoundMs = 300000;
 // With nobody able to raise and no fight, a dead player's body holds the crew this long so that
 // all of them release together (R2).
 inline constexpr std::uint32_t kPlayerWipeWaitMs = 60000;
+// A raise cast seen when a dead bot would release holds the release at most this long.
+inline constexpr std::uint32_t kRaiseCastWaitMs = 15000;
+
+// The bound of a held release that waits for a raise cast (a living member casting on the body now).
+struct RaiseCastHold
+{
+    std::uint32_t sinceMs = 0;
+
+    // True: the raise cast holds the release (at most kRaiseCastWaitMs from the first held tick).
+    bool Hold(bool casting, std::uint32_t nowMs)
+    {
+        if (!casting)
+            return false;
+        if (!sinceMs)
+            sinceMs = nowMs ? nowMs : 1;
+        return static_cast<std::uint32_t>(nowMs - sinceMs) < kRaiseCastWaitMs;
+    }
+
+    void Reset() { sinceMs = 0; }
+};
 
 // How long the present death lasts. The release rule runs only while the bot is dead, and a raise in a dungeon skips the ghost, so
 // nothing tells it that he lived in between: a second death counted on from the first and released at once. `serial` numbers deaths.

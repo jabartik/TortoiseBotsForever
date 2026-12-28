@@ -6914,7 +6914,7 @@ struct Run
     std::unordered_map<std::uint64_t, WaterRelease> waterReleased;
     // An enemy in water the current pull row does not list: how long it has stood without hurting anybody or being hit
     // while the party can hit it, and its last hp read. The 20 s calm rule lets the group walk on instead of pausing.
-    struct CalmWater { std::uint32_t ms = 0; std::uint32_t low = 0; bool hpRead = false; }; // low: lowest hp hit
+    struct CalmWater { std::uint32_t ms = 0; std::uint32_t low = 0; bool hpRead = false; }; // low: last hp reading
     std::unordered_map<std::uint64_t, CalmWater> calmWater;
     // The units a water release let go on this step: a released survivor stays out of the row's pulls through the
     // combat drop and rest after the release record ends, until it returns to the party's reach, genuinely
@@ -43065,8 +43065,9 @@ inline bool CalmWaterFish(const Run& r, const Facts& f, const OwnUnitFact& u)
     return e && CalmWaterFish(r, f, *e);
 }
 
-// Each tick: eligible engaged units accumulate their calm time; a new low hp while the party can hit it (!evading and
-// attackable or a party victim) or hurting someone (CalmWaterPlace false) starts it over. Cleared out of combat.
+// Each tick: eligible engaged units accumulate their calm time; a lower hp than the last reading while the party can
+// hit it (!evading and attackable or a party victim) starts it over. A jump up only sets the new reading. A unit
+// hurting someone (CalmWaterPlace false) is dropped. Cleared out of combat.
 inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (!f.anyInCombat) { r.calmWater.clear(); return; }
@@ -43085,7 +43086,7 @@ inline void CalmWaterTick(Run& r, const Facts& f, std::uint32_t dt)
             u.health < had->second.low;
         Run::CalmWater st;
         st.ms = hit ? 0 : (had == r.calmWater.end() ? dt : had->second.ms + dt);
-        st.low = (had == r.calmWater.end() || !had->second.hpRead || hit) ? u.health : had->second.low;
+        st.low = u.health;
         st.hpRead = u.maxHealth != 0;
         next[u.guid] = st;
     }
