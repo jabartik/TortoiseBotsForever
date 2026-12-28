@@ -72,7 +72,7 @@ void LoadConfig()
     k.worldAuction = flag("TortoiseBots.World.Auction", true);
     k.tacticalOrders = flag("TortoiseBots.Orders.Tactical", true);
     k.objectUseCommands = flag("TortoiseBots.ObjectUse.Commands", false);
-    k.ritualFill = flag("TortoiseBots.RitualFill.Enable", false);
+    k.ritualFill = flag("TortoiseBots.RitualFill.Enable", true);
     k.ritualFillRangeYd = std::clamp(number("TortoiseBots.RitualFill.Range", 30), 1, 100);
     k.ritualFillHoldSeconds = std::clamp(number("TortoiseBots.RitualFill.HoldSeconds", 120), 1, 600);
     k.poolClientPairs = flag("TortoiseBots.Pool.ClientPairs", false);

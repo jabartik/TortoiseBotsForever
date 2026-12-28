@@ -29,11 +29,13 @@
 #include "host/TbUnitHelpers.h"
 
 #include "Config.h"
+#include "GameObject.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -44,6 +46,7 @@
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
+#include "host/TbH3.h"
 #include "host/TbText.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
@@ -52,6 +55,11 @@
 #include "runtime/RemoteCommanderTasks.h"
 
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/FollowShutDoorGlue.h"
+#include "playerbot/WorldPosition.h"
+#include "playerbot/strategy/AiObjectContext.h"
+#include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 
 namespace tbhost
 {
@@ -122,6 +130,7 @@ struct Hold
     std::uint32_t mapId = 0;
     std::uint64_t bornMs = 0;
     std::uint32_t maxUsers = 0;      // the highest use count seen since the assignment
+    MovementGenerator const* walkMotion = nullptr;
     float rangeYd = 0.0f;            // the range the bot was picked within; farther than this and the hold ends
     bool used = false;
 };
@@ -183,6 +192,28 @@ bool OwnerChannels(Player* owner, GameObject* go)
     return summon && summon->GetGUID() == go->GetGUID();
 }
 
+std::uint32_t RitualCasters(GameObject* go)
+{
+    if (!go || !go->GetGOInfo())
+        return 0;
+    bool const ritual = go->GetGoType() == GAMEOBJECT_TYPE_RITUAL;
+    if (ritual && !go->GetOwnerGUID().IsEmpty() && go->GetSpellId())
+        return go->GetGOInfo()->ritual.casters;
+    if (!go->GetMap()->IsDungeon())
+        return 0;
+    if (ritual)
+        return go->GetGOInfo()->ritual.casters;
+    switch (go->GetEntry())
+    {
+        case 130511: // Altar of the Keepers
+        case 133234: // Altar of Archaedas
+        case 175706: // Blackrock Altar
+            return 3;
+        default:
+            return 0;
+    }
+}
+
 // The owner stands where the object acts: in the bot's group, on the object's map, in the world. A hold remembers whether
 // that was true when it began, so only a change ends it (a master may order from elsewhere; HoldSeconds still bounds it).
 bool OwnerHere(Player* bot, Player* owner, std::uint32_t mapId)
@@ -198,6 +229,103 @@ bool HeldByCommander(Player* bot)
     return TortoiseBots::RemoteCommander::RitualHolds().Claimed(GuidKeyCompat(bot->GetGUID()));
 }
 
+bool BusyWithOrderOrRun(Player* bot)
+{
+    ObjectGuid const guid = bot->GetGUID();
+    auto const order = TortoiseBots::BotMgr::Instance().MovementOrderOf(guid);
+    PlayerbotAI* const brain = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!brain || !brain->GetAiObjectContext() || TortoiseBots::run::BotInRunningRun(bot) ||
+        TortoiseBots::h3::LastOrder(guid).result == "queued" ||
+        brain->QueuedChatCommandCount() || (order.Holds() && order.map == bot->GetMapId()) ||
+        brain->SightHoldActive() || brain->RunHoldActive())
+        return true;
+    auto const target = brain->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
+    if (Unit* const unit = target.IsEmpty() ? nullptr : brain->GetUnit(target); unit && unit->IsAlive())
+        return true;
+    auto const* pull = ai::PullStrategy::Get(brain);
+    return pull && pull->IsPullPlayerOrdered() && pull->HasTarget();
+}
+
+bool RitualRouteClear(PlayerbotAI* brain, Player* bot, std::vector<G3D::Vector3> const& points)
+{
+    float const eye = bot->GetCollisionHeight();
+    G3D::Vector3 from(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    for (std::size_t i = 1; i < points.size(); ++i)
+    {
+        auto const& to = points[i];
+        if (!bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + eye,
+            to.x, to.y, to.z + eye, LINEOFSIGHT_CHECK_GOBJECT, VMAP::ModelIgnoreFlags::Nothing))
+            return false;
+        from = to;
+    }
+    ai::WorldPosition const destination(bot->GetMapId(), from.x, from.y, from.z);
+    return !ai::PlayerDungeonFollowRouteBlocked(brain, bot, points, destination) &&
+        !ai::HealSightWalkWakes(brain, bot, destination, &points);
+}
+
+bool WalkToRitual(Player* bot, GameObject* go, Hold& hold)
+{
+    PlayerbotAI* const brain = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!brain || !brain->CanMove() || bot->IsInFlight() || bot->IsFlying() || bot->GetTransport() ||
+        bot->IsInWater() || bot->IsUnderWater())
+        return false;
+    // A route to the object's center can hit the altar's own collision model.
+    auto const stand = TortoiseBots::RemoteCommander::StandingPoint(bot->GetPositionX(), bot->GetPositionY(),
+        go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), 3.0f);
+    float floor = stand.z;
+    if (!ai::WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), stand.x, stand.y, stand.z, floor, 3.0f))
+        return false;
+    ai::WorldPosition const destination(bot->GetMapId(), stand.x, stand.y, floor);
+    ai::MovementAction::LaunchGuard const guard = [&](std::vector<G3D::Vector3> const& points)
+    {
+        if (!RitualRouteClear(brain, bot, points))
+            return false;
+        if (bot->IsMounted())
+            bot->Dismount();
+        return true;
+    };
+    int32 launchMs = 0;
+    if (!ai::MovementAction::LaunchLandWalk(bot, destination, false, nullptr, "ritual", &launchMs, &guard, true) ||
+        launchMs <= 0)
+        return false;
+    hold.walkMotion = MotionMasterTopCompat(bot->GetMotionMaster());
+    return true;
+}
+
+bool RitualWalkStillClear(Player* bot, Hold const& hold)
+{
+    if (!hold.walkMotion || bot->movespline->Finalized())
+        return true;
+    PlayerbotAI* const brain = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!brain || !brain->CanMove() || MotionMasterTopCompat(bot->GetMotionMaster()) != hold.walkMotion)
+        return false;
+    std::vector<G3D::Vector3> remaining{{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}};
+    auto const& spline = bot->movespline->_Spline();
+    for (int32 i = std::max(0, bot->movespline->_currentSplineIdx()) + 1;
+        i <= spline.last() && i < spline.getPointCount(); ++i)
+        remaining.push_back(spline.getPoint(i));
+    return RitualRouteClear(brain, bot, remaining);
+}
+
+bool CanUseRitual(Player* bot, GameObject* go)
+{
+    return bot->GetGameObjectIfCanInteractWith(go->GetGUID()) == go;
+}
+
+void StopRitualWalk(Player* bot, Hold const& hold)
+{
+    auto* motion = bot->GetMotionMaster();
+    if (!hold.named && (!hold.walkMotion || MotionMasterTopCompat(motion) != hold.walkMotion))
+        return;
+    if (bot->isMoving())
+        bot->StopMoving();
+    if (motion->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+    {
+        motion->Clear();
+        motion->MoveIdle();
+    }
+}
+
 // Releases the engine hold and stands the bot down. The bot's own AI takes it from its next tick.
 void ReleaseHold(std::map<ObjectGuid, Hold>::iterator it, char const* code)
 {
@@ -205,13 +333,7 @@ void ReleaseHold(std::map<ObjectGuid, Hold>::iterator it, char const* code)
     TortoiseBots::RemoteCommander::RitualHolds().Release(GuidKeyCompat(it->second.bot));
     if (bot)
     {
-        if (bot->isMoving())
-            bot->StopMoving();
-        if (bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
-        {
-            bot->GetMotionMaster()->Clear();
-            bot->GetMotionMaster()->MoveIdle();
-        }
+        StopRitualWalk(bot, it->second);
         sLog.outDetail("ritual-fill: bot=%s object=%s release=%s used=%d", bot->GetName().c_str(),
             it->second.go.ToString().c_str(), code, it->second.used ? 1 : 0);
     }
@@ -232,27 +354,20 @@ void ReleaseAutomatic(char const* code)
     Targets().clear();
 }
 
-// Whether a click can ever join anyone: the clicker owns a bot, or a bot stands in its group. A use by anyone else stays out of
-// the queue's world, so a crowded capital does not fill the target map with objects no bot will be sent to.
 bool PlayerHasBots(Player* player)
 {
-    if (!player)
-        return false;
+    auto& bots = TortoiseBots::BotMgr::Instance();
     if (Group* group = player->GetGroup())
         for (GroupReference const& reference : group->GetMembers())
         {
             Player* member = reference.GetSource();
-            if (member && TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))
+            if (member && bots.IsBot(member->GetGUID()))
                 return true;
         }
-    for (ObjectGuid const& guid : TortoiseBots::BotMgr::Instance().BotGuids())
-        if (TortoiseBots::BotMgr::Instance().MasterOf(guid) == player->GetGUID())
-            return true;
     return false;
 }
 
-// World thread: the clicks the hook queued since the last tick become (or refresh) a fill target. A bot's own use, a clicker
-// with no bots, a dead object and anything that is not a type-18 ritual are dropped here.
+// World thread: a real player's click on a supported object becomes (or refreshes) a fill target.
 void DrainClicks()
 {
     std::vector<Click> clicks;
@@ -263,13 +378,13 @@ void DrainClicks()
     for (Click const& click : clicks)
     {
         Player* player = FindPlayer(click.player);
-        if (!player || TortoiseBots::BotMgr::Instance().IsBot(player->GetGUID()) || !PlayerHasBots(player))
+        if (!player || TortoiseBots::BotMgr::Instance().IsBot(player->GetGUID()))
             continue;
         GameObject* go = FindObject(player, player->GetMapId(), click.go);
-        if (!go || !go->isSpawned() || go->GetGoType() != GAMEOBJECT_TYPE_RITUAL || !go->GetGOInfo())
+        if (!go || !go->isSpawned())
             continue;
-        std::uint32_t const casters = go->GetGOInfo()->ritual.casters;
-        if (casters < 2)
+        std::uint32_t const casters = RitualCasters(go);
+        if (casters < 2 || !PlayerHasBots(player) || player->GetGameObjectIfCanInteractWith(click.go) != go)
             continue;
 
         Target& target = Targets()[go->GetGUID()];
@@ -323,7 +438,7 @@ void ScanOwnedRituals()
             if (!channel || !channel->GetSpellInfo())
                 continue;
             GameObject* go = member->GetGameObject(channel->GetSpellInfo()->Id);
-            if (!go || !go->isSpawned() || go->GetGoType() != GAMEOBJECT_TYPE_RITUAL || !go->GetGOInfo())
+            if (!go || !go->isSpawned() || go->GetGoType() != GAMEOBJECT_TYPE_RITUAL || RitualCasters(go) < 2)
                 continue;
             if (go->GetOwnerGUID() != member->GetGUID())
                 continue;
@@ -360,7 +475,7 @@ struct PickList
 };
 
 // The initiator's own bots in its group, as the picker reads them.
-PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
+PickList BuildPickList(Player* initiator, GameObject* go, Target const& target, bool automatic)
 {
     PickList list;
     Group* group = initiator ? initiator->GetGroup() : nullptr;
@@ -369,11 +484,12 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
     for (GroupReference const& reference : group->GetMembers())
     {
         Player* member = reference.GetSource();
-        if (!member || !member->IsInWorld() || !TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))
+        if (!member || !member->IsInWorld() || member->FindMap() != go->FindMap() || !go->InSamePhase(member) ||
+            !TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))
             continue;
         if (member->GetGUID() == initiator->GetGUID() || (!target.owner.IsEmpty() && member->GetGUID() == target.owner))
             continue;
-        if (Holds().count(member->GetGUID()))
+        if (Holds().count(member->GetGUID()) || (automatic && (member->IsBeingTeleported() || BusyWithOrderOrRun(member))))
             continue;
 
         TortoiseBots::objuse::Candidate candidate;
@@ -384,7 +500,9 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
         candidate.held = HeldByCommander(member);
         candidate.inRun = TortoiseBots::run::BotInRunningRun(member);
         candidate.inBattleground = member->InBattleground() || member->InArena();
-        candidate.authorized = OwnedBy(member, initiator);
+        candidate.authorized = automatic
+            ? TortoiseBots::BotMgr::Instance().MasterOf(member->GetGUID()) == initiator->GetGUID()
+            : OwnedBy(member, initiator);
         candidate.isTank = PlayerbotAI::IsTank(member);
         candidate.isHealer = PlayerbotAI::IsHeal(member);
         candidate.distance = member->GetDistance(go);
@@ -395,9 +513,8 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
 }
 
 void AssignHold(Player* bot, GameObject* go, Player* initiator, bool named, bool owned, ObjectGuid owner,
-    std::uint32_t casters, float rangeYd, std::uint64_t now)
+    std::uint32_t casters, float rangeYd, std::uint64_t now, Hold hold = {})
 {
-    Hold hold;
     hold.bot = bot->GetGUID();
     hold.go = go->GetGUID();
     hold.initiator = initiator->GetGUID();
@@ -409,7 +526,7 @@ void AssignHold(Player* bot, GameObject* go, Player* initiator, bool named, bool
     hold.rangeYd = rangeYd;
     hold.ownerHere = OwnerHere(bot, initiator, hold.mapId);
     hold.bornMs = now;
-    Holds()[bot->GetGUID()] = hold;
+    Holds()[bot->GetGUID()] = std::move(hold);
 
     // Hold at once: the engine must not move, cast or drink the bot off the object while it walks there.
     TortoiseBots::RemoteCommander::RitualHolds().Hold(GuidKeyCompat(bot->GetGUID()));
@@ -430,7 +547,7 @@ void FillTarget(Target const& target, std::uint64_t now)
     if (!initiator)
         return;
     GameObject* go = FindObject(initiator, target.mapId, target.go);
-    if (!go || !go->isSpawned())
+    if (!go || !go->isSpawned() || go->GetGoState() != GO_STATE_READY)
         return;
 
     bool ownerChanneling = true;
@@ -445,9 +562,12 @@ void FillTarget(Target const& target, std::uint64_t now)
     for (ObjectGuid const& clickerGuid : target.clickers)
     {
         Player* clicker = FindPlayer(clickerGuid);
-        if (clicker && clicker->GetDistance(go) <= TortoiseBots::objuse::kScriptedUserYd)
+        if (clicker && clicker->FindMap() == go->FindMap() &&
+            clicker->GetDistance(go) <= TortoiseBots::objuse::kScriptedUserYd)
             ++recorded;
     }
+    if (!target.owned && !recorded)
+        return;
 
     std::uint32_t usedBots = 0, walking = 0;
     for (auto const& entry : Holds())
@@ -473,15 +593,20 @@ void FillTarget(Target const& target, std::uint64_t now)
     if (!missing)
         return;
 
-    PickList list = BuildPickList(initiator, go, target);
+    PickList list = BuildPickList(initiator, go, target, true);
     if (list.candidates.empty())
         return;
-    std::vector<std::uint64_t> picked = TortoiseBots::objuse::PickFillers(list.candidates, missing, FillRangeYd());
+    float const range = FillRangeYd();
+    auto const picked = TortoiseBots::objuse::PickFillers(list.candidates, list.candidates.size(), range);
     for (std::uint64_t key : picked)
     {
-        auto found = list.players.find(key);
-        if (found != list.players.end() && found->second)
-            AssignHold(found->second, go, initiator, false, target.owned, target.owner, target.casters, FillRangeYd(), now);
+        Player* bot = list.players.at(key);
+        Hold hold;
+        if (!CanUseRitual(bot, go) && !WalkToRitual(bot, go, hold))
+            continue;
+        AssignHold(bot, go, initiator, false, target.owned, target.owner, target.casters, range, now, std::move(hold));
+        if (!--missing)
+            break;
     }
 }
 
@@ -564,7 +689,7 @@ void HoldWantedRituals()
         probe.owner = caster->GetGUID();           // the caster channels, it never walks to its own portal
         probe.owned = true;
         probe.casters = casters;
-        PickList list = casters >= 2 ? BuildPickList(initiator, go, probe) : PickList();
+        PickList list = casters >= 2 ? BuildPickList(initiator, go, probe, false) : PickList();
 
         TortoiseBots::objuse::FillFacts facts;
         facts.ownedRitual = true;
@@ -596,6 +721,11 @@ void StepHolds()
             continue;
         }
         Player* initiator = FindPlayer(hold.initiator);
+        if (!hold.named && BusyWithOrderOrRun(bot))
+        {
+            ReleaseHold(it++, "busy");
+            continue;
+        }
 
         GameObject* go = FindObject(bot, hold.mapId, hold.go);
         bool ownerChanneling = true;
@@ -607,7 +737,7 @@ void StepHolds()
 
         TortoiseBots::objuse::HoldFacts facts;
         facts.named = hold.named;
-        facts.objectPresent = go && go->isSpawned();
+        facts.objectPresent = go && go->isSpawned() && (hold.named || go->InSamePhase(bot));
         facts.objectReady = go && go->GetGoState() == GO_STATE_READY;
         facts.outOfRange = go && !bot->IsBeingTeleported() && bot->GetDistance(go) > hold.rangeYd;
         facts.ownedRitual = hold.owned;
@@ -619,7 +749,9 @@ void StepHolds()
         facts.offMap = bot->IsBeingTeleported() || bot->GetMapId() != hold.mapId;
         facts.holdElapsed = now - hold.bornMs >= HoldMs();
         facts.ownerPresent = initiator != nullptr;
-        facts.ownerAuthorized = OwnedBy(bot, initiator);
+        facts.ownerAuthorized = hold.named ? OwnedBy(bot, initiator)
+            : initiator && initiator->FindMap() == bot->FindMap() &&
+                TortoiseBots::BotMgr::Instance().MasterOf(hold.bot) == hold.initiator;
         facts.ownerHere = OwnerHere(bot, initiator, hold.mapId);
         facts.ownerWasHere = hold.ownerHere;
 
@@ -633,13 +765,21 @@ void StepHolds()
             continue;
         }
 
+        if (!hold.named && !hold.used && !RitualWalkStillClear(bot, hold))
+        {
+            ReleaseHold(it++, "blocked");
+            continue;
+        }
         if (hold.used)
         {
             if (bot->isMoving())
                 bot->StopMoving();
         }
-        else if (facts.objectPresent && bot->GetGameObjectIfCanInteractWith(hold.go))
+        else if (facts.objectPresent && (hold.named ? bot->GetGameObjectIfCanInteractWith(hold.go) != nullptr
+            : CanUseRitual(bot, go)))
         {
+            if (!hold.named)
+                StopRitualWalk(bot, hold);
             bot->StopMoving();
             if (TortoiseBots::run::tasks::SendGameObjectUse(bot, go))
             {
@@ -650,7 +790,13 @@ void StepHolds()
         }
         else if (facts.objectPresent && !bot->IsBeingTeleported() && !bot->isMoving())
         {
-            bot->GetMotionMaster()->MovePoint(0, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
+            if (hold.named)
+                bot->GetMotionMaster()->MovePoint(0, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
+            else if (!WalkToRitual(bot, go, hold))
+            {
+                ReleaseHold(it++, "unreachable");
+                continue;
+            }
         }
         ++it;
     }
@@ -694,6 +840,11 @@ bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t cas
 bool FillEnabled()
 {
     return Enabled();
+}
+
+bool HandlesObject(GameObject* go)
+{
+    return Enabled() && RitualCasters(go) >= 2;
 }
 
 void WantRitualFill(Player* caster, Player* initiator)

@@ -43,6 +43,7 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.OwnedBotSummonWhenGroup`](#aiplayerbotownedbotsummonwhengroup) | `0` | Summons an owned bot to you when it accepts your invite. |
 | [`AiPlayerbot.SummonAtInnkeepersEnabled`](#aiplayerbotsummonatinnkeepersenabled) | `1` | An innkeeper lets a bot summon you there (and come to you). |
 | [`AiPlayerbot.NonGmFreeSummon`](#aiplayerbotnongmfreesummon) | `0` | Instant summon from a summoning object without a stone or innkeeper. |
+| [`TortoiseBots.RitualFill.Enable`](#tortoisebotsritualfillenable) | `1` | Your own group bots help with multi-user altars and summoning rituals. |
 | [`AiPlayerbot.PlayerGotoOwnBot`](#aiplayerbotplayergotoownbot) | `0` | Enables `.bot goto`. |
 | [`AiPlayerbot.PlayerGotoOwnBotCooldown`](#aiplayerbotplayergotoownbotcooldown) | `0` | Seconds between two `.bot goto` trips by one character. |
 | [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
@@ -55,6 +56,11 @@ read from both files, depending on how the summon starts.
 ## Owned bots
 
 A player logs one of their own characters in as a bot with `.bot add <name>`. It joins their party and follows them; `.bot logout <name>` sends it away. Both characters must be on the same Battle.net account, the player must lead the group (and the party must have room), and one player may run only a few at once (`TortoiseBots.Player.MaxBots`, default 4). See [Roster and character commands](../../play/commands/roster-and-hiring.md).
+
+### `TortoiseBots.RitualFill.Enable`
+
+Your own group bots join either Uldaman altar when you start it. The fill is on by default. On update, a config
+with the key keeps its value. A missing key uses `1`. Set `0` and use `.reload config` to turn it off.
 
 ### `AiPlayerbot.SyncAltLevelToMaster`
 Levels a bot in your group up to your level.

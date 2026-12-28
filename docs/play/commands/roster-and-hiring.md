@@ -207,6 +207,7 @@ A bot takes part in a group the way a player does:
 - **Summon on the invite.** With `AiPlayerbot.OwnedBotSummonWhenGroup = 1`, a bot of your own (or a hire) that is on your map and farther than `AiPlayerbot.SightDistance` is summoned to you on the accept. The five condition switches above apply, plus `AiPlayerbot.OwnedBotSummonCooldown` as its own per-bot wait. Off by default.
 - **A summon request.** A warlock's Ritual of Summoning, or any spell that sends a summon request, brings the bot to the summon point: it accepts like a client would, and its live pet comes with it. A bot that is dead or in combat declines.
 - **A meeting stone or a summoning ritual you use.** Using a summoning object with a bot of yours selected (or, with nothing selected, a bot of your party) lets that bot answer: it comes to you; a meeting stone beside you also lets it come; a meeting stone beside the bot brings **you** to the bot (`Welcome!`). Both meeting-stone routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default) an innkeeper beside one of you does the same, and the character that moves spends its hearthstone cooldown (`You have no hearthstone`, `My hearthstone is not ready`). `AiPlayerbot.NonGmFreeSummon = 1` gives a non-GameMaster the instant summon without a stone. When nothing applies the bot says `Not enough place to summon`.
+  With ritual fill enabled, eligible ritual objects use the [automatic fill](whispers.md#filling-an-object-you-use).
 
 ## Revive
 

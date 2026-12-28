@@ -51,7 +51,7 @@ Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to en
   altar. Let the healer fill up before starting the ritual there. Kill all four Stone Keepers to open the
   **door to the descent**.
 - Clear the Stone Steward in the lane, then the other packs down the ramp. Open the **door to Archaedas's altar** and
-  start the ritual there. The bots won't start either altar ritual on their own.
+  start the ritual there. Your bots join each altar ritual after you start it, with ritual help on by default.
 - Fight **Archaedas**. Kill Earthen Custodians before Earthen Guardians, then switch to the boss when the Vault Warders wake.
   Wait for the **door beyond Archaedas** to open.
 

@@ -119,6 +119,18 @@ class SwitchesPageTest(unittest.TestCase):
         self.assertIn("| Players can opt in. |", page)
         self.assertNotIn("approved:", page)
 
+    def test_matching_player_reason_is_listed_once(self):
+        root = self.make_fixture()
+        key = "TortoiseBots.Party.Chat"
+        players = (root / "forever/data/player-switches.tsv").read_text(encoding="utf-8")
+        _, group, _, _, notice, why = next(line.split("\t") for line in players.splitlines() if line.startswith(key))
+        with (root / "forever/data/switch-reasons.tsv").open("a", encoding="utf-8") as reasons:
+            reasons.write(f"{key}\t{group}\t{notice}\t{why}\n")
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
+        self.assertEqual(page.count(f"| `{key}` |"), 1)
+
     def test_missing_reason_is_refused(self):
         root = self.make_fixture()
         reasons = root / "forever/data/switch-reasons.tsv"

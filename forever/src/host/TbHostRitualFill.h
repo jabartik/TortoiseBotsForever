@@ -60,6 +60,9 @@ bool ReleaseForOrder(Player* bot);
 // portal; the holds themselves do not depend on it. World thread.
 bool FillEnabled();
 
+// Whether an object belongs to the enabled automatic fill. World thread.
+bool HandlesObject(GameObject* go);
+
 // `ritual <name>` answered while the fill is off: the cast has not produced its portal yet, so the ask waits (up to two
 // minutes) for the caster's channel and holds the initiator's bots at the portal as named holds, by the fill's own picker.
 // World thread.
