@@ -77,6 +77,42 @@ class ReleasePageCorrections(unittest.TestCase):
             ("play/features.md", "An owned bot warns its party when it is low on arrows or bullets"),
         ))
 
+    def test_spell_hit_upper_spire_and_raid_rows(self):
+        self.check_text((
+            ("play/commands/bot-panel.md", "83% hit against a creature 3 levels up"),
+            ("play/dungeons/lower-blackrock-spire.md", "Upper Blackrock Spire has no plan yet."),
+            ("play/dungeons-and-raids.md", "Naxxramas and the Temple of Ahn'Qiraj ship raid boss rows"),
+            ("play/dungeons-and-raids.md",
+             "the Ruins of Ahn'Qiraj, Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet"),
+        ))
+
+    def test_smaller_page_corrections(self):
+        self.check_text((
+            ("play/commands/README.md", "your `.tb master` binding or a `.bot commander bind` binding"),
+            ("play/commands/commander.md",
+             "`usage` | the named form has no lead bot, `bind party` names more than one bot or says `inparty`, "
+             "or more than five names"),
+            ("play/dungeons-and-raids.md",
+             "A bot that falls behind is never teleported into an instance by itself; use `.bot summon <Name>`."),
+            ("play/commands/roster-and-hiring.md", "a tier (`t0`..`t6`, or a name such as `mc`)"),
+        ))
+
+    def test_whispers_words_and_fill_settings_are_separate(self):
+        text = " ".join((DOCS / "play/commands/whispers.md").read_text(encoding="utf-8").split())
+        self.assertNotIn("Two settings decide what happens", text)
+        self.assertIn("`TortoiseBots.ObjectUse.Commands` turns on the words themselves", text)
+
+    def test_install_rows_and_character_cleanup_explained(self):
+        text = " ".join((DOCS / "server/install.md").read_text(encoding="utf-8").split())
+        for expected in (
+            "A character's number is its `guid` in the `characters` table",
+            "saved row whose number is no longer in the `characters` table",
+            "importing or copying it into the characters database",
+            "if the fetch fails, the old installed dashboard program is kept",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+
 
 if __name__ == "__main__":
     unittest.main()
