@@ -185,6 +185,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
                 destZ = loc.z;
             }
         }
+        CorrectRunFollowGoal(followTarget, destX, destY, destZ);
         if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
             return true;
     }
@@ -1153,6 +1154,15 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     bool hazard = false;
     bool const deepWater = inWater && BotLiquidRead(bot, level, floor, hazard) && !hazard &&
         BotSwimPolicy::IsDeep(level, floor, bot->GetCollisionHeight());
+    if (!ground && !inWater && watch.WalkDue(nowMs) && nowMs - watch.anchorMs >= kDungeonFollowStallMs)
+    {
+        if (auto const track = WalkStalledRunFollow(followTarget))
+        {
+            moved = *track;
+            watch.Walked(nowMs, moved);
+            return true;
+        }
+    }
     if (!deepWater)
     {
         if (StepUpToLeaderInDungeon(followTarget, moved, watch))
@@ -1187,6 +1197,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
             (!ground || ai::FormationStationSameFloor(followTarget->GetPositionZ(), loc.z)))
             destination = WorldPosition(loc);
     }
+    CorrectRunFollowGoal(followTarget, destination.x, destination.y, destination.z);
     auto const refused = [&](WorldPosition const& point)
     {
         if (!ai::FormationWalkRefused(ai, bot, point.x, point.y, point.z))

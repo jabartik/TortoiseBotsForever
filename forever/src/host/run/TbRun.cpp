@@ -5379,17 +5379,19 @@ void DrainStandPullHoldNotes()
     }
 }
 
-// TortoiseBots.Run.FollowShutDoorWaitSec: the lead bot's way between the run's one-second ticks, so the walk round a shut
-// door has his corners (GateTrailNote; a bot-led five-man run only).
 static void NoteLeadTrail(RunRec& rec)
 {
-    if (tuning::FollowShutDoorWaitSec() <= 0 || rec.run.playerLed)
+    bool const doorTrail = tuning::FollowShutDoorWaitSec() > 0;
+    if (rec.run.playerLed || (!doorTrail && (rec.run.state != State::Running || IsPlayerLed(rec))))
         return;
     Player* const lead = ObjectAccessor::FindPlayer(rec.leader);
     if (!lead || !lead->IsInWorld() || !lead->IsAlive() || lead->IsBeingTeleported() || !lead->GetMap() ||
         !lead->GetMap()->IsDungeon() || lead->GetMap()->IsRaid())
         return;
-    DungeonRun::GateTrailNote(rec.run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+    if (doorTrail)
+        DungeonRun::GateTrailNote(rec.run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+    else
+        DungeonRun::GateTrailNote(rec.stalledFollowTrail, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
 }
 
 void Update(uint32 diffMs)
@@ -6914,12 +6916,14 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowP
     return rec->doorWatch.nearGates.empty() ? nullptr : &rec->doorWatch.nearGates;
 }
 
-std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot)
+std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot, bool forStalledFollow)
 {
     RunRec* rec = bot ? RunOfBot(bot) : nullptr;
     if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
         return nullptr;
-    return rec->run.gateTrail.empty() ? nullptr : &rec->run.gateTrail;
+    auto const& trail = forStalledFollow && tuning::FollowShutDoorWaitSec() <= 0 ?
+        rec->stalledFollowTrail : rec->run.gateTrail;
+    return trail.empty() ? nullptr : &trail;
 }
 
 void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ)

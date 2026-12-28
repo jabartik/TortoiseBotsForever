@@ -83,7 +83,7 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
 // BotCommands::RunNearGates: the watch's list of loaded doors in the run's instance, open or shut (null: none).
 std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowPaused = false);
 // BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
-std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
+std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot, bool forStalledFollow);
 // BotCommands::NoteDoorVeto: queues a rate-limited `door-veto` event for the member's run.
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
 // TortoiseBots.Run.ChaseSlotFloor fired: queues one `chase-floor` event for the member's run (once per member, target and fight).

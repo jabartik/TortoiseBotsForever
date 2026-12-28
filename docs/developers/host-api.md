@@ -475,6 +475,9 @@ the door state, existing aggro range read, and current party positions to decide
 For key doors outside the leg's rules, the host reads the door that refused the leader's walk and uses the gate walk and click for nearby members.
 
 The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
+With door waiting off, the host samples a trail for stalled followers every 250 ms in running bot-led five-player dungeons.
+The sample uses one leader lookup and a distance check, keeping at most 64 points spaced at least three yards apart.
+Door movement keeps its existing trail and sampling rules.
 
 ### Instance-data holds and combat
 

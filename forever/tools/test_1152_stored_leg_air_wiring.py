@@ -48,7 +48,15 @@ class StoredLegAirGuard(unittest.TestCase):
         replay_end = section.index("bool const liveNavmeshType =")
         after_replay = section[replay_end:]
         self.assertIn("\n    std::size_t const airAt = ai::FirstAirborneIndex(path.size(),", after_replay)
-        self.assertIn("!swimLeg && DispatchPointAirborne(bot, path[i], surface)", after_replay)
+        # Only a stalled run follower's recorded way is spared, and that way was read for a floor point by point.
+        self.assertIn("!swimLeg && !recordedRunFollow && DispatchPointAirborne(bot, path[i], surface)", after_replay)
+        source = section if "bool const recordedRunFollow" in section else open(
+            __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "..", "ai", "playerbot", "strategy",
+                                       "actions", "MovementActions.cpp"), encoding="utf-8").read()
+        self.assertIn("bool const recordedRunFollow = exactRoute && leadTrackPath;", source)
+        self.assertIn("bool leadTrackPath = recordedRunFollow && exactPath;", source)
+        stalled = source[source.index("MovementAction::WalkStalledRunFollow(Unit* target)"):]
+        self.assertLess(stalled.index("RunFollowFloorSupported(bot, p)"), stalled.index("MoveTo2(route.back()"))
         air = after_replay[after_replay.index("\n    if (airAt < path.size())"):]
         self.assertRegex(air, r"path\.resize\(airAt\);\s*if \(path\.size\(\) < 2\)\s*\{\s*"
                          r"replayLog\.moveFailReason = groundLeader \? MOVE_FAIL_NO_LAND_PATH : MOVE_FAIL_INVALID_DEST;\s*"

@@ -108,8 +108,8 @@ The 28 December trace of the original route sampled positions every half second.
 The tank and rogue kept descending after the trace stopped marking them as moving at 7.5 s and 19.5 s. The trace
 records no fall flag, fall refusal, movement hold or water depth. Both stopped bots were more than 35 yards above the
 tank's pool landing. Direct run drops allow 14 yards, and automatic ledge recovery allows 8.
-Live verification still needs three bot-led runs through steps 0 to 5, with all five bots reaching the pool on their own
-within 60 seconds and gathering for the first pull.
+Live verification needs five bot-led runs through steps 0 to 3, with every follower reaching the pool and gathering
+for the first pull without being brought.
 
 ## The bosses
 

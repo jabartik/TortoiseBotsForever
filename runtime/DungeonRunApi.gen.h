@@ -549,6 +549,8 @@ void EndLosPull(Run& r);
 
 std::vector<Run::EventNote> TakeRunEvents(Run& r);
 
+void GateTrailNote(std::vector<ai::ApproachPoint>& trail, float x, float y, float z);
+
 void GateTrailNote(Run& r, float x, float y, float z);
 
 bool ClickGateRecoveryDue(const Run& r, const Facts& f);

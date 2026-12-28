@@ -475,7 +475,7 @@ namespace ai
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
             bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
-            bool meshHoleChecked = false);
+            bool meshHoleChecked = false, bool recordedRunFollow = false);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers = nullptr,
@@ -495,6 +495,8 @@ namespace ai
         Unit* groundFightTarget = nullptr;
         bool TryFollowFromOffMesh(Unit* target);
         bool TryRecordedFollowWalk(Unit* target);
+        bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;
+        std::optional<bool> WalkStalledRunFollow(Unit* target);
         bool TryPlayerFollowGapHop(Player* leader);
         bool TryGroundGapHop(Player* leader, Unit* target);
         bool RecoverGroundFight(Player* leader, Unit* target);

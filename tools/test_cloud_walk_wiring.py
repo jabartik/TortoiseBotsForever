@@ -89,7 +89,7 @@ class CloudWalkWiringTest(unittest.TestCase):
         self.assertIn(gate, body("void ai::CollectDamagingDynObjHazards(", near))
 
         follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
-        fallback = follow[follow.index("float const destX = slotSameFloor"):]
+        fallback = follow[follow.index("float destX = slotSameFloor"):]
         self.assertIn(f"if (!{gate} && !clouds)\n                    return MoveTo(target->GetMapId(),", fallback)
 
 

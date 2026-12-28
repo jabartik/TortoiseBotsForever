@@ -43,6 +43,13 @@ namespace ai
     // that fell through to subterranean terrain.
     constexpr float kFloorClampDropMaxYd = 4.0f;
 
+    constexpr float kGroundedFollowMaxDropYd = 3.0f;
+
+    inline float PreserveGroundedFollowHeight(float feetZ, float goalZ)
+    {
+        return goalZ < feetZ - kGroundedFollowMaxDropYd ? feetZ : goalZ;
+    }
+
     // Sentinel threshold for missing map heights (INVALID_HEIGHT is -200000,
     // VMAP_INVALID_HEIGHT_VALUE is -100000).
     constexpr float kFloorInvalidHeight = -100000.0f;

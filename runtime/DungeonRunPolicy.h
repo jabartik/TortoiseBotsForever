@@ -63125,14 +63125,18 @@ constexpr std::uint32_t kGateShutOutMs = 60000; // the longest hold for a member
 
 // The lead bot's own way, a point every kGateTrailStepYd: the walk back below, and the way round a member is sent on
 // (FollowDoorWait, World::LeadTrack). Noted on every run tick and, between ticks, by the host.
+TB_RUN_FN void GateTrailNote(std::vector<ai::ApproachPoint>& trail, float x, float y, float z)
+{
+    if (!trail.empty() && ai::PlanDistance(x, y, z, trail.back().x, trail.back().y, trail.back().z) < kGateTrailStepYd)
+        return;
+    if (trail.size() >= kGateTrailCap)
+        trail.erase(trail.begin());
+    trail.push_back(ai::ApproachPoint{x, y, z});
+}
+
 TB_RUN_FN void GateTrailNote(Run& r, float x, float y, float z)
 {
-    if (!r.gateTrail.empty() &&
-        ai::PlanDistance(x, y, z, r.gateTrail.back().x, r.gateTrail.back().y, r.gateTrail.back().z) < kGateTrailStepYd)
-        return;
-    if (r.gateTrail.size() >= kGateTrailCap)
-        r.gateTrail.erase(r.gateTrail.begin());
-    r.gateTrail.push_back(ai::ApproachPoint{x, y, z});
+    GateTrailNote(r.gateTrail, x, y, z);
 }
 
 // The open order for the held gate (LegDoorNeed names it during the hold), and one retry kGateOpenRetryMs later while it
