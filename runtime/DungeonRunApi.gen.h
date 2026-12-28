@@ -539,6 +539,8 @@ std::vector<Run::EventNote> TakeRunEvents(Run& r);
 
 void GateTrailNote(Run& r, float x, float y, float z);
 
+bool ClickGateRecoveryDue(const Run& r, const Facts& f);
+
 std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines);
 
 LosMoveFollower LosMoveFollowerOrder(std::uint32_t losSerial, float yardsToLead, bool following);

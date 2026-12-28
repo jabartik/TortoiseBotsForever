@@ -434,6 +434,7 @@ struct GateVeto
     uint32 instance = 0;
     uint32 sinceMs = 0;
     uint32 lastMs = 0;
+    std::optional<std::size_t> routeRow;
 };
 
 struct PlayerGateClick
@@ -828,7 +829,7 @@ void NoteRunGateOpened(RunRec& rec, Player* opener, GameObject* door)
     RememberGate(rec.clickGates, opener, door, GameTime::GetGameTimeMS(), row->leg);
 }
 
-void NoteClickGateVeto(Player* bot, DoorWatch::NearDoor const& spot)
+void NoteClickGateVeto(Player* bot, DoorWatch::NearDoor const& spot, bool routeWalk)
 {
     if (!bot->GetMap()->IsNonRaidDungeon())
         return;
@@ -837,8 +838,12 @@ void NoteClickGateVeto(Player* bot, DoorWatch::NearDoor const& spot)
     std::lock_guard<std::mutex> lock(ClickGateMutex);
     GateVeto& veto = GateVetoes[bot->GetGUID()];
     if (veto.door != door || veto.instance != spot.instance || nowMs - veto.lastMs > kVetoRecentMs)
-        veto = {door, spot.instance, nowMs, nowMs};
+        veto = {door, spot.instance, nowMs, nowMs, std::nullopt};
     veto.lastMs = nowMs;
+    veto.routeRow.reset();
+    if (RunRec const* rec = routeWalk ? Find(bot->GetGUID()) : nullptr;
+        rec && rec->run.state == DungeonRun::State::Running && rec->run.phase == DungeonRun::Phase::Walk)
+        veto.routeRow = rec->run.step;
 }
 
 void NotePlayerGateShut(ObjectGuid player, DoorWatch::NearDoor const& spot)
@@ -1008,34 +1013,42 @@ void TickRunClickGates(RunRec& rec, uint32 nowMs)
 namespace
 {
 constexpr uint32 kRouteKeyGateWaitMs = 60000;
+constexpr float kRouteKeyGateRangeYd = 40.0f;
 
-std::optional<RouteKeyGate> FindRouteKeyGate(RunRec const& rec, Player* lead, ai::PlanStep const& row, uint32 nowMs)
+ObjectGuid TakeRouteKeyGateVeto(RunRec const& rec, Player const* lead, uint32 nowMs)
 {
-    DoorWatch::Spot const from = AtGate(*lead);
-    DoorWatch::Spot const to{lead->GetMapId(), lead->GetInstanceId(), row.x, row.y, row.z, true};
-    std::optional<RouteKeyGate> best;
-    float nearest = DungeonRun::kDoorNearYd;
+    std::lock_guard<std::mutex> lock(ClickGateMutex);
+    auto const it = GateVetoes.find(rec.leader);
+    if (it == GateVetoes.end())
+        return {};
+    GateVeto& veto = it->second;
+    auto const routeRow = std::exchange(veto.routeRow, std::nullopt);
+    if (!lead || routeRow != rec.run.step || rec.run.phase != DungeonRun::Phase::Walk ||
+        veto.instance != lead->GetInstanceId() || nowMs - veto.lastMs > kVetoRecentMs)
+        return {};
+    return veto.door;
+}
+
+std::optional<RouteKeyGate> FindRouteKeyGate(RunRec const& rec, Player* lead, ai::PlanStep const& row,
+    uint32 nowMs, ObjectGuid refused)
+{
+    if (refused.IsEmpty())
+        return std::nullopt;
+    GameObject* const door = lead->GetMap()->GetGameObject(refused);
+    if (!ShutWithModel(door) || door->GetGoType() != GAMEOBJECT_TYPE_DOOR || !door->InSamePhase(lead) ||
+        door->HasFlag(GO_FLAG_NOT_SELECTABLE))
+        return std::nullopt;
+    auto const spot = ReadNearDoor(door, lead->GetMapId(), lead->GetInstanceId());
+    if (!DoorWatch::PlaneUsable(spot.box) ||
+        lead->GetExactDist(spot.x, spot.y, spot.z) > kRouteKeyGateRangeYd || row.door == spot.entry)
+        return std::nullopt;
     auto const planned = DungeonRun::LegWatchedDoors(rec.run);
-    for (auto const& spot : rec.doorWatch.nearDoors)
-    {
-        if (spot.map != to.map || spot.instance != to.instance || !DoorWatch::PlaneUsable(spot.box) ||
-            row.door == spot.entry || std::find(planned.begin(), planned.end(), spot.entry) != planned.end())
-            continue;
-        float const distance = DoorWatch::GatePlaneDistance(spot.box, from);
-        if (distance > nearest || !DoorWatch::PlaneCrossed(spot.box, from, to))
-            continue;
-        GameObject* const door = lead->GetMap()->GetGameObject(DoorGuid(spot));
-        uint32 key = 0;
-        bool opens = false;
-        if (!ShutWithModel(door) || door->GetGoType() != GAMEOBJECT_TYPE_DOOR || !door->InSamePhase(lead) ||
-            door->HasFlag(GO_FLAG_NOT_SELECTABLE) || !tasks::Locked(lead, door, key, opens) ||
-            (!key && !tasks::LockpickingNeeded(lead, door)) ||
-            !DoorCrossedBySegment(door, lead->GetPhaseShift(), from, to))
-            continue;
-        nearest = distance;
-        best = RouteKeyGate{spot, rec.run.step, -GateSide(spot.box, *lead), nowMs};
-    }
-    return best;
+    uint32 key = 0;
+    bool opens = false;
+    if (std::find(planned.begin(), planned.end(), spot.entry) != planned.end() ||
+        !tasks::Locked(lead, door, key, opens) || (!key && !tasks::LockpickingNeeded(lead, door)))
+        return std::nullopt;
+    return RouteKeyGate{spot, rec.run.step, -GateSide(spot.box, *lead), nowMs};
 }
 
 void HoldRouteGatePosition(Player* bot)
@@ -1057,43 +1070,50 @@ void HoldRouteGatePosition(Player* bot)
     StayWalkOrdered(movement.stayWalk);
 }
 
-bool ReadRouteKeyGate(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
+bool ReadRouteKeyGate(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs, ObjectGuid refused)
 {
     auto const* row = DungeonRun::Current(rec.run);
     auto& gate = rec.routeKeyGate;
     if (!row || !lead->GetGroup() || !lead->GetMap()->IsNonRaidDungeon() || IsPlayerLed(rec) || rec.hasRealPlayer ||
-        !f.players.empty() || !tuning::OwnStepsShutDoorsOn() || rec.run.state != DungeonRun::State::Running ||
-        (gate && (gate->row != rec.run.step || gate->spot.instance != lead->GetInstanceId() ||
-            gate->spot.map != lead->GetMapId())))
+        !f.players.empty() || !tuning::OwnStepsShutDoorsOn() || rec.run.state != DungeonRun::State::Running)
     {
         gate.reset();
         return false;
     }
-    if (f.dead || f.anyInCombat || f.leadInCombat || f.leadHasAttacker || f.leadInWater || f.leadFalling ||
+    if (gate && (gate->row != rec.run.step || gate->spot.instance != lead->GetInstanceId() ||
+        gate->spot.map != lead->GetMapId() ||
+        lead->GetExactDist(gate->spot.x, gate->spot.y, gate->spot.z) > kRouteKeyGateRangeYd))
+        gate.reset();
+    if (!gate && DungeonRun::DoorWalkRow(*row) && ai::StepForTeam(*row, f.team))
+        gate = FindRouteKeyGate(rec, lead, *row, nowMs, refused);
+    if (!gate)
+        return false;
+    auto const& spot = gate->spot;
+    bool const gateFight = f.anyInCombat &&
+        std::any_of(f.members.begin(), f.members.end(), [&](DungeonRun::MemberFact const& member)
+        {
+            return member.inCombat && !member.offPlanMap && !member.otherCopy &&
+                ai::PlanDistance(member.x, member.y, member.z, spot.x, spot.y, spot.z) <= kRouteKeyGateRangeYd;
+        });
+    if (gateFight || f.leadInCombat || f.leadHasAttacker || f.leadInWater || f.leadFalling ||
         f.leadOffFloor || f.leadOnTransport)
     {
-        if (gate)
+        if (rec.run.clickGateHeld)
             gate->startedMs = nowMs;
         return false;
     }
-    if (!gate && !rec.run.regroup && !rec.run.walkBack && !rec.run.walkBackDue && DungeonRun::DoorWalkRow(*row) &&
-        ai::StepForTeam(*row, f.team))
-        gate = FindRouteKeyGate(rec, lead, *row, nowMs);
-    if (!gate)
-        return false;
-    if (!rec.run.clickGateHeld)
-        gate->startedMs = nowMs;
-    GameObject* const door = lead->GetMap()->GetGameObject(DoorGuid(gate->spot));
+    GameObject* const door = lead->GetMap()->GetGameObject(DoorGuid(spot));
     if (!door || !door->isSpawned() || !door->m_model)
     {
         gate.reset();
         return false;
     }
-    auto const& box = gate->spot.box;
+    auto const& box = spot.box;
     std::vector<Player*> waiting;
     Player* opener = nullptr;
     uint32 key = 0;
     bool allRead = true;
+    bool const expired = nowMs - gate->startedMs >= kRouteKeyGateWaitMs;
     bool const open = door->GetGoState() != GO_STATE_READY && !door->m_model->IsCollisionEnabled();
     for (auto const& slot : lead->GetGroup()->GetMemberSlots())
     {
@@ -1101,14 +1121,15 @@ bool ReadRouteKeyGate(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 no
             continue;
         Player* const member = ObjectAccessor::FindPlayer(slot.guid);
         if (!GateMemberHere(member, lead) || !member->GetSession() || !member->GetSession()->IsBot() ||
-            !door->InSamePhase(member))
+            !door->InSamePhase(member) ||
+            member->GetExactDist(spot.x, spot.y, spot.z) > kRouteKeyGateRangeYd)
         {
             allRead = false;
             continue;
         }
         if (GateSide(box, *member) != gate->exitSide || DoorWatch::InDoorLeaf(box, AtGate(*member)))
             waiting.push_back(member);
-        else if (rec.run.clickGateStayed)
+        else if (rec.run.clickGateStayed && !expired)
             HoldRouteGatePosition(member);
         bool qualifies = false;
         if (!open && tasks::Locked(member, door, key, qualifies) && qualifies && (!opener || member == lead))
@@ -1119,6 +1140,11 @@ bool ReadRouteKeyGate(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 no
         gate.reset();
         return false;
     }
+    // Keep the expired record while the usual missing-member rules take over on this row.
+    if (expired && !allRead)
+        return false;
+    if (!rec.run.clickGateHeld)
+        gate->startedMs = nowMs;
     f.clickGateName = std::string(door->GetName()) + " (" + std::to_string(door->GetEntry()) + ")";
     f.clickGateRoute = true;
     f.clickGateExpired = nowMs - gate->startedMs >= kRouteKeyGateWaitMs;
@@ -1132,7 +1158,7 @@ bool ReadRouteKeyGate(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 no
             required += (key ? " or Lockpicking " : "Lockpicking ") + std::to_string(pick);
         f.clickGateMissingKey = f.clickGateName + " is shut. No living member can open it. Need " + required + ".";
     }
-    if (!rec.run.clickGateStayed || f.clickGateExpired || !allRead)
+    if (!rec.run.clickGateStayed || f.clickGateExpired)
         return true;
     if (opener && ShutWithModel(door))
     {
@@ -1169,8 +1195,10 @@ bool ReadRouteKeyGate(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 no
 
 void ReadClickGateHold(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
 {
+    ObjectGuid const refused = TakeRouteKeyGateVeto(rec, lead, nowMs);
     if (!lead || !lead->IsAlive() || !f.leadAlive)
     {
+        rec.routeKeyGate.reset();
         for (auto& [guid, gate] : rec.clickGates)
         {
             ClearGateFight(gate);
@@ -1178,7 +1206,12 @@ void ReadClickGateHold(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 n
         }
         return;
     }
-    if (ReadRouteKeyGate(rec, lead, f, nowMs))
+    if (DungeonRun::ClickGateRecoveryDue(rec.run, f))
+    {
+        rec.routeKeyGate.reset();
+        return;
+    }
+    if (ReadRouteKeyGate(rec, lead, f, nowMs, refused))
         return;
     int const sec = tuning::FollowShutDoorWaitSec();
     if (!sec || !f.players.empty())

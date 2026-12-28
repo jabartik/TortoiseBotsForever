@@ -280,7 +280,7 @@ The run keeps successful plain gate clicks by object and leg, gathers held membe
 A shut gate can send an interrupted crossing back to a stand point. An open gate releases only the members in range when it opens.
 An unattacked bot can reopen a timed gate that shut between the whole bot-led party and its enemies.
 A refused leader stay walk can use a checked prefix inside its current key door's opening range (10 yd for a door that shut again).
-For a key door outside the current leg's rules, a bot-led run holds that row until every bound member is through, including on a return walk.
+For a key door outside the current leg's rules, a bot-led run clears its door hold on a death, regroup, or return walk, or when its leader moves more than 40 yards away.
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
 The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.
 A pet save considers the pull hold only when it belongs to the pet being saved.

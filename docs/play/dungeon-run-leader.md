@@ -815,7 +815,9 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 
 ### Keys and doors
 
-On a bot-led walk, a shut key door without a rule for the current leg holds the party until everyone crosses. A missing key or lock skill is named in the pause.
+The run checks for a locked door on the leader's actual walk. It names a missing key or lock skill if everyone is nearby and nobody can open it.
+Bots within 40 yards can open the door and cross while someone is away. After 60 seconds the usual missing-member rules take over.
+The door wait ends when someone dies, the party regroups or starts the way back, or the leader moves more than 40 yards away. It can start again on the next attempt.
 
 Inside a marked boss door, the party has up to 90 seconds to gather.
 The lead bot must be within 1.5 yd of the point and the other bots within 3.5 yd, on the inside if the door's sides can be read.

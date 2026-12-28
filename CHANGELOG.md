@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- After a death or a resume, bot-led dungeon runs regroup and start the way back before waiting at a locked door again.
+- Nearby bots can open a locked door while another member is away. After 60 seconds the run uses its usual rule for a missing member.
+- Bot-led dungeon runs check locked doors on the actual walk, so a side door can stay shut while the party goes past.
 - During a paused run, bots can defend themselves against enemies they were leaving alone in water and accept orders to attack them. The run checks again after a resume.
 - Bots resume treating a calm enemy in water as a threat when they see it hurt the party, even if the enemy list is incomplete.
 - A forced combat drop for a resetting enemy in water also waits until each other calm enemy has been calm for 60 seconds and is more than 40 yards from the party.
