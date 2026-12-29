@@ -70,7 +70,13 @@ class HealSightWalkWiringTest(unittest.TestCase):
         before_choice = pick[:pick.index("best = member;")]
         self.assertIn("!AnotherHealerCoversAlly(ai, member, HealReachLimit(ai))", before_choice)
         self.assertIn("CreatureGroundCloudsThisTurn(ai, bot)", before_choice)
-        self.assertIn("InsideAoeEffect(ring, member->GetPositionX()", before_choice)
+        self.assertIn("InsideAoeEffect(ring,", before_choice)
+        self.assertIn("> kTrapScanRangeYd", before_choice)
+        self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot,", before_choice)
+
+    def test_urgent_walk_rechecks_coverage(self):
+        pick = body(REACH_CPP, "Unit* ai::HealSightTarget(")
+        self.assertLess(pick.index("!AnotherHealerCoversAlly("), pick.index("(walkingTo ||"))
 
     def test_checked_detour_has_the_same_limit_at_79_and_81_percent(self):
         walk = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")

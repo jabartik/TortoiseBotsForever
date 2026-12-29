@@ -563,19 +563,22 @@ Unit* ai::HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly, Unit* w
     if (!mana || bot->GetHealthPct() < 50.0f || !PlayerDungeonHealer(ai, bot) || InWaterForApproach(bot))
         return urgentOnly || walkingTo ? nullptr : heal->Get();
     Unit* const ordinary = heal->Get();
-    auto const* const rings = walkingTo ? nullptr : &CreatureGroundCloudsThisTurn(ai, bot);
+    auto const clearOfClouds = [&](float x, float y, float z) {
+        std::vector<AoeHazardCircle> distant;
+        if (bot->GetExactDist(x, y, z) > kTrapScanRangeYd)
+            CollectDamagingDynObjHazardsAt(ai, bot, x, y, z, distant, true);
+        auto const& rings = distant.empty() ? CreatureGroundCloudsThisTurn(ai, bot) : distant;
+        return std::none_of(rings.begin(), rings.end(), [=](auto const& ring) { return InsideAoeEffect(ring, x, y, z); });
+    };
     Player* best = nullptr;
     for (Player* member : heal->GetPartyMembers())
         if ((!walkingTo || member == walkingTo) && HealSightUrgentPatient(true, mana, member->GetHealthPct(),
                 HealSightFighting(member), ordinary && ordinary != member ? ordinary->GetHealthPct() : 100.0f,
-                best ? best->GetHealthPct() : 100.0f) && heal->Check(member) &&
-            member->InSamePhase(bot) && !InWaterForApproach(member) &&
+                best ? best->GetHealthPct() : 100.0f) && heal->Check(member) && member->InSamePhase(bot) &&
+            !InWaterForApproach(member) && !AnotherHealerCoversAlly(ai, member, HealReachLimit(ai)) &&
             (walkingTo || (!GroundReachHeld(ai, member) && !bot->IsWithinLOSInMap(member, LINEOFSIGHT_ALL_CHECKS) &&
-                !AnotherHealerCoversAlly(ai, member, HealReachLimit(ai)) &&
                 !SideRoomWalkRefused(ai, bot, member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()) &&
-                std::none_of(rings->begin(), rings->end(), [member](AoeHazardCircle const& ring) {
-                    return InsideAoeEffect(ring, member->GetPositionX(), member->GetPositionY(), member->GetPositionZ());
-                }))))
+                clearOfClouds(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()))))
             best = member;
     return best || urgentOnly || walkingTo ? best : ordinary;
 }

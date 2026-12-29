@@ -37,6 +37,7 @@ STUBS = r"""
 #include <string>
 #include <vector>
 #include "playerbot/AvoidAoePolicy.h"
+#include "playerbot/HealReachPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
@@ -353,14 +354,28 @@ static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return false; }
 
 static Unit* gRefused = nullptr;
 static Unit* gCovered = nullptr;
-static std::vector<AoeHazardCircle> gGroundClouds;
+static std::vector<AoeHazardCircle> gGroundClouds, gDistantClouds;
+static std::vector<float> gDistantScans;
 static bool GroundReachHeld(PlayerbotAI*, Unit* target) { return gRefused && target == gRefused; }
 static bool PlayerDungeonHealer(PlayerbotAI*, Player* bot) { return gKey && !gBotLed && bot->role == Role::Healer; }
 static bool InWaterForApproach(Unit*) { return false; }
 static bool SideRoomWalkRefused(PlayerbotAI*, Player*, float x, float, float) { return gShutDoor && x == 24.0f; }
 float HealReachLimit(PlayerbotAI*) { return 30.0f; }
-bool AnotherHealerCoversAlly(PlayerbotAI*, Unit* target, float) { return target == gCovered; }
+bool AnotherHealerCoversAlly(PlayerbotAI*, Unit* target, float)
+{
+    return target == gCovered && CoverApplies(target->GetHealthPct(), 20.0f);
+}
 static std::vector<AoeHazardCircle> const& CreatureGroundCloudsThisTurn(PlayerbotAI*, Player*) { return gGroundClouds; }
+static void CollectDamagingDynObjHazardsAt(PlayerbotAI*, Player*, float x, float y, float z,
+    std::vector<AoeHazardCircle>& out, bool creatureCastersOnly)
+{
+    assert(creatureCastersOnly);
+    gDistantScans.push_back(x);
+    out.clear();
+    for (AoeHazardCircle const& ring : gDistantClouds)
+        if (std::hypot(ring.x - x, ring.y - y, ring.z - z) <= kTrapScanRangeYd)
+            out.push_back(ring);
+}
 
 class MovementAction
 {
@@ -528,6 +543,19 @@ static int HealingCases()
     CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
     gGroundClouds.clear();
 
+    first.x = 45;
+    first.health = 55;
+    second.health = 65;
+    gDistantClouds = {{first.x, first.y, first.z, 2.0f}};
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &second);
+    CHECK(gDistantScans == std::vector<float>{45.0f});
+    gDistantScans.clear();
+    roster = {&second, &first, &tank};
+    first.health = 70;
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &second);
+    CHECK(gDistantScans.empty());
+    gDistantClouds.clear();
+
     roster = {&tank};
     CHECK(HealSightTarget(&gAi, &gBot, false) == &tank);
     CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
@@ -553,9 +581,9 @@ static int HealingCases()
     CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
     gBoss.alive = true;
 
-    // Start with a hidden patient at 45 and the ordinary patient at 85.
+    // Start with a hidden patient at 55 and the ordinary patient at 85.
     second.guid = {9};
-    second.health = 45;
+    second.health = 55;
     gAi.walkTarget = &second;
     gBot.spline.finished = false;
     gMove.reachWalkSight = true;
@@ -573,6 +601,12 @@ static int HealingCases()
         CHECK((gMove.reachWalkSplineId == 0) == stops);
     };
     supervise(false);
+    gCovered = &second;
+    second.health = 20;
+    supervise(false);
+    second.health = 55;
+    supervise(true);
+    gCovered = nullptr;
     roster = {&tank};
     supervise(true);
     roster = {&tank, &second};
