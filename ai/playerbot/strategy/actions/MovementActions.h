@@ -536,7 +536,7 @@ namespace ai
         }
         Unit* groundFightTarget = nullptr;
         bool RefusedFollowWalkPending(Unit* target);
-        bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches);
+        bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches, bool recoverFooting = false);
         bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
         bool TryFollowDetour(Player* leader, Movement::PointsArray const& way);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);

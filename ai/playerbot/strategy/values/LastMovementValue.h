@@ -172,6 +172,7 @@ namespace ai
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
             groundMeshSpline = other.groundMeshSpline;
+            groundCheckedSpline = other.groundCheckedSpline;
             followGroundTrailSpline = other.followGroundTrailSpline;
             followMapLinkSpline = other.followMapLinkSpline;
             followMapLinks = other.followMapLinks;
@@ -471,6 +472,7 @@ namespace ai
         GroundFollowRead gapRead;
         std::optional<uint32> gapDropSpline;
         std::optional<uint32> groundMeshSpline;
+        std::optional<uint32> groundCheckedSpline;
         uint32 followMapLinkSpline = 0;
         std::vector<int32> followMapLinks;
         std::optional<uint32> gapTrailSpline;
@@ -499,6 +501,8 @@ namespace ai
             GroundStopAnchor<TrailStep> anchor;
             std::optional<uint32> checkedStop;
             bool trailEnd = false;
+            TrailStep returnedAnchor{};
+            std::optional<uint32> olderReturn{}, lastReturn{};
         } groundFooting;
 
         void ClearFollowRefusal()
