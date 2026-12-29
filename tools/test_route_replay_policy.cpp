@@ -529,7 +529,7 @@ static void TestStratholmeRefusedFollow()
 
 static void TestFollowFloorPoints()
 {
-    auto const noLink = [](auto const&, auto const&) { return false; };
+    static auto const noLink = [](auto const&, auto const&) { return false; };
     // Use the replayed corners with synthetic, continuous floor profiles.
     auto const check = [](GroundPoint start, GroundPoint end, float offset)
     {
