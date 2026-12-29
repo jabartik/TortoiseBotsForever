@@ -74,6 +74,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - An underwater follower can swim up to a nearby dry party member instead of taking a long loop. It finishes climbing out before taking another follow order.
 - Bots coming up for air wait for a full breath before following a healer to a fallen party member.
 - At the Shaper's Terrace entrance, bots on foot can retrace the lead bot's way down the slope, including short drops and the last place it stopped.
+- In a dungeon party of only bots, a stuck follower with no floor underfoot can drop onto the lead's recent route if clear.
+- Followers stay on foot or dismount when they can rejoin the route this way.
 - The Drowned City tank pulls a raised enemy from a lower spot and can try again after a failed shot.
 - The Uldaman tank starts the scorpid pull farther back on the ramp to make room for a shot.
 - The Wailing Caverns party walks around the cave on the way out.

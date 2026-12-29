@@ -511,6 +511,8 @@ the stop needs a floor reading.
 Teleports, jumps, charges, knockbacks and other travel off foot break links. Mounting clears the bots-only trail.
 Parties with a player use the one-second limit and four-yard join.
 The follower in a bots-only party can join within six yards in 3D and 2.5 yards in height.
+If that join is missing and the stalled bot has no floor underfoot, it can join within three horizontal yards and 2.5 to
+14 yards down. The first step checks static and object collision, then the route uses the usual rules for where it can end.
 The whole route gets a shut-door check.
 The route checks liquid against the recorded walking height before dispatch.
 Door movement keeps its existing trail and sampling rules.

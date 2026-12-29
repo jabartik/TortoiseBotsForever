@@ -6759,14 +6759,18 @@ bool ai::RunFollowRequiresFoot(PlayerbotAI* ai, Player* bot, Unit* target)
         ai::FollowWithinDeadZone(bot->GetDistance(target), ai->GetRange("follow") + ai::kDungeonFollowStallSlackYd) ||
         ai::ExitLatchBlocks(ai, bot) || ai::StandLeashHoldsMember(ai, bot))
         return false;
+    if (ai->RunFollowSplineRunning())
+        return true;
 
-    auto const* follow = dynamic_cast<FollowAction const*>(context->GetAction("follow"));
+    auto* const follow = dynamic_cast<FollowAction*>(context->GetAction("follow"));
     bool const stalled = follow && follow->RunTrackStalled(target);
     bool const standing = bot->GetStandState() == UNIT_STAND_STATE_STAND &&
         (!bot->movespline || bot->movespline->Finalized());
     WorldPosition const start(bot);
-    return ai::RunFollowRequiresFoot(*trail, GameTime::GetGameTimeMS(), {start.x, start.y, start.z}, stalled, standing,
-        [&](ai::ApproachPoint const&) { return RunFollowFloorSupported(bot, start); });
+    if (ai::RunFollowRequiresFoot(*trail, GameTime::GetGameTimeMS(), {start.x, start.y, start.z}, stalled, standing,
+            [&](ai::ApproachPoint const&) { return RunFollowFloorSupported(bot, start); }))
+        return true;
+    return (stalled || standing) && follow && follow->WalkStalledRunFollow(target, true).value_or(false);
 }
 
 bool ai::RunFollowDefersMeal(PlayerbotAI* ai, Player* bot)
@@ -6809,7 +6813,25 @@ bool ai::RunFollowDefersMeal(PlayerbotAI* ai, Player* bot)
     return true;
 }
 
-std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
+static bool RunFollowDropClear(Player* bot, ai::ApproachPoint const& from, ai::ApproachPoint const& to)
+{
+    Map* const map = bot->GetMap();
+    auto const& phase = bot->GetPhaseShift();
+    G3D::Vector3 door;
+    if (map->FindClosedDoorOnSegment(phase, {from.x, from.y, from.z + 1.0f}, {to.x, to.y, to.z + 1.0f}, door))
+        return false;
+    auto const sight = [&](float endHeight, LineOfSightChecks checks)
+    {
+        return map->isInLineOfSight(phase, from.x, from.y, from.z + 1.0f,
+            to.x, to.y, to.z + endHeight, checks, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    // The lead's feet can lie in the slope model, so the lower ray may end inside it while the way down is open.
+    return sight(1.0f, LINEOFSIGHT_CHECK_GOBJECT) &&
+        TortoiseBots::DungeonRun::RunFollowJoinSightAllows(sight(1.0f, LINEOFSIGHT_CHECK_VMAP),
+            sight(3.0f, LINEOFSIGHT_CHECK_VMAP));
+}
+
+std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target, bool probeOnly)
 {
     Map* const map = bot->GetMap();
     if (!target || !target->IsInWorld() || !map || map != target->FindMap() || !map->IsNonRaidDungeon() ||
@@ -6818,7 +6840,7 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
     auto const refuse = [&](char const* check, uint32 moveFailure = 0,
         ai::RunFollowRouteFailure const* failure = nullptr) -> std::optional<bool>
     {
-        if (!sPlayerbotAIConfig.runTrace)
+        if (probeOnly || !sPlayerbotAIConfig.runTrace)
             return std::nullopt;
         auto& trace = TortoiseBots::RunTraceService::Instance();
         if (!trace.Active())
@@ -6842,7 +6864,7 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
         trace.NoteFollowPlace(bot, target, here.x, here.y, here.z, TortoiseBots::RunTrace::kRunTrackRefused, check);
         return std::nullopt;
     };
-    if (!ai::GroundFollowOnFoot(bot) || bot->IsMounted())
+    if (!ai::GroundFollowOnFoot(bot) || (!probeOnly && bot->IsMounted()))
         return refuse("foot");
     if (bot->IsFalling())
         return refuse("falling");
@@ -6862,7 +6884,15 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
     WorldPosition const start(bot), lead(target);
     ai::ApproachPoint const startPoint{start.x, start.y, start.z};
     auto const position = [&](ai::ApproachPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
-    auto const floor = [&](ai::ApproachPoint const& p) { return RunFollowFloorSupported(bot, position(p)); };
+    bool const supported = RunFollowFloorSupported(bot, start);
+    if (probeOnly && supported)
+        return std::nullopt;
+    auto const floor = [&](ai::ApproachPoint const& p)
+    {
+        if (p.x == start.x && p.y == start.y && p.z == start.z)
+            return supported;
+        return RunFollowFloorSupported(bot, position(p));
+    };
     auto const reaches = [&](WorldPosition const& goal)
     {
         PathGenerator path(bot);
@@ -6876,7 +6906,7 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
             (points.front() - start.getVector3()).length() <= 1.5f &&
             (points.back() - goal.getVector3()).length() <= 1.5f;
     };
-    if (floor(startPoint) && reaches(lead))
+    if (supported && reaches(lead))
         return refuse("normal-path");
 
     auto const* clouds = CloudsForWalk();
@@ -6919,9 +6949,13 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
             blocked = "join-height";
         return false;
     };
+    auto const clearDrop = [&](ai::ApproachPoint const& from, ai::ApproachPoint const& to)
+    {
+        return RunFollowDropClear(bot, from, to);
+    };
     ai::RunFollowRouteFailure failure;
     auto const points = ai::RunFollowGroundRoute(
-        *trail, now, startPoint, {lead.x, lead.y, lead.z}, safePoint, clearJoin, floor, &failure);
+        *trail, now, startPoint, {lead.x, lead.y, lead.z}, safePoint, clearJoin, floor, &failure, &clearDrop);
     if (points.empty())
         return refuse(blocked ? blocked : failure.reason, 0, &failure);
 
@@ -6933,6 +6967,8 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target)
         return refuse("progress");
     if (ai::RunFollowTrailCrossesShutDoor(bot, route))
         return refuse("door");
+    if (probeOnly)
+        return true;
 
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
     uint32 const before = bot->movespline->GetId();

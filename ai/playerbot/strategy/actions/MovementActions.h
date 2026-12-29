@@ -252,6 +252,7 @@ namespace ai
     {
         friend class ::PlayerbotAI;
         friend bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
+        friend bool RunFollowRequiresFoot(PlayerbotAI* ai, Player* bot, Unit* target);
         bool LaunchTrackedShore(Player* guide, TrackedShoreExit const& track, char const*& why);
         bool LaunchTrackedDive(Player* guide, TrackedShoreEntry const& track, bool early, bool& approaching,
             char const*& why);
@@ -514,7 +515,7 @@ namespace ai
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
         bool TryFollowStartAside(Player* leader);
         bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;
-        std::optional<bool> WalkStalledRunFollow(Unit* target);
+        std::optional<bool> WalkStalledRunFollow(Unit* target, bool probeOnly = false);
         bool SwimStalledRunFollow(Unit* target, bool probeOnly = false);
         bool RetryRunFollowAfterMagma(Unit* target, WorldPosition const& refusedGoal);
         bool TryPlayerFollowGapHop(Player* leader);

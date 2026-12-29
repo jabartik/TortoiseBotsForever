@@ -61,7 +61,7 @@ class StoredLegAirGuard(unittest.TestCase):
         self.assertIn("return airborne;", scan)
         self.assertIn("bool const recordedRunFollow = exactRoute && leadTrackPath;", dispatch)
         self.assertIn("bool leadTrackPath = recordedRunFollow && exactPath;", MOVE)
-        start = MOVE.index("MovementAction::WalkStalledRunFollow(Unit* target)")
+        start = MOVE.index("MovementAction::WalkStalledRunFollow(Unit* target, bool probeOnly)")
         stalled = MOVE[start:MOVE.index("\n}\n", start)]
         floor = stalled.index("return RunFollowFloorSupported(bot, position(p));")
         route = stalled.index("safePoint, clearJoin, floor")
