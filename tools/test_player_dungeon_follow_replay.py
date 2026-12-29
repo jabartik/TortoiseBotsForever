@@ -77,6 +77,19 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
         bot = (3509.1, -3409.1, 134.9)
         self.assertEqual(self.destination(bot, PLAYER, PAST_PLAYER), PLAYER)
 
+    def test_clipped_legs_reach_a_standing_player_180_yards_away(self):
+        hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        guard = hold[hold.index("launchGuard ="):hold.index('"follow-hold"')]
+        self.assertIn("standing && startGap <= 10.0f", guard)
+        self.assertIn("endGap >= startGap", guard)
+        self.assertIn("WalkWakesIdlePack(", guard)
+        player, bot = 180, 0
+        for end in (150, 172, 178, 180):
+            start_gap, end_gap = abs(player - bot), abs(player - end)
+            self.assertTrue(end_gap <= 5 if start_gap <= 10 else end_gap < start_gap)
+            bot = end
+        self.assertEqual(bot, player)
+
     def test_bot_led_and_other_floor_follow_keep_their_destinations(self):
         for scope in ({"bot_led": True}, {"same_floor": False}):
             self.assertEqual(self.destination(BOTS[2], PLAYER, PAST_PLAYER, **scope), PAST_PLAYER)

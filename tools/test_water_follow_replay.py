@@ -1,4 +1,5 @@
 """Replay water-follow decisions with a stubbed map and movement dispatch."""
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -48,6 +49,7 @@ struct TerrainInfo
 {
     float surface = -50.0f;
     bool phased = false;
+    bool oceanFloor = false;
     std::function<float(float, float)> floor;
     float Floor(float x, float y) const { return floor ? floor(x, y) : -80.0f; }
 };
@@ -57,7 +59,8 @@ uint32 TerrainLiquidStatus(TerrainInfo const* terrain, float x, float y, float z
     liquid->depth_level = terrain->Floor(x, y);
     if (terrain->Floor(x, y) >= terrain->surface)
         return LIQUID_MAP_NO_WATER;
-    return z <= terrain->surface ? kLiquidInWater : kLiquidAboveWater;
+    uint32 const floorBit = terrain->oceanFloor && z <= liquid->depth_level ? 0x10 : 0;
+    return (z <= terrain->surface ? kLiquidInWater : kLiquidAboveWater) | floorBit;
 }
 struct Map
 {
@@ -132,8 +135,8 @@ struct Unit
     bool IsFlying() const { return false; }
     bool IsFalling() const { return false; }
     Unit* ToPlayer() { return this; }
-    uint32 GetLiquidStatus() const { return !wet ? kLiquidNoWater : z < map->terrain.surface ? kLiquidInWater :
-        kLiquidWaterWalk; }
+    uint32 GetLiquidStatus() const { return !wet ? kLiquidNoWater : z < map->terrain.surface ?
+        kLiquidInWater | (map->terrain.oceanFloor && wading ? 0x10 : 0) : kLiquidWaterWalk; }
     bool HasUnitMovementFlag(int) const { return wet && !wading; }
     bool IsUnderWater() const { return wet && z + GetCollisionHeight() < map->terrain.surface; }
     bool IsWithinLOSInMap(Unit* other, int) const
@@ -395,7 +398,7 @@ std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI*, Unit* bot, Unit* hea
 {
     return {WorldPosition(bot), WorldPosition(healer)};
 }
-bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard)
+bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard, bool = false)
 {
     level = unit->wading ? unit->z + 0.2f : unit->map->terrain.surface;
     floor = unit->wading ? unit->z : unit->map->terrain.Floor(unit->x, unit->y);
@@ -405,9 +408,16 @@ bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard)
 bool SurfacingForBreath(PlayerbotAI* brain) { return brain->breathHold; }
 bool GroundFollowOnFoot(Unit*, bool) { return true; }
 bool WalkCloudLandingRefused(PlayerbotAI*, Unit*, WorldPosition const&) { return false; }
-bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float,
+bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float height,
     bool allowAboveSurface = true, bool = false, Unit* phaseGuide = nullptr)
 {
+    if (terrain->oceanFloor)
+    {
+        LiquidData liquid{};
+        auto const status = TerrainLiquidStatus(terrain, x, y, z, &liquid);
+        return (allowAboveSurface || z <= liquid.level) &&
+            SwimApproachSample(status, liquid.type_flags, z, liquid.level, liquid.depth_level, height, phaseGuide);
+    }
     return (!terrain->phased || phaseGuide) && z >= terrain->Floor(x, y) &&
         z <= terrain->surface + (allowAboveSurface ? 1.0f : 0.0f);
 }
@@ -562,6 +572,65 @@ SHORE_EXIT
 """
 
 REPLAY = r"""
+static void ReplaySwim(FollowAction& follow, Unit& bot, Unit& player, bool entersFromShallows)
+{
+    std::vector<WorldPosition> visited{WorldPosition(&bot)};
+    Event event;
+    for (unsigned leg = 0; leg < 16 && visited.back().distance(WorldPosition(&player)) > 3.01f; ++leg)
+    {
+        WorldTimer::now = 1000 + leg * 1000;
+        assert(follow.Execute(event) && !bot.spline.finalized);
+        auto const& end = follow.swimEnd;
+        if (leg == 0 && entersFromShallows)
+            assert(bot.map->terrain.Floor(end.x, end.y) == -80.0f && end.x <= 6.0f);
+        for (auto const& point : visited)
+            assert(point.distance(end) > 0.01f);
+        visited.push_back(end);
+        bot.x = end.x;
+        bot.y = end.y;
+        bot.z = end.z;
+        bot.wading = false;
+        bot.spline.finalized = true;
+    }
+    assert(visited.size() > 3 && visited.back().distance(WorldPosition(&player)) <= 3.01f);
+}
+
+static void TestCombinedShallowStatus()
+{
+    Map map;
+    map.terrain.oceanFloor = true;
+    map.terrain.floor = [](float x, float) { return x < 4.0f ? -50.5f : -80.0f; };
+    Unit bot{&map, 0, 0, -50.5f}, player{&map, 34, 0, -54};
+    bot.wading = true;
+    assert(bot.GetLiquidStatus() == 0x14);
+    assert(SwimSampleInWater(0x14, kLiquidTypeWater, true) && !SwimSampleInWater(0x11, kLiquidTypeWater, true));
+    assert(!SwimApproachSample(0x12, kLiquidTypeWater, -50, -50, -50.5f, 2, true));
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    brain.swimTrail.Record({player.x, player.y, player.z});
+    FollowAction follow(&brain, &bot, &player);
+    ReplaySwim(follow, bot, player, true);
+}
+
+static void TestSwimAroundWall()
+{
+    Map map;
+    map.sight = [](float x1, float y1, float x2, float y2) {
+        if ((x1 < 16.0f) == (x2 < 16.0f))
+            return true;
+        return y1 + (y2 - y1) * (16.0f - x1) / (x2 - x1) >= 19.0f;
+    };
+    Unit bot{&map, 0, 0, -54}, player{&map, 40, 0, -54};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    for (FollowTrailPoint const point : {FollowTrailPoint{0, 0, -54}, {0, 20, -54}, {40, 20, -54}, {40, 0, -54}})
+        brain.swimTrail.Record(point);
+    FollowAction follow(&brain, &bot, &player);
+    ReplaySwim(follow, bot, player, false);
+}
+
 static void TestFirstLegAfterBreath()
 {
     Map map;
@@ -1198,8 +1267,16 @@ static void TestSurfaceRescueDetour()
     assert(edge.PlayerSwimShortcut(&player, start, detour, "move_follow") == true);
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    if (argc > 1)
+    {
+        if (std::string_view(argv[1]) == "shallows")
+            TestCombinedShallowStatus();
+        else
+            TestSwimAroundWall();
+        return 0;
+    }
     TestFirstLegAfterBreath();
     TestRecordedLegChecksOnlyPacksOnTheWay();
     TestW4WetFollow();
@@ -1291,20 +1368,70 @@ int main()
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_combined_shallow_status_rejoins_a_waiting_swimmer(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        policy = (ROOT / "ai/playerbot/SwimPathPolicy.h").read_text()
+        sample = body(policy, "inline bool SwimSampleInWater(")
+        accepts_combined = "liquidStatus &" in sample
+        can_wade = "playerLedDungeon || !InSwimmableWater(bot, true)" in swim
+        bot, player, status = 0, 34, 0x14
+        for _ in range(5):
+            if status == 0x14 and accepts_combined and can_wade:
+                bot, status = 4.99, 0x04
+            elif status == 0x04:
+                bot = min(bot + 12, player - 3)
+        self.assertEqual(bot, player - 3)
+
+    def test_waiting_swimmer_is_reached_without_revisiting_a_point(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        whole_direct = "clear(goal) && swim(end)" in swim
+        bot, player = (0, 0), (40, 0)
+        trail = (bot, (0, 20), (40, 20), player)
+        visited = [bot]
+
+        def clear(a, b):
+            if (a[0] < 16) == (b[0] < 16):
+                return True
+            return a[1] + (b[1] - a[1]) * (16 - a[0]) / (b[0] - a[0]) >= 19
+
+        def leg(goal, stop=0):
+            distance = math.dist(bot, goal)
+            fraction = min(12, max(0, distance - stop)) / distance
+            return tuple(a + fraction * (b - a) for a, b in zip(bot, goal))
+
+        waypoint = 1
+        for _ in range(16):
+            if math.dist(bot, player) <= 3.01:
+                break
+            direct = leg(player, 3)
+            if clear(bot, player if whole_direct else direct):
+                bot = direct
+            elif whole_direct:
+                bot = leg(trail[waypoint])
+                if bot == trail[waypoint]:
+                    waypoint += 1
+            else:
+                bot = leg(min((point for point in trail if clear(bot, point)), key=lambda p: math.dist(bot, p)))
+            self.assertNotIn(bot, visited)
+            visited.append(bot)
+        self.assertLessEqual(math.dist(bot, player), 3.01)
+
     def test_wet_follow_checks_recorded_legs_for_packs(self):
         usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         wet = usual[usual.index("if (wetTrail &&"):usual.index("return FollowPlayerSwim(")]
         self.assertIn("UseHoldBeforePacks(followTarget)", wet)
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
-        launch = swim[swim.index("auto const swim ="):swim.index("float const fraction =")]
-        self.assertIn("ClipBeforePack(ai, bot, false, pack, true)", launch)
-        self.assertRegex(launch, r"if \(playerLedDungeon\)\s+route\.ClipBeforePack")
-        self.assertLess(launch.index("if (pack.hold)"), launch.index("TrySwimLeg("))
+        clear = swim[swim.index("auto const clear ="):swim.index("auto const swim =")]
+        self.assertIn("if (!door && !exit && playerLedDungeon)", clear)
+        self.assertIn("ClipBeforePack(ai, bot, false, pack, true)", clear)
+        self.assertRegex(swim, r"return clear\(position\(p\)\) && \(!recorded \|\| swim\(position\(p\)\)\)")
 
-    def test_first_swim_validates_the_short_leg_after_breath(self):
+    def test_first_swim_checks_the_full_line_after_breath(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertIn("end = start + (goal - start) * fraction;", swim)
-        self.assertIn("if (clear(playerLedDungeon ? end : goal) && swim(end))", swim)
+        self.assertIn("if (clear(goal) && swim(end))", swim)
+        clear = body(MOVE, "bool MovementAction::SwimLegClear(")
+        self.assertIn("ShoreSwimLine(start, end, shoreAt, phased ? kSwimMaxLineYd : kShoreSwimMaxLineYd)", clear)
         policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
         self.assertIn("end - Begin() > 1", policy)
         self.assertLess(swim.index("&& swim(end)"), swim.index("trail.SwimLeg("))
@@ -1489,6 +1616,9 @@ class WaterFollowReplay(unittest.TestCase):
                 check=True,
             )
             subprocess.run([str(executable)], check=True)
+            for replay in ("shallows", "wall"):
+                with self.subTest(replay=replay):
+                    subprocess.run([str(executable), replay], check=True)
 
 
 if __name__ == "__main__":

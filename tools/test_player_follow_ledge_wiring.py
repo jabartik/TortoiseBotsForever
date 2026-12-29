@@ -633,7 +633,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
             with self.subTest(seconds=seconds, point=point):
                 self.assertLessEqual(math.dist(deck[:2], point[:2]), 3.0)
                 self.assertLessEqual(abs(deck[2] - point[2]), limit(TRAIL, "kGroundTrailHeightYd"))
-        support = body(TRAIL, "inline bool GroundTrailSupports(")
+        support = body(TRAIL, "inline TrailStep const* GroundTrailSupport(")
         self.assertIn("!step.jump", support)
         self.assertIn("std::hypot(step.x - point.x, step.y - point.y) <= kTrailStepYd", support)
         missing = body(MOVE, "static bool GroundFloorMissing(")
@@ -654,12 +654,54 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("move.gapDropSpline", missing)
         self.assertIn("isFalling()", missing)
 
-    def test_normal_walk_endpoint_on_a_deck_can_anchor_without_collision(self):
+    def test_sinking_sideways_returns_to_the_recorded_plank_once(self):
+        plank = (0, 0, 71.3)
+        feet = ((0, 0, 71.3), (2, 0, 70.8), (2.4, 0, 69.6), (2.8, 0, 67.1))
+        remember = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
+        saves_feet = "footing.anchor = {feet, false}" in remember
+        anchor = plank
+        returns = []
+        for tick, point in enumerate(feet):
+            if returns:
+                point = returns[-1][1]
+            drop = anchor[2] - point[2]
+            if drop > limit(TRAIL, "kGroundTrailHeightYd"):
+                returns.append((tick, anchor))
+            elif math.dist(point[:2], plank[:2]) <= 3 and abs(point[2] - plank[2]) <= 1.5:
+                anchor = point if saves_feet else plank
+        self.assertEqual(returns, [(2, plank)])
+        self.assertIn("footing.anchor = {*step, false}", remember)
+
+    def test_descending_recorded_walk_finishes_each_leg_without_a_floor_map(self):
+        start, end = (0, 0, 10), (14, 0, 3)
+        distance = math.dist(start, end)
+        piece = limit(TRAIL, "kFollowGroundTrailPieceYd")
+        missing = body(MOVE, "static bool GroundFloorMissing(")
+        arrived = "GroundTrailWalkArrived(bot, move)" in missing
+        anchor = start
+        bot = start
+        for walked in (piece, 2 * piece, distance):
+            destination = tuple(a + (b - a) * walked / distance for a, b in zip(start, end))
+            near_sample = any(math.dist(destination[:2], sample[:2]) <= 3 and abs(destination[2] - sample[2]) <= 1.5
+                              for sample in (start, end))
+            lost_floor = anchor[2] - destination[2] > 1.5 and not near_sample
+            self.assertGreater(destination[0], bot[0])
+            bot = anchor if lost_floor and not arrived else destination
+            self.assertEqual(bot, destination)
+        self.assertEqual(bot, end)
+        arrival = body(MOVE, "static bool GroundTrailWalkArrived(")
+        for check in ("followGroundTrailSpline", "Finalized()", "FinalDestination()", "GetExactDist("):
+            self.assertIn(check, arrival)
+
+    def test_normal_walk_endpoint_on_a_deck_needs_proven_footing_to_anchor(self):
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         end = update[update.index("GroundFloorMissing("):update.index("auto& fight = move.groundFight")]
-        for check in ("Finalized()", "!coreWalk", "Initialized()", "FinalDestination()", "footing.anchor ="):
-            self.assertIn(check, end)
-        self.assertLess(end.index("NearTeleportTo("), end.index("footing.anchor ="))
+        self.assertIn("Finalized()", end)
+        self.assertNotIn("footing.anchor = {GroundFollowPoint(bot)", end)
+        self.assertLess(end.index("NearTeleportTo("), end.index("RestorePlayerGroundWalk(ai)"))
+        restore = body(GROUND, "inline bool RestoreGroundStop(")
+        self.assertIn("anchor.Remember(feet, support)", restore)
+        self.assertIn("GroundAnchorFloor(mesh, feet)", restore)
 
     def test_running_chase_is_checked_before_waiting_for_the_next_action(self):
         start, enemy = (-63.0, -318.2, 71.3), (-60.0, -320.7, 72.0)
@@ -802,6 +844,27 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
         for query in ("CalculatePath(", "getPathStepFrom(", "GetPathTo("):
             self.assertNotIn(query, helper)
+
+    def test_short_ground_route_replaces_a_190_yard_detour_through_40_yards(self):
+        owner_legs = body(FOLLOW, "bool FollowAction::FollowOwnerLegs(")
+        replacement = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        self.assertIn("kPlayerFollowDetourSpotYd", owner_legs)
+        self.assertIn("FollowDetourSpotLimit(bot)", replacement)
+        self.assertIn("walked, spotLimit)", replacement)
+        self.assertIn("distance > spotLimit", replacement)
+        self.assertIn("straight <= spotLimit", body(POLICY, "inline bool IsFollowDetour("))
+        bound = limit(POLICY, "kPlayerFollowDetourSpotYd")
+        for distance in (26, 30, 40, 41):
+            with self.subTest(distance=distance):
+                height = (190 - distance) / 2
+                detour = ((0, 0), (0, height), (distance, height), (distance, 0))
+                walked = sum(math.dist(a, b) for a, b in zip(detour, detour[1:]))
+                self.assertEqual(walked, 190)
+                short = distance <= bound and walked > distance * limit(POLICY, "kFollowDetourRatio")
+                route = [(min(x, distance), 0) for x in range(0, distance + 12, 12)] if short else detour
+                self.assertEqual(route[-1], (distance, 0))
+                self.assertEqual(sum(math.dist(a, b) for a, b in zip(route, route[1:])),
+                                 distance if distance <= 40 else 190)
 
     def test_razorfen_kraul_follow_can_take_the_players_walk_to_the_lower_floor(self):
         bot = (2120.9, 1728.7, 52.9)

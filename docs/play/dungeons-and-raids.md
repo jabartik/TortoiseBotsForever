@@ -89,12 +89,12 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - In a five-player dungeon you lead, a follower outside combat tries a direct swim before using your recorded route, even while you fight.
-- It checks a direct leg of up to 12 yards, including the first swim after coming up for air.
-  If it cannot swim directly, it tries the nearest clear recorded point.
+- It checks the whole line to you before taking a direct leg of up to 12 yards, including the first swim after coming up for air.
+  If the line is blocked, it joins at a clear point and swims forward along your recorded route, checking each leg.
   Walls, shut doors, exits, hazards and idle enemies along the leg can block it. Followers wait five seconds and try again.
 - A swimming follower stays at your depth on a dive and can resume your route after coming up for air.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
-- A bot in shallow water can still take a step up or down to rejoin the group.
+- A bot standing in shallow water can use a checked entry into deeper water or take a step up or down to rejoin the group.
 - While you swim, swimming followers skip formation moves and wait in the water if the next leg is blocked.
 - A dry follower looks near the closest part of your recorded swim for an entry within six yards across and eight yards down.
 - A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
@@ -208,7 +208,9 @@ causes an unsafe change of route.
 - Between fights in a dungeon you lead, bots on foot try to catch up if they are over 20 yards away or over six yards
   above or below you and have not come two yards closer in three seconds.
 - Bots keep walking to their formation places while making progress and finish gathering within their allowed range.
-- Within 40 yards in any direction, a follower tries your recorded steps and a short route before taking the long way around.
+- In a five-player dungeon you lead, when you stand still, distant bots keep taking legs that bring them closer.
+  A leg starting within ten yards aims to finish within five yards of you. Every leg checks for idle enemies.
+- In a five-player dungeon you lead, a follower within 40 yards tries your recorded steps and can replace a long walk with a checked shortcut up to 40 yards.
 - If the ground route fails, a follower tries your recent steps.
 - In five-player dungeons you lead, the follower then tries a route another bot in your group just walked.
 - Next it checks for a safe route starting two to five yards to either side.

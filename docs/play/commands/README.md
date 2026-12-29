@@ -53,6 +53,7 @@ Once a follower starts along your recorded steps, it checks and walks the next s
 When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower outside combat follows your recent swim in checked legs of up to 12 yards
 and uses only the part of the recording after the last point it reached.
+It takes a direct shortcut only if the whole line to you is clear.
 A swimming follower waits in the water if a leg is refused, with formation movement paused until you leave the water.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
 A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
@@ -179,7 +180,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Out of combat in a dungeon you lead, a stalled follower on isolated ground can step or hop down up to eight yards
   to safe floor with a route to you.
 - In a five-player dungeon you lead between fights, a refused formation spot leaves followers within 10 yards on your floor and in sight where they stand while you pause.
-- On your floor, followers aim within five yards while you stand and stay at least as far from idle enemies within 30 yards as you are.
+- On your floor, followers that start within ten yards aim within five yards while you stand. Followers farther out take legs that bring them closer, with idle enemy checks along the way.
 - A step to make room follows the same destination limits and moves at most two yards while you stand.
 - An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground checks for a safe drop and a path onward to you that avoids entering lava.
 - A formation walk with no route spends one of three attempts and checks for a way back from where the follower stands.
@@ -250,6 +251,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Between fights in a five-player dungeon, followers check the floor to join your trail, then use your recorded heights
   to cross gaps in the walking map.
 - Followers stay where a recorded trail section ends, even when the walking map has no floor there.
+- Within 40 yards, a follower can take a checked shortcut up to 40 yards to avoid a long walk.
 - When followers start walking the last stretch of your trail, they save your position so they can follow your next turn.
 - Followers try your trail after two seconds of refusals for missing floor support, even when the map shows a route.
 - A shorter crossing refused for missing floor starts the same two-second wait before followers try your trail.
@@ -269,7 +271,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - They retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
-- In those dungeons, bots return to their last supported spot even in combat if they sink over 1.5 yards with no floor within three yards below.
+- In those dungeons, bots that sink over 1.5 yards with no floor within three yards below return to confirmed floor or one of your recorded steps, even in combat.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders
