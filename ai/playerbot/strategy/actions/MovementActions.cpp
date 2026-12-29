@@ -7375,9 +7375,8 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             G3D::Vector3 meshEnd = points.back();
             if (!needsMesh && std::fabs(meshEnd.z - landing.z) > 0.1f)
                 return false;
-            if (needsMesh && !PathTurnPointOnMesh(bot, meshEnd))
-                return false;
-            if (needsMesh && checkLanding)
+            bool const onMesh = (needsMesh || checkLanding) && PathTurnPointOnMesh(bot, meshEnd);
+            if (onMesh && checkLanding)
             {
                 if (!searchesLeft)
                     return false;
@@ -7385,7 +7384,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
                 if (!ai::DungeonFollowFloorReaches(ai, bot, points.back(), leader))
                     return false;
             }
-            return !savedGuard || savedGuard(points);
+            return (!needsMesh || onMesh) && (!savedGuard || savedGuard(points));
         };
         followLanding = checkLanding;
         followRim = !rim.empty();

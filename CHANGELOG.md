@@ -48,9 +48,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - A leader moving during a checked step off isolated ground no longer interrupts that step.
 - A follower keeps retrying from isolated floor while its player leader waits nearby.
 - A refused formation spot leaves the usual stuck-follower recovery available in bot-led runs.
-- Followers can cross solid ground in stages where the walking map has a gap.
-- When a formation walk has no route, the follower checks whether it can reach the leader from where it stands.
-- A follower already beside its place on a different floor checks the way back before settling.
+- Followers can cross solid ground where the walking map has a gap and check the way back from each landing on the map.
+- A formation walk with no route uses one of three attempts and checks the floor under the follower.
+- A follower beside its spot on isolated floor can start recovery while its player leader waits.
 - Formation spots more than two yards above or below the leader need a short way back.
 - A shut gate blocks a return route even around a corner, and followers reconsider the route when the gate changes.
 - Following close to the leader still checks the actual place where the bot would walk.

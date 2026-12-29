@@ -657,10 +657,8 @@ namespace ai
                 memory.slotRead != FormationSlotRead::NoSpot && // a slot passed over while he walked is looked at again
                 (!checkedStation || (checkCurrent && FormationStationSameFloor(leaderZ, memory.slotZ))) &&
                 (!floorLeader || !memory.floorChecks.leader || memory.floorChecks.LeaderCurrent(floorGuide)) &&
-                (!proveAtFeet || std::any_of(memory.floorChecks.checks.begin(), memory.floorChecks.checks.end(),
-                    [&](auto const& check) {
-                        return check.reaches && LeaderFloorStraightYd(check.end, {botX, botY, botZ}) <= 0.1f;
-                    })) &&
+                (!proveAtFeet || (memory.floorChecks.feet && memory.floorChecks.feet->reaches &&
+                    LeaderFloorStraightYd(memory.floorChecks.feet->end, {botX, botY, botZ}) <= 0.1f)) &&
                 leaderStillSinceSettle && !(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle))
                 return false;
 
@@ -811,9 +809,12 @@ namespace ai
                     if (proveAtFeet && !(apartYd > 0.0f) &&
                         FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationExitYd)
                     {
-                        auto const reaches = memory.floorChecks.Reaches(memory.floorSlot, {botX, botY, botZ}, nowMs, [&] {
+                        LeaderFloorPoint const feet{botX, botY, botZ};
+                        auto const reaches = memory.floorChecks.Reaches(feet, feet, nowMs, [&] {
                             return DungeonFollowFloorReaches(ai, bot, {botX, botY, botZ}, floorLeader, true);
-                        });
+                        }, true);
+                        if (reaches == false && !checkedStation)
+                            lastMove.BlockFollow(floorLeader->GetGUID(), true);
                         if (!reaches.value_or(false))
                         {
                             memory.settled = false;

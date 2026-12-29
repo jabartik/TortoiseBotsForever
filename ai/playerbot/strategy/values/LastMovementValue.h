@@ -500,13 +500,14 @@ namespace ai
             followRefusal = {};
         }
 
-        void BlockFollow(ObjectGuid leader)
+        void BlockFollow(ObjectGuid leader, bool floor = false)
         {
             if (gapBlocked != leader)
             {
                 ClearFollowRefusal();
                 gapBlocked = leader;
             }
+            gapFloorBlocked |= floor;
         }
 
         bool gapFloorBlocked = false;

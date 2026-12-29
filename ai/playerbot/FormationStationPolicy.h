@@ -131,6 +131,7 @@ namespace ai
         std::optional<std::uint32_t> probeMs;
         LeaderFloorPoint original;
         std::vector<Check> checks;
+        std::optional<Check> feet;
 
         bool LeaderCurrent(FormationStationLeader const& next) const
         {
@@ -148,6 +149,7 @@ namespace ai
             leader = next;
             original = slot;
             checks.clear();
+            feet.reset();
             return true;
         }
 
@@ -163,18 +165,22 @@ namespace ai
 
         template <class Walk>
         std::optional<bool> Reaches(LeaderFloorPoint const& slot, LeaderFloorPoint const& end,
-            std::uint32_t nowMs, Walk const& walk)
+            std::uint32_t nowMs, Walk const& walk, bool atFeet = false)
         {
-            auto const match = std::find_if(checks.begin(), checks.end(), [&](Check const& check) {
+            if (atFeet && feet && LeaderFloorStraightYd(feet->end, end) <= 0.1f)
+                return feet->reaches;
+            auto const match = atFeet ? checks.end() : std::find_if(checks.begin(), checks.end(), [&](Check const& check) {
                 return LeaderFloorStraightYd(check.slot, slot) <= 0.1f && LeaderFloorStraightYd(check.end, end) <= 0.1f;
             });
             if (match != checks.end())
                 return match->reaches;
-            if (checks.size() == MaxChecks)
+            if (!atFeet && checks.size() == MaxChecks)
                 return false;
             if (probeMs && nowMs - *probeMs < kFormationStationReaimMs)
                 return std::nullopt;
             probeMs = nowMs;
+            if (atFeet)
+                return feet.emplace(Check{slot, end, walk()}).reaches;
             checks.push_back({slot, end, walk()});
             return checks.back().reaches;
         }

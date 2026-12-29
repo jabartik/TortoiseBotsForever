@@ -1971,7 +1971,7 @@ bool FormationStationAction::Execute(Event& event)
         ai::LeaderFloorPoint const point{end.x, end.y, end.z};
         floorReaches = memory.floorChecks.Reaches(atFeet ? point : memory.floorSlot, point, now, [&] {
             return ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
-        });
+        }, atFeet);
         return floorReaches.value_or(false);
     };
     if (runStation || floorLeader)
@@ -2001,30 +2001,33 @@ bool FormationStationAction::Execute(Event& event)
     bool const moved = swim ? *swim : MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
     launchGuard = {};
-    if (floorLeader && !moved && !swim && !checkedLanding &&
+    bool const noRoute = floorLeader && !moved && !swim && !checkedLanding &&
         (lastMove.moveFailReason == MOVE_FAIL_NO_LAND_PATH || lastMove.moveFailReason == MOVE_FAIL_EMPTY_ROUTE ||
-            lastMove.moveFailReason == MOVE_FAIL_DISPATCH_SHORT || lastMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY))
+            lastMove.moveFailReason == MOVE_FAIL_DISPATCH_SHORT || lastMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY);
+    if (noRoute)
         checkFloor(WorldPosition(bot).getVector3(), true);
+    if (noRoute || moved || !checkedLanding || floorReaches == true)
+        FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
+    memory.wantWalk = false;
     if (!moved && checkedLanding && !floorReaches.value_or(false))
     {
-        memory.wantWalk = false;
         if (!floorReaches)
             return false;
         auto const& end = *checkedLanding;
         ai::NoteFollowPlace(bot, floorLeader, end.x, end.y, end.z, "station-floor-refused");
-        memory.checkedSlot.reset();
-        memory.sightWait.reset();
-        memory.slotRead = FormationSlotRead::NoSpot;
-        memory.walking = memory.settled = false;
+        if (!noRoute)
+        {
+            memory.checkedSlot.reset();
+            memory.sightWait.reset();
+            memory.slotRead = FormationSlotRead::NoSpot;
+            memory.walking = memory.settled = false;
+        }
         lastMove.moveFailReason = MOVE_FAIL_DISCONNECTED_LANDING;
         if (runStation)
             return false;
-        lastMove.BlockFollow(floorLeader->GetGUID());
-        lastMove.gapFloorBlocked = true;
+        lastMove.BlockFollow(floorLeader->GetGUID(), true);
         return RecoverPlayerFollow(leader).value_or(false);
     }
-    FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
-    memory.wantWalk = false;
     return moved || (!swim && RecoverPlayerFollow(leader).value_or(false));
 }
 
