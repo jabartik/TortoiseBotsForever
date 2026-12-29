@@ -9,7 +9,8 @@
 
 namespace ai
 {
-    // The living boss named by its own kill_first row that has this tank as its victim, in a bot-led run; null: none.
+    Unit* PlayerKillFirstBoss(PlayerbotAI* ai, Player* bot);
+    // The kill-first boss this tank protects in a five-player dungeon, if any.
     Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot);
     // Whether the tank holding `boss` may still taunt or walk to `foe` (AttackerOfNonTankPolicy.h HeldBossTankMayTake).
     bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);

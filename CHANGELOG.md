@@ -53,6 +53,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In five-player dungeons you lead, bots stay on a boss the dungeon plan says to kill first, and the tank takes a helper off the healer in melee.
 - In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
 - A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.
 - A refused walk can try another checked route after ten seconds without getting two yards nearer.

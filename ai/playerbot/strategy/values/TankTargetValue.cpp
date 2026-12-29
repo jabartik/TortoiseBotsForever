@@ -29,6 +29,7 @@
 #include "TargetChangeNote.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "Spell.h"
 #include "SpellHistory.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"   // SpellInCastReach
@@ -189,31 +190,12 @@ namespace
         }
         return !TankTakesMark(true, hasPickup, nearestPickup, bot->GetDistance(mark));
     }
-} // namespace
 
-Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)
-{
-    // TortoiseBots.Run.TankHoldsKillFirstBoss: asked first, so that off nothing here is read.
-    if (!TortoiseBots::run::tuning::TankHoldsKillFirstBossOn())
-        return nullptr;
-    // Five-man dungeon runs: a raid's tank orders are its own.
-    Map* const map = bot ? bot->GetMap() : nullptr;
-    if (!ai || !map || !map->IsNonRaidDungeon() || !ai->IsTank(bot) ||
-        TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
-        return nullptr;
-
-    auto const plans = DungeonPlanSnapshot();
-    for (Unit* unit : bot->getAttackers())
+    bool BossIsFirst(Player* bot, Unit* unit)
     {
-        // A boss immune to all damage is not held: its helpers are the fight then.
-        if (!unit || !unit->IsAlive() || unit->GetVictim() != bot || unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
-            continue;
-        // Only an encounter boss of the plans' boss table: trash has such rows too (Gordok Warlock, Druid of the Fang).
-        if (!plans->IsBossEntry(unit->GetMapId(), unit->GetEntry()))
-            continue;
         const std::vector<BossTacticRow>* rows = GetBossTactics().Rows(unit->GetMapId(), unit->GetEntry());
         if (!rows)
-            continue;
+            return false;
         int first = 256;
         int own = 256;
         for (const BossTacticRow& row : *rows)
@@ -225,9 +207,48 @@ Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)
             if (TacticSubjectEntry(row) == unit->GetEntry())
                 own = std::min(own, int(row.priority));
         }
-        if (HeldBossIsFirst(own, first))
-            return unit;
+        return HeldBossIsFirst(own, first);
     }
+} // namespace
+
+Unit* ai::PlayerKillFirstBoss(PlayerbotAI* ai, Player* bot)
+{
+    Map const* const map = bot->FindMap();
+    Group* const group = bot->GetGroup();
+    if (!map || !map->IsNonRaidDungeon() || !group || group->GetMembersCount() > 5)
+        return nullptr;
+    Player* const leader = PlayerDungeonRealPlayer(ai, bot, true);
+    if (!leader || !leader->IsAlive() || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
+        return nullptr;
+    Unit* boss = leader->GetVictim();
+    for (auto const slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL})
+        if (Spell* const spell = leader->GetCurrentSpell(slot); spell && !spell->m_spellInfo->IsPositive())
+        {
+            boss = ai->GetUnit(spell->m_targets.GetUnitTargetGUID());
+            break;
+        }
+    return boss && boss->IsAlive() && !boss->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
+        DungeonPlanSnapshot()->IsBossEntry(boss->GetMapId(), boss->GetEntry(), /*requiresKillOrder=*/true) &&
+        BossIsFirst(bot, boss) &&
+        PossibleAttackTargetsValue::IsValid(boss, bot) ? boss : nullptr;
+}
+
+Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)
+{
+    Map* const map = bot ? bot->GetMap() : nullptr;
+    if (!ai || !map || !map->IsNonRaidDungeon() || !ai->IsTank(bot))
+        return nullptr;
+    if (Unit* const boss = PlayerKillFirstBoss(ai, bot))
+        return boss->GetVictim() == bot || bot->IsWithinMeleeRange(boss) ||
+            (!GroundReachHeld(ai, boss) && !GroundFightHeld(ai, boss)) ? boss : nullptr;
+    if (!TortoiseBots::run::tuning::TankHoldsKillFirstBossOn() || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+        return nullptr;
+
+    auto const plans = DungeonPlanSnapshot();
+    for (Unit* unit : bot->getAttackers())
+        if (unit && unit->IsAlive() && unit->GetVictim() == bot && !unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
+            plans->IsBossEntry(unit->GetMapId(), unit->GetEntry()) && BossIsFirst(bot, unit))
+            return unit;
     return nullptr;
 }
 
@@ -239,10 +260,14 @@ bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* fo
     HeldBossFoeFacts facts;
     facts.bossOnTank = true;
     facts.isBoss = foe == boss;
-    facts.tankHoldRow = MarkHasTankHoldRow(foe);
     Unit* const victim = foe->GetVictim();
     Player* const member = victim ? victim->ToPlayer() : nullptr;
     facts.victimMember = member && (member == bot || (bot->GetGroup() && member->GetGroup() == bot->GetGroup()));
+    if (TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+        return facts.isBoss || PlayerChaseMarked(bot, foe) || StandPullPlayerOrdered(ai, foe) ||
+            (facts.victimMember && member->IsAlive() && PlayerbotAI::IsHeal(member, true) &&
+                foe->IsWithinMeleeRange(member));
+    facts.tankHoldRow = MarkHasTankHoldRow(foe);
     if (facts.victimMember)
     {
         facts.inVictimMelee = foe->IsWithinMeleeRange(member);
@@ -879,6 +904,15 @@ Unit* TankTargetValue::Calculate()
         rti = nullptr;
     // The held boss can keep the tank from leaving for a returning runner or a marked enemy.
     Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
+    if (heldBoss && TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+    {
+        if (rti && PlayerChaseMarked(bot, rti) && !IsRangedOnlyHeld(ai, bot, rti) && !RunnerNotPicked(ai, bot, rti))
+            return pickMark(rti);
+        FindTankTargetSmartStrategy bossFight(ai, heldBoss, heldBoss);
+        if (Unit* const helper = FindTarget(&bossFight))
+            return pick(helper, targetchange::TargetPick::TankPick);
+        return pick(heldBoss, targetchange::TargetPick::TankBoss);
+    }
     if (Unit* const runner = PlayerChaseReturnedRunner(ai, bot);
         runner && HeldBossLetsTankTake(ai, bot, heldBoss, runner))
         return pick(runner, targetchange::TargetPick::Runner);
