@@ -58,6 +58,17 @@ int main()
     CHECK(replay && next && next->x == 10);
     CHECK(!trail.SwimLeg(reached, 1.5f, onlyBehind));
 
+    PlayerSwimTrail pool;
+    pool.Record({0, 0, -5});
+    CHECK(pool.Waypoint({0, 0, -5}, 0, clear, nullptr, nullptr, kPlayerSwimJoinYd) == pool.Last());
+    CHECK(!pool.Waypoint({0, 0, 1}, 0, clear, nullptr, nullptr, kPlayerSwimJoinYd));
+    pool.Record({5, 0, -5});
+    pool.Record({0, 0, -5});
+    std::size_t index = 0;
+    CHECK(pool.Waypoint({1, 0, -5}, 1.5f, clear, nullptr, &index, kPlayerSwimJoinYd) == pool.Last() && index == 2);
+    auto const beyondRock = [](FollowTrailPoint const& point) { return point.x > 0; };
+    CHECK(pool.Waypoint({1, 0, -5}, 1.5f, beyondRock, nullptr, &index, kPlayerSwimJoinYd) && index == 1);
+
     for (int x = 15; x <= 250; x += 5)
         trail.Record({static_cast<float>(x), 0, -5});
     CHECK(trail.end - trail.Begin() == 40 && trail.Last()->x == 250);

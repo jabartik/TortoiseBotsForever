@@ -88,10 +88,12 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
-- In a five-player dungeon you lead, a follower outside combat tries a direct swim before using your recorded route, even while you fight.
-- It checks the whole line to you before taking a direct leg of up to 12 yards, including the first swim after coming up for air.
-  If the line is blocked, it joins at a clear point and swims forward along your recorded route, checking each leg.
-  Walls, shut doors, exits, hazards and idle enemies along the leg can block it. Followers wait five seconds and try again.
+- In a five-player dungeon you lead, a follower outside combat joins the nearest reachable point within 5 yards
+  of your recorded swim, including from a wet ledge.
+- One clear sight line is enough for the short entry. The follower checks each recorded leg in order or checks the
+  whole line before a direct swim of up to 12 yards.
+- Walls, shut doors, exits, hazards and idle enemies can block a leg. After 10 seconds without 2 yards of progress,
+  the follower clears the wait and looks for its entry point again.
 - A swimming follower stays at your depth on a dive and can resume your route after coming up for air.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A bot standing in shallow water can use a checked entry into deeper water or take a step up or down to rejoin the group.

@@ -60,10 +60,12 @@ When a walk is blocked, a follower tries checked steps from your route and waits
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
 They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.
 When no route is found, bots can wait up to a second before checking again.
-In a five-player dungeon you lead, a follower outside combat follows your recent swim in checked legs of up to 12 yards
-and uses only the part of the recording after the last point it reached.
-It takes a direct shortcut only if the whole line to you is clear.
-A swimming follower waits in the water if a leg is refused, with formation movement paused until you leave the water.
+In a five-player dungeon you lead, a follower in water or on a wet ledge joins the nearest reachable point
+within 5 yards on your recorded swim.
+One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
+When the follower can swim directly to you, it checks the whole line before moving.
+A swimming follower waits if a leg is refused. After 10 seconds without 2 yards of progress, it clears the wait
+and checks for the nearest reachable point again.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
 A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
 A wading follower can enter nearby deep water or wade toward you over level or descending ground.
