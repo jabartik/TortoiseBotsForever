@@ -115,7 +115,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_inventory_of_direct_engine_launches(self):
         checked = {
-            MOVES: {"Launch": 10, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
+            # The eleventh is the walk in the player's own steps: FollowRouteClear asks doors and exits before it (below).
+            MOVES: {"Launch": 11, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
                     "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
             REACH: {"Launch": 2},
@@ -156,6 +157,9 @@ class RunWalkDoorWiring(unittest.TestCase):
         found = {str(path.relative_to(ROOT)): hits for path in sources
                  if (hits := Counter(direct or compat for direct, compat in MOTION.findall(read(path.relative_to(ROOT)))))}
         self.assertEqual(found, checked)
+        steps = read(MOVES)
+        steps = steps[steps.index("ai::FollowGroundTrailWalk("):]
+        self.assertLess(steps.index("!FollowRouteClear(ai, bot, points, nullptr, {}, true)"), steps.index("init.Launch()"))
         shore = function_body(read(FOLLOW), r"bool FollowAction::FollowOwnerShore\(")
         self.assertLess(shore.index("PlayerDungeonShutDoorOnWay("), shore.index("route.resize(openCount)"))
         self.assertLess(shore.index("route.resize(openCount)"), shore.index("init.Launch()"))
@@ -169,17 +173,18 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_follow_replacement_checks_its_own_route_before_launch(self):
         moves = read(MOVES)
         detour = function_body(moves, r"FollowDetourReplacement\(")
-        route = function_body(moves, r"static bool FollowRouteClear\((?:[^{}]|\{\})*\)\s*\{")
+        route = function_body(moves, r"static bool FollowRouteClear\([^)]*\)\s*\{")
         self.assertIn("!ai::PathCrossesExit(bot, line)", route)
         self.assertIn("!ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot)", route)
         self.assertIn('!ai::RunWalkDoorVetoed(ai, bot, line, "follow", false)', route)
         detour_guard = function_body(detour, r"auto const routeClear = ")
-        self.assertIn("FollowRouteClear(ai, bot, line) && (!guard || (*guard)(line))", detour_guard)
+        self.assertIn("FollowRouteClear(ai, bot, line, nullptr, {}, !checkFloor) && (!guard || (*guard)(line))",
+                      detour_guard)
         for check in ("SideRoomRouteRefused(ai, bot, line)", "LedgeHoldRouteRefused(ai, bot, line)",
                       "HealSightWalkWakes(ai, bot, spot, &line)", "WalkCloudLandingRefused(ai, bot, end)"):
             self.assertIn(check, route)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
-        self.assertIn("return routeClear(line);", detour)
+        self.assertIn("return routeClear(line, checkFloor);", detour)
         swap = function_body(moves, r"bool SwapFollowDetour\(")
         call = "FollowDetourReplacement(ai, bot, followLeader, points, true, nullptr)"
         self.assertLess(swap.index(call), swap.index("init.MovebyPath(*replacement)"))
@@ -211,7 +216,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("if (points.size() == 1)", detour)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
         self.assertIn("!ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot)",
-                      function_body(moves, r"static bool FollowRouteClear\((?:[^{}]|\{\})*\)\s*\{"))
+                      function_body(moves, r"static bool FollowRouteClear\([^)]*\)\s*\{"))
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         scoped, point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(").split("if (RunWalkDoorGate(", 1)

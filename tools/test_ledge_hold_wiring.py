@@ -273,10 +273,10 @@ class ChaseOnlyWiring(unittest.TestCase):
         self.assertIn("ai::LedgeHoldRouteRefused(botAi, bot, points)", land_rules)
         self.assertIn("ai::LedgeHoldStepOutRefused(botAi, bot, points, true)", land_rules)
         self.assertIn("ai::SideRoomRouteRefused(botAi, bot, points)", land_rules)
-        common = body(moves, r"static bool FollowRouteClear\((?:[^{}]|\{\})*\)\s*\{")
+        common = body(moves, r"static bool FollowRouteClear\([^)]*\)\s*\{")
         self.assertIn("!ai::LedgeHoldRouteRefused(ai, bot, line)", common)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
-        self.assertIn("return routeClear(line);", detour)
+        self.assertIn("return routeClear(line, checkFloor);", detour)
 
     def test_cpp_tests_and_generated_headers(self):
         tests = text("tools/test_dungeon_run_policy.cpp")
