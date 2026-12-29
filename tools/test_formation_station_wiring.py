@@ -207,8 +207,9 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("PlayerLedFormationStop(ai, bot, followTarget, formation)", block)
         self.assertIn("FOLLOW_MOTION_TYPE", block)
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)", "\n}\n")
-        self.assertRegex(execute, r"stationStop = PlayerLedFormationStop\(ai, bot, followTarget, formation\) &&\s*"
-                                  r"!ai::GroundFollowCatchUpNeeded\(ai, bot, followTarget\);")
+        self.assertIn("bool const retryHeld = ai::GroundFollowCatchUpNeeded(ai, bot, followTarget);", execute)
+        self.assertIn("stationStop = !retryHeld && PlayerLedFormationStop(ai, bot, followTarget, formation);", execute)
+        self.assertLess(execute.index("bool const retryHeld ="), execute.index("stationStop ="))
         self.assertLess(execute.index("FormationStationStandsForFollow("),
                         execute.index("SetStandState(UNIT_STAND_STATE_STAND)"))
         self.assertIn("if (ai::FormationStationStandsForFollow(stationStop,", execute)

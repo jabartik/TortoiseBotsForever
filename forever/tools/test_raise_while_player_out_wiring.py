@@ -147,7 +147,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
                          "static bool SwapFollowDetour")
         self.assertLess(detour.index("if (routeClear(line))"), detour.index("if (straightClear(points.back()))"))
         self.assertIn("(!guard || (*guard)(line))", detour)
-        self.assertLess(detour.index("if (replacementOnly)"), detour.index("if (ai::FollowDetourHoldNear("))
+        self.assertLess(detour.index("if (replacementOnly)"), detour.index("ai::FollowDetourHoldNear(WorldPosition(bot).distance(WorldPosition(leader))"))
 
     def test_blocked_long_way_leaves_the_ordinary_trail_and_pack_wait_available(self):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
