@@ -48,8 +48,11 @@ See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) 
 In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward you in checked legs of up to 15 yards.
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots take long routes to you in checked legs and tell you if a pack blocks them.
-After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
-When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
+Between fights in a five-player dungeon you lead, a swimmer follows your recent swim in checked legs of up to 12 yards
+and skips points it has reached.
+Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
+If its walk fails, a dry follower can enter deep water within 6 yards and up to 4 yards below on a clear route toward you
+or your recorded swim. A wading follower can enter nearby deep water or wade toward you over level or descending ground.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
 If the straight walk is blocked, they can take a normal route of up to 25 yards to the edge before diving.

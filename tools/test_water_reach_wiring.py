@@ -130,6 +130,23 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("StepUpToLeaderInDungeon(followTarget, moved, watch)", steps)
         self.assertIn("StepDownOffLedge(followTarget)", steps)
 
+    def test_pool_edge_entry_follows_a_refused_walk_on_the_rescue_clock(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        walk = rescue.index("moved = MoveTo2(destination,")
+        entry = rescue.index("TryPlayerSwimEntry(followTarget)", walk)
+        self.assertLess(rescue.index("if (!ground && !watch.WalkDue(nowMs))"), walk)
+        self.assertIn("if (!moved && !deepWater)", rescue[walk:entry])
+        self.assertLess(entry, rescue.index("watch.Walked(nowMs, moved)", entry))
+
+        swim = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        for guard in ("SurfacingForBreath(ai)", "PlayerDungeonSwimFollow(target)", "GroundFollowOnFoot(bot, wading)",
+                      "std::fabs(start.z - floor) > 0.5f", "PlayerSwimEntryAllowed(", "TrackedShoreLineClear(",
+                      "PlayerDungeonShutDoorOnWay(", "PathCrossesExit(", "WalkCloudLandingRefused("):
+            with self.subTest(guard=guard):
+                self.assertLess(swim.index(guard), swim.index("WaterMovementResult(MoveTo2("))
+        self.assertIn("movement.directFollowerSplineId =", swim)
+        self.assertNotIn("SwimLegClear(end, goal,", swim)
+
     def test_surface_detour_prefers_checked_swim_using_the_existing_route(self):
         policy = (ACTIONS.parents[1] / "SwimPathPolicy.h").read_text()
         ratio = re.search(r"kPlayerFollowSwimPathRatio\s*=\s*([\d.]+)f", policy)
@@ -151,7 +168,7 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("PlayerDungeonShutDoorOnWay(", shortcut)
         self.assertIn("UnderwaterEdgeInBand(", shortcut)
         self.assertNotIn("getPathStepFrom(", shortcut)
-        scope = body(MOVE, "MovementAction::PlayerDungeonSwimFollow(")
+        scope = body(MOVE, "PlayerbotAI::PlayerDungeonSwimFollow(")
         self.assertIn("OwnerFollowRoleAllowed(", scope)
         approach = body(MOVE, "MovementAction::TrySwimApproach(")
         self.assertLess(approach.index("getPathStepFrom("), approach.index("PlayerSwimShortcut("))

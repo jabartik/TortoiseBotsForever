@@ -790,7 +790,8 @@ void RunTraceSession::NoteFollowPlace(Player* bot, Unit* leader, float x, float 
     uint64_t const guid = GuidKeyCompat(bot->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
-    auto const added = followPlaceMs_.emplace(RunTrace::GuidHex(guid) + why, elapsedMs_);
+    char const* const key = RunTrace::FollowPlaceIntervalMs(why) == 2000 ? "swim-refused" : why;
+    auto const added = followPlaceMs_.emplace(RunTrace::GuidHex(guid) + key, elapsedMs_);
     if (!added.second)
     {
         if (elapsedMs_ - added.first->second < RunTrace::FollowPlaceIntervalMs(why))

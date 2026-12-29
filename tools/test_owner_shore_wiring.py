@@ -264,13 +264,11 @@ class OwnerShoreWiring(unittest.TestCase):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
         self.assertIn("if (moved && ai->OwnerShoreReady())", execute)
 
-    def test_third_stand_can_try_swimming_when_the_track_has_no_visible_join(self):
+    def test_wet_follow_uses_the_swim_trail_before_shore_replay(self):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertRegex(replay, r"if \(surface\)\s*\{\s*if \(wet \|\| !shore.TrySurface\(\)\)\s*return false;")
-        execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
-        self.assertIn("if (!moved && swimWater && FollowPlayerSwim(", execute)
-        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
-        self.assertIn("!ai->OwnerShoreReady() && !trail.FailureReady(", swim)
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(execute.index("return FollowPlayerSwim("), execute.index("FollowOwnerShore("))
 
     def test_liquid_escape_owns_its_spline_until_it_finishes(self):
         update = body(AI, "void PlayerbotAI::UpdateOwnerShoreTrail(")

@@ -1560,7 +1560,8 @@ public:
     // The player's way with his jumps and this bot's walk on it (FollowAction::FollowOwnerSteps drives it).
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
-    ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
+    bool PlayerDungeonSwimFollow(Unit* target);
+    ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target, bool active = false);
     bool KeepTrackedShore();
     bool TrackedShoreRunning() const;
     void DeferFollow(Event const& event) { deferredFollow.emplace(event); }

@@ -155,7 +155,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertRegex(block, r"if \(unsupportedMs && !followRefusal\.unsupportedSinceMs\)\s*"
                                 r"followRefusal\.unsupportedSinceMs = unsupportedMs;")
         land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
-        self.assertLess(land.index("lastMove.BlockFollow(leader->GetGUID(), WorldTimer::getMSTime())"),
+        self.assertLess(land.index("lastMove.BlockFollow(leader->GetGUID(), false, WorldTimer::getMSTime())"),
                         land.index('"follow-unsupported-walk"'))
         self.assertGreater(land.index("lastMove.followRefusal.unsupportedSinceMs.reset()"), land.index("init.Launch()"))
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
