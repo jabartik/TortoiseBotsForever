@@ -637,8 +637,7 @@ namespace ai
         {
             ObjectGuid target, shot, refused, reachTarget;
             uint32 ms = 0, splineId = 0, coverSlot = 0;
-            uint32 refusedMs = 0, reachSplineId = 0, meleeReachSplineId = 0;
-            MovementGenerator const* meleeChase = nullptr;
+            uint32 refusedMs = 0, reachSplineId = 0;
         } playerChaseWait;
         Event moveEvent;
     };

@@ -8143,8 +8143,6 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle, boo
         MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
         behindChaseTarget.Clear();
     }
-    AI_VALUE(LastMovement&, "last movement").playerChaseWait.meleeChase =
-        getName() == "reach melee" ? bot->GetMotionMaster()->GetCurrentMovementGenerator() : nullptr;
     return true;
 }
 
@@ -9812,8 +9810,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     BossAnchorCircle const* const activeAnchor = anchored ? &anchor : nullptr;
     if (behind && melee)
     {
-        if ((!launchGuard || behindChaseTarget == chased->GetGUID() || sServerFacade.GetChaseTarget(bot) != chased) &&
-            ChaseNearTarget(chased, kBehindMeleeChaseDistance, angle, ownSide, true, true, playerOrdered, activeAnchor))
+        if (ChaseNearTarget(chased, kBehindMeleeChaseDistance, angle, ownSide, true, true, playerOrdered, activeAnchor))
             return true;
         // The running generator can otherwise path back to the refused spot on its next update.
         stopRearChase();
@@ -9853,7 +9850,7 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
             z = slotZ;
         }
         else
-            obj->GetNearPoint(bot, x, y, z, distance, distance ? obj->ToAbsoluteAngle(angle) : obj->GetAbsoluteAngle(bot));
+            obj->GetNearPoint(bot, x, y, z, distance, obj->ToAbsoluteAngle(angle));
     };
 
     auto const* clouds = CloudsForWalk();
@@ -9967,7 +9964,7 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
 
     const G3D::Vector3 directionToTarget = (targetPoint - botPoint).directionOrZero();
     G3D::Vector3 endPoint = botPoint + (directionToTarget * std::min(distance, distanceToTarget));
-    if (behind || (launchGuard && !ownSide && distance > 0.0f))
+    if (behind)
         getChaseSlot(endPoint.x, endPoint.y, endPoint.z);
     else if (ownSide)
     {
@@ -10139,9 +10136,6 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
             targetPosition.distance(path.back()) >= bot->GetMeleeRange(chased)))
             return false;
         bool const hazardPath = GeneratePathAvoidingHazards(path);
-        if (launchGuard && (distance > 0.0f || hazardPath) &&
-            ((distance > 0.0f && !endPosition.isPathTo(path, 0.5f, 1.0f)) || !launchGuard(botPosition.toPointsArray(path))))
-            return false;
         // The hazard-avoiding path inserts sideways points; under a live boss anchor every one must stay inside, or
         // the chase is held this tick.
         std::vector<std::pair<float, float>> pathXY;
@@ -10272,7 +10266,7 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
             float destX = obj->GetPositionX();
             float destY = obj->GetPositionY();
             float destZ = obj->GetPositionZ();
-            if (distance > 0.0f || launchGuard)
+            if (distance > 0.0f)
             {
                 getChaseSlot(destX, destY, destZ);
                 destZ = chaseFloorWalkGoal({destX, destY, destZ}, {destX, destY, obj->GetPositionZ()}).z;
@@ -10317,8 +10311,7 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
         }
     }
 
-    if ((rearSlot || (launchGuard && distance > 0.0f)) &&
-        (!endValid || endInHazard || (anchored && !InsideAnchor(anchor, slotX, slotY))))
+    if (rearSlot && (!endValid || endInHazard || (anchored && !InsideAnchor(anchor, slotX, slotY))))
         return false;
     if (rearSlot && keepChasing())
         return true;
@@ -11433,8 +11426,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
 
     LaunchGuard const* recoveryGuard = leashSource == ai::StandLeashSource::Follow && launchGuard &&
         AI_VALUE(LastMovement&, "last movement").followRefusal.sinceMs ? &launchGuard : nullptr;
-    if ((groundFightTarget && launchGuard && !launchGuard(legs)) ||
-        (recoveryGuard && ((!drop && from.z - choice.point.z > ai::kGroundWalkCheckDz) || !(*recoveryGuard)(legs))) ||
+    if ((recoveryGuard && ((!drop && from.z - choice.point.z > ai::kGroundWalkCheckDz) || !(*recoveryGuard)(legs))) ||
         (getName() == "follow" && ai::PlayerDungeonFollowRouteBlocked(ai, bot, legs,
             WorldPosition(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z))) ||
         ai::RunWalkDoorVetoed(ai, bot, legs, getName().c_str()))
@@ -13459,10 +13451,12 @@ bool SetFacingTargetAction::isPossible()
 
 bool SetBehindTargetAction::Execute(Event& event)
 {
-    Unit* target = AI_VALUE(Unit*, "current target");
-    bool const idleSteps = ai::ClearOfIdleStepsOn(bot) || ai::PlayerMeleeIdleGuardOn(ai, bot, target);
+    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
     uint32 const nowMs = WorldTimer::getMSTime();
-    if ((idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs)) || !target)
+    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
+        return false;
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target)
         return false;
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (idleSteps)
@@ -13601,15 +13595,12 @@ bool RearFlankAction::isPossible()
 bool RearFlankAction::Execute(Event& event)
 {
     (void)event;
-    bool const runIdleSteps = ai::ClearOfIdleStepsOn(bot);
+    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
     uint32 const nowMs = WorldTimer::getMSTime();
-    if (runIdleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
+    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
         return false;
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!target || !sServerFacade.IsAlive(target))
-        return false;
-    bool const idleSteps = runIdleSteps || ai::PlayerMeleeIdleGuardOn(ai, bot, target);
-    if (!runIdleSteps && idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
         return false;
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (idleSteps)

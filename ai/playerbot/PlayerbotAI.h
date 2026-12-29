@@ -1121,7 +1121,7 @@ public:
     // A dungeon run is bringing this bot back (or it was revived far from the run): it stands still
     // (ai::ReturnHoldPolicy, the run leader's mark "return hold until ms").
     bool ReturnHeld();
-    void StopMoving(bool checkGround = true, ObjectGuid const& reachTarget = ObjectGuid());
+    void StopMoving(bool checkGround = true);
     bool RunFollowSplineRunning() const;
     // Before a cast on a game object (Opening, Mining, Herb Gathering): a bot
     // still moving - by its movement flags or by a server spline its flags do
@@ -1322,7 +1322,6 @@ public:
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
-    uint32 PlayerPullAgeMs() const { return WorldTimer::getMSTime() - playerPullStartedMs_; }
     Unit* PlayerPullPriorityTarget();
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
