@@ -1030,18 +1030,24 @@ bool ai::GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target, b
     auto& watch = movement.groundFollowStall;
     auto const* map = bot->FindMap();
     if (!map || !map->IsDungeon() || !target || !bot->IsAlive() || !target->IsAlive() || !ai->IsSafe(target) ||
-        bot->IsInCombat() || target->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT))
+        bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT))
     {
         watch.Reset();
         return false;
     }
     bool const playerLed = !ai->IsRealPlayer() && target->IsPlayer() && target->FindMap() == map &&
         TortoiseBots::aoe::PlayerLedDungeon(bot) && bot->GetGroup()->IsLeader(target->GetGUID());
+    auto const* swim = playerLed ? ai->GetPlayerSwimTrail(target) : nullptr;
+    if (target->IsInCombat() &&
+        (!swim || !swim->Last() || !PlayerSwimInLiquid(target) || !ai->PlayerDungeonSwimFollow(target)))
+    {
+        watch.Reset();
+        return false;
+    }
     if (takeRetry && !playerLed)
         return false;
     float const distance = bot->GetExactDist(target);
     float const dz = bot->GetPositionZ() - target->GetPositionZ();
-    auto const* swim = playerLed ? ai->GetPlayerSwimTrail(target) : nullptr;
     bool const separated = playerLed && (distance > 5.0f || (swim && swim->failedSince) ||
         !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS));
     Player* const leader = !playerLed && GroundFollowSeparated(distance, dz) ? GroundFollowLeader(ai, bot, target) : nullptr;
@@ -6886,7 +6892,7 @@ static bool TrackedShoreLineClear(PlayerbotAI* ai, Player* bot, WorldPosition co
     return sees(0.5f) && sees(bot->GetCollisionHeight()) && !RunLeadLineBlocked(ai, bot, false, from, to);
 }
 
-bool MovementAction::TryPlayerSwimEntry(Unit* target)
+bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
 {
     if (!ai->PlayerDungeonSwimFollow(target) || SurfacingForBreath(ai) || !bot->movespline->Finalized() ||
         bot->IsFalling() || ai->IsJumping() || ai->HasStrategy("stay", ai->GetState()))
@@ -6900,8 +6906,14 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
     float const height = bot->GetCollisionHeight();
     if (!GroundFollowOnFoot(bot, wading) || (wading ? hazard || BotSwimPolicy::IsDeep(level, floor, height) ||
         std::fabs(start.z - floor) > 0.5f : InSwimmableWater(bot, true)) ||
-        (playerLedDungeon ? !PlayerSwimInLiquid(target) : !InWaterForApproach(target) && !InSwimmableWater(target)) ||
-        (BotLiquidRead(target->ToPlayer(), targetLevel, targetFloor, hazard, playerLedDungeon) ? hazard : !playerLedDungeon))
+        (playerLedDungeon ? !PlayerSwimInLiquid(target) : !InWaterForApproach(target) && !InSwimmableWater(target)))
+        return false;
+    bool const targetLiquid = BotLiquidRead(target->ToPlayer(), targetLevel, targetFloor, hazard, playerLedDungeon);
+    if ((targetLiquid ? hazard : !playerLedDungeon) ||
+        (playerLedDungeon &&
+            (!targetLiquid || !BotSwimPolicy::IsDeep(targetLevel, targetFloor, target->GetCollisionHeight())) &&
+            start.distance(goal) <= ai->GetRange("follow") + bot->GetCombatReach() + target->GetCombatReach() &&
+            bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)))
         return false;
     char const* refusal = "swim-entry-refused: no safe water in range";
     auto const enter = [&](WorldPosition const& aim, bool exact, bool joining = false)
@@ -6989,7 +7001,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
         std::size_t index = 0;
         auto const* point = trail ? trail->Waypoint({start.x, start.y, start.z}, 0.0f, [&](FollowTrailPoint const& p) {
             return (exact || probes++ < 4) && enter(WorldPosition(start.GetMapId(), p.x, p.y, p.z), exact, radius > 0);
-        }, nullptr, &index, radius) : nullptr;
+        }, nullptr, &index, radius, firstWaypoint) : nullptr;
         if (point && radius)
         {
             trail->swimWaypoint = index;

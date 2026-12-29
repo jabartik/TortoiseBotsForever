@@ -64,8 +64,11 @@ In a five-player dungeon you lead, a follower in water or on a wet ledge joins t
 within 5 yards on your recorded swim.
 One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
 When the follower can swim directly to you, it checks the whole line before moving.
-A swimming follower waits if a leg is refused. After 10 seconds without 2 yards of progress, it clears the wait
-and checks for the nearest reachable point again.
+A swimming follower waits if a leg is refused. After 10 seconds without 2 yards of progress, it tries a checked
+straight swim to you, then the nearest reachable point past the blocked leg, then a water entry.
+The wait still counts while you fight if the bot is out of combat and has an active swim track.
+Within follow range and in sight, the bot stops beside you. It tries an entry there only if you are in water deep enough
+to swim and the bot still needs to enter it.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
 A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
 A wading follower can enter nearby deep water or wade toward you over level or descending ground.

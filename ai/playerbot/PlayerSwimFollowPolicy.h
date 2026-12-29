@@ -112,10 +112,10 @@ namespace ai
         }
         template<class ClearLine>
         FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine,
-            bool* replay = nullptr, std::size_t* index = nullptr, float joinRadius = 0.0f) const
+            bool* replay = nullptr, std::size_t* index = nullptr, float joinRadius = 0.0f, std::size_t first = 0) const
         {
             float const arrivalSq = arrival * arrival;
-            auto const begin = Begin();
+            auto const begin = std::max(Begin(), first);
             std::array<std::pair<float, std::size_t>, kPlayerSwimPoints> candidates;
             auto last = candidates.begin();
             for (std::size_t i = end; i > begin; --i)
