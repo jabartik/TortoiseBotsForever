@@ -255,7 +255,7 @@ bool FinalizeFollowSpot(Player* bot, int, float, float, float, float&, float&, f
     return false;
 }
 bool ExitRefusesSpot(Player*, int, float, float, float) { return false; }
-bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const&, void*) { return false; }
+bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const&, void*, bool = false) { return false; }
 FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI*, Player*, WorldPosition&, bool) { return FormationSlotRead::Clear; }
 
 struct Formation { int GetSerial() const { return 1; } };

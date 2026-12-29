@@ -63,8 +63,12 @@ class RunFollowUnstickWiring(unittest.TestCase):
             self.assertIn(field, trace)
         self.assertIn("runFollowLaunch.Record(pointPath, launchMs)", MOVE)
         # The land walk records a dropped launch (0 ms) too, outside the repair's own condition.
-        self.assertRegex(MOVE, r"if \(launchMs > 0\)\s+RememberFollowFloorRepair\("
+        self.assertRegex(MOVE, r"if \(launchMs > 0\)\s*\{\s+RememberFollowFloorRepair\("
                               r"bot, following, lastMove, points, repair\);\s+"
+                              r"if \(refusedPrefix\)\s+RememberRefusedFollowPrefix\(bot, leader, lastMove, "
+                              r"points\.back\(\)\);\s+"
+                              r"else if \(SameRefusedFollow\(bot, lastMove, following\)\)\s+"
+                              r"lastMove\.refusedFollowWalk = \{\};\s+\}\s+"
                               r"(?:if \(launchMs > 0 && leader && lastMove\.gapBlocked == leader->GetGUID\(\)\)\s+"
                               r"lastMove\.followRefusal\.unsupportedSinceMs\.reset\(\);\s+)?"
                               r"if \(followLaunch\)\s+followLaunch->Record\(points, launchMs\);")
