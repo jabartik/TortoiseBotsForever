@@ -110,10 +110,10 @@ ClassicSpellValue::Value const* ClassicRow(SpellInfo const* info, SpellEffectInf
     return ClassicSpellValue::AppliesToSpell(id) ? sSpellMgr->GetClassicSpellValue(id, uint32(effect.EffectIndex)) : nullptr;
 }
 
-// The spell power factor the data gives an effect, with the low-level penalty, no talents.
+// The spell power factor the data gives an effect, no talents (core 0.1.45: no penalty for spells learned below level 20).
 double DataCoefficient(SpellInfo const* info, SpellEffectInfo const& effect)
 {
-    return ClassicSpellValue::BonusCoefficientWithLevelPenalty(ClassicRow(info, effect), effect.BonusCoefficient, int32(info->SpellLevel));
+    return ClassicSpellValue::BonusCoefficient(ClassicRow(info, effect), effect.BonusCoefficient);
 }
 
 // The data's own numbers of each damage effect: no bot, no talents, so the same on every run of the same core.
