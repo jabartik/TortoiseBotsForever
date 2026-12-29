@@ -7447,7 +7447,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             !ai::HealSightWalkWakes(ai, bot, spot, &line);
     };
 
-    unsigned int searchesLeft = (botLed ? 24u : 23u) - (!stalled && !unsupportedStart);
+    unsigned int searchesLeft = 24;
     auto const walk = [&](G3D::Vector3 const& landing, bool needsMesh)
     {
         if ((checkLanding && !searchesLeft) || !safe(landing))
@@ -7553,7 +7553,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
 
     std::vector<G3D::Vector3> points;
     {
-        tbhost::travel::NavMeshQueryScope navMesh(bot->GetMapId(), instance);
+        tbhost::travel::NavMeshQueryScope navMesh(bot->GetMapId(), bot->GetInstanceId());
         if (!navMesh.Ready())
             return false;
         auto const* query = navMesh.Query();
