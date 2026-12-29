@@ -77,6 +77,34 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
         bot = (3509.1, -3409.1, 134.9)
         self.assertEqual(self.destination(bot, PLAYER, PAST_PLAYER), PLAYER)
 
+    def test_clipped_legs_follow_a_u_shaped_corridor_to_a_standing_player(self):
+        hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        guard = hold[hold.index("launchGuard ="):hold.index('"follow-hold"')]
+        self.assertIn("standing && startGap <= 10.0f", guard)
+        self.assertIn("WalkWakesIdlePack(", guard)
+        start, player = (0, 0), (30, 0)
+        legs = ((0, 20), (0, 45), (30, 45), (30, 20), (30, 8), player)
+        self.assertEqual(math.dist(start, player), 30)
+        self.assertEqual(sum(math.dist(a, b) for a, b in zip((start,) + legs, legs)), 120)
+        self.assertLess(math.dist(start, player), math.dist(legs[0], player))
+        self.assertLess(math.dist(legs[0], player), math.dist(legs[1], player))
+
+        for pack, expected in ((None, player), ((2, 32), legs[0])):
+            with self.subTest(pack=pack):
+                bot = start
+                for end in legs:
+                    start_gap, end_gap = math.dist(bot, player), math.dist(end, player)
+                    if start_gap <= 10 and end_gap > 5:
+                        break
+                    if "endGap >= startGap" in guard and start_gap > 10 and end_gap >= start_gap:
+                        break
+                    if pack and start_gap > 10:
+                        nearest = tuple(min(max(p, min(a, b)), max(a, b)) for p, a, b in zip(pack, bot, end))
+                        if math.dist(nearest, pack) <= 5:
+                            break
+                    bot = end
+                self.assertEqual(bot, expected)
+
     def test_bot_led_and_other_floor_follow_keep_their_destinations(self):
         for scope in ({"bot_led": True}, {"same_floor": False}):
             self.assertEqual(self.destination(BOTS[2], PLAYER, PAST_PLAYER, **scope), PAST_PLAYER)

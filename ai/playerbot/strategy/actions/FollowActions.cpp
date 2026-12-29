@@ -805,19 +805,26 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             return false;
         bool const door = ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, end}, followTarget);
         bool const exit = !door && ai::PathCrossesExit(bot, {start.getVector3(), end.getVector3()});
+        if (!door && !exit && playerLedDungeon)
+        {
+            PackHoldResult pack;
+            TravelPath(std::vector<WorldPosition>{start, end}).ClipBeforePack(ai, bot, false, pack, true);
+            if (pack.hold)
+            {
+                refusal = "swim-leg-refused: idle pack";
+                return false;
+            }
+        }
         refusal = door ? "swim-leg-refused: door" : exit ? "swim-leg-refused: exit" : "swim-leg-refused: movement";
         return !door && !exit;
     };
     auto const swim = [&](WorldPosition const& end)
     {
-        if (playerLedDungeon || (holdGateOpen && !recorded))
+        if (holdGateOpen && !recorded && !playerLedDungeon)
         {
             PackHoldResult pack;
             TravelPath route(std::vector<WorldPosition>{start, end});
-            if (playerLedDungeon)
-                route.ClipBeforePack(ai, bot, false, pack, true);
-            else
-                route.ClipPath(ai, bot, false, &pack);
+            route.ClipPath(ai, bot, false, &pack);
             if (pack.hold)
             {
                 refusal = "swim-leg-refused: idle pack";
@@ -836,16 +843,21 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
 
     float const fraction = SwimApproachFraction(distance, stop, std::min(sPlayerbotAIConfig.reactDistance, 12.0f));
     WorldPosition const end = start + (goal - start) * fraction;
-    if (clear(playerLedDungeon ? end : goal) && swim(end))
+    if (clear(goal) && swim(end))
+    {
+        trail.swimWaypoint.reset();
         return true;
+    }
 
     auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
     FollowTrailPoint const here{start.x, start.y, start.z};
+    std::optional<float> const forwardArrival = playerLedDungeon ?
+        std::optional<float>{std::max(sPlayerbotAIConfig.targetPosRecalcDistance, 0.01f)} : std::nullopt;
     auto const leg = trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
         return clear(position(p)) && (!recorded || swim(position(p)));
-    }, &recorded);
+    }, &recorded, forwardArrival);
     if ((leg && (recorded || swim(position(*leg)))) ||
-        (!InSwimmableWater(bot, true) && !(playerLedDungeon && PlayerSwimInLiquid(bot)) && TryPlayerSwimEntry(followTarget)))
+        ((playerLedDungeon || !InSwimmableWater(bot, true)) && TryPlayerSwimEntry(followTarget)))
         return true;
     trail.failedSince = now;
     ai::NoteFollowPlace(bot, followTarget, goal.x, goal.y, goal.z, refusal);
@@ -967,7 +979,7 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
             ai->IsStateActive(BotState::BOT_STATE_COMBAT)) : (owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon()))
         return false;
     ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), nullptr, 0, completeFollow);
-    if (leg.hasLeg && ownerYd <= 40.0f && bot->GetGroup()->GetMembersCount() <= 5)
+    if (leg.hasLeg && ownerYd <= ai::kPlayerFollowDetourSpotYd && bot->GetGroup()->GetMembersCount() <= 5)
     {
         Movement::PointsArray way;
         way.reserve(leg.way.size());
@@ -1676,18 +1688,30 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         return true;
     std::vector<ai::StandPullIdlePack> packs;
     bool const standing = player && AI_VALUE(LastMovement&, "last movement").formationStand.stands;
+    float const startGap = player ? bot->GetExactDist(player) : 0.0f;
     if (player)
     {
         ai::CollisionIdlePacksRead(ai, bot, packs);
-        if (ai::DungeonFollowPointRefused(player, destination, standing, packs))
+        if (ai::DungeonFollowPointRefused(player, destination, standing && startGap <= 10.0f, packs))
         {
             if (ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
                 return true;
             destination = WorldPosition(player);
         }
         launchGuard = [&](Movement::PointsArray const& points) {
-            return !points.empty() && !ai::DungeonFollowPointRefused(player,
-                WorldPosition(bot->GetMapId(), points.back().x, points.back().y, points.back().z), standing, packs);
+            if (points.empty())
+                return false;
+            auto const& end = points.back();
+            if (ai::DungeonFollowPointRefused(player,
+                WorldPosition(bot->GetMapId(), end.x, end.y, end.z), standing && startGap <= 10.0f, packs))
+                return false;
+            if (!standing || startGap <= 10.0f || packs.empty())
+                return true;
+            std::vector<ai::StandPullWalkPoint> route{{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}};
+            route.reserve(points.size() + 1);
+            for (auto const& point : points)
+                route.push_back({point.x, point.y, point.z});
+            return !ai::WalkWakesIdlePack(bot, route, packs);
         };
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");

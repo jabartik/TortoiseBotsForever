@@ -25,6 +25,8 @@ namespace ai
         std::size_t end = 0;
         std::optional<std::uint32_t> failedSince;
         std::optional<std::uint32_t> swimSpline;
+        std::optional<std::size_t> swimWaypoint;
+        bool swimOnTrail = false;
 
         std::size_t Begin() const { return end - std::min(end, points.size()); }
         FollowTrailPoint const& At(std::size_t index) const { return points[index % points.size()]; }
@@ -34,6 +36,8 @@ namespace ai
         {
             failedSince.reset();
             swimSpline.reset();
+            swimWaypoint.reset();
+            swimOnTrail = false;
         }
 
         bool FailureReady(std::uint32_t now)
@@ -64,26 +68,50 @@ namespace ai
 
         template<class ClearLine>
         std::optional<FollowTrailPoint> SwimLeg(FollowTrailPoint const& bot, float arrival, ClearLine clear,
-            bool* recorded = nullptr) const
+            bool* recorded = nullptr, std::optional<float> forwardArrival = {})
         {
             bool onTrail = false;
-            auto const* next = end - Begin() > 1 ? Waypoint(bot, arrival, clear, recorded ? recorded : &onTrail) : nullptr;
+            bool& replay = recorded ? *recorded : onTrail;
+            std::size_t index = 0;
+            FollowTrailPoint const* next = nullptr;
+            if (forwardArrival && swimWaypoint && *swimWaypoint >= Begin())
+            {
+                index = *swimWaypoint;
+                replay = swimOnTrail;
+                while (index < end && SwimTrailDistanceSq(bot, At(index)) <= *forwardArrival * *forwardArrival)
+                {
+                    ++index;
+                    replay = true;
+                }
+                if (index < end && (replay || clear(At(index))))
+                    next = &At(index);
+            }
+            else if (end - Begin() > 1)
+                next = Waypoint(bot, arrival, clear, &replay, &index);
             if (!next)
                 return {};
             float const distance = std::sqrt(SwimTrailDistanceSq(bot, *next));
-            for (float length = std::min(12.0f, distance); length > arrival; length -= 1.0f)
+            float const minLeg = forwardArrival.value_or(arrival);
+            for (float length = std::min(12.0f, distance); length > minLeg; length -= 1.0f)
             {
                 float const t = length / distance;
                 FollowTrailPoint const leg{bot.x + t * (next->x - bot.x), bot.y + t * (next->y - bot.y),
                     bot.z + t * (next->z - bot.z)};
                 if (clear(leg))
+                {
+                    if (forwardArrival)
+                    {
+                        swimWaypoint = index;
+                        swimOnTrail = replay;
+                    }
                     return leg;
+                }
             }
             return {};
         }
         template<class ClearLine>
         FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine,
-            bool* replay = nullptr) const
+            bool* replay = nullptr, std::size_t* index = nullptr) const
         {
             float const arrivalSq = arrival * arrival;
             auto const begin = Begin();
@@ -97,9 +125,12 @@ namespace ai
                     float const lengthSq = SwimTrailDistanceSq(At(i - 1), At(i));
                     float const dot = (distanceSq + lengthSq - SwimTrailDistanceSq(bot, At(i))) * 0.5f;
                     if (distanceSq <= arrivalSq ||
-                        (dot >= 0.0f && dot <= lengthSq && distanceSq - dot * dot / lengthSq <= arrivalSq))
+                        (lengthSq > 0.0f && dot >= 0.0f && dot <= lengthSq &&
+                            distanceSq - dot * dot / lengthSq <= arrivalSq))
                     {
                         *replay = true;
+                        if (index)
+                            *index = i;
                         return &At(i);
                     }
                 }
@@ -112,7 +143,11 @@ namespace ai
             });
             for (auto it = candidates.begin(); it != last; ++it)
                 if (clearLine(At(it->second)))
+                {
+                    if (index)
+                        *index = it->second;
                     return &At(it->second);
+                }
             return nullptr;
         }
     };

@@ -236,13 +236,14 @@ namespace ai
     };
 
     inline constexpr float kFollowDetourSpotYd = 25.0f;
+    inline constexpr float kPlayerFollowDetourSpotYd = 40.0f;
     inline constexpr float kFollowDetourRatio = 2.5f;
     inline constexpr float kFollowDetourExtraYd = 20.0f;
     inline constexpr float kFollowDetourHoldYd = 15.0f;
 
-    inline bool IsFollowDetour(float straight, float walked)
+    inline bool IsFollowDetour(float straight, float walked, float spotLimit = kFollowDetourSpotYd)
     {
-        return straight <= kFollowDetourSpotYd && walked > kFollowDetourRatio * straight &&
+        return straight <= spotLimit && walked > kFollowDetourRatio * straight &&
             walked - straight > kFollowDetourExtraYd;
     }
 

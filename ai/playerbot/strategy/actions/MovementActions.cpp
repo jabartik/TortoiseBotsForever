@@ -227,11 +227,12 @@ namespace
         ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(
             phaseGuide ? phaseGuide->GetPhaseShift() : PhasingHandler::GetEmptyPhaseShift(),
             terrain->GetId(), x, y, z, {}, &liquid, bodyHeight);
-        if (status == LIQUID_MAP_NO_WATER || !(allowAboveSurface || z <= liquid.level) ||
+        if ((phaseGuide ? !(status & ai::kSwimLiquidStatus) : status == LIQUID_MAP_NO_WATER) ||
+            !(allowAboveSurface || z <= liquid.level) ||
             ((!allowAboveSurface || playerSwim) && !RunSwimWaterOfData(liquid)))
             return false;
         return ai::SwimApproachSample(status, playerSwim ? ai::kLiquidTypeWater : ClassicLiquidFlags(liquid.type_flags),
-            z, liquid.level, liquid.depth_level, bodyHeight);
+            z, liquid.level, liquid.depth_level, bodyHeight, phaseGuide != nullptr);
     }
 
     // Whether every sample of the line from -> to lies in the run's swim water (at most 1.5 yd apart, both ends included): the
@@ -1103,6 +1104,17 @@ static Player* PlayerDungeonGroundLeader(PlayerbotAI* ai, Player* bot)
         GroundWalkLeader(ai, bot, true) : nullptr;
 }
 
+static bool GroundTrailWalkArrived(Player* bot, LastMovement const& move)
+{
+    auto const& spline = *bot->movespline;
+    if (move.followGroundTrailSpline != spline.GetId() || !spline.Finalized() || !spline.Initialized() ||
+        spline.isFalling())
+        return false;
+    auto const& end = spline.FinalDestination();
+    return (end - spline._Spline().getPoint(spline._Spline().first())).squaredLength() > 0.01f &&
+        bot->GetExactDist(end.x, end.y, end.z) <= 0.1f;
+}
+
 static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
 {
     auto const& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
@@ -1116,7 +1128,7 @@ static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
             (move.followMapLinkSpline == id && ai::GroundSplineOnMapLink(bot, move.followMapLinks)))))
         return false;
     Player* const leader = PlayerDungeonGroundLeader(ai, bot);
-    if (!leader || ai::GroundTrailSupports(FollowWalkTrail(ai, bot, leader), feet))
+    if (!leader || GroundTrailWalkArrived(bot, move) || ai::GroundTrailSupports(FollowWalkTrail(ai, bot, leader), feet))
         return false;
     float const floor = ai::GroundMeshProbe(bot).Height(feet.x, feet.y, feet.z + 0.1f, 3.1f);
     return !ai::LedgeHoldFloorBelow(floor > INVALID_HEIGHT, feet.z, floor);
@@ -1150,12 +1162,10 @@ static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(PlayerbotAI* 
     if (Player* const leader = PlayerDungeonGroundLeader(ai, bot); leader && ai::GroundStopOnFoot(bot))
     {
         auto const feet = ai::GroundFollowPoint(bot);
-        if (ai::GroundTrailSupports(FollowWalkTrail(ai, bot, leader), feet))
-        {
-            footing.anchor = {feet, false};
-            return nullptr;
-        }
-        if (move.followGroundTrailSpline == id && !bot->movespline->Finalized())
+        if (auto const* step = ai::GroundTrailSupport(FollowWalkTrail(ai, bot, leader), feet);
+            step && (!footing.anchor.last || bot->GetExactDist(step->x, step->y, step->z) <= 0.1f))
+            footing.anchor = {*step, false};
+        if (move.followGroundTrailSpline == id)
             return nullptr;
     }
     if (move.followGroundTrailSpline == id || !ai::GroundStopOnFoot(bot) || !GroundWalkLeader(ai, bot) ||
@@ -1469,6 +1479,11 @@ static void RememberFollowFloorRepair(Player* bot, Player* leader, LastMovement&
     move.followMapLinks = std::move(repair.links);
 }
 
+static float FollowDetourSpotLimit(Player* bot)
+{
+    return TortoiseBots::aoe::PlayerLedDungeon(bot) ? ai::kPlayerFollowDetourSpotYd : ai::kFollowDetourSpotYd;
+}
+
 // An empty input means pathfinding failed. An empty replacement stops the walk.
 static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI* ai, Player* bot, Player* leader,
     Movement::PointsArray const& points, bool allowShortDetour, MovementAction::LaunchGuard const* guard,
@@ -1477,8 +1492,9 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
     if (points.size() == 1)
         return std::nullopt;
     G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-    bool const nearbySpot = allowShortDetour && points.size() >= 3 &&
-        (points.back() - start).length() <= ai::kFollowDetourSpotYd;
+    float const spotLimit = FollowDetourSpotLimit(bot);
+    float const straight = points.empty() ? 0.0f : (points.back() - start).length();
+    bool const nearbySpot = allowShortDetour && points.size() >= 3 && straight <= spotLimit;
     auto const* trail = recordedTrail ? recordedTrail :
         (CanReadFollowTrail(bot, leader) ? FollowWalkTrail(ai, bot, leader) : nullptr);
     if (!nearbySpot && (!trail || trail->steps.empty()))
@@ -1497,7 +1513,7 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
             return ai::GroundFollowFloor(mesh, step.x, step.y, step.z) &&
                 bot->IsWithinLOS(step.x, step.y, step.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
         }, points.empty()) : -1;
-    bool const shortDetour = nearbySpot && ai::IsFollowDetour((points.back() - start).length(), walked);
+    bool const shortDetour = nearbySpot && ai::IsFollowDetour(straight, walked, spotLimit);
     if (join < 0 && !shortDetour)
         return std::nullopt;
 
@@ -1540,7 +1556,7 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
     auto const straightClear = [&](G3D::Vector3 const& end, bool checkFloor = true)
     {
         float const distance = (end - start).length();
-        if (distance < sPlayerbotAIConfig.targetPosRecalcDistance || distance > ai::kFollowDetourSpotYd ||
+        if (distance < sPlayerbotAIConfig.targetPosRecalcDistance || distance > spotLimit ||
             !FollowGroundLineClear(ai, bot, start, end, 0.5f, checkFloor))
             return false;
         Movement::PointsArray const line{start, end};
@@ -1595,7 +1611,8 @@ static bool SwapFollowDetour(PlayerbotAI* ai, Player* bot, LastMovement& move)
     if (followLeader && first < end && CanJudgeFollowDetour(ai, bot, followLeader))
     {
         G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        if (CanReadFollowTrail(bot, followLeader) || (spline.getPoint(end - 1) - start).length() <= ai::kFollowDetourSpotYd)
+        if (CanReadFollowTrail(bot, followLeader) ||
+            (spline.getPoint(end - 1) - start).length() <= FollowDetourSpotLimit(bot))
         {
             Movement::PointsArray points{start};
             for (int32 i = first; i < end; ++i)
@@ -1670,16 +1687,6 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
             move.BlockFollow(dungeonLeader->GetGUID(), false, now);
             bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
             return true;
-        }
-        // An interrupted spline can finalize without the bot reaching its destination.
-        if (spline.Finalized() && footing.checkedStop != id && !coreWalk && !spline.isFalling() &&
-            move.gapDropSpline != id && move.playerChaseWait.reachSplineId != id &&
-            move.groundReach.launchedSpline != id && spline.Initialized())
-        {
-            auto const& end = spline.FinalDestination();
-            if ((end - spline._Spline().getPoint(spline._Spline().first())).squaredLength() > 0.01f &&
-                bot->GetExactDist(end.x, end.y, end.z) <= 0.1f)
-                footing.anchor = {GroundFollowPoint(bot), false};
         }
     }
     if (!GroundStopOnFoot(bot) || ai->IsJumping())
@@ -4366,7 +4373,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
 }
 
 
-bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard)
+bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard, bool combinedStatus)
 {
     level = 0.0f;
     floorZ = 0.0f;
@@ -4383,7 +4390,8 @@ bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard)
     ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(bot->GetPhaseShift(), terrain->GetId(),
         bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), Optional<map_liquidHeaderTypeFlags>(), &liquid,
         bot->GetCollisionHeight());
-    if (status == LIQUID_MAP_NO_WATER || status == LIQUID_MAP_ABOVE_WATER)
+    if (combinedStatus ? !(status & ai::kSwimWetStatus) :
+        status == LIQUID_MAP_NO_WATER || status == LIQUID_MAP_ABOVE_WATER)
         return false;
     level = liquid.level;
     floorZ = liquid.depth_level;
@@ -5880,7 +5888,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         !(packHold && packHold->hold) &&
         !(castCancelSite && std::strcmp(castCancelSite, "move_raise") == 0);
     Player* const followLeader = ordinaryFollow ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr;
-    bool const allowShortDetour = totalDistance <= ai::kFollowDetourSpotYd;
+    bool const allowShortDetour = followLeader && totalDistance <= FollowDetourSpotLimit(bot);
     bool const readDetour = (allowShortDetour || CanReadFollowTrail(bot, followLeader)) &&
         CanJudgeFollowDetour(ai, bot, followLeader);
     if (!DispatchMovement(movePath, endPos, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
@@ -6466,7 +6474,7 @@ bool ai::PlayerSwimInLiquid(Unit* player)
         return false;
     auto const status = swimmer->GetLiquidStatus();
     return (status & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)) != 0 ||
-        (status == LIQUID_MAP_WATER_WALK && swimmer->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
+        ((status & LIQUID_MAP_WATER_WALK) && swimmer->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
 }
 
 bool MovementAction::WaterMovementLive(Unit* target, bool following)
@@ -6651,7 +6659,7 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
         LiquidData liquid{};
         auto const status = phased ? map->GetLiquidStatus(bot->GetPhaseShift(), x, y, z + 0.5f, {}, &liquid) :
             TerrainLiquidStatus(terrain, x, y, z + 0.5f, &liquid);
-        bool const hasLiquid = status != LIQUID_MAP_NO_WATER;
+        bool const hasLiquid = phased ? (status & kSwimLiquidStatus) != 0 : status != LIQUID_MAP_NO_WATER;
         if (hasLiquid &&
             (toShore || recorded ? !RunSwimWaterOfData(liquid) :
                 (ClassicLiquidFlags(liquid.type_flags) & (kLiquidTypeMagma | kLiquidTypeSlime)) != 0))
@@ -6664,7 +6672,7 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
         return (recorded ? shoreAt(x, y, z) == ShoreSample::Water : waterAt(x, y, z)) ? kLiquidInWater : kLiquidNoWater;
     };
     bool const wetLine = toShore ? ShoreSwimLine(end, start, shoreAt, kUnderwaterShortcutMaxStraightYd) :
-        fromShore ? ShoreSwimLine(start, end, shoreAt) :
+        fromShore ? ShoreSwimLine(start, end, shoreAt, phased ? kSwimMaxLineYd : kShoreSwimMaxLineYd) :
         SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt);
     if (!wetLine)
         return refuse("swim-leg-refused: liquid");
@@ -6692,13 +6700,13 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
     WorldPosition const start(bot), goal(target);
     float level, floor, targetLevel, targetFloor;
     bool hazard;
-    bool const wading = BotLiquidRead(bot, level, floor, hazard);
-    float const height = bot->GetCollisionHeight();
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const wading = BotLiquidRead(bot, level, floor, hazard, playerLedDungeon);
+    float const height = bot->GetCollisionHeight();
     if (!GroundFollowOnFoot(bot, wading) || (wading ? hazard || BotSwimPolicy::IsDeep(level, floor, height) ||
         std::fabs(start.z - floor) > 0.5f : InSwimmableWater(bot, true)) ||
         (playerLedDungeon ? !PlayerSwimInLiquid(target) : !InWaterForApproach(target) && !InSwimmableWater(target)) ||
-        (BotLiquidRead(target->ToPlayer(), targetLevel, targetFloor, hazard) ? hazard : !playerLedDungeon))
+        (BotLiquidRead(target->ToPlayer(), targetLevel, targetFloor, hazard, playerLedDungeon) ? hazard : !playerLedDungeon))
         return false;
     char const* refusal = "swim-entry-refused: no safe water in range";
     auto const enter = [&](WorldPosition const& aim, bool exact)
@@ -6716,7 +6724,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
             auto const status = bot->GetMap()->GetLiquidStatus(bot->GetPhaseShift(), end.x, end.y,
                 wading ? ground : start.z, {}, &water);
             bool const deep = BotSwimPolicy::IsDeep(water.level, water.depth_level, height);
-            if (status == LIQUID_MAP_NO_WATER || !RunSwimWaterOfData(water) || !PlayerSwimEntryAllowed(
+            bool const hasLiquid = playerLedDungeon ? (status & kSwimLiquidStatus) != 0 : status != LIQUID_MAP_NO_WATER;
+            if (!hasLiquid || !RunSwimWaterOfData(water) || !PlayerSwimEntryAllowed(
                 start.sqDistance2d(end), deep ? start.z : ground, water.level, water.depth_level,
                 height, ClassicLiquidFlags(water.type_flags), true, wading))
             {

@@ -8,13 +8,15 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
 - Followers on shore look for a way into the water near the closest point on your recorded swim.
+- In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
-- Followers continue along your recorded steps across bridges until they catch up or the next step is blocked.
+- Followers keep walking across a recorded bridge when they finish a section where the map has no floor.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
-- A follower that has surfaced for air checks the short swim it can take toward the player.
+- Swimming followers check the whole direct line before taking a shortcut and swim forward along your recorded route if blocked.
 - Tanks and melee bots pause automatic walks toward an enemy during the opening hold.
 - Healers check for clouds around the ally before choosing whom to walk to.
-- Within 40 yards, followers try the player's trail and a short route before starting the long way around.
+- In five-player dungeons you lead, a checked shortcut can replace a long walk from up to 40 yards away.
+- Distant followers can take a safe route around a bend even if the first leg leads away from you.
 - Creature aura escape checks and cloud height based on the effect radius apply only in player-led five-player dungeons.
 - Formation floor checks start fresh after a map transition.
 - A follower already on a checked route clears its previous formation move request.
@@ -62,14 +64,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - A follower stepping back onto the walking map in a five-player dungeon you lead checks that the landing leads to you.
 - In dungeons you lead, stalled followers can step or hop down up to eight yards to safe floor with a route to you.
 - When a formation spot fails while you stand still in a five-player dungeon, followers on your floor within 10 yards and in sight stay where they are.
-- Between fights in a five-player dungeon you lead, same-floor followers aim within five yards while you stand and stay at least as far from idle enemies within 30 yards as you are.
+- While you stand, distant followers can catch up in legs that get closer. The five-yard formation limit applies when they start within ten yards, and every leg checks for idle enemies.
 - Steps to make room in the same party use those destination limits and are at most two yards while you stand.
 - A follow destination on a different floor needs a route back to the dungeon leader, even beyond six yards.
 - A leader moving or a formation spot changing during a checked step off isolated ground no longer interrupts that step.
 - A follower keeps retrying from isolated floor while its player leader waits nearby.
 - Bot-led parties use their usual formation walks and ledge recovery.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
-- In those dungeons, bots return to their last supported spot even in combat if they sink over 1.5 yards with no floor within three yards below.
+- In those dungeons, bots that sink over 1.5 yards with no floor within three yards below return to confirmed floor or one of your recorded steps.
 - An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground can step to safe floor with a path onward to you.
 - Followers reject footing and landings if the way onward would take them into lava.
 - Followers can cross solid ground where the walking map has a gap and check the way back from each landing on the map.
@@ -219,6 +221,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ### For developers
 
 - Expanded dungeon checks and replays cover doors, walking, swimming, portal entry, wipes and resurrection.
+- The follow replay checks a winding corridor with and without sleeping enemies along the route.
+- The water replay uses the shared run role when checking shallow water and a swim around a wall.
 - The player-led run checker measures the tank's response only when the tank can act and counts a cast once, including when it hits several enemies.
 - Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
 - Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.
