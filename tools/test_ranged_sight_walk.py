@@ -314,10 +314,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(WorldPosition const&, 
     gSearchGoalY = y;
     return gPath;
 }
-struct AoeHazardCircle {};
 static void CollectDamagingDynObjHazards(PlayerbotAI*, Player*, std::vector<AoeHazardCircle>&, bool) {}
-static bool InsideAoeEffect(AoeHazardCircle const&, float, float, float) { return false; }
-static bool InsideAoeHazard(AoeHazardCircle const&, float, float, float) { return false; }
 static bool IsHazardNearPosition(WorldPosition const&) { return false; }
 static float AggroWakeRangeYd(float a, float, float, float) { return a; }
 static bool StandLeashSummonInFight(Player*, Creature const*) { return false; }
