@@ -149,6 +149,7 @@ struct Player : Unit
     ObjectGuid guid;
     Group* group = nullptr;
     PhaseShift phase;
+    bool moving = false;
 
     Player* ToPlayer() override { return this; }
     bool IsAlive() const { return true; }
@@ -166,6 +167,10 @@ struct Player : Unit
     {
         return std::hypot(std::hypot(x - px, y - py), GetPositionZ() - pz);
     }
+    float GetExactDist(Player const* other) const
+    {
+        return GetExactDist(other->GetPositionX(), other->GetPositionY(), other->GetPositionZ());
+    }
     void GetGameObjectListWithOptionsInGrid(std::list<GameObject*>& out, float, FindGameObjectOptions const&) const
     {
         out.assign(map->objects.begin(), map->objects.end());
@@ -173,6 +178,11 @@ struct Player : Unit
 };
 
 static Player* gLeader = nullptr;
+
+struct
+{
+    bool isMoving(Player const* player) const { return player->moving; }
+} sServerFacade;
 
 namespace ObjectAccessor
 {
@@ -341,6 +351,10 @@ bool DungeonFollowPointRefused(Player* leader, WorldPosition const& point, bool 
     std::vector<StandPullIdlePack> const&)
 {
     return standing && leader->GetExactDist(point.x, point.y, point.z) > 5.0f;
+}
+FormationSlotRead PlayerDungeonFormationSpot(PlayerbotAI*, Player*, Unit*, WorldPosition&, bool = false)
+{
+    return FormationSlotRead::Clear;
 }
 void CollisionIdlePacksRead(PlayerbotAI*, Player*, std::vector<StandPullIdlePack>&) {}
 bool WalkWakesIdlePack(Player*, WorldPosition const&, WorldPosition const&, std::vector<StandPullIdlePack> const&)
@@ -531,12 +545,37 @@ static void TestCageRowSidestep()
     gRunningBotLed = false;
 }
 
+static void TestOneSidestepBesideStandingPlayer()
+{
+    Party party(false);
+    party.bot.x = 19.0f;
+    auto& stand = party.brain.memory.formationStand;
+    FormationPlayerStandTick(stand, party.leader.x, party.leader.y, false, gNow);
+    gNow += kFormationPlayerStillMs;
+    CHECK(FormationPlayerStandTick(stand, party.leader.x, party.leader.y, false, gNow));
+    Event event;
+    MoveOutOfCollisionAction action{&party.brain, &party.bot};
+
+    gSidestep = G3D::Vector3{19.0f, 1.0f, 0.0f};
+    party.bot.moving = true;
+    CHECK(!action.Execute(event) && gSidestep && !stand.steppedAside);
+    party.bot.moving = false;
+    CHECK(action.Execute(event));
+    CHECK(stand.placed && stand.steppedAside);
+    party.bot.y = 1.0f;
+
+    gNow += kMoveOutCollisionRetryMs;
+    gSidestep = G3D::Vector3{19.0f, -1.0f, 0.0f};
+    CHECK(!action.Execute(event) && gSidestep);
+}
+
 int main()
 {
     TestSideDoorOnTheInnerCorner();
     TestDoorAcrossTheWay();
     TestCreatureTargetKeepsThePartyDoorRule();
     TestCageRowSidestep();
+    TestOneSidestepBesideStandingPlayer();
     std::printf("RESULT: PASS (%d checks)\n", checks);
     return 0;
 }
