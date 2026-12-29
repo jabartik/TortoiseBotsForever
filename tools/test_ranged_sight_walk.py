@@ -40,6 +40,7 @@ STUBS = r"""
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
+#include "playerbot/policy/combat/OwnSideReachPolicy.h"
 #include "playerbot/DungeonPlanPolicy.h"
 
 using uint32 = std::uint32_t;
@@ -86,8 +87,27 @@ struct Map
     bool isInLineOfSight(PhaseShift const&, float ax, float ay, float, float bx, float by, float, LineOfSightChecks,
         VMAP::ModelIgnoreFlags) const { return Open(ax, ay, bx, by); }
 };
-struct Spline { bool Finalized() const { return true; } uint32 GetId() const { return 1; } };
+struct Spline
+{
+    bool finished = true;
+    bool Finalized() const { return finished; }
+    uint32 GetId() const { return 1; }
+};
 struct Creature;
+struct Unit;
+struct CombatRef
+{
+    Unit* enemy;
+    bool suppressed = false;
+    Unit* GetOther(Unit const*) const { return enemy; }
+    bool IsSuppressedFor(Unit const*) const { return suppressed; }
+};
+struct CombatManager
+{
+    std::vector<std::pair<int, CombatRef*>> pve, pvp;
+    auto const& GetPvECombatRefs() const { return pve; }
+    auto const& GetPvPCombatRefs() const { return pvp; }
+};
 struct Unit
 {
     float x = 0, y = 0, z = 0;
@@ -95,6 +115,7 @@ struct Unit
     ObjectGuid guid;
     bool alive = true, combat = true, friendly = false;
     Unit* victim = nullptr;
+    CombatManager combatRefs;
     PhaseShift phase;
     virtual ~Unit() = default;
     float GetPositionX() const { return x; }
@@ -103,10 +124,12 @@ struct Unit
     ObjectGuid GetGUID() const { return guid; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return combat; }
+    CombatManager const& GetCombatManager() const { return combatRefs; }
     float GetHealthPct() const { return health; }
     bool InSamePhase(Unit const*) const { return true; }
     std::list<Unit*> getAttackers() const { return {}; }
     bool IsFriendlyTo(Unit const*) const { return friendly; }
+    bool IsHostileTo(Unit const* other) const { return !other->friendly; }
     Unit* GetVictim() const { return victim; }
     float GetCombatReach() const { return 1.0f; }
     float GetCollisionHeight() const { return 2.0f; }
@@ -139,7 +162,8 @@ struct Player : Unit
     void* GetTransport() const { return nullptr; }
     bool IsStopped() const { return true; }
     float GetDistance(Unit const* o) const { return std::hypot(x - o->x, y - o->y) - 2.0f; }
-    float GetExactDist(Unit const* o) const { return std::hypot(x - o->x, y - o->y, z - o->z); }
+    float GetExactDist(float ox, float oy, float oz) const { return std::hypot(x - ox, y - oy, z - oz); }
+    float GetExactDist(Unit const* o) const { return GetExactDist(o->x, o->y, o->z); }
     bool IsValidAttackTarget(Unit const* o) const { return !o->friendly; }
     bool IsNonMeleeSpellCast(bool, bool, bool) const { return false; }
 };
@@ -161,6 +185,8 @@ struct LastMovement
     uint32 reachWalkSplineId = 0;
     float reachWalkRange = 0;
     ObjectGuid reachWalkTarget;
+    std::string reachWalkSpell;
+    bool reachWalkOwnSide = false;
     bool reachWalkSight = false, reachWalkHostile = false, reachWalkLedge = false;
     enum class HealPick { None, Triage, Urgent } reachWalkHealPick = HealPick::None;
     float reachWalkEndX = 0, reachWalkEndY = 0, reachWalkEndZ = 0;
@@ -205,6 +231,8 @@ struct PlayerbotAI
     Player* bot;
     Context context;
     Engine engine;
+    Unit* walkTarget = nullptr;
+    bool stopped = false, clockCleared = false;
     Context* GetAiObjectContext() { return &context; }
     Engine* GetEngineByState(BotState) { return &engine; }
     BotState GetState() const { return BotState::BOT_STATE_COMBAT; }
@@ -216,7 +244,9 @@ struct PlayerbotAI
     bool GetSpellRange(char const*, float* max, float* min) { *max = 35.0f; *min = 8.0f; return true; }
     bool CanMove() { return true; }
     bool IsSafe(Unit*) { return true; }
-    Unit* GetUnit(ObjectGuid const&) { return nullptr; }
+    Unit* GetUnit(ObjectGuid const& guid) { return walkTarget && walkTarget->GetGUID() == guid ? walkTarget : nullptr; }
+    void StopMoving() { stopped = true; }
+    void ClearActionClock() { clockCleared = true; }
 };
 struct ServerFacade
 {
@@ -242,6 +272,7 @@ static bool LedgeHoldOn() { return gLedgeKey; }
 }
 static std::uint32_t RowFlagsOfMember(Player*) { return gRowFlags; }
 static bool SightPullOfMember(Player*) { return gSightPull; }
+static bool BotInLiveRun(Player*) { return gBotLed; }
 static bool LedgeHoldRowOfMember(Player*, ai::LedgeHold& line)
 {
     return gLedge && gBotLed && gLedgeKey && ai::LedgeHoldFromText("190 115 215 115", line);
@@ -255,6 +286,7 @@ static bool TankFightAnchorOfMember(Player*, float& x, float& y, float& z)
 }
 }
 namespace BotCommands { static ObjectGuid BotLedRunLead(Player*) { return ObjectGuid{ gBotLed ? 1u : 0u }; } }
+namespace bg { static bool BgObjectiveWalkHolds(Player*) { return false; } }
 }
 
 namespace ai
@@ -314,7 +346,10 @@ static bool gWalked = false;
 static bool gLaunchOverEdge = false;
 static int gDispatchSearches = 0;
 static float gToX = 0, gToY = 0;
-static struct { float targetPosRecalcDistance = 0.1f; } sPlayerbotAIConfig;
+static struct { float targetPosRecalcDistance = 0.1f, almostFullHealth = 95.0f; } sPlayerbotAIConfig;
+
+static bool ReachTargetInRange(PlayerbotAI*, Player*, Unit*, std::string const&, float) { return false; }
+static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return false; }
 
 static Unit* gRefused = nullptr;
 static bool GroundReachHeld(PlayerbotAI*, Unit* target) { return gRefused && target == gRefused; }
@@ -479,6 +514,62 @@ static int HealingCases()
     roster = {&tank};
     CHECK(HealSightTarget(&gAi, &gBot, false) == &tank);
     CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
+
+    // The fallback must yield to a badly hurt healer regardless of spell availability.
+    roster = {&tank, &second};
+    second.health = 75;
+    gBot.health = 15;
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &tank);
+    CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
+    gBot.health = 50;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
+
+    // A spellcaster can be fighting without an auto-attack victim or attackers.
+    second.victim = nullptr;
+    CombatRef ref{&gBoss};
+    second.combatRefs.pve = {{1, &ref}};
+    CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
+    ref.suppressed = true;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
+    ref.suppressed = false;
+    gBoss.alive = false;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
+    gBoss.alive = true;
+
+    // Start with a hidden patient at 45 and the ordinary patient at 85.
+    second.guid = {9};
+    second.health = 45;
+    gAi.walkTarget = &second;
+    gBot.spline.finished = false;
+    gMove.reachWalkSight = true;
+    gMove.reachWalkHealPick = LastMovement::HealPick::Urgent;
+    gMove.reachWalkTarget = second.guid;
+    gMove.reachWalkEndX = 10;
+    gMove.reachWalkRange = 30;
+    auto const supervise = [&](bool stops)
+    {
+        gMove.reachWalkSplineId = gBot.spline.GetId();
+        gAi.stopped = gAi.clockCleared = false;
+        RangedReachWalkSupervise(&gAi, &gBot);
+        CHECK(gAi.stopped == stops);
+        CHECK(gAi.clockCleared == stops);
+        CHECK((gMove.reachWalkSplineId == 0) == stops);
+    };
+    supervise(false);
+    tank.health = 80;
+    supervise(false);
+    tank.health = 50;
+    supervise(true);
+    tank.health = 85;
+    second.combat = false;
+    supervise(true);
+    second.combat = true;
+    second.health = 80;
+    supervise(true);
+    second.health = 45;
+    gBot.health = 49;
+    supervise(true);
+    gAi.walkTarget = nullptr;
     return failed;
 }
 
@@ -682,6 +773,7 @@ class RangedSightWalkTest(unittest.TestCase):
     def test_the_walk_keeps_inside_what_the_run_holds(self):
         walk = block(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,")
         functions = "\n".join([
+            block(REACH_CPP, "static bool HealSightFighting("),
             block(REACH_CPP, "Unit* ai::HealSightTarget(").replace("ai::HealSightTarget", "HealSightTarget"),
             block(REACH_H, "inline float RangedSightRange(PlayerbotAI* ai, Player* bot)"),
             block(REACH_H, "class RangedSightWalkAction"),
@@ -691,6 +783,8 @@ class RangedSightWalkTest(unittest.TestCase):
             block(REACH_CPP, "bool ai::LedgeSightWalkWanted(").replace("ai::LedgeSightWalkWanted", "LedgeSightWalkWanted"),
             block(REACH_CPP, "void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)")
             .replace("ai::RangedSightSupervise", "RangedSightSupervise"),
+            block(REACH_CPP, "void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)")
+            .replace("ai::RangedReachWalkSupervise", "RangedReachWalkSupervise"),
         ])
         # The action and the walk call helpers defined after them in the sources.
         ahead = ("static float RangedSightRange(PlayerbotAI* ai, Player* bot);\n"

@@ -51,7 +51,6 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("heal->GetPartyMembers()", pick)
         self.assertIn("heal->Check(member)", pick)
         self.assertIn("HealSightUrgentPatient(", pick)
-        self.assertIn("member->IsInCombat()", pick)
         self.assertIn("ordinary != member", pick)
         self.assertIn("!bot->IsWithinLOSInMap(member, LINEOFSIGHT_ALL_CHECKS)", pick)
         focus = body(VALUE_CPP, "std::vector<Player*> PartyMemberToHeal::GetPartyMembers(")
@@ -134,9 +133,28 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("if (lm.reachWalkSight)", fn)
         self.assertIn("HealSightWalkEnds(", fn)
         self.assertIn('GetValue<Unit*>("party member to heal")->Get()', fn)
-        self.assertIn("pick != target && (lm.reachWalkHealPick == LastMovement::HealPick::Triage", fn)
-        self.assertIn("pick->GetHealthPct() < target->GetHealthPct()", fn)
-        self.assertIn("bot->IsWithinLOSInMap(pick, LINEOFSIGHT_ALL_CHECKS)", fn)
+
+    def test_urgent_walk_yields_to_the_healers_own_injury(self):
+        pick = body(REACH_CPP, "Unit* ai::HealSightTarget(")
+        self.assertIn("bot->GetHealthPct() < 50.0f", pick[:pick.index("heal->GetPartyMembers()")])
+        walk = body(REACH_CPP, "void ai::RangedReachWalkSupervise(")
+        self.assertIn("HealSightUrgentPatient(bot->GetHealthPct() >= 50.0f", walk)
+
+    def test_urgent_walk_rechecks_the_ordinary_patient_and_clears_the_clock(self):
+        walk = body(REACH_CPP, "void ai::RangedReachWalkSupervise(")
+        self.assertIn("HealSightUrgentPatient(", walk)
+        self.assertIn("HealSightFighting(target)", walk)
+        self.assertIn("pick && pick != target ? pick->GetHealthPct() : 100.0f", walk)
+        stop = body(walk, "if (HealSightWalkEnds(", "\n        }")
+        self.assertIn("ai->StopMoving();", stop)
+        self.assertIn("ai->ClearActionClock();", stop)
+
+    def test_spell_combat_counts_with_a_living_hostile_reference(self):
+        pick = body(REACH_CPP, "Unit* ai::HealSightTarget(")
+        self.assertIn("HealSightFighting(member)", pick)
+        fighting = body(REACH_CPP, "static bool HealSightFighting(")
+        for check in ("GetPvECombatRefs()", "IsSuppressedFor(member)", "enemy->IsAlive()", "IsHostileTo(enemy)"):
+            self.assertIn(check, fighting)
 
     def test_both_walks_back_ask_first(self):
         back = body(REACH_CPP, "bool ai::StandPullLeashSupervise(")

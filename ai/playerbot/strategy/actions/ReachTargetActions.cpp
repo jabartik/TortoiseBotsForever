@@ -542,17 +542,30 @@ bool ai::PlayerDungeonHealer(PlayerbotAI* ai, Player* bot)
         !bot->GetGroup()->isRaidGroup() && PlayerbotAI::IsHeal(bot, true) && GroundDropLeader(ai, bot);
 }
 
+static bool HealSightFighting(Unit* member)
+{
+    auto const active = [member](auto const& refs) {
+        for (auto const& [guid, ref] : refs)
+            if (Unit const* enemy = ref && !ref->IsSuppressedFor(member) ? ref->GetOther(member) : nullptr;
+                enemy && enemy->IsAlive() && member->IsHostileTo(enemy))
+                return true;
+        return false;
+    };
+    auto const& combat = member->GetCombatManager();
+    return member->IsInCombat() && (member->GetVictim() || !member->getAttackers().empty() ||
+        active(combat.GetPvECombatRefs()) || active(combat.GetPvPCombatRefs()));
+}
+
 Unit* ai::HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly)
 {
     uint32 const mana = bot->GetPower(POWER_MANA);
     auto* const heal = static_cast<PartyMemberToHeal*>(ai->GetAiObjectContext()->GetUntypedValue("party member to heal"));
-    if (!mana || !PlayerDungeonHealer(ai, bot) || InWaterForApproach(bot))
+    if (!mana || bot->GetHealthPct() < 50.0f || !PlayerDungeonHealer(ai, bot) || InWaterForApproach(bot))
         return urgentOnly ? nullptr : heal->Get();
     Unit* const ordinary = heal->Get();
     Player* best = nullptr;
     for (Player* member : heal->GetPartyMembers())
-        if (HealSightUrgentPatient(true, mana, member->GetHealthPct(), member->IsInCombat() &&
-                (member->GetVictim() || !member->getAttackers().empty()),
+        if (HealSightUrgentPatient(true, mana, member->GetHealthPct(), HealSightFighting(member),
                 ordinary && ordinary != member ? ordinary->GetHealthPct() : 100.0f,
                 best ? best->GetHealthPct() : 100.0f) &&
             heal->Check(member) && member->InSamePhase(bot) && !InWaterForApproach(member) &&
@@ -5113,35 +5126,24 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
         lm.reachWalkSplineId = 0;
         return;
     }
-    if (lm.reachWalkSight && lm.reachWalkHostile)
-    {
-        float const left = bot->GetExactDist(lm.reachWalkEndX, lm.reachWalkEndY, lm.reachWalkEndZ);
-        bool const pickChanged = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() != target;
-        bool const inView = !lm.reachWalkLedge && HealSightWalkStops(true, left) &&
-            bot->GetDistance(target) <= lm.reachWalkRange &&
-            SightCastSees(bot, target);
-        if (HealSightWalkEnds(pickChanged, target->IsAlive(), inView, left))
-        {
-            lm.reachWalkSplineId = 0;
-            ai->StopMoving();
-            ai->ClearActionClock();
-        }
-        return;
-    }
     if (lm.reachWalkSight)
     {
         float const left = bot->GetExactDist(lm.reachWalkEndX, lm.reachWalkEndY, lm.reachWalkEndZ);
-        Unit* const pick = lm.reachWalkHealPick == LastMovement::HealPick::None ? target :
+        bool const hostile = lm.reachWalkHostile;
+        bool const urgent = !hostile && lm.reachWalkHealPick == LastMovement::HealPick::Urgent;
+        Unit* const pick = hostile ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() :
+            lm.reachWalkHealPick == LastMovement::HealPick::None ? target :
             ai->GetAiObjectContext()->GetValue<Unit*>("party member to heal")->Get();
-        bool const pickChanged = pick != target && (lm.reachWalkHealPick == LastMovement::HealPick::Triage ||
-            (pick && pick->GetHealthPct() < target->GetHealthPct() && bot->IsWithinLOSInMap(pick, LINEOFSIGHT_ALL_CHECKS)));
-        bool const needs = lm.reachWalkHealPick == LastMovement::HealPick::Urgent ?
-            target->IsAlive() && target->GetHealthPct() < 80.0f :
+        bool needs = hostile ? target->IsAlive() :
             !target->IsAlive() || target->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth;
+        if (urgent)
+            needs = target->IsAlive() && HealSightUrgentPatient(bot->GetHealthPct() >= 50.0f, bot->GetPower(POWER_MANA),
+                target->GetHealthPct(), HealSightFighting(target), pick && pick != target ? pick->GetHealthPct() : 100.0f);
         // The sight ray only with more than the last step left.
-        bool const inView = HealSightWalkStops(true, left) && bot->GetDistance(target) <= lm.reachWalkRange &&
-            bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
-        if (HealSightWalkEnds(pickChanged, needs, inView, left))
+        bool const inView = !(hostile && lm.reachWalkLedge) && HealSightWalkStops(true, left) &&
+            bot->GetDistance(target) <= lm.reachWalkRange &&
+            (hostile ? SightCastSees(bot, target) : bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS));
+        if (HealSightWalkEnds(!urgent && pick != target, needs, inView, left))
         {
             lm.reachWalkSplineId = 0;
             ai->StopMoving();

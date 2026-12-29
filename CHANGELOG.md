@@ -46,7 +46,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.
 - A healer can walk around corners to reach hurt allies, take a clear detour to a body, and tell you if the way is blocked.
 - In five-player dungeons you lead, a healer with mana can stop drinking and take a safe route to a fighting member below 80% when its usual healing choice is absent or at 80% or higher.
-- The healer follows focus assignments, skips temporarily refused routes, and stops that detour if its usual choice is visible and has lower health.
+- The healer follows focus assignments and skips temporarily refused routes.
+- A healer below 50% health gives priority to healing itself and skips or stops this detour.
+- The detour ends immediately if another usual healing choice falls below 80%, or if the member being approached stops fighting or reaches 80% health.
+- A member still in combat with a living enemy after casting a hostile spell can qualify for the detour.
 - In those dungeons, a checked healing detour can be up to 80 yards at any health.
 - In dungeons and raids you lead, bots retry blocked walks to attack, heal or raise after two seconds or two yards of movement.
 - Dead bots can wait up to 15 seconds longer for a resurrection that a party member is already casting.

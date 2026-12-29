@@ -195,7 +195,10 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   spot within three yards.
 - In dungeons and raids you lead, bots retry refused attack and healing walks after two seconds or two yards of movement.
 - In five-player dungeons you lead, a healer with mana can stop drinking and help a fighting member out of sight and below 80% health when its usual healing choice is absent or at 80% or higher.
-- The healer follows focus assignments and selects the member with the lowest health whose route is available. It stops that detour if its usual healing choice is visible and has lower health.
+- The healer follows focus assignments and selects the member with the lowest health whose route is available.
+- A healer below 50% health skips or stops this detour to heal itself.
+- The healer stops this detour if its usual healing choice is another member below 80%, or if the member it is walking to stops fighting or reaches 80% health.
+- Combat from hostile spells counts while the member is still in combat with a living enemy.
 - The same 80-yard limit applies to checked detours at any health. The healer waits if there is no safe route into sight and range.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
