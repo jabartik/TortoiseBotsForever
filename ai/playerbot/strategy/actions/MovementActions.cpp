@@ -1353,9 +1353,13 @@ static ai::FollowFloorRepair TryFollowFloorPoints(PlayerbotAI* ai, Player* bot, 
         return clear(previous, to);
     }, [&](G3D::Vector3 const& from, G3D::Vector3 const& to)
     {
-        return ai::GroundMapLink(mesh, {from.x, from.y, from.z}, {to.x, to.y, to.z}) &&
-            ai::FollowMapLinkSafe(from, to, [&](auto const& p) { return ai::GroundFollowFloor(mesh, p.x, p.y, p.z); },
-                [&](auto const& a, auto const& b) { return clear(a, b, false); });
+        if (!ai::GroundMapLink(mesh, {from.x, from.y, from.z}, {to.x, to.y, to.z}))
+            return false;
+        if (ai::FollowMapLinkSafe(from, to, [&](auto const& p) { return ai::GroundFollowFloor(mesh, p.x, p.y, p.z); },
+                [&](auto const& a, auto const& b) { return clear(a, b, false); }))
+            return true;
+        ai::NoteFollowPlace(bot, leader, to.x, to.y, to.z, "follow-map-link-refused");
+        return false;
     });
     if (!repair || !FollowRouteClear(ai, bot, repaired, nullptr, repair.links))
         return {};

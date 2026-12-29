@@ -62,6 +62,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
                       "GroundWalkBlockedAt(", "FollowRouteClear(", "FollowGroundLineClear(", "GroundMeshChain(",
                       "GroundMapLink(", "GroundFollowFloor("):
             self.assertIn(check, repair)
+        self.assertIn('"follow-map-link-refused"', repair)
         chain = body(GROUND, "inline bool GroundMeshChain(")
         for check in ("moveAlongSurface(", "visited[count - 1]", "getPolyHeight(", "closestPointOnPoly(",
                       "FollowFloorStep(", "FollowFloorEnd("):
