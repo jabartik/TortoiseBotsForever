@@ -396,6 +396,75 @@ static void TestNoOrderUnchanged()
     CHECK(FollowDrinkHoldNext(false, in));
 }
 
+// In a five-player dungeon led by a real player, a player more than 25 yd
+// away for 4 s, or more than 35 yd away at once, ends the hold; below 25 yd
+// it stays as it was.
+static void TestDungeonFarPlayerEndsHold()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.fiveManDungeon = true;
+    in.masterDistanceYd = 24.0f;
+    in.msPlayerFar = 60000;
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(FollowDrinkHoldNext(false, in));
+    in.masterDistanceYd = 25.0f;
+    CHECK(!FollowDrinkHoldBreaks(in));
+
+    in.masterDistanceYd = 26.0f;
+    in.msPlayerFar = 3000;
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(FollowDrinkHoldNext(true, in));
+    in.msPlayerFar = 3999;
+    CHECK(!FollowDrinkHoldBreaks(in));
+    in.msPlayerFar = 4000;
+    CHECK(FollowDrinkHoldBreaks(in));
+    CHECK(!FollowDrinkHoldNext(true, in));
+
+    in = Ready();
+    in.fiveManDungeon = true;
+    in.masterDistanceYd = 36.0f;
+    in.msPlayerFar = 0;
+    CHECK(FollowDrinkHoldBreaks(in));
+    CHECK(!FollowDrinkHoldNext(true, in));
+
+    // A player who comes back below 25 yd resets the far clock: another 3 s
+    // away still holds. After the break the bot follows and sits again near.
+    in = Ready();
+    in.fiveManDungeon = true;
+    in.masterDistanceYd = 26.0f;
+    in.msPlayerFar = 3000;
+    CHECK(FollowDrinkHoldNext(true, in));
+    in.masterDistanceYd = 24.0f;
+    in.msPlayerFar = 0;
+    CHECK(FollowDrinkHoldNext(true, in));
+    in.masterDistanceYd = 26.0f;
+    in.msPlayerFar = 3000;
+    CHECK(FollowDrinkHoldNext(true, in));
+    in.msPlayerFar = 4000;
+    CHECK(!FollowDrinkHoldNext(true, in));
+    in = Ready();
+    in.fiveManDungeon = true;
+    in.manaPct = 55;
+    CHECK(FollowDrinkHoldNext(false, in));
+
+    // The healer and another mana user share the rule; outside the dungeon
+    // and as a raid it stays as it was.
+    in = Ready();
+    in.healer = false;
+    in.manaPct = 30;
+    in.fiveManDungeon = true;
+    in.masterDistanceYd = 36.0f;
+    CHECK(FollowDrinkHoldBreaks(in));
+    in = Ready();
+    in.masterDistanceYd = 50.0f;
+    in.msPlayerFar = 60000;
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(FollowDrinkHoldNext(false, in));
+    in.fiveManDungeon = true;
+    in.raid = true;
+    CHECK(!FollowDrinkHoldBreaks(in));
+}
+
 // Footer party-shape cases: 5 members with 1 tank and 1 healer, then 40 with
 // 4 tanks and 10 healers. The rule does not depend on group size; the same
 // healer holds while every member is healthy and releases when any member is
@@ -439,6 +508,7 @@ int main()
     TestDrinkAllowedAfterArrival();
     TestRestOrderClears();
     TestNoOrderUnchanged();
+    TestDungeonFarPlayerEndsHold();
     TestPartyShapes();
     std::printf("ok %d checks\n", checks);
     return 0;

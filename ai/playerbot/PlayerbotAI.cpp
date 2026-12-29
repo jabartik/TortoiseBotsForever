@@ -870,6 +870,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
                         master->GetMap() == bot->GetMap();
                     in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
+                    in.fiveManDungeon = map && map->IsDungeon() && !map->IsRaid();
+                    followDrinkHoldFarSinceMs = in.masterOnSameMap && in.masterDistanceYd > ai::kDrinkHoldNearYd ?
+                        (followDrinkHoldFarSinceMs ? followDrinkHoldFarSinceMs : nowMs + 1) : 0;
+                    in.msPlayerFar = followDrinkHoldFarSinceMs ? nowMs + 1 - followDrinkHoldFarSinceMs : 0;
                     in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;
                     in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;
                     newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);

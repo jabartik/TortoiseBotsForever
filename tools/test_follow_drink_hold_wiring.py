@@ -187,6 +187,23 @@ class FollowDrinkHoldWiring(unittest.TestCase):
             self.assertNotIn("dispelEcho", text)
             self.assertNotIn("DispelEchoSkips", text)
 
+    def test_dungeon_far_player_ends_the_hold(self):
+        policy = read("ai/playerbot/FollowDrinkHoldPolicy.h")
+        for needle in ("kDrinkHoldNearYd = 25.0f", "kDrinkHoldBreakYd = 35.0f",
+                       "kDrinkHoldFarMs = 4000", "bool fiveManDungeon = false;",
+                       "std::uint32_t msPlayerFar = 0;"):
+            self.assertIn(needle, policy)
+        breaks = body(policy, "inline bool FollowDrinkHoldBreaks(", "\n    }\n")
+        for needle in ("in.fiveManDungeon", "kDrinkHoldNearYd", "kDrinkHoldBreakYd",
+                       "msPlayerFar", "kDrinkHoldFarMs"):
+            self.assertIn(needle, breaks)
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        self.assertIn("in.fiveManDungeon = map && map->IsDungeon() && !map->IsRaid();", ai)
+        self.assertIn("followDrinkHoldFarSinceMs", ai)
+        self.assertIn("in.msPlayerFar = followDrinkHoldFarSinceMs ? nowMs + 1 - followDrinkHoldFarSinceMs : 0;", ai)
+        header = read("ai/playerbot/PlayerbotAI.h")
+        self.assertIn("uint32 followDrinkHoldFarSinceMs = 0;", header)
+
     def test_the_players_distance_counts_height(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         self.assertIn("in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;", ai)

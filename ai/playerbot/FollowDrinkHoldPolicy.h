@@ -6,9 +6,10 @@
 
 // Player-led drink hold: outside combat, a healer below 60 % mana (other mana
 // users below 40 %) who is already drinking finishes the drink to 90 % while
-// the real player stays within 60 yd on the same map, nobody in the party
-// fights and nobody is below 60 % health. A fight, a wound, the player walking
-// past 60 yd or a new map breaks the hold at once; a rest-to-full order is
+// the real player stays within 60 yd on the same map (in a five-player dungeon
+// past 25 yd for 4 s or 35 yd at once also ends it), nobody in the party fights
+// and nobody is below 60 % health; a fight, a wound, walking past 60 yd or a
+// new map breaks the hold at once; a rest-to-full order is
 // never cut (it finishes at 100 %). The hold survives a short gap between
 // drinks so a resumed drink goes on to 90 %. An explicit order of the real
 // player who leads (follow, come, summon, attack, tank attack) breaks the hold
@@ -33,6 +34,8 @@ namespace ai
     constexpr std::uint32_t kDrinkHoldOrderGapMs = 20000;
     constexpr float kDrinkHoldArrivedYd = 10.0f;
     constexpr std::uint32_t kDrinkHoldPlayerStillMs = 5000;
+    constexpr float kDrinkHoldNearYd = 25.0f, kDrinkHoldBreakYd = 35.0f;
+    constexpr std::uint32_t kDrinkHoldFarMs = 4000;
 
     struct FollowDrinkHoldInput
     {
@@ -48,6 +51,8 @@ namespace ai
         bool anyoneBelowHealth = false;  // bot or a party member below 60 % health
         bool masterOnSameMap = false;
         float masterDistanceYd = 0.0f;
+        bool fiveManDungeon = false;     // non-raid dungeon instance
+        std::uint32_t msPlayerFar = 0;   // time past 25 yd
         std::uint32_t msSincePlayerOrder = kDrinkHoldOrderGapMs + 1; // none or expired
         std::uint32_t msPlayerStill = 0; // how long the leading player has stood still
     };
@@ -114,6 +119,9 @@ namespace ai
         if (FollowDrinkHoldOrderBlocks(in))
             return true;
         if (in.anyoneInCombat || in.anyoneBelowHealth || !in.masterOnSameMap)
+            return true;
+        if (in.fiveManDungeon && in.masterDistanceYd > kDrinkHoldNearYd &&
+            (in.masterDistanceYd > kDrinkHoldBreakYd || in.msPlayerFar >= kDrinkHoldFarMs))
             return true;
         return !std::isfinite(in.masterDistanceYd) || in.masterDistanceYd < 0.0f ||
             in.masterDistanceYd > kDrinkHoldMasterDistanceYd;
