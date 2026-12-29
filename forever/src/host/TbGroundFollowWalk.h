@@ -523,14 +523,14 @@ inline float GroundCrossingFloor(Player* bot, float x, float y, float z)
 template <typename Hazard>
 bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, Hazard hazard,
     bool checkedDrop = false, bool recorded = false, OwnerTrail const* trail = nullptr,
-    GroundWalkFailure<TrailStep>* failure = nullptr)
+    GroundWalkFailure<TrailStep>* failure = nullptr, bool trailJoin = false)
 {
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
-    auto const sees = [&](float height)
+    auto const sees = [&](float height, VMAP::ModelIgnoreFlags ignore)
     {
         return map->isInLineOfSight(phase, from.x, from.y, from.z + height, to.x, to.y, to.z + height,
-            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            LINEOFSIGHT_ALL_CHECKS, ignore);
     };
     auto const blocked = [&](char const* reason, G3D::Vector3 const& point)
     {
@@ -542,9 +542,16 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
     G3D::Vector3 door;
     if (!checkedDrop && map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
         return blocked("door", door);
-    // The player walked from one recorded step to the next: thorns or a low arch over them do not close his way.
-    if (!checkedDrop && (!recorded || !trail) && (!sees(0.5f) || !sees(bot->GetCollisionHeight())))
+    float const body = bot->GetCollisionHeight();
+    auto const ignore = recorded && trail ? VMAP::ModelIgnoreFlags::M2 : VMAP::ModelIgnoreFlags::Nothing;
+    if (!checkedDrop && (recorded && trail ? !sees(0.5f, ignore) && !sees(body * 0.5f, ignore) && !sees(body, ignore) :
+        !sees(0.5f, ignore) || !sees(body, ignore)))
         return blocked(recorded ? "sight" : "join sight", to);
+    float const drop = from.z - to.z;
+    bool const trailLanding = trailJoin && trail && !recorded && GroundStopOnFoot(bot) &&
+        drop > kGroundTrailHeightYd && drop <= kTrailStepYd + 0.1f &&
+        std::hypot(to.x - from.x, to.y - from.y) <= kTrailStepYd && GroundTrailSupports(trail, {to.x, to.y, to.z});
+    GroundMeshProbe mesh(bot);
     int const samples = std::max(1, static_cast<int>(std::ceil((to - from).length())));
     for (int i = 0; i <= samples; ++i)
     {
@@ -555,17 +562,23 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
                 return false;
             continue;
         }
-        float floor = recorded ? p.z : GroundCrossingFloor(bot, p.x, p.y, p.z);
+        float floor = recorded || trailLanding ? p.z : GroundCrossingFloor(bot, p.x, p.y, p.z);
         if (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f)
         {
-            if (!GroundTrailSupports(trail, {p.x, p.y, p.z}))
+            auto const meshFloor = trailJoin ? GroundFootFloor(mesh, {p.x, p.y, p.z}) : std::nullopt;
+            if (!meshFloor && !GroundTrailSupports(trail, {p.x, p.y, p.z}))
                 return blocked("join floor", p);
-            floor = p.z;
+            floor = meshFloor.value_or(p.z);
         }
         float const z = std::min(floor, p.z);
         LiquidData liquid{};
         auto const status = map->GetLiquidStatus(phase, p.x, p.y, z, {}, &liquid);
-        if (TortoiseBots::run::liquid::PointRefused(static_cast<uint32>(status), liquid.level, z))
+        bool const dryRecordedFloor = recorded && trail && liquid.level <= z &&
+            !TortoiseBots::run::liquid::InWaterBits(static_cast<uint32>(status)) &&
+            !liquid.type_flags.HasFlag(map_liquidHeaderTypeFlags::Magma) &&
+            !liquid.type_flags.HasFlag(map_liquidHeaderTypeFlags::Slime) &&
+            !liquid.type_flags.HasFlag(map_liquidHeaderTypeFlags::DarkWater);
+        if (!dryRecordedFloor && TortoiseBots::run::liquid::PointRefused(static_cast<uint32>(status), liquid.level, z))
             return blocked("liquid", p);
         if (hazard(p))
             return blocked("hazard", p);

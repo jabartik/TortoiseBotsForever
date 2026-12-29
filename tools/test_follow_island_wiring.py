@@ -184,7 +184,7 @@ class FollowIslandWiring(unittest.TestCase):
         with self.subTest("turn after launch"):
             policy = body(POLICY, "bool FollowGroundTrailWalk(")
             trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
-            self.assertIn("append(to, i == trail.steps.size());", policy)
+            self.assertIn("append(to, live && (!longTail || length <= remaining));", policy)
             self.assertIn("usesLiveStep = liveStep;", trail)
             self.assertRegex(trail, r'if \(init\.Launch\(\) <= 0\)\s*return refuse\("follow-ground-trail-end: launch"\);'
                                     r"\s*if \(usesLiveStep\)\s*"
@@ -237,11 +237,9 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_nearest_segment_considers_the_approach_to_a_future_jump(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
-        self.assertIn("i = trail.steps.size(); i > 0; --i", policy)
-        self.assertRegex(policy, r"bool const (\w+) = !joinRecordedStep && b\.jump && dot > 0\.0f;[\s\S]*?"
-                                 r"if \(\(joinRecordedStep \|\| \(!\1 && gap > 0\.001f\)\) &&"
-                                 r"\s*!clearJoin\(point, resume, afterJump\)\)")
-        self.assertIn("std::fabs(from.z - point.z) > kGroundTrailHeightYd", policy)
+        self.assertIn("i = trail.steps.size(); i > (piece ? piece->nextJoin : 0); --i", policy)
+        self.assertRegex(policy, r"bool const (\w+) = b\.jump && dot > 0\.0f;[\s\S]*?"
+                                 r"if \(!\1 && gap > 0\.001f && !clearLeg\(point, resume, afterJump\)\)")
         self.assertRegex(policy, r"if \(nearestIsJump\)\s*continue;\s*join = point;")
 
     def test_ground_trail_keeps_its_endpoint_through_the_stop_before_the_next_section(self):
@@ -268,19 +266,20 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_only_the_join_checks_map_height_when_replaying_the_bridge(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
-        self.assertIn("clear(from, to, resume, afterJump)", policy)
-        self.assertIn("clear(from, to, i != first || recordedJoin)", policy)
+        self.assertIn("clearLeg(point, resume, afterJump)", policy)
+        self.assertIn("clearLeg(to, !unrecorded && (i != first || recordedJoin)", policy)
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\},\s*false, recorded, "
-                                r"afterJump \? nullptr : trailSupport, &failure\)")
+                                r"afterJump \? nullptr : trailSupport, &failure, true\)")
         crossing = body(GROUND, "bool GroundCrossingLineClear(")
-        self.assertIn("recorded ? p.z : GroundCrossingFloor(", crossing)
-        self.assertLess(crossing.index("FindClosedDoorOnSegment("), crossing.index("recorded ? p.z"))
-        self.assertLess(crossing.index("recorded ? p.z"), crossing.index("PointRefused("))
+        self.assertIn("recorded || trailLanding ? p.z : GroundCrossingFloor(", crossing)
+        floor = crossing.index("recorded || trailLanding ? p.z")
+        self.assertLess(crossing.index("FindClosedDoorOnSegment("), floor)
+        self.assertLess(floor, crossing.index("PointRefused("))
 
     def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
-        gate = trail[trail.index("if (!ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
+        gate = trail[trail.index("if (ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
         self.assertIn('if (ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))', gate)
         self.assertIn('return refuse("follow-ground-trail-end: height")', gate)
         self.assertLess(trail.index("FollowFallbackTooLow("), trail.index("init.Launch()"))

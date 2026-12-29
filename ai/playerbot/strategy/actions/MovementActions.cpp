@@ -1180,12 +1180,15 @@ static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(PlayerbotAI* 
         footing.trailEnd = false;
     if (Player* const leader = PlayerDungeonGroundLeader(ai, bot); leader && ai::GroundStopOnFoot(bot))
     {
+        auto* const trail = FollowWalkTrail(ai, bot, leader);
         if (GroundTrailWalkArrived(bot, move))
         {
             footing.anchor = {feet, false};
             footing.trailEnd = true;
+            if (trail && trail->ground.end)
+                trail->ground.reached = trail->ground.end;
         }
-        if (auto const* step = ai::GroundTrailSupport(FollowWalkTrail(ai, bot, leader), feet);
+        if (auto const* step = ai::GroundTrailSupport(trail, feet);
             !footing.trailEnd && step && (!footing.anchor.last || bot->GetExactDist(step->x, step->y, step->z) <= 0.1f))
             footing.anchor = {*step, false};
         if (footing.trailEnd || move.followGroundTrailSpline == id)
@@ -7888,14 +7891,24 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         }
         return ai::GroundCrossingLineClear(bot, a, b, [&](auto const& p)
             { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); },
-            false, recorded, afterJump ? nullptr : trailSupport, &failure);
+            false, recorded, afterJump ? nullptr : trailSupport, &failure, true);
     };
     Movement::PointsArray points{start.getVector3()};
     bool usesLiveStep = false;
     auto const append = [&](auto const& p, bool liveStep) { points.emplace_back(p.x, p.y, p.z); usesLiveStep = liveStep; };
-    if (!ai::FollowGroundTrailWalk(*trail, ai::GroundFollowPoint(bot), {goal.x, goal.y, goal.z},
-        clear, append, continuing, refusedWalk && !continuing))
+    ai::GroundTrailPiece piece;
+    for (;;)
     {
+        auto const firstJoin = piece.nextJoin;
+        if (ai::FollowGroundTrailWalk(*trail, ai::GroundFollowPoint(bot), {goal.x, goal.y, goal.z},
+            clear, append, continuing || refusedWalk, &piece))
+            break;
+        if (piece.nextJoin > firstJoin && failure.reason && std::string_view(failure.reason) == "sight")
+        {
+            if (points.size() > 1)
+                break;
+            continue;
+        }
         if (failure.reason)
             return refuse((std::string("follow-ground-trail-end: segment: ") + failure.reason).c_str(), &failure.point);
         return refuse("follow-ground-trail-end: segment");
@@ -7926,6 +7939,8 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         return refuse("follow-ground-trail-end: launch");
     if (usesLiveStep)
         ai::TrailPush(*trail, goal.x, goal.y, goal.z, WorldTimer::getMSTime(), false, 0);
+    trail->ground.end = usesLiveStep && (points.back() - goal.getVector3()).squaredLength() <= 0.01f ?
+        std::optional<uint32>(trail->steps.back().ms) : piece.reached;
     move.followGroundTrailSpline = move.directFollowerSplineId = move.playerDungeonDoors.splineId = bot->movespline->GetId();
     move.ClearFollowRefusal();
     ai::NoteFollowPlace(bot, leader, points.back().x, points.back().y, points.back().z, "follow-ground-trail");
@@ -8524,6 +8539,8 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     }
     movement.BlockFollow(leader->GetGUID());
     movement.followRefusal.Probed(now, goal.x, goal.y, goal.z);
+    if (auto* trail = FollowWalkTrail(ai, bot, leader); refusedWalkRescue && trail)
+        trail->ground = {};
     if (std::optional<bool> floorReaches; TryFollowGroundTrail(leader, floorReaches))
         return true;
 
