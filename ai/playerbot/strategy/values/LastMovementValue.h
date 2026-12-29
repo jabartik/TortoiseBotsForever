@@ -171,6 +171,7 @@ namespace ai
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
+            followGroundTrailSpline = other.followGroundTrailSpline;
             followMapLinkSpline = other.followMapLinkSpline;
             followMapLinks = other.followMapLinks;
             runFollowSplineId = other.runFollowSplineId;
@@ -470,6 +471,7 @@ namespace ai
         uint32 followMapLinkSpline = 0;
         std::vector<int32> followMapLinks;
         std::optional<uint32> gapTrailSpline;
+        std::optional<uint32> followGroundTrailSpline;
         std::optional<uint32> followStartProbeMs;
         LedgeStepDownClock followIslandStep;
         ObjectGuid gapBlocked;
@@ -500,7 +502,7 @@ namespace ai
             followRefusal = {};
         }
 
-        void BlockFollow(ObjectGuid leader, bool floor = false)
+        void BlockFollow(ObjectGuid leader, bool floor = false, std::optional<uint32> unsupportedMs = std::nullopt)
         {
             if (gapBlocked != leader)
             {
@@ -508,6 +510,8 @@ namespace ai
                 gapBlocked = leader;
             }
             gapFloorBlocked |= floor;
+            if (unsupportedMs && !followRefusal.unsupportedSinceMs)
+                followRefusal.unsupportedSinceMs = unsupportedMs;
         }
 
         bool gapFloorBlocked = false;

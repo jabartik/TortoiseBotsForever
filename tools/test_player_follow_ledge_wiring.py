@@ -150,7 +150,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
             self.assertLess(launch.index("GroundDropRoute("), launch.index("launchGuard", launch.index("GroundDropRoute(")))
             self.assertIn("gapDropSpline =", launch)
         brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
-        self.assertLess(brake.index("if (keepPrefix &&"), brake.index("GroundDropRoute("))
+        self.assertLess(brake.index("if (!lowerEnd && keepPrefix &&"), brake.index("GroundDropRoute("))
         self.assertLess(brake.index("GroundDropRoute("), brake.index("BrakeGroundFollow("))
         self.assertIn("gapDropSpline =", brake)
         basic = body(MANAGER, "void BotMgr::CheckBasicFollowWalk(")
@@ -164,7 +164,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
             launch = body(MOVE, signature)
             self.assertLess(launch.index("GroundDropRoute("), launch.index("init.Launch()"))
             self.assertIn("gapDropSpline =", launch)
-        for signature in ("bool MovementAction::TryFollowFromOffMesh(", "bool MovementAction::LaunchFollowRecovery("):
+        for signature in ("MovementAction::TryFollowFromOffMesh(", "bool MovementAction::LaunchFollowRecovery("):
             self.assertIn("GroundDropLine(", body(MOVE, signature))
         self.assertIn("GroundDropRoute(", body(MANAGER, "bool LaunchGroundPoint("))
         h4 = (ROOT / "forever/src/host/TbH4.cpp").read_text()
@@ -403,7 +403,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         player = (-37.1, -580.1, 29.5)
         for start in ((18.4, -593.4, 30.5), (14.7, -592.2, 30.0)):
             self.assertGreater(math.dist(start, player), limit(TRAIL, "kOwnerGapHopYd"))
-        walk = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        walk = body(MOVE, "MovementAction::TryFollowFromOffMesh(")
         self.assertIn("GroundCrossingEnd(", walk)
         self.assertIn("TryFollowFromOffMesh(", body(MOVE, "MovementAction::RecoverPlayerFollow("))
 
@@ -462,7 +462,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("TryFollowFromOffMesh(", follow)
         self.assertLess(follow.index("FollowOwnerSteps("), follow.index("TryFollowFromOffMesh("))
         self.assertLess(follow.index("TryFollowFromOffMesh("), follow.index("FollowOwnerLegs("))
-        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        recovery = body(MOVE, "MovementAction::TryFollowFromOffMesh(")
         walk_range = limit(recovery, "range")
         self.assertEqual(walk_range, 15)
         self.assertTrue(all(math.dist(arrival, step) <= walk_range for step in player_steps))

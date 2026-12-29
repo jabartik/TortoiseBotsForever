@@ -528,6 +528,7 @@ namespace ai
                 getName() == "reach party member to heal" || getName() == "ranged sight walk";
         }
         Unit* groundFightTarget = nullptr;
+        bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches);
         bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
         bool TryFollowStartAside(Player* leader);

@@ -11,6 +11,9 @@ FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 TRIGGERS = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
 STATION = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
+POLICY = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
+RETRY = (ROOT / "ai/playerbot/RouteReplayPolicy.h").read_text()
+LAST_MOVE = (ACTIONS.parent / "values/LastMovementValue.h").read_text()
 
 
 def body(source, signature):
@@ -139,6 +142,138 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("bot->UpdateAllowedPositionZ(spot.x, spot.y, spot.z);", before)
         self.assertIn("PlayerDungeonFormationSpot(ai, bot, target, landing)", before)
 
+    def test_complete_path_allows_trail_after_two_seconds_of_missing_support(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertRegex(trail, r"supportRefused = move\.gapBlocked == leader->GetGUID\(\) &&\s*"
+                                r"move\.followRefusal\.SupportRefusalDue\(WorldTimer::getMSTime\(\)\)")
+        self.assertRegex(trail, r"if \(!supportRefused\)\s*floorReaches = ai::DungeonFollowFloorReaches\(.*\);"
+                                r"\s*if \(floorReaches\.value_or\(false\)\)\s*return false;")
+        refusal = body(RETRY, "struct FollowRefusalRetry")
+        self.assertIn("now - *unsupportedSinceMs >= kFollowRefusalRetryMs", refusal)
+        self.assertIn("kFollowRefusalRetryMs = 2000u", RETRY)
+        block = body(LAST_MOVE, "void BlockFollow(")
+        self.assertRegex(block, r"if \(unsupportedMs && !followRefusal\.unsupportedSinceMs\)\s*"
+                                r"followRefusal\.unsupportedSinceMs = unsupportedMs;")
+        land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
+        self.assertLess(land.index("lastMove.BlockFollow(leader->GetGUID(), WorldTimer::getMSTime())"),
+                        land.index('"follow-unsupported-walk"'))
+        self.assertGreater(land.index("lastMove.followRefusal.unsupportedSinceMs.reset()"), land.index("init.Launch()"))
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertLess(dispatch.index("lowerFollow ? std::nullopt : std::optional{WorldTimer::getMSTime()}"),
+                        dispatch.index('"follow-unsupported-walk"'))
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertLess(brake.index("lowerEnd ? std::nullopt : std::optional{now}"), brake.index('"follow-unsupported-leg"'))
+        self.assertIn("followRefusal = {};", body(LAST_MOVE, "void ClearFollowRefusal()"))
+        self.assertGreater(trail.index("move.ClearFollowRefusal()"), trail.index("init.Launch()"))
+
+    def test_ground_trail_can_join_before_a_jump_and_stops_at_takeoff(self):
+        policy = body(POLICY, "bool FollowGroundTrailWalk(")
+        reverse, forward = policy.split("float remaining =")
+        self.assertIn("b.jump || passedJump ? a : projected", reverse)
+        self.assertRegex(forward, r"if \(i != first && step\(i\).jump\)\s*break;")
+
+    def test_passed_jump_limits_the_join_and_a_refusal_allows_the_landing_search(self):
+        policy = body(POLICY, "bool FollowGroundTrailWalk(")
+        self.assertIn("i > passedJump", policy)
+        self.assertIn("b.jump && dot > 0.0f && distance(from, projected) <= nearest", policy)
+        self.assertIn("float nearest = kOwnerGapHopYd;", policy)
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertRegex(recovery, r"if \(!launchGuard && TryFollowGroundTrail\(leader, floorReaches\)\)\s*return true;")
+        self.assertLess(recovery.index("TryFollowGroundTrail("), recovery.index("if (trail)"))
+        self.assertIn("(point - from).length() <= range && PathTurnPointOnMesh(bot, point) && walk(point, true)", recovery)
+
+    def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        gate = trail[trail.index("if (!ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
+        self.assertIn("||\n        ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true) ||", gate)
+        self.assertLess(trail.index("FollowFallbackTooLow("), trail.index("init.Launch()"))
+
+    def test_door_closing_during_ground_trail_reaches_live_stop(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertRegex(trail[trail.index("init.Launch()"):],
+                         r"move\.playerDungeonDoors\.splineId = bot->movespline->GetId\(\);")
+        door_net = body(REACH, "void PlayerDungeonFollowDoorNet(")
+        self.assertIn("movement.playerDungeonDoors.splineId != bot->movespline->GetId()", door_net)
+        self.assertLess(door_net.index("world.Running(true)"), door_net.index("FirstShutDoorOnRoute("))
+        self.assertLess(door_net.index("FirstShutDoorOnRoute("), door_net.index("FollowDoorStop(ai, bot)"))
+
+    def test_each_ground_trail_piece_rechecks_the_pack_hold_margin(self):
+        policy = body(POLICY, "bool FollowGroundTrailWalk(")
+        self.assertIn("kFollowGroundTrailPieceYd = 7.0f", POLICY)
+        self.assertIn("remaining = kFollowGroundTrailPieceYd", policy)
+        self.assertIn("remaining / length", policy)
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        for check in ("FollowGroundTrailWalk(", "dungeonFollowHoldBeforePacks", "ClipBeforePack(", "if (hold.hold ||"):
+            self.assertLess(trail.index(check), trail.index("init.Launch()"))
+        self.assertRegex(trail, r"if \(sPlayerbotAIConfig\.dungeonFollowHoldBeforePacks\)\s*"
+                                r"TravelPath\(.*\)\.ClipBeforePack\(ai, bot, false, hold, true\);")
+
+    def test_low_landing_candidates_reuse_the_failed_floor_check(self):
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertRegex(recovery, r"if \(!floorReaches\)\s*floorReaches = ai::DungeonFollowFloorReaches\(bot, from,")
+        self.assertIn("TryFollowGroundTrail(leader, floorReaches)", recovery)
+        safe = recovery[recovery.index("auto const safe ="):recovery.index("unsigned int searchesLeft")]
+        self.assertRegex(safe, r"FollowFallbackTooLow\(from.z, goal.z, end.z,[\s\S]+?&&\s*!connectedFromStart\(\)")
+        self.assertIn("points.size() != 2 || !safe(points.back())", recovery)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("!followLanding && FollowFallbackDrops(ai, bot, dropCheckLeader, pointPath.back().z)", dispatch)
+
+    def test_formation_walk_checks_the_final_drop_like_follow(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertRegex(dispatch, r'dropCheckLeader = !swimLeg && \(getName\(\) == "follow" \|\| '
+                                   r'getName\(\) == "formation station"\) \?\s*'
+                                   r'\(followTarget \? following : ai::GroundFollowLeader\(ai, bot\)\) : nullptr;')
+        endpoint = dispatch.index("FollowFallbackDrops(ai, bot, dropCheckLeader, pointPath.back().z)")
+        self.assertLess(endpoint, dispatch.index("if (lowerFollow ||"))
+        self.assertLess(endpoint, dispatch.rindex("init.Launch()"))
+
+    def test_single_point_drop_refusal_enables_pack_hold_recovery(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        point = dispatch[dispatch.index("if (FollowFallbackDrops(ai, bot, dropCheckLeader, checkedZ))"):]
+        point = point[:point.index("if (CloudWalkVerdict(")]
+        self.assertRegex(point, r"checkedZ\)\)\s*\{\s*dispatchMove\.moveFailReason = MOVE_FAIL_NO_LAND_PATH;\s*"
+                                r"dispatchMove\.BlockFollow\(dropCheckLeader->GetGUID\(\)\);\s*return false;")
+        hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        self.assertLess(hold.index("MoveTo2("), hold.index("RecoverPlayerFollow(followTarget)"))
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recover.index("moveFailReason == MOVE_FAIL_NO_LAND_PATH"), recover.index("TryFollowGroundTrail("))
+
+    def test_ledge_refuses_low_candidates_before_choosing_a_landing(self):
+        ledge = body(MOVE, "bool MovementAction::StepDownOffLedge(")
+        safety = ledge[ledge.index("auto const landingSafe ="):ledge.index("auto const clearLine =")]
+        self.assertIn("FollowFallbackTooLow(from.z, goal.z, point.z,", safety)
+        self.assertIn("CanTryPlayerGroundTrail(ai, bot, playerLeader)", safety)
+        self.assertIn("UseLedgeStepDown(true, incomplete,", ledge)
+        self.assertIn("followSideStep = incomplete &&", ledge)
+        search = ledge[ledge.index("SelectLedgeRecovery("):ledge.index("if (!choice.valid)")]
+        for selector in ("SelectLedgeStepDownPoint", "SelectMeshSideStep"):
+            self.assertIn(f"{selector}(from, goal, groundAt, landingSafe,", search)
+        self.assertNotIn("FollowFallbackDrops(", ledge[ledge.index("if (!choice.valid)"):])
+
+    def test_player_ground_trail_is_checked_before_launch_and_lower_fallbacks_are_refused(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        launch = trail.index("init.Launch()")
+        for check in ("FollowWalkTrail(", "DungeonFollowFloorReaches(", "FollowGroundTrailWalk(",
+                      "GroundCrossingLineClear(", "IsHazardNearPosition(", "FollowRouteClear(",
+                      "CollisionIdlePacksRead(", "WalkWakesIdlePack("):
+            self.assertLess(trail.index(check), launch)
+        self.assertLess(trail.index("DungeonFollowFloorReaches("), trail.index("FollowGroundTrailWalk("))
+        route = body(MOVE, "static bool FollowRouteClear(")
+        self.assertLess(route.index("PathCrossesExit("), route.index("RunWalkDoorVetoed("))
+        scope = body(MOVE, "static bool CanTryPlayerGroundTrail(")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GetMembersCount() <= 5", "GroundFollowLeader(",
+                      "CanJudgeFollowDetour(", "leader->IsInCombat()", "leader->IsMounted()"):
+            self.assertIn(check, scope)
+        off_mesh = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertLess(off_mesh.index("TryFollowGroundTrail(leader, floorReaches)"), off_mesh.index("PathTurnPointOnMesh("))
+        recovery = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recovery.index("TryFollowGroundTrail(leader, floorReaches)"),
+                        recovery.index("TryFollowFromOffMesh("))
+        for signature, launch_call in (("bool ai::BrakePlayerGroundWalk(", "BrakeGroundFollow("),
+                                       ("bool MovementAction::DispatchMovement(", "init.Launch()")):
+            walk = body(MOVE, signature)
+            self.assertLess(walk.index("FollowFallbackDrops("), walk.rindex(launch_call))
+
     def test_landing_path_is_checked_at_the_spline_end(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved = MoveTo2(")]
@@ -163,6 +298,13 @@ class FollowIslandWiring(unittest.TestCase):
         stalled = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         self.assertIn("TryFollowFromOffMesh(leader, true)", refused)
         self.assertLess(stalled.index("if (!stalled)"), stalled.index("TryFollowFromOffMesh(followTarget, true)"))
+
+    def test_stalled_probe_stamps_the_clock_before_trying_the_trail(self):
+        recovery = body(MOVE, "MovementAction::TryFollowFromOffMesh(")
+        due = recovery.index("movement.followIslandStep.Due(")
+        trail = recovery.index("TryFollowGroundTrail(")
+        self.assertRegex(recovery[due:trail], r"leaderKey\)\)\s*return (?:false|std::nullopt);\s*"
+                                             r"movement\.followIslandStep\.Probed\(now, ai::LedgeProbeResult::NotStuck\);")
 
     def test_station_checks_where_the_walk_would_end(self):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
