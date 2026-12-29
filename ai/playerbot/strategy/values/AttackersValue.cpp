@@ -6,6 +6,7 @@
 #include "EnemyPlayerValue.h"
 #include "Map.h"
 #include "Pet.h"
+#include "ScriptedEscortAI.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
@@ -494,6 +495,21 @@ bool WieldsWand(Player* member)
 bool IsRealPlayer(Player* player)
 {
     return player && player->GetSession() && !player->GetSession()->IsBot();
+}
+
+bool AttacksPartyEscort(Unit* target, Player* viewer)
+{
+    Unit* const victim = target->GetVictim();
+    Creature* const npc = victim ? victim->ToCreature() : nullptr;
+    return CountsEscortAttacker(npc && npc->IsInWorld() && npc->GetMap()->IsNonRaidDungeon() && !npc->IsPet(),
+        [&]() -> std::optional<float> {
+            auto* const escort = dynamic_cast<EscortAI*>(npc->AI());
+            Group* const group = escort && escort->HasEscortState(STATE_ESCORT_ESCORTING) ? viewer->GetGroup() : nullptr;
+            Player* const lead = group && !group->isRaidGroup() && group->GetMembersCount() <= 5 ?
+                ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
+            return IsRealPlayer(lead) && lead->IsInMap(viewer) && npc->IsInMap(lead) && npc->IsFriendlyTo(lead) ?
+                std::optional<float>{lead->GetExactDist(npc)} : std::nullopt;
+        }, [&] { return !TortoiseBots::run::BotLedRunLeadOfParty(viewer).IsEmpty(); });
 }
 
 Player* PartyRealPlayer(Player* viewer)
@@ -1185,7 +1201,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
                     isRtiTarget = true;
             }
 
-            if(!isRtiTarget)
+            if (!isRtiTarget && !AttacksPartyEscort(target, playerToCheckAgainst))
                 return false;
         }
 
