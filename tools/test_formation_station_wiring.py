@@ -222,7 +222,7 @@ class FormationStationWiringTest(unittest.TestCase):
         station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
         self.assertIn("FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz)", station)
         self.assertIn("ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz)", station)
-        self.assertIn("HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr)", station)
+        self.assertIn("HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr, true)", station)
         self.assertIn("FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing", station)
         self.assertIn("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ", station)
         self.assertIn("if (read != FormationSlotRead::NoSpot || !playerLed)", station)

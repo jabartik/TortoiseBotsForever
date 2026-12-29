@@ -181,7 +181,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("FollowRouteClear(ai, bot, line, nullptr, {}, !checkFloor) && (!guard || (*guard)(line))",
                       detour_guard)
         for check in ("SideRoomRouteRefused(ai, bot, line)", "LedgeHoldRouteRefused(ai, bot, line)",
-                      "HealSightWalkWakes(ai, bot, spot, &line)", "WalkCloudLandingRefused(ai, bot, end)"):
+                      "HealSightWalkWakes(ai, bot, spot, &line, true)", "WalkCloudLandingRefused(ai, bot, end)"):
             self.assertIn(check, route)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
         self.assertIn("return routeClear(line, checkFloor);", detour)

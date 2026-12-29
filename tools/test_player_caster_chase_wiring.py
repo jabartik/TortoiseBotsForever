@@ -104,7 +104,7 @@ class PlayerChase(unittest.TestCase):
         for needle in ("PlayerChaseIdlePacks(", "PlayerChaseLegWakes(", "WorldPosition const& step"):
             self.assertIn(needle, check)
         leg = body(REACH, "bool PlayerChaseLegWakes(")
-        for needle in ("PackSafeSegmentClosest(", "FormationPackSeen(", "end.x, end.y, end.z"):
+        for needle in ("IdlePackLegWakes(", "FormationPackSeen(", "end.x, end.y, end.z"):
             self.assertIn(needle, leg)
         self.assertNotIn("GetPathTo", check)
         self.assertNotIn("PathGenerator", check)

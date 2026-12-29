@@ -1711,7 +1711,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             route.reserve(points.size() + 1);
             for (auto const& point : points)
                 route.push_back({point.x, point.y, point.z});
-            return !ai::WalkWakesIdlePack(bot, route, packs);
+            return !ai::WalkWakesPlayerDungeonIdlePack(bot, route, packs);
         };
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
@@ -2089,11 +2089,15 @@ bool FormationStationAction::Execute(Event& event)
         };
     }
     else if (floorLeader)
-        launchGuard = [&](std::vector<G3D::Vector3> const& points) {
+    {
+        bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+        launchGuard = [&, playerLedDungeon](std::vector<G3D::Vector3> const& points) {
             return !points.empty() && checkFloor(points.back()) &&
                 ((points.back() - slot.getVector3()).length() < 0.01f ||
-                    !ai::FormationWalkRefused(ai, bot, points.back().x, points.back().y, points.back().z));
+                    !ai::FormationWalkRefused(ai, bot, points.back().x, points.back().y, points.back().z)) &&
+                (!playerLedDungeon || !ai::HealSightWalkWakes(ai, bot, slot, &points, true));
         };
+    }
     bool const moved = swim ? *swim : MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
     launchGuard = {};
