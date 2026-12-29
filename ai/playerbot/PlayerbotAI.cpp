@@ -23,6 +23,7 @@
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
 #include "Corpse.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbOnyxiaGround.h"
 #include "host/TbPerfGuard.h"
@@ -1569,7 +1570,8 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
     Player* const leader = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
     if (!leader || !bot->IsAlive() || !leader->IsAlive() || !leader->IsInWorld() || leader->GetVehicle() ||
         bot->IsBeingTeleported() || leader->IsBeingTeleported() || bot->FindMap() != leader->FindMap() ||
-        (!ai::InSwimmableWater(leader) && !(GetPlayerSwimTrail(leader) && InWaterForApproach(leader))) ||
+        (TortoiseBots::aoe::PlayerLedDungeon(bot) ? !ai::PlayerSwimInLiquid(leader) :
+            !ai::InSwimmableWater(leader) && !(GetPlayerSwimTrail(leader) && InWaterForApproach(leader))) ||
         TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
     {
         playerSwimTrail.Clear();
@@ -1697,8 +1699,10 @@ bool PlayerbotAI::KeepTrackedShore()
 
     uint32 const now = WorldTimer::getMSTime();
     FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
-    bool const guideWet = ai::InWaterForApproach(guide);
-    bool const guideInLiquid = guide->IsInWater() || guide->IsUnderWater() ||
+    auto const* swimTrail = followTarget == guide && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
+        GetPlayerSwimTrail(guide, true) : nullptr;
+    bool const guideWet = swimTrail || ai::InWaterForApproach(guide);
+    bool const guideInLiquid = swimTrail || guide->IsInWater() || guide->IsUnderWater() ||
         (trackedDive.firstWet && ai::InSwimmableWater(guide));
     // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
     // Looked at every tick while he climbs out, else four times a second (his last dry point is what a dive starts from).
@@ -1725,6 +1729,9 @@ bool PlayerbotAI::KeepTrackedShore()
         trackedShore.Record(lead, guideWet, now);
     else
         trackedShore.RecordAir(lead, now);
+    if (swimTrail && (ai::PlayerSwimInLiquid(bot) ||
+        (swimTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized())))
+        return release();
     bool const finishedApproach = trackedDiveApproaching && bot->movespline->Finalized() &&
         trackedShore.spline == bot->movespline->GetId();
     if (trackedShoreDiving)

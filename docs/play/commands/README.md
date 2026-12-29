@@ -49,11 +49,13 @@ In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward 
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
+Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower outside combat follows your recent swim in checked legs of up to 12 yards
 and uses only the part of the recording after the last point it reached.
+A swimming follower waits in the water if a leg is refused, with formation movement paused until you leave the water.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
-A dry follower can enter deep water within 6 yards across and 8 yards down, trying your recorded swim before your current position.
+A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
 A wading follower can enter nearby deep water or wade toward you over level or descending ground.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.

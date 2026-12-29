@@ -186,24 +186,27 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     auto* const wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
     bool const liveSwim = wetTrail && wetTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized();
-    if (wetTrail && (liveSwim || InWaterForApproach(bot) || InSwimmableWater(bot, true)))
-    {
-        if (ai->KeepTrackedShore())
-            return true;
-        bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
-        if (playerLedDungeon)
-            UseHoldBeforePacks(followTarget);
-        return FollowPlayerSwim(followTarget, *wetTrail, liveSwim, playerLedDungeon);
-    }
+    bool const playerLedDungeon = wetTrail && TortoiseBots::aoe::PlayerLedDungeon(bot);
     // A direct step's follower crosses on one spline across the hole: the
     // follow that wakes after the order's sleep must not clear it before the
     // follower lands (Follow() would clear the spline and plan a navmesh route).
     LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
-    if (TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
-            bot->movespline && bot->movespline->Initialized(),
-            !bot->movespline || bot->movespline->Finalized(),
-            bot->movespline ? bot->movespline->GetId() : 0,
-            lastMove.directFollowerSplineId))
+    bool const directStep = TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
+        bot->movespline && bot->movespline->Initialized(),
+        !bot->movespline || bot->movespline->Finalized(),
+        bot->movespline ? bot->movespline->GetId() : 0,
+        lastMove.directFollowerSplineId);
+    if (wetTrail && (!playerLedDungeon || liveSwim || !directStep) &&
+        (liveSwim || (playerLedDungeon && PlayerSwimInLiquid(bot)) ||
+        InWaterForApproach(bot) || InSwimmableWater(bot, true)))
+    {
+        if (ai->KeepTrackedShore())
+            return true;
+        if (playerLedDungeon)
+            UseHoldBeforePacks(followTarget);
+        return FollowPlayerSwim(followTarget, *wetTrail, liveSwim, playerLedDungeon);
+    }
+    if (directStep)
         return true;
     if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
         return false;
@@ -306,6 +309,13 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     // The player's own way, his jumps included, where the navmesh has no route to him: a walk the bot's own update started.
     if (FollowOwnerSteps(followTarget, moved))
         return moved;
+
+    if (ai::GroundFollowTrailDue(ai, bot, followTarget))
+    {
+        std::optional<bool> floorReaches;
+        if (TryFollowGroundTrail(followTarget->ToPlayer(), floorReaches))
+            return true;
+    }
 
     if (!stationStop && lastMove.gapBlocked.IsEmpty() && TryFollowFromOffMesh(followTarget))
         return true;
@@ -762,6 +772,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     }
     if (continuingSwim)
         return true;
+    if (playerLedDungeon && ai->LiquidEscapeRunning())
+        return false;
     bool const fromShore = !InSwimmableWater(bot) && InSwimmableWater(bot, true);
     if (!bot->movespline->Finalized() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving(false);
@@ -784,7 +796,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     auto const clear = [&](WorldPosition const& end)
     {
         refusal = "swim-leg-refused: line or hazard";
-        if (!SwimLegClear(start, end, false, true, fromShore, false, recorded))
+        if (!SwimLegClear(start, end, false, true, fromShore, false, recorded, playerLedDungeon ? &refusal : nullptr))
             return false;
         bool const door = ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, end}, followTarget);
         bool const exit = !door && ai::PathCrossesExit(bot, {start.getVector3(), end.getVector3()});
@@ -828,7 +840,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         return clear(position(p)) && (!recorded || swim(position(p)));
     }, &recorded);
     if ((leg && (recorded || swim(position(*leg)))) ||
-        (!InSwimmableWater(bot, true) && TryPlayerSwimEntry(followTarget)))
+        (!InSwimmableWater(bot, true) && !(playerLedDungeon && PlayerSwimInLiquid(bot)) && TryPlayerSwimEntry(followTarget)))
         return true;
     trail.failedSince = now;
     ai::NoteFollowPlace(bot, followTarget, goal.x, goal.y, goal.z, refusal);
@@ -1065,7 +1077,8 @@ bool FollowAction::isUseful()
         return true;
     if (SwimStalledRunFollow(followTarget, true))
         return true;
-    if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) || ai::GroundFollowRetryDue(ai, bot, followTarget))
+    if (ai::GroundFollowTrailDue(ai, bot, followTarget) || ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) ||
+        ai::GroundFollowRetryDue(ai, bot, followTarget))
         return true;
     float distance = 0;
     Formation* formation = AI_VALUE(Formation*, "formation");
@@ -1936,13 +1949,18 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     if (SurfacingForBreath(ai))
         return false;
+    Unit* const leader = AI_VALUE(Unit*, "follow target");
+    if (ai::GroundFollowTrailDue(ai, bot, leader))
+        return false;
+    auto const* wetTrail = ai->GetPlayerSwimTrail(leader, true);
+    if (wetTrail && TortoiseBots::aoe::PlayerLedDungeon(bot))
+        return false;
     if (ai->KeepTrackedShore())
         return true;
     auto& lastMove = AI_VALUE(LastMovement&, "last movement");
     if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
         return true;
-    Unit* const leader = AI_VALUE(Unit*, "follow target");
-    if (ai->GetPlayerSwimTrail(leader, true))
+    if (wetTrail)
         return false;
     if (SwimStalledRunFollow(leader))
         return true;

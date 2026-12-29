@@ -109,7 +109,10 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("watch.Walked(nowMs, moved);", rescue)
         clear = body(MOVE, "bool MovementAction::SwimLegClear(")
         self.assertIn("bot->GetPhaseShift()", clear)
-        self.assertIn("SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface, playerSwim)", clear)
+        self.assertIn(
+            "SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface, playerSwim, phased ? bot : nullptr)",
+            clear,
+        )
         self.assertIn("z <= liquid.level", body(MOVE, "bool SwimApproachWaterAt("))
         leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
         self.assertIn("&leg, false, false, nullptr, true, true", leg)
@@ -228,7 +231,7 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("SwimLineInWater(", clear)
         self.assertIn("ShoreSwimLine(", clear)
         self.assertIn("ShoreSample::Refuse", clear)
-        self.assertIn("!RunLeadLineBlocked(", clear)
+        self.assertIn("if (RunLeadLineBlocked(", clear)
 
     def test_fixed_swim_leg_keeps_height_and_obeys_doors_and_ledge_lines(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")

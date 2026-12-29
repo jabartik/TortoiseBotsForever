@@ -79,6 +79,7 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 
 **Events** (`ev`): `death`, `boss_kill`, `combat_on`, `combat_off`, `loot`, `cast_interrupted`, `action_loop` (the same action failed more than 8 times in 10 s), `hunter_step_out` (a hunter's dead-zone step attempt: `s` the target distance, `s2` the same fields as its bot_events row, including `moved`, `attempt` and the per-check refusal counters `idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`, `door`, `move`, `tooFar`, and `melee`, with `ring=1` if it searched around the target), `hunter_step_out_blocked` (`s` the target distance, `s2` the movement blocker in `reason`), `follow_place` (`a` the bot, `s` why the place was chosen: `station`, `station-other-floor` (the one followed is on another floor), `station-back-spot`, `station-refused`, `walk-to-player` (the slot failed from another floor), `follow`, `follow-trail`, `follow-rescue`, `follow-hold`; `s2` `to x y z player x y z`; at most once a second per bot and reason), `reaction_step` (an action of the reaction engine, such as `avoid aoe`, started a walk of bot `a`, or could not: `s` the action, `s2` `to x y z` or why the bot stays, `b` the bot's victim). Reaction actions have no `action` records.
 Water entry and swim leg refusals share a two-second limit per bot in `follow_place`.
+For player-led dungeon swims, leg refusals distinguish sight, liquid and hazards from door and pack checks.
 
 
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
@@ -86,7 +87,8 @@ Water entry and swim leg refusals share a two-second limit per bot in `follow_pl
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
 `follow-from-off-mesh` records a landing back on the walking map. In five-player dungeons led by a player, it must lead to that player.
 `follow-ground-trail` records the end of a checked trail section of up to seven yards when no complete route reaches
-the player or when the follower's walk has been refused for missing floor support for at least two seconds.
+the player, when a walk has been refused for missing floor support, or when a follower continues along the trail.
+`follow-ground-trail-end` gives a single reason when the trail ends or a section is refused, at most once a second per bot.
 `follow-island-step` records a stalled follower's launched step or hop from isolated floor in a dungeon led by a player.
 `follow-island-no-floor` records a probe that found no safe, connected landing. The `to` fields give the bot's position.
 `station-floor-refused` records a formation walk refused because its landing had no complete route back to the leader.

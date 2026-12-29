@@ -28,6 +28,7 @@ namespace ai
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<StandPullIdlePack>& out);
     bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
@@ -464,6 +465,7 @@ namespace ai
         {
             // The idle formation check runs every three seconds; ground rescue can retry sooner.
             return NotNearMasterTrigger::needCheck() ||
+                ai::GroundFollowTrailDue(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowCatchUpNeeded(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowRetryDue(ai, bot, AI_VALUE(Unit*, "follow target"));
         }
@@ -476,7 +478,8 @@ namespace ai
                 return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
-            if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) || ai::GroundFollowRetryDue(ai, bot, followTarget))
+            if (ai::GroundFollowTrailDue(ai, bot, followTarget) || ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) ||
+                ai::GroundFollowRetryDue(ai, bot, followTarget))
                 return true;
             if (TortoiseBots::run::BotRunSwimFollowDue(bot, followTarget) || ai->GetPlayerSwimTrail(followTarget, true))
                 return true;
@@ -575,10 +578,12 @@ namespace ai
                 return false;
             }
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            if (ai::GroundFollowTrailDue(ai, bot, followTarget))
+                return false;
             auto const* wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
             if (!followTarget || !ai->IsSafe(followTarget) || wetTrail)
             {
-                if (wetTrail && memory.walking)
+                if (wetTrail && memory.walking && wetTrail->swimSpline != bot->movespline->GetId())
                     FormationEndSlotMove(bot, followTarget, memory);
                 memory.walking = false;
                 return false;

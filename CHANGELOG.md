@@ -6,6 +6,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
+- Swimming followers keep their swim and wait in the water when a leg is blocked.
+- Followers on shore look for a way into the water near the closest point on your recorded swim.
+- Dungeon swim legs check the water visible to the follower.
+- Followers continue along your recorded steps across bridges until they catch up or the next step is blocked.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
 - A follower that has surfaced for air checks the short swim it can take toward the player.
 - Tanks and melee bots pause automatic walks toward an enemy during the opening hold.
