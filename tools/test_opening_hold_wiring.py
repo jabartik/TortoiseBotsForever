@@ -60,11 +60,10 @@ class OpeningHoldWiring(unittest.TestCase):
         supervise = body(REACH + ".cpp", "void ai::PlayerChaseSupervise(")
         self.assertIn("== CHASE_MOTION_TYPE", supervise)
         self.assertIn("target = sServerFacade.GetChaseTarget(bot)", supervise)
-        start = supervise.index("if (chasing &&")
+        start = supervise.index("if (target && (chasing ?")
         opening = supervise[start:supervise.index("FightTetherRemainingRoute", start)]
         for guard in ("wait.chaseTarget == target->GetGUID()", "IsFalling()", "IsJumping()"):
             self.assertLess(opening.index(guard), opening.index("OpeningHoldFor"))
-        self.assertNotIn("reachSplineId", opening)
         self.assertLess(opening.index("wait.chaseTarget.Clear()"), opening.index("StopMoving(false)"))
         self.assertIn("StopMoving(false)", opening)
         self.assertNotIn("refused", opening)
@@ -73,6 +72,17 @@ class OpeningHoldWiring(unittest.TestCase):
         self.assertIn("bot->GetMotionMaster()->MoveIdle();", stop)
         reach = useful_in(REACH + ".h", "ReachTargetAction")
         self.assertIn("OpeningHoldFor(ai, bot, target, playerOrder)", reach)
+
+    def test_automatic_point_approach_uses_the_same_opening_hold(self):
+        supervise = body(REACH + ".cpp", "void ai::PlayerChaseSupervise(")
+        self.assertIn("wait.reachSplineId == bot->movespline->GetId()", supervise)
+        self.assertIn("!wait.reachPlayerOrdered", supervise)
+        self.assertLess(supervise.index("!wait.reachPlayerOrdered"), supervise.index("OpeningHoldFor("))
+        self.assertIn("wait.reachSplineId = 0;", supervise)
+        for approach in (body(MOVEMENT, "bool MovementAction::ChaseTo("),
+                         body(REACH + ".h", "bool Execute(Event& event) final")):
+            self.assertIn("bot->IsValidAttackTarget(", approach)
+            self.assertIn("wait.reachPlayerOrdered =", approach)
 
     def test_scope_and_damage(self):
         glue = REACH + ".cpp"

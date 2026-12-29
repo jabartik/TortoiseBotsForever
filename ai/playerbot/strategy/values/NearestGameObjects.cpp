@@ -268,7 +268,7 @@ bool CorpseCloudCaster(DynamicObject* dyn)
 // step-out and the melee hold serve PvE ground effects, the open world and PvP
 // against players are unchanged.
 void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vector<AoeHazardCircle>& out,
-                      bool creatureCastersOnly, bool applied = false)
+                      bool creatureCastersOnly, bool playerLedDungeon, bool keepLanding, bool applied = false)
 {
     if (!dyn || !dyn->IsInWorld())
         return;
@@ -312,9 +312,10 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.x = dyn->GetPositionX();
     hazard.y = dyn->GetPositionY();
     hazard.z = dyn->GetPositionZ();
-    hazard.flatDzYd = radius;
+    if (playerLedDungeon)
+        hazard.flatDzYd = radius;
     // With AiPlayerbot.AvoidAoeKeepLanding the circle is what the core ticks on this bot (the dodge cap reads the effect's own).
-    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot, true));
+    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), keepLanding);
     hazard.effectRadius = radius;
     hazard.spellId = dyn->GetSpellId();
     hazard.friendlyCaster = casterFriendly && !corpseCloud;
@@ -327,7 +328,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
         // The live application is evidence of contact even when the grid or radius misses the bot.
         hazard.landOutYd = kAoeLandOutYd;
     }
-    else if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot, true))
+    else if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && keepLanding)
     {
         static thread_local std::unordered_map<uint64, AoeAuraClock> clocks;
         if (clocks.size() > 4096)
@@ -345,7 +346,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
 // the open world and PvP against players are unchanged. (No seek_aura
 // exemption: no listed seek cloud is an area trigger today.)
 void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::LiveAreaTrigger const& info,
-                      std::vector<AoeHazardCircle>& out, bool creatureCastersOnly)
+                      std::vector<AoeHazardCircle>& out, bool creatureCastersOnly, bool keepLanding)
 {
     if (info.spellId == 0)
         return;
@@ -385,8 +386,7 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     hazard.y = info.y;
     hazard.z = info.z;
     // With AiPlayerbot.AvoidAoeKeepLanding the bot's own reach counts too, in place of a smaller caster's.
-    hazard.radius = std::max(hazardRadius,
-        AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot, true)));
+    hazard.radius = std::max(hazardRadius, AoeCircleRadius(info.radius, bot->GetCombatReach(), keepLanding));
     hazard.effectRadius = hazardRadius;
     hazard.spellId = info.spellId;
     hazard.friendlyCaster = casterFriendly;
@@ -494,6 +494,8 @@ static void ReadDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     if (!map)
         return;
     AiObjectContext* context = ai->GetAiObjectContext();
+    bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, playerLedDungeon);
     std::vector<ObjectGuid> appliedClouds;
     if (map->IsDungeon() && !map->IsRaid())
         for (auto const& entry : bot->GetAppliedAuras())
@@ -506,13 +508,14 @@ static void ReadDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
             if (!dyn || dyn->GetMap() != map || !CorpseCloudCaster(dyn))
                 continue;
             auto const before = out.size();
-            PushDynObjHazard(ai, bot, dyn, out, creatureCastersOnly, true);
+            PushDynObjHazard(ai, bot, dyn, out, creatureCastersOnly, playerLedDungeon, keepLanding, true);
             if (out.size() != before)
                 appliedClouds.push_back(dyn->GetGUID());
         }
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "nearest dynamic objects no los"))
         if (std::find(appliedClouds.begin(), appliedClouds.end(), guid) == appliedClouds.end())
-            PushDynObjHazard(ai, bot, map->GetDynamicObject(guid), out, creatureCastersOnly);
+            PushDynObjHazard(ai, bot, map->GetDynamicObject(guid), out, creatureCastersOnly,
+                playerLedDungeon, keepLanding);
     // Live ground rings (a CREATE_AREATRIGGER effect, e.g. Flamestrike 8422):
     // no DynamicObject marks them, so the same circle test runs over the
     // cached trigger list.
@@ -520,7 +523,7 @@ static void ReadDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     {
         TortoiseBots::hazards::LiveAreaTrigger info;
         if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
-            PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
+            PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly, keepLanding);
     }
 }
 
@@ -708,17 +711,19 @@ void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, f
     Map* map = bot->GetMap();
     if (!map)
         return;
+    bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, playerLedDungeon);
     std::list<WorldObject*> targets;
     DynObjsNearPointCheck u_check(bot->GetMapId(), x, y, z, kTrapScanRangeYd);
     TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd,
         GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
     for (WorldObject* wo : targets)
-        PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly);
+        PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly, playerLedDungeon, keepLanding);
     // The same far-point query for live ground rings (see above).
     std::vector<TortoiseBots::hazards::LiveAreaTrigger> ringInfos;
     TortoiseBots::hazards::CollectAreaTriggersAt(x, y, z, map, kTrapScanRangeYd, ringInfos);
     for (TortoiseBots::hazards::LiveAreaTrigger const& info : ringInfos)
-        PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
+        PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly, keepLanding);
 }
 
 std::list<ObjectGuid> NearestDamagingTrapsValue::Calculate()

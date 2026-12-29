@@ -23,7 +23,7 @@ namespace ai
         bool ExecuteDryFollow(Unit* target, bool observeOnly = false);
         bool FollowOwnerShore(Unit* followTarget);
         bool FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, uint32 now);
-        bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim);
+        bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim, bool playerLedDungeon);
 
         // Lead-trail catch-up (AiPlayerbot.RaidFollowWedge): a far follower
         // walks the leader's recorded positions (PlayerbotAI::GetLeadTrail)

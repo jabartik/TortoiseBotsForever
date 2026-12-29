@@ -639,6 +639,7 @@ namespace ai
             ObjectGuid target, shot, refused, reachTarget, chaseTarget;
             uint32 ms = 0, splineId = 0, coverSlot = 0;
             uint32 refusedMs = 0, reachSplineId = 0;
+            bool reachPlayerOrdered = false;
         } playerChaseWait;
         Event moveEvent;
     };

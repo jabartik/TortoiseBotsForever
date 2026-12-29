@@ -78,9 +78,10 @@ struct Bot
 };
 namespace TortoiseBots::aoe
 {
-    bool KeepLandingOn(Bot* bot, bool holdWalk = false)
+    bool PlayerLedDungeon(Bot* bot) { return bot->playerLedDungeon && !bot->botLedRun; }
+    bool KeepLandingOn(Bot* bot, bool playerLedDungeon = false)
     {
-        return AoeKeepLandingOn(false, false, bot->botLedRun, false, holdWalk && bot->playerLedDungeon);
+        return AoeKeepLandingOn(false, false, bot->botLedRun, false, playerLedDungeon);
     }
 }
 struct Brain
@@ -168,7 +169,7 @@ struct AvoidAoeAction
         }
         return true;
     }
-    bool StrafeToSafety(WorldPosition const&, float, bool, AoeStepOutcome*)
+    bool StrafeToSafety(WorldPosition const&, float, bool, bool, AoeStepOutcome*)
     {
         AoeHazardCircle const hazardCircle = hazards.empty() ? AoeHazardCircle{0, 0, 0, 8} :
             AoeHazardCircle{hazards.front().first.x, hazards.front().first.y, hazards.front().first.z, 8};
@@ -283,7 +284,9 @@ int main()
 
         action.launchId = 5;
         spline.destination = {10, 0, 0};
-        assert(action.Execute(event) && action.OwnsHazardWalk());
+        assert(action.Execute(event) && action.OwnsHazardWalk() == playerLed);
+        if (!playerLed)
+            continue;
         auto noPack = [](std::vector<AoePoint> const&, float) { return false; };
         auto pulse = CreaturePulseCircle(0, 0, 0, 5, 1.5f);
         assert(AoeKeptJudge(action.keptStep, true, {6, 0, 0}, 200, {}, noPack, false, {pulse}) == AoeKeptVerdict::Keep);
@@ -324,7 +327,12 @@ int main()
         action.chosen = end;
         action.SetSludges(sludges);
         action.route = {{middle}, {end}};
-        assert(action.Execute(event) && action.OwnsHazardWalk());
+        assert(action.Execute(event) && action.OwnsHazardWalk() == playerLed);
+        if (!playerLed)
+        {
+            assert(action.duration == sPlayerbotAIConfig.reactDelay && spline.destination.x == middle.x);
+            continue;
+        }
         assert(action.duration == spline.Duration() + sPlayerbotAIConfig.reactDelay);
         assert(action.keptStep.way.size() == 3 && action.keptStep.way[1].x == middle.x);
         for (unsigned now : {47573, 47674, 47774, 47873, 47974, 48071, 48172, 48274, 48375, 48478, 48577, 48677})
@@ -515,6 +523,18 @@ def replay_execute(replay, ring=False):
 
 
 class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
+    def test_player_dungeon_extensions_share_the_party_gate(self):
+        execute = body("bool AvoidAoeAction::Execute(Event& event)")
+        self.assertIn("bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);", execute)
+        self.assertIn("keepCreatureWalk = playerLedDungeon && keepLanding && fromKeepout", execute)
+        strafe = body("bool AvoidAoeAction::StrafeToSafety(")
+        self.assertIn("playerLedDungeon && (keepoutRow || heldWalk)", strafe)
+        self.assertIn("if (creatureEscape && creatureLaunchVetoed)", strafe)
+        ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
+        self.assertIn("playerLedDungeon && sPlayerbotAIConfig.avoidCreatureAuras", ends)
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        self.assertIn("if (playerLedDungeon)\n        hazard.flatDzYd = radius;", near)
+
     def test_reclaim_hold_keeps_only_the_hazard_walk(self):
         replay_execute(REPLAY)
 
@@ -554,8 +574,8 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         with self.subTest("pulse crossing"):
             self.assertIn("std::any_of(creaturePulses.begin(), creaturePulses.end(),", launch)
         with self.subTest("veto retry"):
-            self.assertIn("if (creatureLaunchVetoed)\n                    return ai::AoeDispatch::Postponed;",
-                          retry)
+            self.assertIn("if (creatureEscape && creatureLaunchVetoed)\n"
+                          "                    return ai::AoeDispatch::Postponed;", retry)
 
     def test_creature_escape_checks_the_route_after_waypoint_processing(self):
         step = body("bool AvoidAoeAction::StrafeToSafety(")
@@ -596,7 +616,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
     def test_cloud_and_trap_landings_are_checked_against_creature_pulses(self):
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
         self.assertIn("StrafeToSafety(center, radius,\n"
-                      "        keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(),", execute)
+                      "        keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(), playerLedDungeon,", execute)
         choose = body("bool AvoidAoeAction::StrafeToSafety(")
         walking = body("bool AvoidAoeAction::ReactionEndsEarly() const")
         self.assertIn("(keepoutRow || heldWalk)", choose)
@@ -616,14 +636,17 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertNotRegex(conf, r"(?m)^AiPlayerbot\.AvoidAoeKeepLanding =")
         self.assertIn("# AiPlayerbot.AvoidAoeKeepLanding =", conf)
         factory = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
-        start = factory.index("bool KeepLandingOn(Player* bot,")
+        start = factory.index("bool PlayerLedDungeon(Player* bot)")
         gate = factory[start:factory.index("namespace autocc", start)]
         self.assertIn("ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,", gate)
         self.assertIn("group && group->isRaidGroup()", gate)
         self.assertIn("run::BotInLiveRun(bot)", gate)  # a paused run keeps the rule
-        self.assertIn("holdWalk && !inRun && !raid && group && map && map->IsNonRaidDungeon()", gate)
+        for scope in ("!map->IsNonRaidDungeon()", "group->isRaidGroup()", "group->GetMembersCount() > 5",
+                      "BotLedRunLeadOfParty(bot).IsEmpty()"):
+            self.assertIn(scope, gate)
         self.assertIn("ObjectAccessor::FindPlayer(group->GetLeaderGUID())", gate)
-        self.assertIn("inRun, raid, IsRealPlayer_Helper(leader)", gate)
+        self.assertIn("return IsRealPlayer_Helper(leader);", gate)
+        self.assertIn("BotInLiveRun(bot), raid, playerLedDungeon", gate)
         # Every bot-side read goes through it.
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
         for source in (MOVE, near):
@@ -633,7 +656,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
         self.assertIn("if (!keptStep.splineId)\n        return false;", ends)
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
-        self.assertIn("KeepLandingOn(bot, fromEffect || fromKeepout)", execute)
+        self.assertIn("KeepLandingOn(bot, playerLedDungeon && (fromEffect || fromKeepout))", execute)
         self.assertIn("(keepLanding || corpseCloud) && fromEffect", execute)
         self.assertIn("|| ai->PartyReclaimHeld()", execute)
         self.assertEqual(MOVE.count("keptStep.splineId = "), 1)
@@ -653,7 +676,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         effect = "bool const fromEffect = AvoidAuraWithDynamicObj(radius, center) || AvoidDamagingTrap(radius, center);"
         self.assertLess(execute.index(effect), execute.index("if (!fromEffect && !AvoidTriggerNpc(radius, center))"))
         self.assertIn("bool const fromKeepout = !keepoutSource.IsEmpty();", execute)
-        self.assertIn("bool const keepCreatureWalk = keepLanding && fromKeepout;", execute)
+        self.assertIn("bool const keepCreatureWalk = playerLedDungeon && keepLanding && fromKeepout;", execute)
         self.assertIn("splineId != splineBefore && (keepEffectWalk || keptStep.keepout || ai->PartyReclaimHeld())", execute)
         self.assertIn("creatureEscape = keepCreatureWalk;", execute)
         duration = ("if (keepEffectWalk || (keepCreatureWalk && keptStep.keepout))\n"
@@ -661,7 +684,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertIn(duration, execute)
         self.assertLess(execute.index("keptStep = AoeKeptStep{};"), execute.index("StrafeToSafety("))
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
-        start = ends.index("if (sPlayerbotAIConfig.avoidCreatureAuras)")
+        start = ends.index("if (playerLedDungeon && sPlayerbotAIConfig.avoidCreatureAuras)")
         for needle in ('"possible triggers"', "PossibleTriggersValue::KeepoutFor(unit)", "CreatureAuraCombatExempt(",
                        "row->pulseRadius"):
             self.assertIn(needle, ends[start:ends.index("AoeKeptJudge(")])
@@ -687,10 +710,10 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
         key = "AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot))"
         cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
-        cloud_key = key.replace("KeepLandingOn(bot)", "KeepLandingOn(bot, true)")
+        cloud_key = "AoeCircleRadius(radius, bot->GetCombatReach(), keepLanding)"
         self.assertIn("hazard.radius = " + cloud_key + ";", cloud)
         self.assertLess(cloud.index("DynObjIsHostileHazard("), cloud.index(cloud_key))
-        self.assertIn("hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot, true)", cloud)
+        self.assertIn("hazardWalkOutFirm && keepLanding", cloud)
         self.assertIn("AoeFloorCircle(hazard,", cloud)
         ring = near[near.index("void PushAreaTriggerHazard("):]
         self.assertIn(cloud_key.replace("(radius,", "(info.radius,"), ring)

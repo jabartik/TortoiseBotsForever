@@ -528,6 +528,7 @@ namespace ai
         Unit* groundFightTarget = nullptr;
         bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches);
         bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
+        bool TryFollowDetour(Player* leader, Movement::PointsArray const& way);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
         bool TryFollowStartAside(Player* leader);
         bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;
@@ -803,7 +804,8 @@ namespace ai
         bool AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& outCenter);
         bool AvoidDamagingTrap(float& outRadius, WorldPosition& outCenter);
         bool AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter);
-        bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk, AoeStepOutcome* outcome);
+        bool StrafeToSafety(const WorldPosition& center, float radius, bool heldWalk, bool playerLedDungeon,
+            AoeStepOutcome* outcome);
         void RecallPetFromHazard(float radius, const WorldPosition& center);
         void LogMineStep(AoeStepOutcome outcome, bool moved);
         // The ledge hold left no step out of the ground effect: the member stays, one trace line per 2 s.

@@ -564,10 +564,8 @@ Unit* ai::HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly, Unit* w
         return urgentOnly || walkingTo ? nullptr : heal->Get();
     Unit* const ordinary = heal->Get();
     auto const clearOfClouds = [&](float x, float y, float z) {
-        std::vector<AoeHazardCircle> distant;
-        if (bot->GetExactDist(x, y, z) > kTrapScanRangeYd)
-            CollectDamagingDynObjHazardsAt(ai, bot, x, y, z, distant, true);
-        auto const& rings = distant.empty() ? CreatureGroundCloudsThisTurn(ai, bot) : distant;
+        std::vector<AoeHazardCircle> rings;
+        CollectDamagingDynObjHazardsAt(ai, bot, x, y, z, rings, true);
         return std::none_of(rings.begin(), rings.end(), [=](auto const& ring) { return InsideAoeEffect(ring, x, y, z); });
     };
     Player* best = nullptr;
@@ -3805,9 +3803,13 @@ void ai::PlayerChaseSupervise(PlayerbotAI* ai, Player* bot)
         target = sServerFacade.GetChaseTarget(bot);
     else if (!bot->movespline->Finalized() && wait.reachSplineId && wait.reachSplineId == bot->movespline->GetId())
         target = ai->GetUnit(wait.reachTarget);
-    if (chasing && target && wait.chaseTarget == target->GetGUID() && !bot->IsFalling() && !ai->IsJumping() &&
-        OpeningHoldFor(ai, bot, target)) {
-        wait.chaseTarget.Clear();
+    if (target && (chasing ? wait.chaseTarget == target->GetGUID() : !wait.reachPlayerOrdered) &&
+        !bot->IsFalling() && !ai->IsJumping() && OpeningHoldFor(ai, bot, target))
+    {
+        if (chasing)
+            wait.chaseTarget.Clear();
+        else
+            wait.reachSplineId = 0;
         return ai->StopMoving(false);
     }
     if (!target || bot->movespline->Finalized()) return;

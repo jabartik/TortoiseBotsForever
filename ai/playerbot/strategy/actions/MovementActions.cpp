@@ -1410,7 +1410,7 @@ static void RememberFollowFloorRepair(Player* bot, Player* leader, LastMovement&
 // An empty input means pathfinding failed. An empty replacement stops the walk.
 static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI* ai, Player* bot, Player* leader,
     Movement::PointsArray const& points, bool allowShortDetour, MovementAction::LaunchGuard const* guard,
-    ai::OwnerTrail const* recordedTrail = nullptr)
+    ai::OwnerTrail const* recordedTrail = nullptr, bool replacementOnly = false)
 {
     if (points.size() == 1)
         return std::nullopt;
@@ -1498,6 +1498,8 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
             return Movement::PointsArray{start, {x, y, z}};
     }
 
+    if (replacementOnly)
+        return std::nullopt;
     if (ai::FollowDetourHoldNear(WorldPosition(bot).distance(WorldPosition(leader)), bot->IsWithinLOSInMap(leader)))
     {
         auto const& end = points.back();
@@ -6559,6 +6561,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
         !BotLiquidRead(target->ToPlayer(), targetLevel, targetFloor, hazard) || hazard)
         return false;
     char const* refusal = "swim-entry-refused: no safe water in range";
+    bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     auto const enter = [&](WorldPosition const& aim, bool exact)
     {
         std::vector<WorldPosition> leg{start};
@@ -6618,6 +6621,13 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
         if (WalkCloudLandingRefused(ai, bot, end.getVector3()) ||
             ai::PlayerDungeonShutDoorOnWay(ai, bot, leg, target) || ai::PathCrossesExit(bot, start.toPointsArray(leg)))
             return false;
+        if (playerLedDungeon)
+        {
+            PackHoldResult pack;
+            TravelPath(leg).ClipBeforePack(ai, bot, false, pack, true);
+            if (pack.hold)
+                return false;
+        }
         LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
         uint32 const before = bot->movespline->GetId();
         refusal = "swim-entry-refused: movement";
@@ -7813,6 +7823,16 @@ bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
         bot->AttackStop();
     return canWalk && !bot->IsNonMeleeSpellCast(true, false, true) && ai::GroundFollowOnFoot(leader) &&
         !leader->IsFalling() && bot->GetDistance(leader) > ai->GetRange("follow") && Follow(leader);
+}
+
+bool MovementAction::TryFollowDetour(Player* leader, Movement::PointsArray const& way)
+{
+    if (!CanJudgeFollowDetour(ai, bot, leader))
+        return false;
+    LaunchGuard const tryRoute = [&](Movement::PointsArray const& route) {
+        return route.size() >= 2 && LaunchFollowRecovery(leader, route, "follow-detour");
+    };
+    return FollowDetourReplacement(ai, bot, leader, way, true, &tryRoute, nullptr, true).has_value();
 }
 
 bool MovementAction::LaunchFollowRecovery(Player* leader, Movement::PointsArray const& points, char const* reason)
@@ -9730,6 +9750,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     bool const playerOrdered = !orderedTarget.IsEmpty();
     LeashOrderScope const leashOrderScope(*this, orderedTarget);
 
+    if (ai::OpeningHoldFor(ai, bot, orderedUnit, playerOrder || playerOrdered))
+        return false;
     if (!ai->CanMove())
     {
         sLog.outDetail("[BOT CHASE] %s: CanMove() blocked", (bot->GetName().c_str()));
@@ -9764,6 +9786,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             auto& wait = AI_VALUE(LastMovement&, "last movement").playerChaseWait;
             wait.reachTarget = chased->GetGUID();
             wait.reachSplineId = id;
+            wait.reachPlayerOrdered = playerOrder || playerOrdered;
         }
     });
     bool const ownSide = UsesOwnSideReach(distance);
@@ -11834,6 +11857,8 @@ bool AvoidAoeAction::ReactionEndsEarly() const
     bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
         bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->GetId() == keptStep.splineId;
     std::vector<AoeHazardCircle> hazards, clouds, creaturePulses;
+    bool const playerLedDungeon = walking && TortoiseBots::aoe::PlayerLedDungeon(bot);
+    keptStep.keepout &= playerLedDungeon;
     std::vector<AoeSleeper> sleepers;
     std::vector<Creature*> units;
     if (walking)
@@ -11841,7 +11866,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
         CollectDamagingTrapHazards(ai, bot, hazards); // the cached lists: no scan of its own
         CollectDamagingDynObjHazards(ai, bot, clouds);
         hazards.insert(hazards.end(), clouds.begin(), clouds.end());
-        if (sPlayerbotAIConfig.avoidCreatureAuras)
+        if (playerLedDungeon && sPlayerbotAIConfig.avoidCreatureAuras)
         {
             ObjectGuid const explicitTarget = AI_VALUE(ObjectGuid, "explicit attack target");
             bool const tank = PlayerbotAI::IsTank(bot), inCombat = bot->IsInCombat();
@@ -11899,12 +11924,13 @@ bool AvoidAoeAction::Execute(Event& event)
     ledgeStepExempt = false;
     uint32 const splineBefore = bot->movespline->GetId();
     bool const fromKeepout = !keepoutSource.IsEmpty();
-    bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
+    bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, playerLedDungeon && (fromEffect || fromKeepout));
     bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
-    bool const keepCreatureWalk = keepLanding && fromKeepout;
+    bool const keepCreatureWalk = playerLedDungeon && keepLanding && fromKeepout;
     creatureEscape = keepCreatureWalk;
     bool const moved = StrafeToSafety(center, radius,
-        keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(), &outcome);
+        keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(), playerLedDungeon, &outcome);
     creatureEscape = false;
     // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
     if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
@@ -12015,6 +12041,7 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
     // Creature-cast clouds only: a player's (or a pet's) ground effect is left
     // to the normal engines, so the open world and PvP stay unchanged.
     hazardFlat = false;
+    hazardFlatDzYd = kAoeFlatDzYd;
     stepFromCloud = false;
     corpseCloud = false;
     std::vector<AoeHazardCircle> clouds;
@@ -12253,7 +12280,8 @@ void AvoidAoeAction::NotePackStep(char const* branch, WorldPosition const& centr
     TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), std::string("cloud-step ") + why);
 }
 
-bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk, AoeStepOutcome* outcome)
+bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk,
+    bool playerLedDungeon, AoeStepOutcome* outcome)
 {
     // AiPlayerbot.AvoidAoePackGuard (#1265): no step lands by, or walks past, a pack nobody has pulled.
     bool const packGuard = PackGuardOn();
@@ -12330,16 +12358,19 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     if (sPlayerbotAIConfig.avoidCreatureAuras)
     {
         ObjectGuid const explicitTarget = AI_VALUE(ObjectGuid, "explicit attack target");
-        bool const tank = PlayerbotAI::IsTank(bot), inCombat = bot->IsInCombat();
+        bool const tank = playerLedDungeon && PlayerbotAI::IsTank(bot), inCombat = playerLedDungeon && bot->IsInCombat();
         for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible triggers"))
         {
+            if (!playerLedDungeon && guid == keepoutSource)
+                continue;
             Unit* unit = ai->GetUnit(guid);
-            auto const* row = unit && unit->IsInWorld() ? PossibleTriggersValue::KeepoutFor(unit) : nullptr;
+            auto const* row = playerLedDungeon && (!unit || !unit->IsInWorld()) ? nullptr :
+                PossibleTriggersValue::KeepoutFor(unit);
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;
             if (guid != keepoutSource)
                 otherKeepouts.push_back({ WorldPosition(unit), row });
-            if ((keepoutRow || heldWalk) && !CreatureAuraCombatExempt(*row, tank, inCombat))
+            if (playerLedDungeon && (keepoutRow || heldWalk) && !CreatureAuraCombatExempt(*row, tank, inCombat))
                 creaturePulses.push_back(CreaturePulseCircle(unit->GetPositionX(), unit->GetPositionY(),
                     unit->GetPositionZ(), row->pulseRadius, bot->GetCombatReach()));
         }
@@ -12992,7 +13023,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             {
                 if (refusedOverLedge(out.x, out.y, out.z))
                     return ai::AoeDispatch::OverLine;
-                if (creatureLaunchVetoed)
+                if (creatureEscape && creatureLaunchVetoed)
                     return ai::AoeDispatch::Postponed;
                 return dispatchLaunched && !packGuard ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;
             }

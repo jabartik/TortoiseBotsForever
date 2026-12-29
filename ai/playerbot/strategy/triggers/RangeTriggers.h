@@ -561,8 +561,6 @@ namespace ai
         virtual bool IsActive() override
         {
             LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
-            if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
-                return false;
             FormationStationMemory& memory = lastMove.formationStation;
             // This tick's verdict only: a stale walk is never replayed.
             memory.slotFresh = false;
@@ -642,7 +640,7 @@ namespace ai
                 ? RunFormationStationShutDoors(bot) : FormationStationShutDoors{};
             FormationStationLeader const floorGuide = floorLeader ? FormationStationLeader{floorLeader->GetPositionX(),
                 floorLeader->GetPositionY(), floorLeader->GetPositionZ(), leader.map, leader.instance,
-                floorLeader->GetGUID().GetCounter(), doorRevision} : leader;
+                floorLeader->GetGUID().GetCounter(), doorRevision, {}, ai->GetTransitionGeneration()} : leader;
             if (floorLeader && memory.floorChecks.leader && std::fabs(botZ - memory.floorChecks.fromZ) > 1.0f)
                 memory.ResetFloorChecks();
             bool const checkCurrent = checkedStation && memory.formation == formation->GetSerial() &&

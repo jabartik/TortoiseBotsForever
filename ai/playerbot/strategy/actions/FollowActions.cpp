@@ -28,6 +28,7 @@
 #include "playerbot/FollowShutDoorGlue.h"
 #include "host/run/TbRunPlan.h"      // RunRoleOf
 #include "host/TbGroundFollowWalk.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTuning.h"
 #include "../../../../runtime/RunTrace.h"
@@ -189,7 +190,10 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     {
         if (ai->KeepTrackedShore())
             return true;
-        return FollowPlayerSwim(followTarget, *wetTrail, liveSwim);
+        bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+        if (playerLedDungeon)
+            UseHoldBeforePacks(followTarget);
+        return FollowPlayerSwim(followTarget, *wetTrail, liveSwim, playerLedDungeon);
     }
     // A direct step's follower crosses on one spline across the hole: the
     // follow that wakes after the order's sleep must not clear it before the
@@ -746,7 +750,8 @@ bool FollowAction::FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, 
     return true;
 }
 
-bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim)
+bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim,
+    bool playerLedDungeon)
 {
     if (!ai->PlayerDungeonSwimFollow(followTarget) || ai->HasStrategy("stay", ai->GetState()) ||
         !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai::StandLeashHoldsMember(ai, bot) ||
@@ -788,16 +793,22 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     };
     auto const swim = [&](WorldPosition const& end)
     {
-        if (holdGateOpen && !recorded)
+        if (playerLedDungeon || (holdGateOpen && !recorded))
         {
             PackHoldResult pack;
             TravelPath route(std::vector<WorldPosition>{start, end});
-            route.ClipPath(ai, bot, false, &pack);
+            if (playerLedDungeon)
+                route.ClipBeforePack(ai, bot, false, pack, true);
+            else
+                route.ClipPath(ai, bot, false, &pack);
             if (pack.hold)
+            {
+                refusal = "swim-leg-refused: idle pack";
                 return false;
+            }
         }
         uint32 const before = bot->movespline->GetId();
-        if ((!recorded && ai::FormationWalkRefused(ai, bot, end.x, end.y, end.z)) ||
+        if ((!playerLedDungeon && !recorded && ai::FormationWalkRefused(ai, bot, end.x, end.y, end.z)) ||
             !TrySwimLeg(end, "move_follow", false, true, fromShore, recorded).value_or(false) ||
             bot->movespline->GetId() == before)
             return false;
@@ -807,7 +818,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     };
 
     float const fraction = SwimApproachFraction(distance, stop, std::min(sPlayerbotAIConfig.reactDistance, 12.0f));
-    if (clear(goal) && swim(start + (goal - start) * fraction))
+    WorldPosition const end = start + (goal - start) * fraction;
+    if (clear(playerLedDungeon ? end : goal) && swim(end))
         return true;
 
     auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
@@ -931,12 +943,22 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
         bot->GetTransport() || owner->GetTransport() || bot->IsBeingTeleported() || owner->IsBeingTeleported() ||
         ai::ExitLatchBlocks(ai, bot))
         return false;
-    bool const completeFollow = bot->GetExactDist(owner) <= ai::kMaxTravelPathSearchYd;
+    float const ownerYd = bot->GetExactDist(owner);
+    bool const completeFollow = ownerYd <= ai::kMaxTravelPathSearchYd;
     if (completeFollow ? (!bot->GetMap()->IsNonRaidDungeon() || ai::GroundDropLeader(ai, bot) != owner ||
             bot->GetGroup()->isRaidGroup() || !ai::GroundFollowOnFoot(owner) || owner->IsFalling() ||
             ai->IsStateActive(BotState::BOT_STATE_COMBAT)) : (owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon()))
         return false;
     ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), nullptr, 0, completeFollow);
+    if (leg.hasLeg && ownerYd <= 40.0f && bot->GetGroup()->GetMembersCount() <= 5)
+    {
+        Movement::PointsArray way;
+        way.reserve(leg.way.size());
+        for (auto const& point : leg.way)
+            way.emplace_back(point.x, point.y, point.z);
+        if (TryFollowDetour(owner, way))
+            return moved = true;
+    }
     if (!completeFollow && leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
     auto& move = AI_VALUE(LastMovement&, "last movement");
@@ -1967,8 +1989,9 @@ bool FormationStationAction::Execute(Event& event)
         uint32 doorRevision = 0;
         ai::PlayerDungeonHasShutDoor(ai, bot, &doorRevision, floorLeader);
         memory.floorChecks.Refresh({floorLeader->GetPositionX(), floorLeader->GetPositionY(), floorLeader->GetPositionZ(),
-            bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter(), doorRevision},
-            memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot, bot->GetPositionZ());
+            bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter(), doorRevision, {},
+            ai->GetTransitionGeneration()}, memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot,
+            bot->GetPositionZ());
     }
     auto const checkFloor = [&](G3D::Vector3 const& end, bool atFeet = false) {
         checkedLanding = end;

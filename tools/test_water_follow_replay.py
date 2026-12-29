@@ -10,6 +10,7 @@ from test_water_reach_wiring import ACTIONS, FOLLOW, MOVE, ROOT, body
 
 FIXTURE = r"""
 #include "ai/playerbot/DungeonFollowStallPolicy.h"
+#include "ai/playerbot/DungeonFollowHoldPolicy.h"
 #include "ai/playerbot/FormationStationPolicy.h"
 #include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/SwimPathPolicy.h"
@@ -52,6 +53,7 @@ struct Map
     bool clear = true, dungeon = true;
     bool unevenBottom = false, shutDoor = false;
     bool hazardOnLine = false;
+    std::optional<FollowHoldPack> idlePack;
     int id = 1;
     std::optional<float> roofZ;
     std::function<bool(float, float, float, float)> sight;
@@ -172,11 +174,25 @@ struct PackHoldResult { bool hold = false; };
 struct TravelPath
 {
     TravelPath() = default;
-    explicit TravelPath(std::vector<WorldPosition>) {}
-    void addPath(std::vector<WorldPosition>) {}
+    explicit TravelPath(std::vector<WorldPosition> path) : points(std::move(path)) {}
+    std::vector<WorldPosition> points;
+    void addPath(std::vector<WorldPosition> path) { points = std::move(path); }
     void ClipPath(struct PlayerbotAI*, Unit*, bool, PackHoldResult*) {}
-    void ClipBeforePack(struct PlayerbotAI*, Unit*, bool, PackHoldResult&, bool) {}
+    void ClipBeforePack(struct PlayerbotAI*, Unit* bot, bool, PackHoldResult& pack, bool alongRoute)
+    {
+        if (!alongRoute || !bot->map->idlePack)
+            return;
+        std::vector<FollowHoldPoint> route{{bot->x, bot->y, bot->z}};
+        for (auto const& point : points)
+            route.push_back({point.x, point.y, point.z});
+        pack.hold = FindFollowHoldPoint(route.data(), route.size(), &*bot->map->idlePack, 1,
+            kDungeonFollowHoldMarginYd).hold;
+    }
 };
+namespace TortoiseBots::aoe
+{
+    bool PlayerLedDungeon(Unit* bot) { return bot->map->IsDungeon(); }
+}
 struct LastMovement
 {
     FormationStationMemory formationStation;
@@ -443,7 +459,11 @@ struct FollowAction : MovementAction
     bool StepDownOffLedge(Unit*) { return false; }
     Unit* GetMaster() { return leader; }
     bool RescueStalledDungeonFollow(Unit*, bool&);
-    bool FollowPlayerSwim(Unit*, PlayerSwimTrail&, bool);
+    bool UseHoldBeforePacks(Unit* player)
+    {
+        return holdGateOpen = WorldPosition(bot).distance(WorldPosition(player)) > 30.0f;
+    }
+    bool FollowPlayerSwim(Unit*, PlayerSwimTrail&, bool, bool);
     bool FollowWaterDepth(Unit*, OwnerShoreTrail&, uint32);
     bool FollowClimbOut(Unit* target)
     {
@@ -482,6 +502,43 @@ SHORE_EXIT
 """
 
 REPLAY = r"""
+static void TestFirstLegAfterBreath()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -49.8f}, player{&map, std::sqrt(900.0f - 4.2f * 4.2f), 0, -54.0f};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    brain.swimTrail.Record({player.x, player.y, player.z});
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    brain.breathHold = true;
+    assert(!follow.Execute(event));
+    brain.breathHold = false;
+    assert(follow.Execute(event) && follow.firstSwimMs);
+    assert(std::fabs(WorldPosition(&bot).distance(follow.swimEnd) - 12.0f) < 0.01f && follow.swimEnd.z < -50.0f);
+}
+
+static void TestRecordedLegChecksOnlyPacksOnTheWay()
+{
+    Map map;
+    map.sight = [](float, float, float x, float) { return x < 0.1f; };
+    map.idlePack = FollowHoldPack{0, 5, -54, 5, 5};
+    Unit bot{&map, 0, 0, -54}, player{&map, 30, 12, -54};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    for (FollowTrailPoint const point : {FollowTrailPoint{0, 0, -54}, {0, 12, -54}, {30, 12, -54}})
+        brain.swimTrail.Record(point);
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    WorldTimer::now = 100;
+    assert(!follow.Execute(event) && follow.holdGateOpen && !follow.firstSwimMs);
+    map.idlePack->y = -4;
+    WorldTimer::now = 5100;
+    assert(follow.Execute(event) && follow.swimEnd.x == 0 && follow.swimEnd.y > 1.5f);
+}
+
 static void TestRecordedStop()
 {
     Map map;
@@ -957,6 +1014,8 @@ static void TestSurfaceRescueDetour()
 
 int main()
 {
+    TestFirstLegAfterBreath();
+    TestRecordedLegChecksOnlyPacksOnTheWay();
     TestW4WetFollow();
     TestW4RimEntry();
     TestRecordedStop();
@@ -1042,6 +1101,24 @@ int main()
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_wet_follow_checks_recorded_legs_for_packs(self):
+        usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        wet = usual[usual.index("if (wetTrail &&"):usual.index("return FollowPlayerSwim(")]
+        self.assertIn("UseHoldBeforePacks(followTarget)", wet)
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        launch = swim[swim.index("auto const swim ="):swim.index("float const fraction =")]
+        self.assertIn("ClipBeforePack(ai, bot, false, pack, true)", launch)
+        self.assertRegex(launch, r"if \(playerLedDungeon\)\s+route\.ClipBeforePack")
+        self.assertLess(launch.index("if (pack.hold)"), launch.index("TrySwimLeg("))
+
+    def test_first_swim_validates_the_short_leg_after_breath(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        self.assertIn("end = start + (goal - start) * fraction;", swim)
+        self.assertIn("if (clear(playerLedDungeon ? end : goal) && swim(end))", swim)
+        policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
+        self.assertIn("end - Begin() > 1", policy)
+        self.assertLess(swim.index("&& swim(end)"), swim.index("trail.SwimLeg("))
+
     def test_wet_follow_owns_the_spline_and_entry_precedes_walking(self):
         usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertIn("TryPlayerSwimEntry(", usual)
@@ -1089,7 +1166,7 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertLess(usual.index(gate), usual.index("RescueStalledDungeonFollow("))
         self.assertLess(usual.index("return FollowPlayerSwim("), usual.index("SettleSwimZ("))
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
-        self.assertLess(swim.index("if (clear(goal)"), swim.index("trail.SwimLeg("))
+        self.assertLess(swim.index("&& swim(end)"), swim.index("trail.SwimLeg("))
         self.assertIn("PlayerDungeonShutDoorOnWay(", swim)
         self.assertIn("SwimLegClear(", swim)
         self.assertIn("trail.FailureReady(now)", swim)

@@ -22,6 +22,17 @@ def body(text, start, end):
 
 
 class FormationStationWiringTest(unittest.TestCase):
+    def test_floor_proofs_carry_the_current_transition(self):
+        guide = body(TRIGGERS, "FormationStationLeader const floorGuide", "if (floorLeader")
+        floor = body(FOLLOW, "memory.floorChecks.Refresh({", "auto const checkFloor")
+        for source in (guide, floor):
+            self.assertIn("doorRevision, {}, ai->GetTransitionGeneration()", " ".join(source.split()))
+
+    def test_direct_follower_spline_clears_this_ticks_station_verdict(self):
+        station = body(TRIGGERS, "class FormationStationTrigger", "if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))")
+        self.assertEqual(station.count("== lastMove.directFollowerSplineId"), 1)
+        self.assertLess(station.index("memory.wantWalk = false"), station.index("if (lastMove.directFollowerSplineId"))
+
     def test_player_station_checks_the_final_slot_has_a_complete_return(self):
         station = body(TRIGGERS, "FormationStationTick(memory, formation->GetSerial()", "memory.doorRevision")
         self.assertLess(station.index("readSlot("), station.index("memory.floorSlot = {x, y, z}"))
