@@ -4373,6 +4373,7 @@ void PlayerbotAI::NoteTeleportAcked()
     ++transitionGeneration;
     deferredFollow.reset();
     playerChasePackTick.reset();
+    openingRead = {};
     playerSwimTrail.Clear();
     ownerShore = {};
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already

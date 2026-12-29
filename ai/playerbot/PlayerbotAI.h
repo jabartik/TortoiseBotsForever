@@ -14,6 +14,7 @@
 #include <set>
 #include <stack>
 #include <string_view>
+#include <tuple>
 #include <vector>
 #include "strategy/IterateItemsMask.h"
 #include "BotDiagnostics.h"
@@ -1319,6 +1320,8 @@ public:
     void NotePlayerChaseHit(ObjectGuid target, ObjectGuid member);
     Player* RecentPlayerChaseVictim(Unit const* target);
     std::vector<ai::StandPullIdlePack> const& PlayerChaseIdlePacks();
+    struct { std::optional<uint32> startedMs; bool ended = false; } openingFight;
+    std::tuple<std::optional<uint32>, std::vector<ai::StandPullIdlePack>, std::map<ObjectGuid, bool>> openingRead;
     bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);

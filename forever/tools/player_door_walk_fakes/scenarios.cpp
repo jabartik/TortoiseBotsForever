@@ -328,7 +328,7 @@ namespace ai
     static void FightTetherWalkHeld(Player*) {}
     bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         WorldPosition const& goal);
-    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
+    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot, bool leaderOnly = false);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr,
         Unit* followed = nullptr);
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
@@ -489,6 +489,7 @@ static void TheLeaderHereCountsWhenTheMasterIsAway()
         CHECK(s.Refused(s.behind));
         other.map = &g_map;
         CHECK(ai::PlayerDungeonRealPlayer(&s.ai, &s.bot) == &other);
+        CHECK(ai::PlayerDungeonRealPlayer(&s.ai, &s.bot, true) == &s.leader);
     }
     Stage s;
     Player away;

@@ -1795,7 +1795,7 @@ namespace ai
             if (!ai->HasStrategy("stay", ai->GetState()))
             {
             Unit* const target = GetTarget();
-            if (PacesGroundReach() && GroundReachHeld(ai, target))
+            if (OpeningHoldFor(ai, bot, target, playerOrder) || (PacesGroundReach() && GroundReachHeld(ai, target)))
                 return false;
             // A step-out owns a bot that stands inside a hostile ground ring:
             // reaching for a target would cancel the escape mid-step or walk
@@ -1924,7 +1924,7 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
-            if (PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
+            if (OpeningHoldFor(ai, bot, GetTarget(), playerOrder) || PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
                 return false;
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell"))
                 return false;
@@ -2192,7 +2192,7 @@ namespace ai
                 ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
                 return false;
             Unit* const target = GetTarget();
-            if (!target || GroundReachHeld(ai, target))
+            if (!target || OpeningHoldFor(ai, bot, target, playerOrder) || GroundReachHeld(ai, target))
                 return false;
             std::vector<AoeHazardCircle> rings;
             CollectDamagingDynObjHazards(ai, bot, rings, true);
@@ -2305,7 +2305,7 @@ namespace ai
             // A dead-zone pull made from where he stands needs no walk (DeadZonePullPolicy.h).
             PullStrategy* strategy = PullStrategy::Get(ai);
             Unit* target = GetTarget();
-            if (strategy && target && !strategy->IsCommandStationary())
+            if (strategy && target && !strategy->IsCommandStationary() && !OpeningHoldFor(ai, bot, target, playerOrder))
             {
                 DeadZonePull const deadZone = strategy->GetDeadZonePull(target);
                 if (deadZone == DeadZonePull::Here)

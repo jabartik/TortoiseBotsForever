@@ -65,26 +65,37 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
                 tankAI->NotePlayerPull(player, victim);
 }
 
-void NotePlayerChaseContact(Unit* attacker, Unit* victim)
+void NotePlayerChaseContact(Unit* attacker, Unit* victim, bool damage, bool melee)
 {
-    if (!livekeys::Get().playerKeepClearOfIdle || !victim || !::ai::PlayerChaseCandidate(attacker))
+    if (!livekeys::Get().playerKeepClearOfIdle || !victim || !attacker)
         return;
 
-    Player* const member = victim->ToPlayer();
-    Group* const group = member ? member->GetGroup() : nullptr;
+    bool const incoming = ::ai::PlayerChaseCandidate(attacker);
+    auto* member = incoming ? victim->ToPlayer() : damage ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    Unit* const enemy = incoming ? attacker : victim;
+    Group* const group = member && ::ai::PlayerChaseCandidate(enemy) ? member->GetGroup() : nullptr;
     Map* const map = member ? member->FindMap() : nullptr;
     if (!group || !map || !map->IsNonRaidDungeon())
         return;
     for (Player* bot : LiveGroupMembers(group))
         if (bot && bot->FindMap() == map)
-            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot); botAI && ::ai::PlayerChaseLeader(botAI, bot))
-                botAI->NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID());
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+            {
+                if (incoming && ::ai::PlayerChaseLeader(botAI, bot))
+                    botAI->NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID());
+                auto& [startedMs, ended] = botAI->openingFight;
+                if (ended || (!melee && (!damage || startedMs)) || !::ai::PlayerChaseLeader(botAI, bot, true))
+                    continue;
+                if (damage && !startedMs)
+                    startedMs = WorldTimer::getMSTime();
+                ended = melee && member->IsAlive();
+            }
 }
 
 void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage)
 {
     if (damage)
-        NotePlayerChaseContact(attacker, victim);
+        NotePlayerChaseContact(attacker, victim, true);
     // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
     // dummy's script takes it to zero). No lock unless the rule is looking at some creature.
     if (std::uint32_t const hitMs = getMSTime(); ::ai::StaleHits().Watching(hitMs))

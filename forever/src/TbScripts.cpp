@@ -909,7 +909,10 @@ public:
         if (victim && victim->IsPlayer())
         {
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);
-            tbhost::botai::NotePlayerChaseContact(attacker, victim);
+            auto const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+            tbhost::botai::NotePlayerChaseContact(attacker, victim, false,
+                outcome != HIT_OUTCOME_MISS && outcome != HIT_OUTCOME_DODGE && outcome != HIT_OUTCOME_PARRY &&
+                outcome != HIT_OUTCOME_RESIST && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)));
         }
 #endif
     }

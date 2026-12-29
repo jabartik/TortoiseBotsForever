@@ -893,7 +893,7 @@ bool TrapOnTargetAction::isPossible()
 bool HunterFreezeTrapStepAction::isUseful()
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
-    return target && bot->IsWithinMeleeRange(target) &&
+    return target && bot->IsWithinMeleeRange(target) && !OpeningHoldFor(ai, bot, target, playerOrder) &&
         !HunterTrapGoesOff(bot->GetExactDist(target), target->GetCombatReach()) && MovementAction::isUseful() &&
         HunterTrapWalkChoice(ai, bot, target, TrapOnTargetAction::Catches(bot, target)) == HunterTrapChoice::Walk;
 }

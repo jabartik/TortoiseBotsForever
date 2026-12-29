@@ -151,6 +151,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 
 After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
+Direct orders also take priority over the opening hold near idle enemies in five-player dungeons you lead. Bots can approach an enemy attacking a living party member below 60% health.
 An attack order ends fishing and puts the bot's weapons back before it engages.
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.

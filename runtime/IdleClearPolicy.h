@@ -28,10 +28,14 @@ constexpr std::size_t kIdleClearClimbClocks = 32;   // targets remembered per pa
 
 constexpr float kPlayerChaseLimitYd = 20.0f;
 constexpr float kPlayerRunnerReturnYd = 15.0f;
+constexpr std::uint32_t kOpeningHoldMs = 6000;
 
 inline bool PlayerChaseChecksPacks(float botYd, float endYd)
 {
     return endYd > kPlayerChaseLimitYd && endYd > botYd;
+}
+inline bool OpeningHold(float tankYd, float playerYd, float sleeperYd, float wakeYd, bool ended, std::uint32_t ageMs) {
+    return ageMs < kOpeningHoldMs && tankYd > 8.f && playerYd > 8.f && !ended && wakeYd > 0.f && sleeperYd <= wakeYd + 5.f;
 }
 
 inline bool PlayerChaseHoldsRunner(bool held, bool fleeing, float targetYd, float endYd)

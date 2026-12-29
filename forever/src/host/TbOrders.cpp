@@ -3007,6 +3007,11 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::StandLeashRouteSupervise(ai, bot);
     // A ranged bot stops where it first sees its target in reach (not a dungeon run's member).
     ai::RangedReachWalkSupervise(ai, bot);
+    if ((ai->openingFight.startedMs || ai->openingFight.ended) && !bot->IsInCombat() && !GroupMemberInCombat(bot))
+    {
+        ai->openingFight = {};
+        ai->openingRead = {};
+    }
     ai::PlayerChaseSupervise(ai, bot);
     // A hunter's walk onto its own freezing trap target in a player-led dungeon ends when it grows long or would wake.
     ai::HunterTrapWalkSupervise(ai, bot);
