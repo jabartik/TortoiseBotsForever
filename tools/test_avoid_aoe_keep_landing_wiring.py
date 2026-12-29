@@ -60,7 +60,7 @@ struct Bot
 };
 namespace TortoiseBots::aoe
 {
-    bool KeepLandingOn(Bot* bot, bool holdWalk)
+    bool KeepLandingOn(Bot* bot, bool holdWalk = false)
     {
         return AoeKeepLandingOn(false, false, bot->botLedRun, false, holdWalk && bot->playerLedDungeon);
     }
