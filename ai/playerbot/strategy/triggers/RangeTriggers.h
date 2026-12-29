@@ -31,6 +31,7 @@ namespace ai
     bool GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
+    Player* DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
@@ -458,13 +459,22 @@ namespace ai
 
     class UpdateFollowTrigger : public NotNearMasterTrigger
     {
+        bool PlayerMovedOn()
+        {
+            auto const& stand = AI_VALUE(LastMovement&, "last movement").formationStand;
+            Unit* const player = stand.placed ? AI_VALUE(Unit*, "follow target") : nullptr;
+            return player && ai->IsSafe(player) &&
+                FormationStationDistance(stand.x, stand.y, player->GetPositionX(), player->GetPositionY()) >
+                    kFormationStationEnterYd;
+        }
+
     public:
         UpdateFollowTrigger(PlayerbotAI* ai) : NotNearMasterTrigger(ai, "update follow", 3) {}
 
         bool needCheck() override
         {
             // The idle formation check runs every three seconds; ground rescue can retry sooner.
-            return NotNearMasterTrigger::needCheck() ||
+            return NotNearMasterTrigger::needCheck() || PlayerMovedOn() ||
                 ai::GroundFollowTrailDue(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowCatchUpNeeded(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowRetryDue(ai, bot, AI_VALUE(Unit*, "follow target"));
@@ -478,7 +488,8 @@ namespace ai
                 return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
-            if (ai::GroundFollowTrailDue(ai, bot, followTarget) || ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) ||
+            if (PlayerMovedOn() || ai::GroundFollowTrailDue(ai, bot, followTarget) ||
+                ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) ||
                 ai::GroundFollowRetryDue(ai, bot, followTarget))
                 return true;
             if (TortoiseBots::run::BotRunSwimFollowDue(bot, followTarget) || ai->GetPlayerSwimTrail(followTarget, true))
@@ -542,6 +553,7 @@ namespace ai
 
             return true;
         }
+
     };
 
     // Formation slot-keeping, idle or moving. The follow generator parks a
@@ -625,6 +637,10 @@ namespace ai
             float const leaderZ = followTarget->GetPositionZ();
             bool const checkedStation = RunFormationStationApplies(bot, followTarget);
             Player* const floorLeader = DungeonFormationLeader(ai, bot, followTarget);
+            bool const resting = floorLeader && lastMove.formationStand.stands && bot->GetExactDist(floorLeader) <= 10.0f &&
+                !lastMove.gapFloorBlocked && DungeonFollowGuardLeader(ai, bot, followTarget);
+            if (resting && lastMove.formationStand.placed)
+                return false;
             std::uint32_t doorRevision = 0;
             bool const doorNearby = PlayerDungeonHasShutDoor(ai, bot, &doorRevision, floorLeader);
             if (memory.doorRevision != doorRevision)
@@ -666,7 +682,7 @@ namespace ai
             float const apartYd = ai::LeaderFloorApartYd(ai, bot, followTarget);
             bool const proveAtFeet = floorLeader && (!FormationStationSameFloor(floorGuide.z, botZ) ||
                 FormationFollowNeedsFloorProof(floorGuide.x, floorGuide.y, floorGuide.z, botX, botY, botZ));
-            if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
+            if (!resting && memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
                 memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
                 memory.slotRead != FormationSlotRead::NoSpot && // a slot passed over while he walked is looked at again
                 (!checkedStation || (checkCurrent && FormationStationSameFloor(leaderZ, memory.slotZ))) &&
@@ -845,6 +861,8 @@ namespace ai
             });
             if (exitSlot || FormationStationDropsSlot(before, memory.slotRead))
                 FormationEndSlotMove(bot, followTarget, memory);
+            if (resting && !memory.wantWalk && memory.slotRead != FormationSlotRead::Waiting && !sServerFacade.isMoving(bot))
+                lastMove.formationStand.placed = true;
             if (!memory.wantWalk)
                 return false;
             if (memory.slotRead == FormationSlotRead::Replaced)

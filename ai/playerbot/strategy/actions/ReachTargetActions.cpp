@@ -1423,7 +1423,8 @@ bool ai::FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader)
 {
     if (!ai || !bot || !bot->IsInWorld() || !ai->GetAiObjectContext())
         return false;
-    ai::FormationPlayerStand& stand = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStand;
+    auto& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    auto& stand = move.formationStand;
     Player* const player = TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed
         ? nullptr : FormationPlayerLead(ai, bot, leader);
     if (!player)
@@ -1434,6 +1435,8 @@ bool ai::FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader)
     auto const* group = bot->GetGroup();
     bool const dungeon = bot->GetMap()->IsNonRaidDungeon() && group && !group->isRaidGroup() &&
         group->GetMembersCount() <= 5 && group->IsLeader(player->GetGUID());
+    if (dungeon && stand.stands && move.playerOrderMs && static_cast<int32>(move.playerOrderMs - stand.sinceMs) > 0)
+        stand = {};
     return ai::FormationPlayerStandTick(stand, player->GetPositionX(), player->GetPositionY(),
         !dungeon && sServerFacade.isMoving(player),
         WorldTimer::getMSTime(), dungeon ? 1.5f : ai::kFormationPlayerStillYd);
@@ -1606,7 +1609,7 @@ bool ai::FormationWalkGuardOn(PlayerbotAI* ai, Player* bot)
 Player* ai::DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     Player* const leader = ai::DungeonFormationLeader(ai, bot, target);
-    if (!leader || !bot->GetGroup()->IsLeader(leader->GetGUID()) || bot->IsInCombat() || leader->IsInCombat() ||
+    if (!leader || bot->IsInCombat() || leader->IsInCombat() ||
         ai->IsStateActive(BotState::BOT_STATE_COMBAT) ||
         !ai::FormationStationSameFloor(leader->GetPositionZ(), bot->GetPositionZ()))
         return nullptr;
@@ -1620,17 +1623,17 @@ Player* ai::DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target)
 bool ai::HoldRefusedDungeonFormation(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     Player* const leader = target ? ai::DungeonFollowGuardLeader(ai, bot, target) : nullptr;
-    if (!leader || bot->GetExactDist(leader) > 10.0f || !bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
+    if (!leader || bot->GetExactDist(leader) > 10.0f)
         return false;
     auto& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!move.formationStand.stands)
+    if (!move.formationStand.stands ||
+        (!move.formationStand.placed && !bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS)))
         return false;
     ai::LeaderFloorPoint const feet{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    auto const reaches = move.formationStation.floorChecks.Reaches(feet, feet, WorldTimer::getMSTime(), [&] {
+    // The slot can use this tick's floor probe before the bot's feet are checked.
+    if (!move.formationStand.placed && !move.formationStation.floorChecks.Reaches(feet, feet, WorldTimer::getMSTime(), [&] {
         return ai::DungeonFollowFloorReaches(ai, bot, {feet.x, feet.y, feet.z}, leader, true, true);
-    }, true);
-    // The refused slot can spend this tick's floor probe before we get to check the bot's feet.
-    if (!reaches.value_or(true))
+    }, true).value_or(true))
         return false;
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
@@ -3637,7 +3640,8 @@ Player* ai::DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed)
     if (!group || group->isRaidGroup() || group->GetMembersCount() > 5 || !map || !map->IsNonRaidDungeon())
         return nullptr;
     Player* const leader = GroundFollowLeader(ai, bot, followed);
-    return leader && GroundFollowOnFoot(leader) && !leader->IsFalling() ? leader : nullptr;
+    return leader && group->IsLeader(leader->GetGUID()) && GroundFollowOnFoot(leader) && !leader->IsFalling()
+        ? leader : nullptr;
 }
 
 ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,
@@ -3647,8 +3651,7 @@ ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bo
     if (!leader)
         return FormationSlotRead::Clear;
     WorldPosition const player(leader);
-    bool const nearbyHeight = FormationFollowNeedsFloorProof(player.x, player.y, player.z, goal.x, goal.y, goal.z);
-    if (!nearbyHeight && FormationStationSameFloor(player.z, goal.z))
+    if (goal.distance(player) <= 0.1f)
         return FormationSlotRead::Clear;
 
     auto& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
@@ -3659,10 +3662,8 @@ ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bo
     LeaderFloorPoint const point{goal.x, goal.y, goal.z};
     read.Refresh({player.x, player.y, player.z, bot->GetMapId(), bot->GetInstanceId(), leader->GetGUID().GetCounter(),
         doorRevision, RunFormationStationShutDoors(bot), ai->GetTransitionGeneration()}, point);
-    if (read.probeMs && now - *read.probeMs >= 2000u)
-        read.checks.clear();
     auto const reaches = read.Reaches(point, point, now, [&] {
-        return DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true, nearbyHeight);
+        return DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true);
     });
     if (reaches == false)
         goal = player;

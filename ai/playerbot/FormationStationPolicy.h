@@ -410,6 +410,8 @@ namespace ai
         float x = 0.0f;
         float y = 0.0f;
         std::uint32_t sinceMs = 0;
+        bool placed = false;
+        bool steppedAside = false;
     };
 
     // Clocks his stand. True once, on the tick it has lasted kFormationPlayerStillMs.

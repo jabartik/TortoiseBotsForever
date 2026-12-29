@@ -5,6 +5,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/FormationStationPolicy.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 
@@ -30,6 +31,9 @@ bool CollisionValue::Calculate()
     }
     Unit* followTarget = stationHoldsSlot ? AI_VALUE(Unit*, "follow target") : nullptr;
     Group* group = bot->GetGroup();
+    auto const& stand = AI_VALUE(LastMovement&, "last movement").formationStand;
+    Player* const leader = stand.stands ? DungeonFollowGuardLeader(ai, bot) : nullptr;
+    bool const standing = leader && stand.stands && bot->GetExactDist(leader) <= 10.0f;
 
     std::list<Unit*> targets;
     float range = sPlayerbotAIConfig.contactDistance;
@@ -51,7 +55,10 @@ bool CollisionValue::Calculate()
             (ownerGuid == bot->GetGUID() || (group && group->IsMember(ownerGuid)));
         bool const partyOrLeader = partyPet || (group && group->IsMember(other->GetGUID())) ||
             (followTarget && followTarget->GetGUID() == other->GetGUID());
-        if (!CollisionUnstackAllowed(stationHoldsSlot, partyOrLeader))
+        bool const stackedBots = standing && partyOrLeader && other->IsPlayer() && !ai->IsRealPlayer(other);
+        if (stackedBots ? !(other->GetGUID() < bot->GetGUID() &&
+                FormationStationSameFloor(bot->GetPositionZ(), other->GetPositionZ())) :
+            !CollisionUnstackAllowed(stationHoldsSlot, partyOrLeader))
             continue;
 
         float dist = sServerFacade.GetDistance2d(bot, other->GetPositionX(), other->GetPositionY());

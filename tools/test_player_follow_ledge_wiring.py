@@ -292,10 +292,13 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         check = execute.index("PlayerDungeonFormationSpot(ai, bot, followTarget, loc)")
         self.assertLess(check, execute.index("MoveTo2(loc,", check))
         self.assertLess(check, execute.index("formation->getOffset()", check))
-        for action in ("RescueStalledDungeonFollow", "FollowHoldingBeforePacks"):
-            follow = body(FOLLOW, f"bool FollowAction::{action}(")
-            self.assertLess(follow.index("PlayerDungeonFormationSpot(ai, bot, followTarget, destination)"),
-                            follow.index("PlayerDungeonFollowSpot(ai, bot, destination, false)"))
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertLess(rescue.index("PlayerDungeonFormationSpot(ai, bot, followTarget, destination)"),
+                        rescue.index("PlayerDungeonFollowSpot(ai, bot, destination, false)"))
+        hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        floor = hold.index("PlayerDungeonFormationSpot(ai, bot, followTarget, destination)")
+        self.assertLess(hold.index("PlayerDungeonFollowSpot(ai, bot, destination, false)"), floor)
+        self.assertLess(floor, hold.index("MoveTo2(destination,"))
 
     def test_maraudon_ramp_can_override_formation_after_a_stall(self):
         bot = (783.3, -192.0, -75.4)

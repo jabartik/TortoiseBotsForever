@@ -53,6 +53,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In five-player dungeons you lead, bots take a formation place only when they can walk back to you from it.
+- A bot whose route is blocked checks its next step before moving again.
+- Nearby bots take at most one formation place after you stop and can step aside once by up to two yards.
 - Between fights in five-player dungeons you lead, followers can walk a checked part of a route before a gap.
 - Followers that cannot go farther try to join your recorded steps on their own floor.
 - A follower still stuck after ten seconds can try the existing rescue once from that spot.

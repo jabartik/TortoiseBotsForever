@@ -55,6 +55,10 @@ At the same spot or with a gap at its feet, the follower looks for the nearest r
 After ten seconds at the same spot, the existing rescue gets one try if you are more than twenty yards away
 or on another floor.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
+Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
+When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
+After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
+They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.
 When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower outside combat follows your recent swim in checked legs of up to 12 yards
 and uses only the part of the recording after the last point it reached.

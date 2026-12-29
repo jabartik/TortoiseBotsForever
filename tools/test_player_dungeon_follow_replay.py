@@ -14,6 +14,8 @@ GROUND = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
 POLICY = (ACTIONS.parents[1] / "RouteReplayPolicy.h").read_text()
 TRACE = (ROOT / "runtime/RunTrace.cpp").read_text()
 TRAIL = (ACTIONS.parents[1] / "policy/move/OwnerTrailPolicy.h").read_text()
+STATION = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
+COLLISION = (ACTIONS.parent / "values/CollisionValue.cpp").read_text()
 
 PLAYER = (3521.1, -3409.1, 134.9)
 PACK = ((3535.8, -3416.2, 134.7), (3540.3, -3413.6, 134.4), (3548.0, -3427.4, 135.7))
@@ -82,6 +84,72 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
     def test_a_bot_twelve_yards_away_catches_up_to_the_player(self):
         bot = (3509.1, -3409.1, 134.9)
         self.assertEqual(self.destination(bot, PLAYER, PAST_PLAYER), PLAYER)
+
+    def test_low_rubble_requires_the_same_ground_support_to_return_as_stairs(self):
+        spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(")
+        route = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
+        hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        leader = (3482.4, -3396.7, 138.2)
+        slot = (3481.2, -3398.6, 139.4)
+        for return_supported in (False, True):
+            with self.subTest(return_supported=return_supported):
+                checked = "GroundWalkBlockedAt(" in route and "if (!nearbyHeight" not in spot
+                chosen = leader if checked and not return_supported else slot
+                self.assertEqual(chosen, slot if return_supported else leader)
+        self.assertIn("read == FormationSlotRead::Replaced", hold)
+
+    def test_disconnected_follow_has_no_unchecked_native_retry(self):
+        follow = body(MOVE, "bool MovementAction::GuardedFollow(")
+        checked = follow[follow.index("ai::DungeonFormationLeader("):follow.index("if (target && target->GetMap()")]
+        self.assertIn("movement.gapBlocked == leader->GetGUID()", checked)
+        self.assertIn("return moved;", checked)
+
+    def test_incomplete_retry_does_not_climb_farther_from_the_players_floor(self):
+        start = (3481.2, -3398.6, 139.4)
+        end = (3481.3, -3400.3, 140.5)
+        player = (3515.2, -3406.4, 135.0)
+        self.assertLess(math.dist(end, player), math.dist(start, player))
+        self.assertGreater(abs(end[2] - player[2]), abs(start[2] - player[2]))
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        retry = dispatch[dispatch.index("bool refusedPrefix = false;"):]
+        guard = retry[retry.index("if (following && !drop && (dispatchMove.movePathType & PATHFIND_INCOMPLETE)"):
+                      retry.index("if (CloudWalkVerdict(")]
+        self.assertIn("dispatchMove.gapBlocked == following->GetGUID()", guard)
+        self.assertIn("pointPath.back().z - following->GetPositionZ()", guard)
+        self.assertIn("return false;", guard)
+
+    def test_standing_party_uses_one_place_and_follows_on_the_next_check(self):
+        station = STATION[STATION.index("class FormationStationTrigger"):STATION.index("class ExitFollowTrigger")]
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        rest = "formationStand.placed" in station and "lastMove.formationStand.placed" in follow
+        update = STATION[STATION.index("class UpdateFollowTrigger"):STATION.index("class FormationStationTrigger")]
+        for candidates in ([(5, 0, 0), (-5, 0, 0)] * 30, [None] * 60):
+            with self.subTest(first=candidates[0]):
+                bots = [(0, 1 + i, 0) for i in range(4)]
+                walks = [0] * len(bots)
+                for second, candidate in enumerate(candidates):
+                    for i, start in enumerate(bots):
+                        end = start if candidate is None or (rest and second > 0) else candidate
+                        walks[i] += start != end
+                        bots[i] = end
+                self.assertTrue(all(count == int(candidates[0] is not None) for count in walks))
+                for distance, follows in ((1.5, False), (1.6, True)):
+                    player = (distance, 0, 0)
+                    woke = "PlayerMovedOn()" in update and distance > 1.5
+                    for bot in bots:
+                        end = self.destination(bot, player, player, stood=False) if woke else bot
+                        self.assertEqual(end, player if follows else bot)
+
+    def test_stacked_pair_steps_aside_once(self):
+        side = body(MOVE, "bool MoveOutOfCollisionAction::Execute(")
+        once = "stand.steppedAside" in side
+        one_bot = "other->GetGUID() < bot->GetGUID()" in COLLISION
+        moves = [0, 0]
+        for _ in range(60):
+            for i in range(2):
+                if (not one_bot or i == 1) and (not once or not moves[i]):
+                    moves[i] += 1
+        self.assertEqual(moves, [0, 1])
 
     def test_clipped_legs_follow_a_u_shaped_corridor_to_a_standing_player(self):
         hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")

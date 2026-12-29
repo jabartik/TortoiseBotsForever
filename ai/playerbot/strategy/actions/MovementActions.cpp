@@ -4302,6 +4302,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     }
     if (drop && following && !followRim && !FollowRouteClear(ai, bot, pointPath, following, {}, false, followIsland))
         return false;
+    if (following && !drop && (dispatchMove.movePathType & PATHFIND_INCOMPLETE) &&
+        !bot->IsInCombat() && !following->IsInCombat() &&
+        dispatchMove.gapBlocked == following->GetGUID() && PlayerDungeonGroundLeader(ai, bot) == following &&
+        std::fabs(pointPath.back().z - following->GetPositionZ()) > std::fabs(botPos.z - following->GetPositionZ()) + 0.1f)
+        return false;
     if (CloudWalkVerdict(clouds, pointPath.back().x, pointPath.back().y, pointPath.back().z) != CloudWalk::Allow)
     {
         dispatchMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
@@ -6070,6 +6075,8 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     if (dispatchLaunched && (followLeader || (followTarget && lastMove.gapBlocked == followTarget->GetGUID())) &&
         lastMove.refusedFollowWalk.prefixSpline != bot->movespline->GetId())
         lastMove.ClearFollowRefusal();
+    if (dispatchLaunched && (playerOrdered || leashSource == ai::StandLeashSource::Hazard))
+        lastMove.formationStand.placed = lastMove.formationStand.steppedAside = false;
 
     if (castCutWaits && dispatchLaunched && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))
     {
@@ -7602,7 +7609,9 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         WorldPosition spot(target);
         StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
         bot->UpdateAllowedPositionZ(spot.x, spot.y, spot.z);
-        if (!ai::FormationStationSameFloor(leader->GetPositionZ(), spot.z) ||
+        bool const betweenFights = !bot->IsInCombat() && !leader->IsInCombat();
+        bool const refused = betweenFights && movement.gapBlocked == leader->GetGUID();
+        if (betweenFights || !ai::FormationStationSameFloor(leader->GetPositionZ(), spot.z) ||
             ai::FormationFollowNeedsFloorProof(leader->GetPositionX(), leader->GetPositionY(),
                 leader->GetPositionZ(), spot.x, spot.y, spot.z))
         {
@@ -7617,12 +7626,12 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
                 return read == ai::FormationSlotRead::Clear && (!savedGuard || savedGuard(points));
             };
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-                ai->StopMoving();
+                ai->StopMoving(!refused);
             auto const walk = [&](WorldPosition const& end, Unit* followed) {
                 return MoveTo2(end, false, false, false, false, nullptr, "move_follow", nullptr, false, false, followed);
             };
-            bool const moved = walk(spot, target) ||
-                (read == ai::FormationSlotRead::Replaced && walk(WorldPosition(leader), leader));
+            bool const moved = walk(refused ? WorldPosition(leader) : spot, target) ||
+                (!refused && read == ai::FormationSlotRead::Replaced && walk(WorldPosition(leader), leader));
             if (read == ai::FormationSlotRead::Waiting)
                 movement.moveFailReason = MOVE_FAIL_NONE;
             launchGuard = std::move(savedGuard);
@@ -7710,7 +7719,11 @@ bool ai::DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 co
     route.push_back(destination);
     TravelPath walk(route);
     WorldPosition magmaAt;
-    return !PlayerDungeonShutDoorOnWay(ai, bot, route, leader) && !RouteCrossesShutDoor(bot, route, destination) &&
+    ai::TrailStep const startFeet{from.x, from.y, from.z};
+    int32 const count = route.size();
+    auto const point = [&](int32 i) { return route[i].getVector3(); };
+    return (!station || GroundWalkBlockedAt(bot, nullptr, 1, count, point, &startFeet) == count) &&
+        !PlayerDungeonShutDoorOnWay(ai, bot, route, leader) && !RouteCrossesShutDoor(bot, route, destination) &&
         !RouteEntersMagma(bot, route.front(), walk, magmaAt);
 }
 
@@ -8727,7 +8740,9 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         }
         if (!target->IsInFlight()/* || bot->GetTransport()*/)
         {
-            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+            if (ai::PlayerDungeonHasShutDoor(ai, bot) ||
+                (AI_VALUE(LastMovement&, "last movement").gapBlocked == target->GetGUID() &&
+                    !bot->IsInCombat() && !target->IsInCombat() && PlayerDungeonGroundLeader(ai, bot) == target))
                 return GuardedFollow(target, 0.0f, angle);
             return MoveTo(target, ai->GetRange("follow"), "follow");
         }
@@ -14287,17 +14302,22 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     uint32 const nowMs = WorldTimer::getMSTime();
     if (wakeGuard && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
         return false;
+    Player* const leader = ai::DungeonFollowGuardLeader(ai, bot);
+    auto& stand = AI_VALUE(LastMovement&, "last movement").formationStand;
+    bool const standing = leader && stand.stands;
+    bool const resting = standing && bot->GetExactDist(leader) <= 10.0f;
+    if (resting && (stand.steppedAside || sServerFacade.isMoving(bot)))
+        return false;
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (wakeGuard)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
-    Player* const leader = ai::DungeonFollowGuardLeader(ai, bot);
-    bool const standing = leader && AI_VALUE(LastMovement&, "last movement").formationStand.stands;
     float const stepRange = standing ? std::min(ai->GetRange("follow"), 2.0f) : ai->GetRange("follow");
     auto wakesPack = [&](float x, float y, float z)
     {
         WorldPosition spot(bot->GetMapId(), x, y, z);
         if ((standing && bot->GetExactDist(x, y, z) > stepRange) ||
-            (leader && ai::DungeonFollowPointRefused(leader, spot, standing, idlePacks)))
+            (leader && ai::DungeonFollowPointRefused(leader, spot, standing, idlePacks)) ||
+            (resting && ai::PlayerDungeonFormationSpot(ai, bot, leader, spot) != FormationSlotRead::Clear))
             return true;
         if (!wakeGuard || idlePacks.empty())
             return false;
@@ -14353,6 +14373,8 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
                 continue;
             if (MoveTo(bot->GetMapId(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
             {
+                if (resting)
+                    stand.placed = stand.steppedAside = true;
                 wakeRetrySet = false;
                 return true;
             }
@@ -14378,6 +14400,8 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
         return noMove();
     if (MoveTo(bot->GetMapId(), oldX, oldY, oldZ))
     {
+        if (resting)
+            stand.placed = stand.steppedAside = true;
         wakeRetrySet = false;
         return true;
     }

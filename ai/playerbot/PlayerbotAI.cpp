@@ -5183,7 +5183,11 @@ void PlayerbotAI::ChangeEngine(BotState type)
     if (currentEngine != engine)
     {
         if (type == BotState::BOT_STATE_COMBAT || type == BotState::BOT_STATE_DEAD)
+        {
             runFollowUnstick_.ResetWindow();
+            auto& stand = aiObjectContext->GetValue<LastMovement&>("last movement")->Get().formationStand;
+            stand.placed = stand.steppedAside = false;
+        }
         currentEngine = engine;
         currentState = type;
         ReInitCurrentEngine();
