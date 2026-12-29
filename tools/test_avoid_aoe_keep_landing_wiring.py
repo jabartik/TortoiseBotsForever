@@ -47,13 +47,17 @@ struct Bot
     Spline* movespline;
     float x = 0;
     bool playerLedDungeon = false;
+    bool botLedRun = false;
     float GetPositionX() const { return x; }
     float GetPositionY() const { return 0; }
     float GetPositionZ() const { return 0; }
 };
 namespace TortoiseBots::aoe
 {
-    bool KeepLandingOn(Bot* bot, bool holdWalk) { return holdWalk && bot->playerLedDungeon; }
+    bool KeepLandingOn(Bot* bot, bool holdWalk)
+    {
+        return AoeKeepLandingOn(false, false, bot->botLedRun, false, holdWalk && bot->playerLedDungeon);
+    }
 }
 struct Brain
 {
@@ -77,6 +81,7 @@ struct AvoidAoeAction
     AoeStayClock ledgeStay;
     uint32 launchId = 0;
     uint32 duration = 0;
+    uint32 reachDuration = 300;
     bool cloud = true, mine = false;
     bool OwnsHazardWalk() const;
     bool Execute(Event&);
@@ -93,7 +98,8 @@ struct AvoidAoeAction
         if (launchId)
         {
             bot->movespline->id = launchId;
-            keptStep.way = {{0, 0, 0}, {4, 0, 0}};
+            keptStep.way = {{0, 0, 0}, bot->movespline->destination};
+            SetDuration(reachDuration);
         }
         return true;
     }
@@ -127,22 +133,26 @@ int main()
 DURATION_REPLAY = r"""
 int main()
 {
-    Spline spline;
-    Bot bot{&spline};
-    bot.playerLedDungeon = true;
-    Brain brain{false};
-    Event event;
-    AvoidAoeAction action{&brain, &bot};
+    for (bool playerLed : {false, true})
+    {
+        Spline spline;
+        Bot bot{&spline, 0, playerLed, !playerLed};
+        Brain brain{false};
+        Event event;
+        AvoidAoeAction action{&brain, &bot};
 
-    action.launchId = 2;
-    assert(action.Execute(event) && action.OwnsHazardWalk());
-    assert(action.duration == spline.Duration() + sPlayerbotAIConfig.reactDelay);
+        action.launchId = 2;
+        assert(action.Execute(event) && action.OwnsHazardWalk());
+        assert(action.duration == spline.Duration() + sPlayerbotAIConfig.reactDelay);
 
-    action.cloud = false;
-    action.mine = true;
-    action.launchId = 3;
-    assert(action.Execute(event) && !action.OwnsHazardWalk());
-    assert(action.duration == sPlayerbotAIConfig.reactDelay);
+        action.cloud = false;
+        action.mine = true;
+        action.launchId = 3;
+        spline.destination = {20, 0, 0};
+        action.reachDuration = 1460; // WaitForReach for the long mine escape
+        assert(action.Execute(event) && !action.OwnsHazardWalk());
+        assert(action.duration == sPlayerbotAIConfig.reactDelay);
+    }
 }
 """
 
@@ -168,11 +178,25 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
     def test_reclaim_hold_keeps_only_the_hazard_walk(self):
         replay_execute(REPLAY)
 
-    def test_a_mine_reaction_does_not_inherit_the_cloud_walk_duration(self):
-        execute = body("bool AvoidAoeAction::Execute(Event& event)")
-        self.assertLess(execute.index("SetDuration(sPlayerbotAIConfig.reactDelay);"),
-                        execute.index("AvoidAuraWithDynamicObj("))
+    def test_a_mine_reaction_uses_the_ordinary_duration_after_dispatch(self):
         replay_execute(DURATION_REPLAY)
+
+    def test_successful_steps_reset_the_duration_after_dispatch(self):
+        execute = body("bool AvoidAoeAction::Execute(Event& event)")
+        reset = execute.index("SetDuration(sPlayerbotAIConfig.reactDelay);")
+        self.assertLess(execute.index("bool const moved = StrafeToSafety("), reset)
+        self.assertRegex(execute, r"if \(moved\)\s*\{\s*SetDuration\(sPlayerbotAIConfig.reactDelay\);")
+        self.assertLess(reset, execute.index("SetDuration(bot->movespline->Duration()"))
+
+    def test_cloud_height_uses_the_effect_radius_for_contact_and_landings(self):
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        setup = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
+        self.assertIn("hazard.flatDzYd = radius;", setup)
+        self.assertLess(setup.index("hazard.flatDzYd = radius;"), setup.index("hazard.radius = AoeCircleRadius("))
+        cloud = body("bool AvoidAoeAction::AvoidAuraWithDynamicObj(")
+        choose = body("bool AvoidAoeAction::StrafeToSafety(")
+        self.assertIn("hazardFlatDzYd = circle.flatDzYd;", cloud)
+        self.assertIn("hazardCircle.flatDzYd = hazardFlatDzYd;", choose)
 
     def test_creature_pulse_rejects_sloped_landings(self):
         choose = body("bool AvoidAoeAction::StrafeToSafety(")

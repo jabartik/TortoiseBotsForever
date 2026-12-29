@@ -184,7 +184,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
-  In player-led dungeons, bots use the same combat reach and floor checks for held escapes from ground effects as in bot-led runs.
+  Player-led dungeons and bot-led runs check held escapes using the bot's reach and the cloud's own height limit.
   A held escape destination must also stay clear of creature pulses, which are checked by horizontal reach and height.
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
 - When escaping a cloud left by a defeated enemy, bots check the route past the ledge line for other damaging clouds.

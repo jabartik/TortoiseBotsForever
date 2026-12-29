@@ -11469,7 +11469,6 @@ bool AvoidAoeAction::ReactionEndsEarly() const
 
 bool AvoidAoeAction::Execute(Event& event)
 {
-    SetDuration(sPlayerbotAIConfig.reactDelay);
     (void)event;
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Hazard); // a hazard step wins over the stand (the keep-out ring's rule)
     float radius = 0.0f;
@@ -11502,6 +11501,7 @@ bool AvoidAoeAction::Execute(Event& event)
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved)
     {
+        SetDuration(sPlayerbotAIConfig.reactDelay);
         uint32 const splineId = bot->movespline->GetId();
         bool const keptWalk = ownedBefore && splineId == splineBefore;
         bool const newWalk = splineId != splineBefore && (keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld());
@@ -11617,6 +11617,7 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
             continue;
         outRadius = circle.radius + circle.landOutYd; // where a landing is clear of it
         hazardFlat = circle.flat;
+        hazardFlatDzYd = circle.flatDzYd;
         stepFromCloud = true;
         corpseCloud = circle.corpseCloud;
         float const z = circle.affectsBot ? bot->GetPositionZ() : circle.z;
@@ -11862,6 +11863,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // the circle plus both reaches.
     AoeHazardCircle hazardCircle{hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius};
     hazardCircle.flat = hazardFlat;
+    hazardCircle.flatDzYd = hazardFlatDzYd;
     // Only when the drag step can reach past the landing test's need: a cloud
     // wider than the drag cap would refuse every drag landing, so the tank
     // falls back to the bot-only escape instead of the cap step.

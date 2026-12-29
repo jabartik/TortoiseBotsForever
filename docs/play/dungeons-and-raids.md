@@ -163,9 +163,10 @@ stays and can keep casting. Some boss mechanics need specific movement, such as 
 Bots keep their escape destination in player-led five-player dungeons and in five-player runs.
 For a listed creature aura, the bot keeps its chosen destination until it arrives, that spot becomes harmful or time runs out.
 Ground effects use the same combat reach and floor checks for held escapes in player-led dungeons and bot-led runs.
+For a ground cloud judged on the floor, its own radius sets how far above and below it can deal damage.
 A creature's pulse is checked by horizontal distance, including the bot's combat reach, and by height.
 When choosing an escape destination and during the walk, the bot checks for creature pulses even if it is leaving a cloud or trap.
-Mine and spin reactions start with the usual reaction time, even after a longer escape walk.
+Mine and spin escapes return to the usual reaction time once the walk starts.
 
 For Gnomeregan's Dark Iron Land Mines, a tank holding a pack waits until the walk fits in the arming time left (about 2.5
 seconds at normal speed), then steps out before the mine can fire and draws its target along. Other bots step out as soon

@@ -830,6 +830,7 @@ namespace ai
         mutable AoeKeptStep keptStep;
         mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
         bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
+        float hazardFlatDzYd = kAoeFlatDzYd;
         bool corpseCloud = false;
         bool stepFromCloud = false; // #1281: the last read found a ground cloud (reaction metrics only)
         uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)

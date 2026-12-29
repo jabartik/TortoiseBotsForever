@@ -849,6 +849,19 @@ static void TestBodyReach()
     CHECK(ChooseClearAoeLanding({}, ordinaryCloud, tooClose, 2) == -1);
     ai::AoeKeptStep unsafeCloudStep{1, {6, 0, 3}, {0, 0, 0}, 100};
     CHECK(ai::AoeKeptJudge(unsafeCloudStep, true, {1, 0, 0}, 200, {ordinaryCloud}, NoPack) == ai::AoeKeptVerdict::Stop);
+
+    AoeHazardCircle wideCloud{0, 0, 0, ai::AoeCircleRadius(8.0f, 1.5f, true)};
+    wideCloud.flatDzYd = 8.0f;
+    ai::AoeFloorCircle(wideCloud, clock, false, 0, 0, 100);
+    CHECK(InsideAoeHazard(wideCloud, 4, 0, 6));
+    CHECK(LandingInsideHazard({wideCloud}, 4, 0, 6));
+
+    AoeHazardCircle narrowCloud{0, 0, 0, ai::AoeCircleRadius(4.0f, 1.5f, true)};
+    narrowCloud.flatDzYd = 4.0f;
+    ai::AoeFloorCircle(narrowCloud, clock, false, 0, 0, 100);
+    CHECK(!InsideAoeHazard(narrowCloud, 1, 0, 5));
+    CHECK(!LandingInsideHazard({narrowCloud}, 1, 0, 5));
+
     // The same circle judges the landing, and the release asks its margin past it: trigger and release never flip.
     CHECK(LandingInsideHazard({cloud}, 6.4f, 0.0f, 0.0f));
     ai::AoeKeptStep step{1, {12.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1000};
