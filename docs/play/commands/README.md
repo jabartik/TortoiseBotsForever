@@ -55,8 +55,8 @@ It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 After ten seconds without progress, separated followers in a five-player dungeon you lead clear this progress, try a checked rescue
 and keep checking other routes if it fails.
-They can step down a short distance onto your recorded floor, including where the map misses a bridge.
-Solid walls stop the walk between recorded steps. Followers can pass thorns or rejoin beyond a wall if they can reach the route there.
+Followers can pass through thorns to rejoin your recorded floor within five yards sideways and five yards up or down.
+Solid walls and floors block the join.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 Returning followers check for idle enemies along the available path and report a blocked return in party chat.
 When a healer's walk to resurrect another bot stalls, the healer resumes following you.
@@ -294,7 +294,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - They retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
-- In those dungeons, bots that sink over 1.5 yards with no floor within three yards below return to confirmed floor or one of your recorded steps, even in combat.
+- Followers keep their original footing check along a walk. Doors and other hazards still stop unsafe walks.
+- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders

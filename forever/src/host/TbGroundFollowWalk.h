@@ -530,10 +530,16 @@ inline float GroundCrossingFloor(Player* bot, float x, float y, float z)
     return bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 1.0f, true, 2.0f);
 }
 
+template <typename Point>
+bool GroundTrailJoinNear(Point const& from, Point const& to)
+{
+    return std::fabs(from.z - to.z) <= 5.0f && std::hypot(to.x - from.x, to.y - from.y) <= 5.0f;
+}
+
 template <typename Hazard>
 bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, Hazard hazard,
     bool checkedDrop = false, bool recorded = false, OwnerTrail const* trail = nullptr,
-    GroundWalkFailure<TrailStep>* failure = nullptr, bool trailJoin = false)
+    GroundWalkFailure<TrailStep>* failure = nullptr, bool trailJoin = false, bool shortJoin = false)
 {
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
@@ -553,14 +559,16 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
     if (!checkedDrop && map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
         return blocked("door", door);
     float const body = bot->GetCollisionHeight();
-    auto const ignore = recorded && trail ? VMAP::ModelIgnoreFlags::M2 : VMAP::ModelIgnoreFlags::Nothing;
+    bool const nearby = trailJoin && !recorded && GroundTrailJoinNear(from, to) &&
+        GroundTrailSupports(trail, {to.x, to.y, to.z});
+    auto const ignore = (recorded && trail) || nearby ? VMAP::ModelIgnoreFlags::M2 : VMAP::ModelIgnoreFlags::Nothing;
     if (!checkedDrop && (recorded && trail ? !sees(0.5f, ignore) && !sees(body * 0.5f, ignore) && !sees(body, ignore) :
-        !sees(0.5f, ignore) || !sees(body, ignore)))
+        !sees(0.5f, ignore) || !sees(body, ignore) || (nearby && !sees(0.05f, ignore))))
         return blocked(recorded ? "sight" : "join sight", to);
     float const drop = from.z - to.z;
-    bool const trailLanding = trailJoin && trail && !recorded && GroundStopOnFoot(bot) &&
-        drop > kGroundTrailHeightYd && drop <= kTrailStepYd + 0.1f &&
-        std::hypot(to.x - from.x, to.y - from.y) <= kTrailStepYd && GroundTrailSupports(trail, {to.x, to.y, to.z});
+    bool const trailLanding = nearby && GroundStopOnFoot(bot) && (shortJoin ||
+        (drop > kGroundTrailHeightYd && drop <= kTrailStepYd + 0.1f &&
+            std::hypot(to.x - from.x, to.y - from.y) <= kTrailStepYd));
     GroundMeshProbe mesh(bot);
     int const samples = std::max(1, static_cast<int>(std::ceil((to - from).length())));
     for (int i = 0; i <= samples; ++i)

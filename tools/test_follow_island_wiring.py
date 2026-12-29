@@ -256,7 +256,7 @@ class FollowIslandWiring(unittest.TestCase):
                               r"bot->movespline->Finalized\(\) && footing\.checkedStop != id\)")
         self.assertLess(tick.index("RestorePlayerGroundWalk(ai)"), tick.index("if (!GroundFollowMoving(bot))"))
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
-        self.assertLess(trail.index("ai->StopMoving()"), trail.index("move.followGroundTrailSpline = move."))
+        self.assertLess(trail.index("ai->StopMoving(!recoverFooting)"), trail.index("move.followGroundTrailSpline = move."))
 
     def test_trail_refusal_allows_the_landing_search(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
@@ -270,7 +270,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("clearLeg(to, !unrecorded && (i != first || recordedJoin)", policy)
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\},\s*false, recorded, "
-                                r"afterJump \? nullptr : trailSupport, &failure, true\)")
+                                r"afterJump \? nullptr : trailSupport, &failure, true, shortJoin\)")
         crossing = body(GROUND, "bool GroundCrossingLineClear(")
         self.assertIn("recorded || trailLanding ? p.z : GroundCrossingFloor(", crossing)
         floor = crossing.index("recorded || trailLanding ? p.z")
