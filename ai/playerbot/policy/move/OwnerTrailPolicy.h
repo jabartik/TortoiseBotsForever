@@ -77,6 +77,16 @@ constexpr float kFollowTrailLeaderYd = 80.0f;
 constexpr float kFollowTrailJoinYd = 10.0f;
 constexpr float kFollowTrailDetourRatio = 2.0f;
 constexpr float kOwnerGapTrailYd = kFollowTrailLeaderYd;
+constexpr float kGroundTrailHeightYd = 1.5f;
+
+inline bool GroundTrailSupports(OwnerTrail const* trail, TrailStep const& point)
+{
+    return trail && std::any_of(trail->steps.begin(), trail->steps.end(), [&](TrailStep const& step)
+    {
+        return !step.jump && std::fabs(step.z - point.z) <= kGroundTrailHeightYd &&
+            std::hypot(step.x - point.x, step.y - point.y) <= kTrailStepYd;
+    });
+}
 
 template <typename Reachable>
 int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailStep const& leader, float walked,

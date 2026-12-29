@@ -266,6 +266,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Followers then test a safe start two to five yards aside and can still take a short ledge step.
 - They retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
+- In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
+- In those dungeons, bots return to their last supported spot even in combat if they sink over 1.5 yards with no floor within three yards below.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders

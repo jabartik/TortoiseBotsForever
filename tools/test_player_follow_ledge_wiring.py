@@ -227,7 +227,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("init.Launch() <= 0 && PacesGroundReach() && GroundReachOnFoot(ai, chased)", chase)
         self.assertIn("rearSlot || (PacesGroundReach() && GroundReachOnFoot(ai, chased))", chase)
         guarded = body(MOVE, "bool MovementAction::GuardedChase(")
-        self.assertLess(guarded.index("GroundFightHeld("), guarded.index("MeshHoleUnitWalk("))
+        self.assertLess(guarded.index("GroundFightApproachBlocked("), guarded.index("MeshHoleUnitWalk("))
         held = body(MOVE, "bool ai::GroundFightHeld(")
         self.assertLess(held.index("GroundWalkLeader(ai, bot)"), held.index("fight.retry.Due("))
         mesh = body(MOVE, "std::optional<bool> MovementAction::MeshHoleUnitWalk(")
@@ -572,11 +572,102 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("NoteGroundFightBlocked(", guard)
         self.assertIn("GroundFightApproachBlocked(ai, target)", body(REACH_H, "bool Execute(Event& event) final"))
         chase = body(MOVE, "bool MovementAction::GuardedChase(")
-        self.assertLess(chase.index("GroundFightHeld("), chase.index("MoveChase("))
+        self.assertLess(chase.index("GroundFightApproachBlocked("), chase.index("MoveChase("))
         basic = body(MANAGER, "void BotMgr::Think(")
         self.assertLess(basic.index("GroundFightReachable(me, target"), basic.index("MoveChase("))
         recovery = body(MOVE, "bool MovementAction::RecoverGroundFight(")
         self.assertIn("!melee && bot->IsWithinLOSInMap(target", recovery)
+
+    def test_lbrs_melee_checks_the_plank_and_the_gap_at_equal_height(self):
+        start = (-64.0, -318.3, 71.3)
+        guard = body(MOVE, "bool ai::GroundFightApproachBlocked(")
+        for target, crosses_gap in (((-62.8, -318.3, 29.0), True),
+                                    ((-61.0, -318.3, 71.3), True),
+                                    ((-63.5, -318.3, 71.3), False)):
+            with self.subTest(target=target):
+                samples = math.ceil(math.dist(start, target))
+                points = [tuple(a + (b - a) * i / samples for a, b in zip(start, target))
+                          for i in range(samples + 1)]
+                self.assertEqual(any(-63.0 < x < -61.5 or z < 70.3 for x, _, z in points), crosses_gap)
+                self.assertIn("!GroundCrossingLineClear(", guard)
+                self.assertIn("!meleeFloor && GroundDropLeader(ai, bot)", guard)
+        path = body(GROUND, "inline bool GroundFightReachable(")
+        self.assertIn("!requirePath && bot->IsWithinMeleeRange(target)", path)
+        self.assertIn("path.GetPathType() == PATHFIND_NORMAL && endGap <= (requirePath ? 1.0f", path)
+        self.assertIn("!requirePath || bot->GetExactDist(start.x, start.y, start.z) <= 1.0f", path)
+        chase = body(MOVE, "bool MovementAction::ChaseTo(")
+        gate = "GroundFightApproachBlocked(ai, orderedUnit, true)"
+        self.assertIn(gate, chase)
+        self.assertLess(chase.index(gate), chase.index("return MoveTo("))
+        self.assertIn("GroundFightApproachBlocked(ai, groundFightTarget, true)", body(MOVE, "bool MovementAction::MoveTo2("))
+
+    def test_lbrs_off_floor_recovery_runs_before_combat_or_follow_retries(self):
+        feet = (20.1, -588.7, 29.0)
+        lower_floor = (16.0, -585.0, -17.7)
+        self.assertGreater(feet[2] - lower_floor[2], 3.0)
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        recovery = update[:update.index("auto& fight = move.groundFight")]
+        self.assertIn("GroundFloorMissing(ai, bot)", recovery)
+        self.assertIn("footing.anchor.last", recovery)
+        self.assertIn("footing.instanceId != bot->GetInstanceId()", body(MOVE, "static bool GroundFloorMissing("))
+        self.assertLess(recovery.index("StopMoving(false)"), recovery.index("NearTeleportTo("))
+        self.assertIn("move.BlockFollow(dungeonLeader->GetGUID(), false, now)", recovery)
+        self.assertNotIn("IsInCombat()", recovery)
+        self.assertEqual(limit((ROOT / "ai/playerbot/policy/combat/LedgeHoldPolicy.h").read_text(),
+                               "kLedgeHoldFloorBelowYd"), 3.0)
+        for signature in ("GuardedFollow", "LaunchLandWalk", "DispatchMovement", "StepDownOffLedge"):
+            self.assertRegex(body(MOVE, f"bool MovementAction::{signature}("), r"GroundFloorMissing\((ai|botAi), bot\)")
+
+    def test_lbrs_repair_leaves_recorded_walks_and_bot_led_runs_alone(self):
+        scope = body(MOVE, "static Player* PlayerDungeonGroundLeader(")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GetMembersCount() <= 5", "GroundWalkLeader(ai, bot, true)"):
+            self.assertIn(check, scope)
+        self.assertIn("!= ai::OwnerRunRole::BotLed", body(MOVE, "static Player* GroundWalkLeader("))
+        recovery = body(MOVE, "static bool GroundFloorMissing(")
+        for check in ("move.followGroundTrailSpline", "move.gapDropSpline", "GroundSplineOnMapLink(", "GroundStopOnFoot("):
+            self.assertIn(check, recovery)
+
+    def test_thorn_bridge_between_legs_and_during_combat_uses_recorded_support(self):
+        deck = (2064.6, 1557.3, 81.1)
+        for seconds, point in ((0, deck), (5, deck), (5, (2066.6, 1557.8, 81.5))):
+            with self.subTest(seconds=seconds, point=point):
+                self.assertLessEqual(math.dist(deck[:2], point[:2]), 3.0)
+                self.assertLessEqual(abs(deck[2] - point[2]), limit(TRAIL, "kGroundTrailHeightYd"))
+        support = body(TRAIL, "inline bool GroundTrailSupports(")
+        self.assertIn("!step.jump", support)
+        self.assertIn("std::hypot(step.x - point.x, step.y - point.y) <= kTrailStepYd", support)
+        missing = body(MOVE, "static bool GroundFloorMissing(")
+        self.assertLess(missing.index("GroundTrailSupports("), missing.index("LedgeHoldFloorBelow("))
+        approach = body(MOVE, "bool ai::GroundFightApproachBlocked(")
+        self.assertIn("FollowWalkTrail(ai, bot, leader)", approach)
+        self.assertIn("GroundTrailSupports(trail, {p.x, p.y, p.z})", body(GROUND, "bool GroundCrossingLineClear("))
+
+    def test_plank_height_loss_uses_the_saved_height_without_waiting(self):
+        start_z = 71.3
+        allowed = limit(TRAIL, "kGroundTrailHeightYd")
+        self.assertEqual(allowed, 1.5)
+        self.assertEqual(next(z for z in (71.3, 70.8, 69.6, 67.1) if start_z - z > allowed), 69.6)
+        self.assertGreater(69.6 - 44.9, 3.0)
+        self.assertGreater(30.7 - 29.0, allowed)
+        missing = body(MOVE, "static bool GroundFloorMissing(")
+        self.assertIn("footing.anchor.last->z - feet.z <= ai::kGroundTrailHeightYd", missing)
+        self.assertIn("move.gapDropSpline", missing)
+        self.assertIn("isFalling()", missing)
+
+    def test_normal_walk_endpoint_on_a_deck_can_anchor_without_collision(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        end = update[update.index("GroundFloorMissing("):update.index("auto& fight = move.groundFight")]
+        for check in ("Finalized()", "!coreWalk", "Initialized()", "FinalDestination()", "footing.anchor ="):
+            self.assertIn(check, end)
+        self.assertLess(end.index("NearTeleportTo("), end.index("footing.anchor ="))
+
+    def test_running_chase_is_checked_before_waiting_for_the_next_action(self):
+        start, enemy = (-63.0, -318.2, 71.3), (-60.0, -320.7, 72.0)
+        self.assertLess(abs(start[2] - enemy[2]), 1.5)
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("GroundFightApproachBlocked(ai, chaseTarget, true)", update)
+        chase = body(MOVE, "bool MovementAction::GuardedChase(")
+        self.assertLess(chase.index("GroundFightApproachBlocked(ai, target, true)"), chase.index("MoveChase("))
 
     def test_recorded_drops_need_ground_in_both_directions(self):
         drop = limit(POLICY, "kGroundWalkCheckDz")

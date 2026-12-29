@@ -145,7 +145,7 @@ inline void RememberGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
     anchor.Remember(feet, GroundAnchorFloor(mesh, feet));
 }
 
-inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
+inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor, bool returnToAnchor = true)
 {
     if (!GroundStopOnFoot(bot))
         return false;
@@ -164,7 +164,7 @@ inline bool RestoreGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)
     auto const support = GroundAnchorFloor(mesh, feet);
     anchor.Remember(feet, support);
     auto const safe = anchor.Correction(feet, bool(support));
-    if (!safe || !GroundAnchorFloor(mesh, *safe))
+    if (!returnToAnchor || !safe || !GroundAnchorFloor(mesh, *safe))
         return false;
     bot->NearTeleportTo(safe->x, safe->y, safe->z, bot->GetOrientation());
     return true;
@@ -458,9 +458,9 @@ inline uint32 LaunchGroundDrop(Player* bot, WorldObject const* target, Movement:
 }
 
 inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk,
-    float searchRange = std::numeric_limits<float>::max(), bool canDrop = false)
+    float searchRange = std::numeric_limits<float>::max(), bool canDrop = false, bool requirePath = false)
 {
-    if (bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+    if (!requirePath && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
         return true;
     if (!canWalk || bot->GetExactDist(target) > searchRange)
         return false;
@@ -469,9 +469,11 @@ inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk,
         path.GetPath().size() < 2)
         return false;
     auto const& points = path.GetPath();
+    auto const& start = points.front();
     auto const& end = points.back();
     float const endGap = target->GetExactDist(end.x, end.y, end.z);
-    if (path.GetPathType() == PATHFIND_NORMAL && endGap <= bot->GetMeleeRange(target) &&
+    if (path.GetPathType() == PATHFIND_NORMAL && endGap <= (requirePath ? 1.0f : bot->GetMeleeRange(target)) &&
+        (!requirePath || bot->GetExactDist(start.x, start.y, start.z) <= 1.0f) &&
         GroundWalkBlockedAt(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }) == int32(points.size()))
         return true;
     return canDrop && GroundDropPathReaches(path.GetPathType(), endGap) && GroundDropLine(bot, target, end);
@@ -512,7 +514,7 @@ inline float GroundCrossingFloor(Player* bot, float x, float y, float z)
 
 template <typename Hazard>
 bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, Hazard hazard,
-    bool checkedDrop = false, bool recorded = false)
+    bool checkedDrop = false, bool recorded = false, OwnerTrail const* trail = nullptr)
 {
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
@@ -536,9 +538,13 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
                 return false;
             continue;
         }
-        float const floor = recorded ? p.z : GroundCrossingFloor(bot, p.x, p.y, p.z);
+        float floor = recorded ? p.z : GroundCrossingFloor(bot, p.x, p.y, p.z);
         if (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f)
-            return false;
+        {
+            if (!GroundTrailSupports(trail, {p.x, p.y, p.z}))
+                return false;
+            floor = p.z;
+        }
         float const z = std::min(floor, p.z);
         LiquidData liquid{};
         auto const status = map->GetLiquidStatus(phase, p.x, p.y, z, {}, &liquid);

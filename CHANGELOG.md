@@ -63,6 +63,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - A leader moving or a formation spot changing during a checked step off isolated ground no longer interrupts that step.
 - A follower keeps retrying from isolated floor while its player leader waits nearby.
 - Bot-led parties use their usual formation walks and ledge recovery.
+- In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
+- In those dungeons, bots return to their last supported spot even in combat if they sink over 1.5 yards with no floor within three yards below.
 - An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground can step to safe floor with a path onward to you.
 - Followers reject footing and landings if the way onward would take them into lava.
 - Followers can cross solid ground where the walking map has a gap and check the way back from each landing on the map.

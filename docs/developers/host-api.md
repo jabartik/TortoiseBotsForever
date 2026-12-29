@@ -241,7 +241,7 @@ A lift under 0.05 yards sends no packet. The restore result is true only when th
 The stop and anchor checks use the mesh only if the height read finds no floor within two yards above or below
 the same point.
 A mesh-only stop keeps the bot in place and preserves a known floor anchor within three yards.
-An unsupported stop can return to its last supported spot within three yards after checking it again.
+In player-led five-player dungeons, recovery requires more than 1.5 yards of height loss and no floor within three yards below. Recorded steps support points within three yards horizontally and 1.5 yards vertically. Other player-led ground stops recheck their last supported spot within three yards before returning.
 A spline stop reads height once per candidate and at most twice more at the spline start and twice after stopping.
 After the upward search, a restore reads height at most twice at each of the feet and the old anchor,
 with one mesh read per point.
