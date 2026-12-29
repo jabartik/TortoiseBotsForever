@@ -45,6 +45,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_29_01_tortoisebots_plan_the_shapers_terrace_walks_to_pulls.sql` | The Shaper's Terrace removes the tar-pit packs of legs 1 and 2 and adds four via walk points. One guard covers every step and unit row; safe to rerun. | 204 to 197 steps, 172 to 168 pull groups, 341 to 336 unit rows |
 | `world/2026_12_29_00_tortoisebots_plan_blackfathom_deeps_lake_shore.sql` | Blackfathom Deeps stays on the shore at step 212 and leaves the lake-floor enemy alone. Guarded and safe to rerun. | 394 steps, 142 to 141 pull groups, 196 to 195 unit rows |
 | `world/2026_12_28_05_tortoisebots_plan_the_shapers_terrace_tar_crawler_approaches.sql` | The Shaper's Terrace uses dry ground to pull Tar Crawlers in legs 1 and 2. One guard covers both legs. | 197 to 204 steps, 172 pull groups, 341 unit rows |
 | `world/2026_12_28_13_tortoisebots_plan_sunken_temple_route_1228.sql` | Sunken Temple: leg 2 pulls the group 7 pack on its own middle floor (the pull row and its seven unit rows move to seq 97), walks the west stairs way after the west protectors on foot and pulls the 8318 wanderer at the stair point with radius 15, leg 3 step 1989 and the long floor moves of legs 3 to 5 use existing stair and ring route points. One guarded transaction, safe to rerun. | 4357 to 4446 steps, 101 to 102 pull groups, 343 unit rows |

@@ -378,7 +378,7 @@ The [dungeon reference](dungeon-reference.md) lists all 34 five-player dungeon p
 - [Dire Maul North](dungeons/dire-maul-north.md): five legs and four boss steps, proven once at level 60.
 - [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 36 pulls and five bosses at level 55, with a changed route not live-checked.
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 59 pulls and five bosses, run to the end at levels 40 and 60.
-- [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
+- [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 168 pulls and six boss steps, run to the end at level 60.
 - [City of Dalaran Sewers](dungeons/city-of-dalaran-sewers.md): the eight legs, 34 pulls and eight bosses, proven at level 33.
 - [Stratholme Live](dungeons/stratholme-live.md): three legs, 59 pulls and four boss steps, proven once at level 60.
 - [Stratholme Undead](dungeons/stratholme-undead.md): six legs, 91 pulls and six boss steps at level 60, proven once.
