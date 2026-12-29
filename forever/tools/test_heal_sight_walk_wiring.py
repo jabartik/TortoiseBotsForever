@@ -69,10 +69,10 @@ class HealSightWalkWiringTest(unittest.TestCase):
         pick = body(REACH_CPP, "Unit* ai::HealSightTarget(")
         before_choice = pick[:pick.index("best = member;")]
         self.assertIn("!AnotherHealerCoversAlly(ai, member, HealReachLimit(ai))", before_choice)
-        self.assertIn("CreatureGroundCloudsThisTurn(ai, bot)", before_choice)
+        self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, x, y, z, rings, true)", before_choice)
         self.assertIn("InsideAoeEffect(ring,", before_choice)
-        self.assertIn("> kTrapScanRangeYd", before_choice)
-        self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot,", before_choice)
+        self.assertIn("clearOfClouds(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ())",
+                      before_choice)
 
     def test_urgent_walk_rechecks_coverage(self):
         pick = body(REACH_CPP, "Unit* ai::HealSightTarget(")

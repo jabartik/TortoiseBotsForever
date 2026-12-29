@@ -162,6 +162,10 @@ struct Player : Unit
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return 0.0f; }
+    float GetExactDist(float px, float py, float pz) const
+    {
+        return std::hypot(std::hypot(x - px, y - py), GetPositionZ() - pz);
+    }
     void GetGameObjectListWithOptionsInGrid(std::list<GameObject*>& out, float, FindGameObjectOptions const&) const
     {
         out.assign(map->objects.begin(), map->objects.end());
@@ -233,6 +237,7 @@ class LastMovement
 {
 public:
 #include "doors.inc"
+    FormationPlayerStand formationStand;
 };
 
 Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot, bool leaderOnly = false);
@@ -254,6 +259,10 @@ public:
     std::vector<std::string> said;
 
     Player* GetLiveMaster() { return real; }
+    PlayerbotAI* GetAiObjectContext() { return this; }
+    template <class T>
+    PlayerbotAI* GetValue(char const*) { return this; }
+    LastMovement& Get() { return memory; }
     bool IsRealPlayer() const { return false; }
     bool IsRealPlayer(Unit* unit) const { return unit->ToPlayer() && unit->ToPlayer() == real; }
     uint64 GetTransitionGeneration() const { return 1; }
@@ -324,6 +333,15 @@ bool FollowDoorShut(GameObject* go);
 
 namespace ai
 {
+Player* DungeonFollowGuardLeader(PlayerbotAI*, Player*, Unit* = nullptr)
+{
+    return gRunningBotLed ? nullptr : gLeader;
+}
+bool DungeonFollowPointRefused(Player* leader, WorldPosition const& point, bool standing,
+    std::vector<StandPullIdlePack> const&)
+{
+    return standing && leader->GetExactDist(point.x, point.y, point.z) > 5.0f;
+}
 void CollisionIdlePacksRead(PlayerbotAI*, Player*, std::vector<StandPullIdlePack>&) {}
 bool WalkWakesIdlePack(Player*, WorldPosition const&, WorldPosition const&, std::vector<StandPullIdlePack> const&)
 {
@@ -350,7 +368,9 @@ struct MoveOutOfCollisionAction
 static uint32 urand(uint32 first, uint32) { return first; }
 static bool SameLevelFloorHeight(Map*, float, float, float, float&) { return false; }
 
+#define AI_VALUE(type, name) ai->GetAiObjectContext()->GetValue<type>(name)->Get()
 #include "sidestep.inc"
+#undef AI_VALUE
 
 static int checks = 0;
 #define CHECK(x) do { \
