@@ -24,7 +24,7 @@ In a dungeon you lead, your own bots join the altar rituals you start by default
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
-| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | *(unset)* | A bot stepping out of a fire or cloud finishes the step instead of changing its mind every moment. |
+| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | *(unset)* | A bot keeps the spot it chose when stepping out of a fire, cloud, trap or listed creature aura. |
 | [`AiPlayerbot.AvoidAoePackGuard`](#aiplayerbotavoidaoepackguard) | `0` | A bot never steps out of a fire or cloud into another group of enemies. |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
@@ -89,18 +89,22 @@ In a dungeon you lead, your own bots join the altar rituals you start by default
 ## Settings
 
 ### `AiPlayerbot.AvoidAoeKeepLanding`
-A bot stepping out of a ground effect walks to the spot it chose.
+A bot stepping out of a ground effect or a listed creature aura walks to the spot it chose.
 **Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
 
-Without a line in the config file it is on in a five-man dungeon run (a paused run too) and off everywhere else: raid runs, raids,
-battlegrounds, a player's own party and bot-only groups outside a run. A line with `0` or `1` rules everywhere.
+The escape hold defaults on in five-player runs, including paused runs, and in five-player dungeons led by a player.
+An explicit `0` or `1` overrides the default everywhere.
 
 <details>
 <summary>How it works in detail</summary>
 
-A ground effect is read as wide as the server hits with it (its radius plus the bot's own reach, about 1.5 yards for a player). A step out of a cloud or a trap is not ordered again and not interrupted until the bot himself is clear of them (by 2 yards); the walk then goes on to its spot like any other, and his heals, taunts and reactions come back. The walk is stopped and a new spot chosen when an effect covers its end, when the bot has not moved for a second or, with `AiPlayerbot.AvoidAoePackGuard`, when the rest of the way would now wake an enemy. Another movement (a player's command, a run order, a teleport) takes over at once. A bot without a target looks for a clear spot all round, the near ones first. Steps away from a creature (a spinning boss, a mine, a damaging aura) are chosen again as before.
+In five-player runs or with an explicit `1`, ground effect checks include the bot's reach and a bot without a target tries nearby spots on all sides.
+A step out of a cloud or trap stays active while the bot is within two yards of danger. Once clear, the walk continues and normal actions resume.
+A step out of a listed creature aura stays active until arrival, an unsafe destination or the end of the walk's time limit.
+An effect covering the destination or a stall of one second can stop the walk. With `AiPlayerbot.AvoidAoePackGuard`, waking an enemy can also stop it.
+A player order, run order or teleport can take over the walk.
 
-With the key on (and `TortoiseBots.Run.HazardWalkOutFirm`), a flee (to a member, along the leader's trail or a step away) never takes a walk that enters such an effect, or goes deeper into one; with no other walk the bot stays and fights.
+In five-player runs or with an explicit `1`, `TortoiseBots.Run.HazardWalkOutFirm` also keeps flee walks from entering a ground effect or going deeper into it.
 
 Off: the step is chosen again about ten times a second.
 

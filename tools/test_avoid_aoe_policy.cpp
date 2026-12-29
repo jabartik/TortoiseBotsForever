@@ -769,6 +769,56 @@ static void TestKeepLanding()
     std::cout << "  [PASS] a kept walk is judged by its own route and margin, stopped when unsafe, released when clear\n";
 }
 
+static void TestKeepCreatureLanding()
+{
+    AoePoint const start{774.4f, -173.0f, -56.3f};
+    AoePoint const places[] = {{766.1f, -177.0f, -57.8f}, {782.5f, -169.3f, -56.0f}};
+    std::array<std::uint32_t, 14> const times{47474, 47573, 47674, 47774, 47873, 47974, 48071, 48172,
+        48274, 48375, 48478, 48577, 48677, 48783};
+    auto const* row = ai::FindCreatureAuraKeepout(349, 12222);
+    CHECK(row);
+    std::vector<AoeHazardCircle> const pulses{{773.1f, -168.4f, -55.8f, row->pulseRadius},
+        {777.1f, -167.0f, -55.5f, row->pulseRadius}, {777.0f, -167.0f, -55.5f, row->pulseRadius},
+        {775.6f, -167.4f, -55.6f, row->pulseRadius}};
+    for (bool playerLed : {false, true})
+    {
+        bool const enabled = ai::AoeKeepLandingOn(false, false, !playerLed, false, playerLed);
+        CHECK(enabled);
+        CHECK(!ai::AoeKeepLandingOn(false, true, !playerLed, false, playerLed));
+        CHECK(!ai::AoeKeepLandingOn(false, false, !playerLed, true, playerLed));
+        ai::AoeKeptStep step;
+        int orders = 0;
+        for (std::size_t i = 0; i < times.size(); ++i)
+        {
+            float const t = float(times[i] - times.front()) / float(times.back() - times.front());
+            AoePoint const bot{start.x + (places[0].x - start.x) * t, start.y + (places[0].y - start.y) * t,
+                start.z + (places[0].z - start.z) * t};
+            if (i && enabled)
+            {
+                bool const walking = i + 1 < times.size();
+                auto const verdict = ai::AoeKeptJudge(step, walking, bot, times[i], pulses, NoPack);
+                if (!walking)
+                {
+                    CHECK(verdict == ai::AoeKeptVerdict::Over);
+                    break;
+                }
+                if (verdict == ai::AoeKeptVerdict::Keep)
+                    continue;
+            }
+            step = ai::AoeKeptStep{std::uint32_t(++orders), places[i % 2], bot, times[i]};
+            step.keepout = true;
+        }
+        CHECK(orders == 1 && step.landing.x == places[0].x);
+
+        ai::AoeKeptStep blocked{1, places[0], start, times[0]};
+        blocked.keepout = true;
+        CHECK(ai::AoeKeptJudge(blocked, true, start, 48478, pulses, NoPack) == ai::AoeKeptVerdict::Stop);
+        ai::AoeKeptStep covered = blocked;
+        AoeHazardCircle const movedPulse{places[0].x, places[0].y, places[0].z, row->pulseRadius};
+        CHECK(ai::AoeKeptJudge(covered, true, start, times[1], {movedPulse}, NoPack) == ai::AoeKeptVerdict::Stop);
+    }
+}
+
 // The core reaches a unit whose centre is within the effect's radius plus its own combat reach (IsInRange2d): measured on a
 // ghoul cloud (radius 5.0), the tank stood 16.5 s at 5.0 yd and the rogue lost health at 5.8 yd while the run called them
 // clear. With AvoidAoeKeepLanding the circle carries the bot's reach (1.5 yd for a player).
@@ -793,7 +843,7 @@ static void TestBodyReach()
     CHECK(ai::InsideAoeEffect(AoeHazardCircle{0.0f, 0.0f, 0.0f, 7.0f}, 6.0f, 0.0f, 0.0f)); // a trap's circle is its own
     // Without the key: the effect's radius alone, as every dungeon passed so far.
     CHECK(ai::AoeCircleRadius(5.0f, 1.5f, false) == 5.0f);
-    // AiPlayerbot.AvoidAoeKeepLanding without a config line: on in a five-man dungeon run only (1.0).
+    // The existing radius rule defaults on in five-player runs.
     CHECK(ai::AoeKeepLandingOn(false, false, true, false));    // five-man run
     CHECK(!ai::AoeKeepLandingOn(false, false, true, true));    // raid run
     CHECK(!ai::AoeKeepLandingOn(false, false, false, true));   // raid
@@ -1619,6 +1669,7 @@ int main()
 
     TestPackGuard();
     TestKeepLanding();
+    TestKeepCreatureLanding();
     TestBodyReach();
     TestPackLaunch();
     TestPackLastResort();

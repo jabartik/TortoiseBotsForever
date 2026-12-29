@@ -495,7 +495,7 @@ The database commands read the user, password and host from your MySQL option fi
 
    | Setting | 0.4.1 | 1.0 | What changed |
    | :--- | :---: | :---: | :--- |
-   | `AiPlayerbot.AvoidAoeKeepLanding` | no line | no line | With no line, bots finish their escape move out of harmful ground in five-player runs. The rule is off elsewhere. An explicit value applies in both cases. |
+   | `AiPlayerbot.AvoidAoeKeepLanding` | no line | no line | Bots keep their escape destination in five-player runs and player-led five-player dungeons. An explicit value applies everywhere. |
    | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots use boss-plan aura rules in dungeons. Raids have a separate switch. |
    | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | With no line, automatic crowd control stays off in five-player runs and is enabled where eligible elsewhere. A line with `0` still turns it off everywhere. |
    | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots take turns interrupting spells listed in a dungeon plan. |

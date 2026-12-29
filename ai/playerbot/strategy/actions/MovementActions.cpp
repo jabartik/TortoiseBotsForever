@@ -11432,6 +11432,21 @@ bool AvoidAoeAction::ReactionEndsEarly() const
         CollectDamagingTrapHazards(ai, bot, hazards); // the cached lists: no scan of its own
         CollectDamagingDynObjHazards(ai, bot, clouds);
         hazards.insert(hazards.end(), clouds.begin(), clouds.end());
+        if (keptStep.keepout)
+        {
+            ObjectGuid const explicitTarget = AI_VALUE(ObjectGuid, "explicit attack target");
+            bool const tank = PlayerbotAI::IsTank(bot), inCombat = bot->IsInCombat();
+            for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible triggers"))
+            {
+                Unit* const unit = ai->GetUnit(guid);
+                auto const* row = unit && unit->IsInWorld() ? PossibleTriggersValue::KeepoutFor(unit) : nullptr;
+                if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget) ||
+                    CreatureAuraCombatExempt(*row, tank, inCombat))
+                    continue;
+                // A relaxed landing can be inside the keep-out margin without being in the damaging pulse.
+                hazards.push_back({unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), row->pulseRadius});
+            }
+        }
         if (PackGuardOn())
             PackSleepers(sleepers, units); // the enemies the guard read last
     }
@@ -11463,7 +11478,6 @@ bool AvoidAoeAction::Execute(Event& event)
     keepoutSource = ObjectGuid();
     keepoutRow = nullptr;
     hazardIsMine = false;
-    // A cloud or a trap stays where it is laid; only a step out of one can be judged again on the way (keptStep).
     bool const fromEffect = AvoidAuraWithDynamicObj(radius, center) || AvoidDamagingTrap(radius, center);
     if (!fromEffect && !AvoidTriggerNpc(radius, center))
         return false;
@@ -11484,23 +11498,27 @@ bool AvoidAoeAction::Execute(Event& event)
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved)
     {
-        bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot);
+        bool const fromKeepout = !keepoutSource.IsEmpty();
+        bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
         if (keepLanding)
             SetDuration(sPlayerbotAIConfig.reactDelay);
         uint32 const splineId = bot->movespline->GetId();
         bool const keptWalk = ownedBefore && splineId == splineBefore;
         bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
-        bool const newWalk = splineId != splineBefore && (keepEffectWalk || ai->PartyReclaimHeld());
+        bool const keepCreatureWalk = keepLanding && fromKeepout;
+        bool const newWalk = splineId != splineBefore && (keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld());
         if ((keptWalk || newWalk) && bot->movespline->Initialized() && !bot->movespline->Finalized())
         {
             if (keptWalk)
                 keptStep = std::move(previousStep);
+            else
+                keptStep.keepout = keepCreatureWalk;
             G3D::Vector3 const to = bot->movespline->FinalDestination();
             keptStep.splineId = splineId;
             keptStep.landing = { to.x, to.y, to.z };
             keptStep.last = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
             keptStep.movedMs = WorldTimer::getMSTime();
-            if (keepEffectWalk)
+            if (keepEffectWalk || keepCreatureWalk)
                 SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
         }
     }

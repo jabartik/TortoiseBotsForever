@@ -134,12 +134,10 @@ namespace ai
     constexpr int kAoeAtSourceTargetA = 22;
     constexpr int kAoeAtSourceTargetB = 15;
 
-    // AiPlayerbot.AvoidAoeKeepLanding as it applies to one bot. A config line (`lineSet`) rules everywhere; without one it is on
-    // in a five-man dungeon run (`run`: not ended, paused included; and no `raid`) and off everywhere else: raids, and a party
-    // outside a run.
-    inline bool AoeKeepLandingOn(bool value, bool lineSet, bool run, bool raid)
+    // The escape hold also applies in a player-led dungeon. A config line overrides the default everywhere.
+    inline bool AoeKeepLandingOn(bool value, bool lineSet, bool run, bool raid, bool playerLedDungeon = false)
     {
-        return lineSet ? value : run && !raid;
+        return lineSet ? value : (run || playerLedDungeon) && !raid;
     }
 
     // The core's area test (WorldObjectSpellAreaTargetCheck -> IsInRange2d) reaches a unit whose centre is within the effect's
@@ -874,6 +872,7 @@ namespace ai
         std::uint32_t movedMs = 0;
         std::vector<AoePoint> way; // as launched and judged by the pack guard; empty without it
         float marginYd = kAoePackMarginYd; // ... and the margin it was judged with
+        bool keepout = false;
     };
 
     // The part of a walk still ahead: from the bot on, past the corners behind the segment he is nearest to.
@@ -926,6 +925,8 @@ namespace ai
             return AoeKeptVerdict::Stop;
         if (commandWaits)
             return AoeKeptVerdict::Release;
+        if (step.keepout)
+            return AoeKeptVerdict::Keep;
         for (AoeHazardCircle circle : hazards)
         {
             circle.radius += kTrapHazardMarginYd; // the usual margin

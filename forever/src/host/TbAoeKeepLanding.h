@@ -6,7 +6,7 @@ namespace TortoiseBots
 {
 namespace aoe
 {
-// AiPlayerbot.AvoidAoeKeepLanding as it applies to this bot now (ai::AoeKeepLandingOn).
-bool KeepLandingOn(Player* bot);
+// The player-led default applies to the escape walk without expanding the existing ground-effect circles.
+bool KeepLandingOn(Player* bot, bool holdWalk = false);
 }
 }

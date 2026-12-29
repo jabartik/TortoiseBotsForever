@@ -39,7 +39,7 @@ relates_to:
   default. See the [full list of changed defaults](install.md#defaults-that-changed-since-the-last-release).
 - `AiPlayerbot.DungeonRunMaxMinutes` rises from `180` to `720` (three to twelve hours).
 - With no explicit value, `AiPlayerbot.DungeonRunAutoCc` is off in five-player runs and on elsewhere.
-  `AiPlayerbot.AvoidAoeKeepLanding` is on in five-player runs and off elsewhere, so bots can finish a move out of danger.
+  `AiPlayerbot.AvoidAoeKeepLanding` keeps escape destinations in five-player runs and player-led five-player dungeons.
 - `TortoiseBots.RitualFill.Enable` changes from `0` to `1`. Bots help with supported rituals.
 - `TortoiseBots.Run.MidBindResume` ships as `1`. A run can look for the first unfinished fight or task in your dungeon.
 - `AiPlayerbot.UpgradeStoredShipRoutes` ships as `0`. Set it to `1` to refresh old or missing boat and zeppelin links.

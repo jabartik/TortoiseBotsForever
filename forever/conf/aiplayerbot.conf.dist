@@ -2163,26 +2163,27 @@ AiPlayerbot.AvoidCreatureAuras = 1
 AiPlayerbot.AvoidAoePackGuard = 0
 
 # AiPlayerbot.AvoidAoeKeepLanding  (bool, PlayerbotAIConfig.cpp:1595)
-#   default is computed in the code: on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere
+#   default is computed in the code: escape hold on in five-player runs and player-led five-player dungeons. Explicit 0 or 1
+#   applies everywhere
 # AiPlayerbot.AvoidAoeKeepLanding =
 
-# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1596)
+# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1597)
 AiPlayerbot.AllowRepairedTaxiPaths = 0
 
-# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1597)
+# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1598)
 #   TBF: no effect on ForeverCore: the instant-arrival hook leaves the bot on its normal flight.
 AiPlayerbot.BotInstantFlight = 0
 
-# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1598)
+# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1599)
 AiPlayerbot.TurnInRpg = 0
 
-# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1599)
+# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1600)
 AiPlayerbot.ShareTargets = 1
 
-# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1600)
+# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1601)
 AiPlayerbot.GlobalSoundEffects = 0
 
-# AiPlayerbot.NonGmFreeSummon  (bool, PlayerbotAIConfig.cpp:1601)
+# AiPlayerbot.NonGmFreeSummon  (bool, PlayerbotAIConfig.cpp:1602)
 AiPlayerbot.NonGmFreeSummon = 0
 
 # AiPlayerbot.AutoPickReward  (string, PlayerbotAIConfig.cpp:1604)
