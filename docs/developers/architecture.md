@@ -107,7 +107,6 @@ An escape from a listed creature aura keeps its movement until arrival, an unsaf
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
-Before the bot pass, the world thread copies the dungeon leader's attack target GUID to bots in the same instance.
 The opening hold shares a spatial read across action checks for 250 ms per bot. Teleports discard that read and preserve the bot's fight clock. The chase supervisor matches the active chase generator's target to the target recorded when the bot installed the chase. This works before or after the core starts its movement.
 Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
 If the height check misses, ground walks and landings can use a walkable mesh polygon within half a yard

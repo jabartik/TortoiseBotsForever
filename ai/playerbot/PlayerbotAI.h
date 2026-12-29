@@ -1324,7 +1324,6 @@ public:
     std::tuple<std::optional<uint32>, std::vector<ai::StandPullIdlePack>, std::map<ObjectGuid, bool>> openingRead;
     bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
-    struct { ObjectGuid player, target, swing; } lastPlayerAttack;
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();

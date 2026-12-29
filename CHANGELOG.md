@@ -53,7 +53,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- In five-player dungeons you lead, tanks remember the boss you last attacked between spells.
+- In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
 - In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
 - A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.

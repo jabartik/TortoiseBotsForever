@@ -677,9 +677,6 @@ public:
         auto const started = std::chrono::steady_clock::now();
         // This call is the module pass the watchdog times; the bot steps inside publish what they are doing.
         TortoiseBots::perfguard::PassScope perfPass;
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        tbhost::botai::ApplyDungeonPlayerAttacks();
-#endif
         BotMgr::Instance().Update(diff);
 #ifdef TORTOISEBOTS_SLICE1
         tbhost::guild_orders::RetryOrderStoreReads();
@@ -900,8 +897,6 @@ public:
     {
         TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        if (!spellId && victim)
-            tbhost::botai::NoteDungeonPlayerAttack(attacker, victim);
         if (attacker && victim && victim->IsCreature())
             if (Player* player = attacker->ToPlayer())
                 if (auto* session = dynamic_cast<TortoiseBots::BotSession*>(player->GetSession());
@@ -1017,8 +1012,6 @@ public:
     {
         TortoiseBots::h3::ForgetMapAnchors(player);
     }
-
-    void OnLeaveCombat(Player* player) override { tbhost::botai::NoteDungeonPlayerAttack(player, nullptr); }
 #endif
 
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
@@ -1100,9 +1093,6 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo();
                 info && TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()))
             {
-                if (Unit* const target = spell->m_targets.GetUnitTarget();
-                    target && (!spell->IsTriggered() || info->IsAutoRepeatRangedSpell()))
-                    tbhost::botai::NoteDungeonPlayerAttack(player, target);
                 ObjectGuid const targetGuid = spell->m_targets.GetUnitTargetGUID();
                 if (targetGuid.IsPlayer())
                     if (Unit* target = ObjectAccessor::GetUnit(*player, targetGuid))

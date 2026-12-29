@@ -28,8 +28,8 @@ have no shipped boss rows.
 - **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win. An add more
   than 40 yards away is not worth the run, and of two adds at the same priority the one chewing on a healer comes first.
   In Zul'Farrak, damage dealers outside a dungeon run focus visible Greater Healing Wards from the party's fight.
-  In five-player dungeons you lead, the tank keeps the kill-first boss between your casts while you and the boss are
-  fighting. Attacking another enemy, marking a target or giving an order can change the tank's target.
+  In five-player dungeons you lead, the tank keeps the kill-first boss between casts while you have it selected and are
+  fighting it. Attacking another enemy, marking a target or giving an order can change the tank's target.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
