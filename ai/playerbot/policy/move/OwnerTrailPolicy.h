@@ -171,7 +171,7 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         float const gap = distance(from, point);
         bool const pastTakeoff = !joinRecordedStep && b.jump && dot > 0.0f;
         bool const afterJump = trail.steps.begin() + (i - 1) >= firstJump;
-        bool const resume = continuing && gap <= kFollowGroundTrailResumeYd && !afterJump;
+        bool const resume = (continuing || (joinRecordedStep && onLine)) && gap <= kFollowGroundTrailResumeYd && !afterJump;
         if (gap >= nearest || gap > kOwnerGapHopYd)
             continue;
         if (joinRecordedStep && (a.jump || std::fabs(from.z - point.z) > kGroundTrailHeightYd))

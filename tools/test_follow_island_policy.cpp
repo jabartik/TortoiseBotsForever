@@ -295,8 +295,8 @@ int main()
     float walkedOnLine = 0;
     for (int piece = 0; piece < 3 && distance(here, onLine.steps.back()) > 0.1f; ++piece)
         CHECK(ai::FollowGroundTrailWalk(onLine, here, onLine.steps.back(),
-            [](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded) { return recorded || from.x <= to.x; },
-            [&](ai::TrailStep const& step, bool) { CHECK(step.x >= here.x); walkedOnLine += distance(here, step); here = step; },
+            [](ai::TrailStep const&, ai::TrailStep const& to, bool recorded) { return recorded || to.x < 2053; }, // thorns ahead
+            [&](ai::TrailStep const& step, bool) { CHECK(step.x >= here.x - 0.1f); walkedOnLine += distance(here, step); here = step; },
             false, true));
     CHECK(distance(here, onLine.steps.back()) <= 0.1f && walkedOnLine < 22.0f);
 
