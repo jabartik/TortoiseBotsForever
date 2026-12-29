@@ -9775,7 +9775,7 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
     }
     if (hold && bot && bot->IsAlive() && (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE ||
         (hopChain && !bot->movespline->Finalized() && bot->movespline->GetId() ==
-            AI_VALUE(LastMovement&, "last movement").followShutDoor.pointSplineId)))
+            aiObjectContext->GetValue<LastMovement&>("last movement")->Get().followShutDoor.pointSplineId)))
         StopMoving();
     return hold;
 }
