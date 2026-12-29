@@ -391,28 +391,42 @@ static void TestLowerBlackrockSpireDeck()
     CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return lowerFloor; }, twoFloors) == 0);
 }
 
-static void TestScholomanceStairDeparture()
+static void TestCompleteGroundPathDeparture()
 {
     GroundPoint const start{193.9f, 124.0f, 135.5f};
     GroundPoint const end{200.0f, 117.4f, 131.5f};
-    auto const pathEnd = [&](int32_t) { return end; };
-    auto const leavesGround = [&](bool hole, bool ledge)
+    auto const missing = std::numeric_limits<float>::quiet_NaN();
+    auto const refuses = [&](GroundPoint const& goal, float terrain, bool complete, auto const& mesh)
     {
-        return FirstGroundDeparture(start, 0, 1, pathEnd, [&](GroundPoint const& p) -> std::optional<float>
+        GroundWalkFailure<GroundPoint> failure;
+        return FirstGroundDeparture(start, 0, 1, [&](int32_t) { return goal; }, [&](GroundPoint const& p)
         {
-            float const walked = std::hypot(p.x - start.x, p.y - start.y);
-            if (hole && walked >= 4.0f && walked < 6.0f)
-                return std::nullopt;
-            float const z = walked < 5.0f ? 135.5f :
-                ledge ? 129.5f : 134.5f - std::min(3.0f, std::floor(walked - 4.75f));
-            if (z > p.z + 0.1f || z < p.z - kGroundDepartureYd)
-                return std::nullopt;
-            return z;
-        }) == 0;
+            return GroundPathFloor(p, [&](GroundPoint const& at, float) { return at.x == start.x ? start.z : terrain; },
+                mesh, complete);
+        }, &failure, true) == 0;
     };
-    CHECK(!leavesGround(false, false));
-    CHECK(leavesGround(true, false));
-    CHECK(leavesGround(false, true));
+    auto const meshFloor = [](GroundPoint const& p) -> std::optional<float> { return p.z; };
+    auto const stairs = [](GroundPoint const& p) -> std::optional<float> { return std::floor(p.z); };
+    CHECK(!refuses(end, 56.0f, true, stairs));
+    CHECK(refuses(end, 56.0f, false, stairs));
+
+    GroundPoint const flat{start.x + 8.0f, start.y, start.z};
+    auto const twoYardHole = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        return p.x - start.x >= 3.0f && p.x - start.x < 5.0f ? std::nullopt : meshFloor(p);
+    };
+    CHECK(!refuses(flat, flat.z, false, meshFloor));
+    CHECK(refuses(flat, missing, true, twoYardHole));
+    CHECK(!refuses(flat, missing, true, meshFloor)); // Thorn bridge: mesh deck with no collision floor.
+    // A missing plank can still have a mesh polygon above the lower floor.
+    for (float drop : {2.0f, 10.0f, 30.0f})
+        CHECK(refuses(flat, flat.z - drop, true, meshFloor));
+
+    auto const ledge = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        return p.x - start.x < 3.0f ? start.z : start.z - 6.0f;
+    };
+    CHECK(refuses({flat.x, flat.y, start.z - 6.0f}, missing, true, ledge));
 }
 
 static void TestGroundMeshSupport()
@@ -701,7 +715,7 @@ static void TestFollowMapLink()
 int main()
 {
     TestRazorfenKraulFollowDetour();
-    TestScholomanceStairDeparture();
+    TestCompleteGroundPathDeparture();
     TestGroundMeshSupport();
     TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();

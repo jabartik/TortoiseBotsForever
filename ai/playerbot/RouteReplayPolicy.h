@@ -131,6 +131,22 @@ namespace ai
             std::hypot(floor.x - point.x, floor.y - point.y) <= kGroundMeshHorizontalYd;
     }
 
+    enum class GroundPathProof { Unchecked, Partial, Complete };
+
+    template <typename Point, typename Height, typename Mesh>
+    std::optional<float> GroundPathFloor(Point const& point, Height const& height, Mesh const& mesh, bool complete)
+    {
+        auto const floor = complete ? mesh(point) : std::optional<float>(point.z);
+        if (!floor)
+            return std::nullopt;
+        float const surface = height(point, *floor);
+        float const drop = *floor - surface;
+        if (!complete)
+            return drop >= -0.1f && drop < kGroundDepartureYd ? std::optional<float>(surface) : std::nullopt;
+        // A nearby lower floor can show through a missing plank. Deep terrain is a height lookup miss.
+        return drop >= kGroundDepartureYd && drop <= 30.0f ? std::nullopt : floor;
+    }
+
     inline bool GroundDropPathReaches(uint32_t type, float endGap)
     {
         return (type & (kLandPathNormal | kLandPathIncomplete)) &&
@@ -437,15 +453,21 @@ namespace ai
 
     template <typename Point, typename At, typename Floor>
     int32_t FirstGroundDeparture(Point from, int32_t first, int32_t end, At at, Floor floor,
-        GroundWalkFailure<Point>* failure = nullptr)
+        GroundWalkFailure<Point>* failure = nullptr, bool checkEveryStep = false)
     {
         auto support = floor(from);
+        if (checkEveryStep && !support && first < end)
+        {
+            if (failure)
+                *failure = {from, 0.0f, "start floor"};
+            return first;
+        }
         int32_t unsupportedAt = end;
         float walked = 0.0f;
         for (int32_t i = first; i < end; ++i)
         {
             Point const to = at(i);
-            if (to.z < from.z)
+            if (checkEveryStep || to.z < from.z)
             {
                 float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
                 int const samples = static_cast<int>(std::ceil(std::sqrt(dx * dx + dy * dy + dz * dz) * 2.0f));
@@ -453,16 +475,9 @@ namespace ai
                 {
                     float const t = float(j) / float(samples);
                     Point const point{from.x + dx * t, from.y + dy * t, from.z + dz * t};
-                    auto nextFloor = floor(point);
-                    // A stair tread can extend above the chord between the mesh vertices.
-                    if (support && j < samples && (!nextFloor || std::fabs(*nextFloor - *support) > kGroundDepartureYd))
-                    {
-                        Point probe = point;
-                        probe.z = *support;
-                        if (auto const tread = floor(probe); tread && std::fabs(*tread - *support) <= kGroundDepartureYd)
-                            nextFloor = tread;
-                    }
-                    if (nextFloor && (!support || *support - *nextFloor <= kGroundDepartureYd))
+                    auto const nextFloor = floor(point);
+                    if (nextFloor && (!support || (*support - *nextFloor <= kGroundDepartureYd &&
+                            (!checkEveryStep || *nextFloor - *support <= kGroundDepartureYd))))
                     {
                         support = nextFloor;
                         unsupportedAt = end;
@@ -474,7 +489,7 @@ namespace ai
                         if (failure)
                             *failure = {point, walked + GroundWalkDistance(from, point), nextFloor ? "step height" : "gap"};
                     }
-                    if (support && *support - point.z > kGroundDepartureYd)
+                    if (checkEveryStep || (support && *support - point.z > kGroundDepartureYd))
                         return unsupportedAt;
                 }
             }

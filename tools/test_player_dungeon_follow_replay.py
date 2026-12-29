@@ -48,32 +48,28 @@ def body(text, signature):
 
 
 class ScholomanceFollowReplay(unittest.TestCase):
-    def test_a_stair_uses_the_last_floor_height_when_the_path_chord_misses(self):
-        departure = body(POLICY, "int32_t FirstGroundDeparture(")
-        retries_at_floor = "probe.z = *support;" in departure
-        width = math.ceil(math.hypot(9, 4) * 2)
+    def test_a_measured_stairs_use_mesh_only_on_a_complete_path(self):
+        ground = body(GROUND, "int32 GroundWalkBlockedAt(")
+        self.assertIn("GroundPathFloor(", ground)
+        self.assertIn("mesh(p, 1.5f)", ground)
+        self.assertNotIn("probe.z = *support;", body(POLICY, "int32_t FirstGroundDeparture("))
+        for signature in ("bool MovementAction::LaunchLandWalk(", "bool MovementAction::DispatchMovement("):
+            with self.subTest(dispatch=signature):
+                walk = body(MOVE, signature)
+                self.assertIn("== PATHFIND_NORMAL", walk)
+                self.assertIn("GroundPathProof::Complete", walk)
+                self.assertIn("GroundPathProof::Partial", walk)
+                self.assertLess(walk.index("groundProof", walk.index("WalkStartLeft(")), walk.index("init.Launch()"))
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertIn("move.groundMeshSpline == id", brake)
 
-        def walk(height):
-            support = 135.5
-            for step in range(1, width + 1):
-                x = 9 * step / width
-                z = 135.5 - 4 * step / width
-                ground = height(x)
-                if ground is not None and z - 2 <= ground <= z + 0.1:
-                    sampled = ground
-                elif retries_at_floor and step < width and ground is not None and support - 2 <= ground <= support + 0.1:
-                    sampled = ground
-                else:
-                    sampled = None
-                if sampled is None or support - sampled > 2:
-                    return False
-                support = sampled
-            return True
+    def test_c_raise_hold_includes_the_follow_watch_declaration(self):
+        self.assertIn('#include "strategy/values/Formations.h"', AI)
 
-        # A stair tread can extend past where the path chord drops below it.
-        self.assertTrue(walk(lambda x: 135.5 if x < 5 else 134.5 - min(3, int(x - 5))))
-        self.assertFalse(walk(lambda x: None if 4 <= x < 6 else 135.5 if x < 6 else 131.5))
-        self.assertFalse(walk(lambda x: 135.5 if x < 5 else 129.5))
+    def test_a_footing_check_uses_the_same_floor_proof_on_the_launched_stairs(self):
+        footing = body(MOVE, "static bool GroundFloorMissing(")
+        self.assertIn("move.groundMeshSpline == id", footing)
+        self.assertIn("GroundPathFloor(feet,", footing)
 
     def test_a_two_yard_hole_on_flat_ground_still_refuses_a_join(self):
         crossing = body(GROUND, "bool GroundCrossingLineClear(")

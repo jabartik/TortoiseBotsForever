@@ -81,6 +81,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "CellImpl.h"
+#include "strategy/values/Formations.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/actions/ChooseTargetActions.h"
 #include "strategy/actions/LogLevelAction.h"

@@ -6,9 +6,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- Followers on descending stairs can use the treads beneath their route.
+- Followers can use a complete walking route on stairs when the height data misses the floor.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
-- After a stalled resurrection walk, followers rejoin you and wait to walk back for buffs.
+- Healers resume following you when a resurrection walk stalls.
+- Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
 - Followers on shore look for a way into the water near the closest point on your recorded swim.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
