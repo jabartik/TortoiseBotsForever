@@ -115,7 +115,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_inventory_of_direct_engine_launches(self):
         checked = {
-            MOVES: {"Launch": 10, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
+            # The eleventh is the walk in the player's own steps: FollowRouteClear asks doors and exits before it (below).
+            MOVES: {"Launch": 11, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
                     "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
             REACH: {"Launch": 2},
@@ -156,6 +157,9 @@ class RunWalkDoorWiring(unittest.TestCase):
         found = {str(path.relative_to(ROOT)): hits for path in sources
                  if (hits := Counter(direct or compat for direct, compat in MOTION.findall(read(path.relative_to(ROOT)))))}
         self.assertEqual(found, checked)
+        steps = read(MOVES)
+        steps = steps[steps.index("ai::FollowGroundTrailWalk("):]
+        self.assertLess(steps.index("!FollowRouteClear(ai, bot, points, nullptr, {}, true)"), steps.index("init.Launch()"))
         shore = function_body(read(FOLLOW), r"bool FollowAction::FollowOwnerShore\(")
         self.assertLess(shore.index("PlayerDungeonShutDoorOnWay("), shore.index("route.resize(openCount)"))
         self.assertLess(shore.index("route.resize(openCount)"), shore.index("init.Launch()"))
