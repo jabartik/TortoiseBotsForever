@@ -1548,7 +1548,9 @@ ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target, bool active)
 {
     if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
         playerSwimInstance != bot->GetInstanceId() ||
-        (active && !PlayerDungeonSwimFollow(target)))
+        (active && (!PlayerDungeonSwimFollow(target) || (!ai::PlayerSwimInLiquid(target) &&
+            TortoiseBots::aoe::PlayerLedDungeon(bot) && !playerSwimTrail.swimWaypoint &&
+            !playerSwimTrail.groundWaypoint && playerSwimTrail.swimSpline != bot->movespline->GetId()))))
         return nullptr;
     return &playerSwimTrail;
 }
@@ -1568,9 +1570,12 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
 
     Unit* const target = aiObjectContext->GetValue<Unit*>("follow target")->Get();
     Player* const leader = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
+    bool const mixed = leader && TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const wet = ai::PlayerSwimInLiquid(leader);
     if (!leader || !bot->IsAlive() || !leader->IsAlive() || !leader->IsInWorld() || leader->GetVehicle() ||
+        (mixed && (leader->GetTransport() || leader->IsFlying() || leader->IsInFlight())) ||
         bot->IsBeingTeleported() || leader->IsBeingTeleported() || bot->FindMap() != leader->FindMap() ||
-        (TortoiseBots::aoe::PlayerLedDungeon(bot) ? !ai::PlayerSwimInLiquid(leader) :
+        (mixed ? !wet && !GetPlayerSwimTrail(leader) :
             !ai::InSwimmableWater(leader) && !(GetPlayerSwimTrail(leader) && InWaterForApproach(leader))) ||
         TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
     {
@@ -1586,7 +1591,8 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
         playerSwimMap = bot->GetMapId();
         playerSwimInstance = bot->GetInstanceId();
     }
-    playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()});
+    playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
+        WorldTimer::getMSTime(), !mixed || wet);
     // A shore leg owns its spline before the bot reaches swimmable water.
     if (playerSwimTrail.failedSince &&
         (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) ||
@@ -2090,8 +2096,7 @@ void PlayerbotAI::UpdateOwnerSteps()
     if (owner->GetTransport())
         ownerSteps.lastAboardMs = nowMs;
 
-    // Only a player on his own two feet leaves a way worth copying. Anything else (a ride, a vehicle, water, the air, a teleport in
-    // progress, death) puts him in the "carried" class below and his recorded way is dropped.
+    // Water breaks the foot trail unless the swim trail records that part of the same player's route.
     auto const carried = [](Player* p)
     {
         return p->IsInFlight() || p->GetTransport() || p->GetVehicle() || p->IsBeingTeleported() || p->IsInWater() || p->IsFlying();
@@ -2105,7 +2110,10 @@ void PlayerbotAI::UpdateOwnerSteps()
         if (!move.gapFloorBlocked || move.gapBlocked != owner->GetGUID())
             move.ClearFollowRefusal();
     }
-    if (recordSteps)
+    if (recordSteps && !ownerUsable && !ownerGone && ai::PlayerSwimInLiquid(owner) &&
+        GetPlayerSwimTrail(owner) && TortoiseBots::aoe::PlayerLedDungeon(bot))
+        ownerSteps.trail.has_last = ownerSteps.trail.has_ground = ownerSteps.trail.falling = false;
+    else if (recordSteps)
     {
         auto const x = owner->GetPositionX(), y = owner->GetPositionY(), z = owner->GetPositionZ();
         TrailRecord(ownerSteps.trail, x, y, z, owner->IsFalling(), ownerUsable, nowMs);

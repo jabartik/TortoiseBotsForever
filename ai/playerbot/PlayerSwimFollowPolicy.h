@@ -22,22 +22,25 @@ namespace ai
 
     struct PlayerSwimTrail
     {
-        std::array<FollowTrailPoint, kPlayerSwimPoints> points;
+        struct Sample : FollowTrailPoint { std::uint32_t ms; bool wet; };
+        std::array<Sample, kPlayerSwimPoints> points;
         std::size_t end = 0;
         std::optional<std::uint32_t> failedSince;
         std::optional<std::uint32_t> swimSpline;
         std::optional<std::size_t> swimWaypoint;
+        std::optional<std::uint32_t> groundWaypoint;
         bool swimOnTrail = false;
 
         std::size_t Begin() const { return end - std::min(end, points.size()); }
-        FollowTrailPoint const& At(std::size_t index) const { return points[index % points.size()]; }
-        FollowTrailPoint const* Last() const { return end ? &At(end - 1) : nullptr; }
+        Sample const& At(std::size_t index) const { return points[index % points.size()]; }
+        Sample const* Last() const { return end ? &At(end - 1) : nullptr; }
 
         void ResetProgress()
         {
             failedSince.reset();
             swimSpline.reset();
             swimWaypoint.reset();
+            groundWaypoint.reset();
             swimOnTrail = false;
         }
 
@@ -54,17 +57,19 @@ namespace ai
             ResetProgress();
         }
 
-        void Record(FollowTrailPoint const& point)
+        void Record(FollowTrailPoint const& point, std::uint32_t now = 0, bool wet = true)
         {
             if (auto const* last = Last())
             {
                 float const moved = SwimTrailDistanceSq(*last, point);
-                if (moved < kPlayerSwimSampleYd * kPlayerSwimSampleYd)
+                if (last->wet == wet && moved < kPlayerSwimSampleYd * kPlayerSwimSampleYd)
                     return;
                 if (moved > kFollowTrailResetYd * kFollowTrailResetYd)
                     Clear();
             }
-            points[end++ % points.size()] = point;
+            points[end++ % points.size()] = {point, now, wet};
+            if (swimWaypoint && *swimWaypoint < Begin())
+                swimWaypoint.reset();
         }
 
         template<class ClearLine>

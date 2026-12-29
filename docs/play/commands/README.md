@@ -60,8 +60,8 @@ When a walk is blocked, a follower tries checked steps from your route and waits
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
 They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.
 When no route is found, bots can wait up to a second before checking again.
-In a five-player dungeon you lead, a follower in water or on a wet ledge joins the nearest reachable point
-within 5 yards on your recorded swim.
+In a five-player dungeon you lead, a follower walks or wades to the nearest reachable point on your route, even past 5 yards.
+It uses a complete ground path or a clear line through shallow water, then follows your steps across land and water in order.
 One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
 When the follower can swim directly to you, it checks the whole line before moving.
 A swimming follower waits if a leg is refused. After 10 seconds without 2 yards of progress, it tries a checked
@@ -71,7 +71,7 @@ Within follow range and in sight, the bot stops beside you. It tries an entry th
 to swim and the bot still needs to enter it.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
 A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
-A wading follower can enter nearby deep water or wade toward you over level or descending ground.
+A wading follower aims for your route when it cannot reach you directly, and retries after 10 seconds without progress.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
 If the straight walk is blocked, they can take a normal route of up to 25 yards to the edge before diving.

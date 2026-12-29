@@ -103,7 +103,7 @@ bool FollowAction::Execute(Event&)
         return WalkPartyRaiseLeg(route);
     }
     Unit* const followTarget = AI_VALUE(Unit*, "follow target");
-    PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
+    PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget, true);
     bool const swimWater = trail && (trail->swimSpline == bot->movespline->GetId() || InSwimmableWater(bot, true));
     bool const wet = InWaterForApproach(bot);
     if (!wet && !swimWater)
@@ -214,6 +214,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (wetTrail && TryPlayerSwimEntry(followTarget))
         return true;
+    if (playerLedDungeon && (wetTrail->groundWaypoint || wetTrail->swimWaypoint))
+        return false;
     if (ai->OwnerShoreReady() && FollowOwnerShore(followTarget))
         return true;
     if (SwimStalledRunFollow(followTarget))
@@ -802,7 +804,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         return false;
     }
     uint32 const now = WorldTimer::getMSTime();
-    bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
+    bool const retryHeld = playerLedDungeon && !trail.groundWaypoint &&
+        ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
     auto const previousWaypoint = trail.swimWaypoint;
     bool const wasOnTrail = trail.swimOnTrail;
     if (retryHeld)
@@ -883,7 +886,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             ++first;
         first = std::min(first + 1, trail.end);
     }
-    if (playerLedDungeon && (!trail.swimWaypoint || *trail.swimWaypoint < trail.Begin()))
+    if (playerLedDungeon && !trail.groundWaypoint && (!trail.swimWaypoint || *trail.swimWaypoint < trail.Begin()))
     {
         std::size_t index = 0;
         auto const* point = trail.Waypoint(here, 0.0f, [&](FollowTrailPoint const& p) {
@@ -900,8 +903,9 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
                 return true;
         }
     }
-    bool const pending = playerLedDungeon && trail.swimWaypoint && *trail.swimWaypoint < trail.end &&
-        (*trail.swimWaypoint + 1 < trail.end || SwimTrailDistanceSq(here, *trail.Last()) > arrival * arrival);
+    bool const pending = playerLedDungeon && (trail.groundWaypoint ||
+        (trail.swimWaypoint && *trail.swimWaypoint < trail.end &&
+            (*trail.swimWaypoint + 1 < trail.end || SwimTrailDistanceSq(here, *trail.Last()) > arrival * arrival)));
     if (!retryHeld && !pending && clear(goal) && swim(end))
     {
         trail.swimWaypoint.reset();
@@ -909,12 +913,12 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     }
 
     std::optional<float> const forwardArrival = playerLedDungeon ? std::optional<float>{arrival} : std::nullopt;
-    auto const leg = retryHeld && !trail.swimWaypoint ? std::nullopt :
+    auto const leg = (retryHeld && !trail.swimWaypoint) || trail.groundWaypoint ? std::nullopt :
         trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
             return clear(position(p)) && (!recorded || swim(position(p)));
         }, &recorded, forwardArrival);
     bool const moved = (leg && (recorded || swim(position(*leg)))) ||
-        ((retryHeld || !pending) && (playerLedDungeon || !InSwimmableWater(bot, true)) &&
+        ((playerLedDungeon || !InSwimmableWater(bot, true)) &&
             TryPlayerSwimEntry(followTarget, first));
     if (moved)
         return true;
