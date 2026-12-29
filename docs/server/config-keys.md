@@ -737,7 +737,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.FollowOwnerSteps` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/FollowActions.cpp` |
 | `AiPlayerbot.FollowPlayerWaterTrack` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.CatchUpToOwner` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
-| `AiPlayerbot.DungeonFollowHoldBeforePacks` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/FollowActions.cpp` |
+| `AiPlayerbot.DungeonFollowHoldBeforePacks` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/FollowActions.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.WarlockPetBySpec` | `1` | bool | yes | `ai/playerbot/strategy/warlock/WarlockStrategy.cpp`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
 | `AiPlayerbot.WarlockRaidRotation` | `0` | bool | yes | `ai/playerbot/strategy/warlock/WarlockSpreadTargeting.h`, `ai/playerbot/strategy/warlock/WarlockStrategy.cpp`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
 | `AiPlayerbot.RogueDungeonThreatDrops` | `1` | bool | yes | `ai/playerbot/strategy/rogue/RogueStrategy.cpp`, `ai/playerbot/strategy/rogue/RogueTriggers.cpp` |
