@@ -82,8 +82,8 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
-`follow-supported-part` gives the dry stop a follower started walking to before a blocked stretch.
 `follow-run-track` marks a launched walk on the bot lead's recorded path.
+`follow-floor-points` marks a launched player-follow walk that added floor points. The `to` fields give the first added point.
 `run-track-refused` reports the first refusal of a fresh track in `s2` as `check <reason>`.
 `link` reports a break in the trail with both recorded heights (`from-z`, `to-z`)
 and the gap in yards and milliseconds (`gap-yd`, `gap-ms`).

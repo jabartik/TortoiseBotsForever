@@ -235,17 +235,24 @@ inline bool GroundFightNeedsPath(Player* bot, Unit* target)
     return std::fabs(bot->GetPositionZ() - target->GetPositionZ()) > kGroundWalkCheckDz;
 }
 
-inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, int samples)
+inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end,
+    int samples, Movement::PointsArray* floorPoints = nullptr)
 {
     MMAP::NavMeshReadLock lock;
     auto const* query = mesh.Query();
     if (!query)
         return std::nullopt;
     float from[3], to[3];
-    auto const startPoly = GroundMeshNearFloor(*query, start, from);
-    auto const endPoly = GroundMeshNearFloor(*query, end, to);
+    // Keep the ray on the corner's floor, even when another deck is close by.
+    float const horizontal = floorPoints ? 0.01f : kGroundMeshHorizontalYd;
+    float const vertical = floorPoints ? 0.5f : kGroundMeshVerticalYd;
+    auto const startPoly = GroundMeshNearFloor(*query, start, from, horizontal, vertical);
+    auto const endPoly = GroundMeshNearFloor(*query, end, to, horizontal, vertical);
     if (!startPoly || !endPoly || !GroundMeshFloorNear(start, TrailStep{from[2], from[0], from[1]}) ||
         !GroundMeshFloorNear(end, TrailStep{to[2], to[0], to[1]}))
+        return std::nullopt;
+    if (floorPoints && (std::hypot(from[2] - start.x, from[0] - start.y) > horizontal ||
+        std::hypot(to[2] - end.x, to[0] - end.y) > horizontal))
         return std::nullopt;
     auto const filter = GroundMeshFilter();
     dtPolyRef corridor[64];
@@ -267,8 +274,10 @@ inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep cons
         float floor = 0.0f;
         while (poly < count && dtStatusFailed(query->getPolyHeight(corridor[poly], point, &floor)))
             ++poly;
-        if (poly == count || std::fabs(floor - z) > kGroundMeshVerticalYd)
+        if (poly == count || (!floorPoints && std::fabs(floor - z) > kGroundMeshVerticalYd))
             return std::nullopt;
+        if (floorPoints)
+            floorPoints->push_back({point[2], point[0], floor});
     }
     return to[1];
 }

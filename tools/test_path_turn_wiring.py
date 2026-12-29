@@ -12,9 +12,8 @@ class PathTurnSmoothingWiring(unittest.TestCase):
         self.assertIn('#include "playerbot/policy/move/PathTurnSmoothingPolicy.h"', MOVEMENT)
 
     def test_ground_walks_are_smoothed(self):
-        self.assertIn("SmoothGroundPathTurns(bot, points, plain);", MOVEMENT)
-        self.assertIn("SmoothGroundPathTurns(bot, pointPath, plain);", MOVEMENT)
-        self.assertIn("plain = std::move(smoothed);", MOVEMENT)
+        self.assertIn("SmoothGroundPathTurns(bot, points);", MOVEMENT)
+        self.assertIn("SmoothGroundPathTurns(bot, pointPath);", MOVEMENT)
         self.assertIn("ai::ChaikinCornerCut(", MOVEMENT)
         self.assertNotIn("ai::RoundPathTurn(", MOVEMENT)
         self.assertNotIn("ApplyTurnTestZigzag", MOVEMENT)

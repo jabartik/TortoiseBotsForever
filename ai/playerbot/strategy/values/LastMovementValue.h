@@ -168,7 +168,6 @@ namespace ai
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
-            followPart = other.followPart;
             runFollowSplineId = other.runFollowSplineId;
             runFollowMealDelay = other.runFollowMealDelay;
             routeCache = other.routeCache;
@@ -271,7 +270,6 @@ namespace ai
             plannedRouteSplineEnd = WorldPosition();
             plannedRouteSplineEndSet = false;
             directFollowerSplineId = 0;
-            followPart = {};
             runFollowSplineId = 0;
             runFollowMealDelay = {};
             routeCache = TravelRouteCacheEntry();
@@ -330,7 +328,6 @@ namespace ai
         // movement memory (flee failures, timers, follow, the transport leg) is not stale and stays.
         void ClearRoute()
         {
-            followPart = {};
             refusedGoals.Clear();
             lastPath.clear();
             routeCache = TravelRouteCacheEntry();
@@ -472,12 +469,6 @@ namespace ai
         uint32 gapBlockedMs = 0;
         ObjectGuid gapWaitSaid;
         FollowRefusalRetry followRefusal;
-        struct FollowPartAttempt
-        {
-            ObjectGuid leader;
-            uint32 map = 0, instance = 0;
-            TrailStep from{}, to{};
-        } followPart;
         struct GroundReach
         {
             uint32 mapId = 0, instanceId = 0;

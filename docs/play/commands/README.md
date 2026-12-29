@@ -73,7 +73,6 @@ An underwater follower whose dry party member is up to 60 yards away straight, b
 Formation, loot and moving into range wait while a swimming party bot climbs out where you just did. A follow order given during the climb takes effect when it ends. The `free` order still changes its movement mode, which takes effect ashore.
 
 When you lead a dungeon on foot, bots use formation spots more than two yards above or below you only if there is a short, complete walk back to you. Otherwise they aim for your position.
-Between fights in a five-player dungeon, a follower can walk at least five yards along the supported part of a route and look again from a dry spot clear of the edge. If the same stop comes up again without progress, the bot waits.
 
 ## Player commands (`.bot`)
 
@@ -263,6 +262,7 @@ rescue step, walking to the edge of their stand area, escaping after revival, or
 shut doors; after a blocked route it prefers a direction at least 60 degrees from every blocked direction. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 Follow and melee chase keep tracking their targets when the route is clear.
+Between fights in a five-player dungeon you lead, follow can retry a blocked stair walk with extra floor points.
 A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
 The shorter route to the door still respects the stand boundary, ledge, side room, clouds, idle packs and dungeon exit.
 At a shut key door on the walk without a rule on that leg, nearby bots can open it and cross while an absent member gets up to 60 seconds to return.

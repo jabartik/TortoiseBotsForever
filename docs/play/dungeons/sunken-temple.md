@@ -71,20 +71,20 @@ self-driven run finished all 4357 steps and all 101 pull groups, with every boss
 
 See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
-### Stair follow checks
+### Player-led stair checks
 
-In an earlier player-led trace, followers stalled on two routes. At 72–110 seconds, two stopped near
-(-317, 157, -164) and (-300, 149, -169) while the player waited at (-372.7, 90.4, -172.8). At 292–335 seconds,
-all four stopped near (-575, 122, -89) while the player waited at (-507.4, 15.2, -90.8).
+The walking-map replay found both routes reached the player. On the lower route to (-372.7, 90.4, -172.8), the
+straight leg from (-297.867, 129.867, -172.13) to (-299.467, 100.8, -172.93) passed about two yards below the
+floor at (-298.084, 125.925). On the route to (-507.4, 15.2, -90.8), the leg from (-574.836, 120.91, -88.0834)
+to (-577.048, 113.619, -88.7585) passed 2.2 yards below the floor at (-575.113, 119.999). Two other sections of
+the replay had dips of about two yards. The original mesh corners already showed these gaps, and dungeon walks skip
+corner smoothing. The replay did not check game collision heights or the final height correction.
 
-The walk refusal only records the destination. The second route also logged an active walk blocked on the leg
-ending at (-577.0, 113.6, -88.3). The trace lacks the sampled floor heights and the original and height-adjusted
-mesh points. Dungeon walks skip corner smoothing in the current code. A map replay was unavailable, so the failing
-floor samples and the effect of height adjustment are unresolved.
-
-A live check needs all four followers to reach the player on both stairs. Where a walk takes a supported part
-first, check that it advances at least five yards along the route, stops clear of the edge and retries from that spot.
-Check that a repeat without progress returns to the blocked follow and that followers stay on safe ground at ledges.
+Follow can add up to 40 points to a refused walk, about one yard apart on the same walking surface, if each step
+changes height by at most 1.5 yards and the rebuilt route passes the usual checks. In a live check, all four
+followers must reach the player on both stairs. Check the `follow-floor-points` trace where the route needed repair
+and confirm that followers still refuse unsafe edges. The first reported high floor on the second stair is within
+one yard of its corner, so check whether the actual corridor and corrected corner pass the step limit there.
 
 ## Before you start
 

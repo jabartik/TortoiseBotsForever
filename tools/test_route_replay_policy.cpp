@@ -527,36 +527,96 @@ static void TestStratholmeRefusedFollow()
     CHECK(retry.CanTell(start + 10000));
 }
 
-static void TestSupportedFollowPart()
+static void TestFollowFloorPoints()
 {
-    // Recorded starts and goals. Intermediate points and support verdicts model gaps, not a mesh replay.
-    std::vector<GroundPoint> const stairA{
-        {-317.0f, 157.0f, -164.0f}, {-317.0f, 153.0f, -164.0f}, {-334.0f, 112.0f, -170.0f},
-        {-356.0f, 91.0f, -172.8f}, {-372.7f, 90.4f, -172.8f}};
-    std::vector<GroundPoint> const stairB{
-        {-575.0f, 122.0f, -89.0f}, {-577.0f, 113.6f, -88.3f}, {-546.0f, 70.0f, -90.8f},
-        {-507.4f, 15.2f, -90.8f}};
-    auto const safe = [](GroundPoint const&) { return true; };
-    auto const part = SupportedFollowPart(stairA, 4, stairA.back().z, safe);
-    CHECK(part.end == 3);
-    CHECK(SupportedFollowPart(stairA, 1, stairA.back().z, safe).end == 0);
-    CHECK(SupportedFollowPart(stairA, 2, stairA.back().z, safe).end == 0);
+    // Use the replayed corners with synthetic, continuous floor profiles.
+    auto const check = [](GroundPoint start, GroundPoint end, float offset)
+    {
+        float const length = std::hypot(end.x - start.x, end.y - start.y);
+        auto const floor = [&](float t)
+        {
+            return start.z + (end.z - start.z) * t + offset * std::min({t / 0.28f, (1 - t) / 0.28f, 1.0f});
+        };
+        auto const blockedAt = [&](std::vector<GroundPoint> const& route)
+        {
+            if (offset > 0.0f)
+            {
+                auto const mesh = [&](GroundPoint const& p) -> std::optional<float>
+                {
+                    float const z = floor(std::hypot(p.x - start.x, p.y - start.y) / length);
+                    return std::fabs(p.z - z) <= kGroundMeshVerticalYd ? std::optional<float>(z) : std::nullopt;
+                };
+                return static_cast<std::size_t>(FirstGroundDeparture(route.front(), 1, route.size(),
+                    [&](int32_t i) { return route[i]; }, mesh));
+            }
+            for (std::size_t i = 1; i < route.size(); ++i)
+            {
+                auto const& a = route[i - 1];
+                auto const& b = route[i];
+                float const t = std::hypot((a.x + b.x) / 2 - start.x, (a.y + b.y) / 2 - start.y) / length;
+                if (std::fabs((a.z + b.z) / 2 - floor(t)) > kGroundMeshVerticalYd)
+                    return i;
+            }
+            return route.size();
+        };
+        auto const sampleLeg = [&](GroundPoint a, GroundPoint b, int samples, std::vector<GroundPoint>& leg)
+        {
+            for (int i = 1; i < samples; ++i)
+            {
+                float const t = float(i) / samples;
+                leg.push_back({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, floor(t)});
+            }
+            return true;
+        };
+        std::vector<GroundPoint> const route{start, end};
+        CHECK(blockedAt(route) == 1);
+        auto const [repaired, first] = FollowFloorPoints(route, blockedAt, sampleLeg);
+        CHECK(first == 1 && repaired.size() > route.size());
+        CHECK(blockedAt(repaired) == repaired.size());
+        CHECK(repaired.front().z == start.z && repaired.back().z == end.z);
 
-    auto const beforeEdge = [&](GroundPoint const& p) { return p.x != stairB[2].x; };
-    CHECK(SupportedFollowPart(stairB, 3, stairB.back().z, beforeEdge).end == 1);
-    CHECK(SupportedFollowPart(stairB, 1, stairB.back().z, safe).end == 0);
-    auto const folded = SupportedFollowPart(stairB, 3, stairB.back().z, safe);
-    auto const plain = SupportedFollowPart(stairB, 4, stairB.back().z, safe);
-    CHECK(plain.end == 3 && plain.Extends(folded));
-    CHECK(FollowPartRepeats(stairB[0], stairB[2], stairB[0], stairB[2]));
-    CHECK(!FollowPartRepeats(stairB[1], stairB[2], stairB[0], stairB[2]));
-    CHECK(FollowPartRepeats(stairB[2], stairB[2], stairB[0], stairB[2]));
+        auto const clear = [](auto const& points) { return points.size(); };
+        auto const unexpectedSample = [](auto const&, auto const&, int, auto&) { CHECK(false); return false; };
+        CHECK(FollowFloorPoints(route, clear, unexpectedSample).first.empty());
+        auto const wall = [](auto const&, auto const&, int, auto&) { return false; };
+        CHECK(FollowFloorPoints(route, blockedAt, wall).first.empty());
+        auto const edge = [&](auto const& a, auto const& b, int samples, auto& leg)
+        {
+            sampleLeg(a, b, samples, leg);
+            leg.front().z = a.z + 3.0f;
+            return true;
+        };
+        CHECK(FollowFloorPoints(route, blockedAt, edge).first.empty());
+        auto const lowerDeck = [&](auto const& a, auto const& b, int samples, auto& leg)
+        {
+            sampleLeg(a, b, samples, leg);
+            leg.back().z = b.z - 3.0f;
+            return true;
+        };
+        CHECK(FollowFloorPoints(route, blockedAt, lowerDeck).first.empty());
+    };
+    check({-297.867f, 129.867f, -172.13f}, {-299.467f, 100.8f, -172.93f}, 2.2f);
+    check({-574.836f, 120.91f, -88.0834f}, {-577.048f, 113.619f, -88.7585f}, 2.2f);
+    check({-367.5f, 87.2f, -131.501f}, {-352.267f, 96.0f, -128.396f}, -2.2f);
 
-    auto otherFloor = stairB;
-    otherFloor[2].z = -76.0f;
-    CHECK(SupportedFollowPart(otherFloor, 4, stairB.back().z, safe).end == 1);
-    std::vector<GroundPoint> const turn{{0, 0, 0}, {4, 0, 0}, {4, 2, 0}, {2, 1, 0}};
-    CHECK(SupportedFollowPart(turn, 3, 0.0f, safe).end == 2);
+    std::vector<GroundPoint> const route{{0, 0, 0}, {20.5f, 0, 0}, {42, 0, 0}};
+    auto const blockedAt = [](auto const& points)
+    {
+        for (std::size_t i = 1; i < points.size(); ++i)
+            if (points[i].x - points[i - 1].x > 1.0f)
+                return i;
+        return points.size();
+    };
+    auto const flat = [](auto const& a, auto const& b, int samples, auto& leg)
+    {
+        for (int i = 1; i < samples; ++i)
+            leg.push_back({a.x + (b.x - a.x) * (float(i) / samples), 0, 0});
+        return true;
+    };
+    CHECK(FollowFloorPoints(route, blockedAt, flat).first.empty()); // 20 + 21 added points
+    auto withinBudget = route;
+    withinBudget.back().x = 41.5f;
+    CHECK(FollowFloorPoints(withinBudget, blockedAt, flat).first.size() == 43);
 }
 
 int main()
@@ -612,7 +672,7 @@ int main()
     TestGroundReachRefusalRetry();
     TestShortRefusedStopsKeepTheDeckHeight();
     TestGroundStopMeshFallback();
-    TestSupportedFollowPart();
+    TestFollowFloorPoints();
 
     {
         // The Undercity hub slide: ground, then a vertical stored stretch, then the floor below.

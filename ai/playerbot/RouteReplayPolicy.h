@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace ai
@@ -158,40 +159,6 @@ namespace ai
     {
         float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
         return dx * dx + dy * dy + dz * dz;
-    }
-
-    inline constexpr float kFollowPartMinYd = 5.0f;
-    inline constexpr float kFollowPartLeaderLevelYd = 3.0f;
-
-    struct FollowPart
-    {
-        std::size_t end = 0;
-        float yards = 0.0f;
-        bool Extends(FollowPart other) const { return end && yards > other.yards; }
-    };
-
-    template <typename Point, typename SafeStop>
-    FollowPart SupportedFollowPart(std::vector<Point> const& route, std::size_t blocked, float leaderZ, SafeStop safeStop)
-    {
-        float const startZ = route.front().z;
-        float const lowest = std::min(startZ, leaderZ - kFollowPartLeaderLevelYd);
-        float const highest = std::max(startZ, leaderZ + kFollowPartLeaderLevelYd);
-        std::vector<float> walked{0.0f};
-        for (std::size_t i = 1; i < blocked && route[i].z >= lowest && route[i].z <= highest; ++i)
-            walked.push_back(walked.back() + std::sqrt(GroundDistanceSquared(route[i - 1], route[i])));
-        for (std::size_t i = walked.size() - 1; i > 0 && walked[i] >= kFollowPartMinYd; --i)
-            if (safeStop(route[i]))
-                return {i, walked[i]};
-        return {};
-    }
-
-    template <typename Point>
-    bool FollowPartRepeats(Point const& from, Point const& to, Point const& lastFrom, Point const& lastTo)
-    {
-        return GroundDistanceSquared(to, lastTo) < 1.0f &&
-            (GroundDistanceSquared(from, lastTo) < 1.0f ||
-                std::sqrt(GroundDistanceSquared(lastFrom, lastTo)) - std::sqrt(GroundDistanceSquared(from, lastTo)) <
-                    kFollowPartMinYd);
     }
 
     template <typename Point>
@@ -501,6 +468,38 @@ namespace ai
             from = to;
         }
         return end;
+    }
+
+    template <typename Route, typename BlockedAt, typename SampleLeg>
+    std::pair<Route, std::size_t> FollowFloorPoints(Route const& route, BlockedAt blockedAt, SampleLeg sampleLeg)
+    {
+        constexpr int pointLimit = 40;
+        std::size_t const first = blockedAt(route);
+        if (first == route.size())
+            return {};
+        Route repaired = route;
+        int pointsLeft = pointLimit;
+        for (std::size_t blocked = first; blocked < repaired.size();)
+        {
+            auto const& from = repaired[blocked - 1];
+            auto const& to = repaired[blocked];
+            float const samples = std::ceil(std::hypot(to.x - from.x, to.y - from.y));
+            if (!(samples > 1 && samples <= pointsLeft + 1))
+                return {};
+            Route leg;
+            if (!sampleLeg(from, to, static_cast<int>(samples), leg) || leg.size() != std::size_t(samples) - 1)
+                return {};
+            auto const end = blocked + leg.size();
+            repaired.insert(repaired.begin() + blocked, leg.begin(), leg.end());
+            for (std::size_t i = blocked; i <= end; ++i)
+                if (!(std::fabs(repaired[i].z - repaired[i - 1].z) <= 1.5f))
+                    return {};
+            blocked = blockedAt(repaired);
+            if (blocked <= end)
+                return {};
+            pointsLeft -= static_cast<int>(leg.size());
+        }
+        return {std::move(repaired), first};
     }
 
     // Where a multi-point dispatch cuts its path at a shaft: the end point of the first sheer

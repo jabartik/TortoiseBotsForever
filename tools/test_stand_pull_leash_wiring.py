@@ -647,8 +647,7 @@ class PullWindowWiringTest(unittest.TestCase):
                       "bool travelDispatch = false, bool walkStartRestored = false, "
                       "std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, "
                       "bool fixedSpline = false, bool swimLeg = false, Player* followLeader = nullptr, "
-                      "Unit* followTarget = nullptr, bool allowShortDetour = true, Player* partLeader = nullptr);",
-                      " ".join(header.split()))
+                      "Unit* followTarget = nullptr, bool allowShortDetour = true);", " ".join(header.split()))
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         self.assertEqual(move.count("DispatchMovement("), 2)  # the definition and MoveTo2's one call
         self.assertIn("bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& requested, "
@@ -656,7 +655,7 @@ class PullWindowWiringTest(unittest.TestCase):
                       "bool travelDispatch, bool walkStartRestored,", " ".join(move.split()))
         self.assertIn(DISPATCH_ROUTE_FLAGS + " travelDispatch, walkStartRestored, clouds, leadTrackPath, "
                       "fixedSpline || playerDungeonDoor, swimLeg, readDetour ? followLeader : nullptr, "
-                      "followTarget, allowShortDetour, partLeader)", " ".join(move.split()))
+                      "followTarget, allowShortDetour)", " ".join(move.split()))
 
     def test_swim_handoff_runs_the_support_route_guard(self):
         # Codex r6: a support walk in water could hand its move to the swim hand-off, which launched its own spline (or let
@@ -1688,7 +1687,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn('bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;', mto2)
         self.assertIn("travelDispatch, walkStartRestored, clouds, leadTrackPath, "
                       "fixedSpline || playerDungeonDoor, swimLeg,\n"
-                      "            readDetour ? followLeader : nullptr, followTarget, allowShortDetour, partLeader)", mto2)
+                      "            readDetour ? followLeader : nullptr, followTarget, allowShortDetour)", mto2)
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         self.assertLess(dispatch.index("pointPath = std::move(*replacement);"), check)
@@ -1786,12 +1785,12 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("dispatchMove.plannedRouteSplineId = bot->movespline->GetId();", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEndSet = true;", dispatch)
-        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor && !followDetourReplaced && !part;"
+        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor && !followDetourReplaced;"
         self.assertIn(full, dispatch)
         self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index(full))
-        # Walking to a door or a different follow stop cannot settle the original walk.
+        # A door approach or replacement follow leg cannot settle the original walk.
         self.assertEqual(re.findall(r"dispatchMove\.plannedRouteEndFull = ([^;]+);", dispatch),
-                         ["false", "routeEndFull && !approachingDoor && !followDetourReplaced && !part"])
+                         ["false", "routeEndFull && !approachingDoor && !followDetourReplaced"])
         self.assertLess(dispatch.index("pointPath = std::move(*replacement);"),
                         dispatch.index("followDetourReplaced = true;"))
         self.assertIn("auto* const approach = !swimLeg && ", dispatch)

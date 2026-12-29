@@ -44,25 +44,27 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
-    def test_unsupported_follow_walks_try_a_checked_part_before_blocking(self):
+    def test_unsupported_follow_walks_try_mesh_floor_points_before_blocking(self):
         for signature, route in (("bool MovementAction::LaunchLandWalk(", "points"),
                                  ("bool MovementAction::DispatchMovement(", "pointPath")):
             with self.subTest(signature=signature):
                 walk = body(MOVE, signature)
                 refused = walk.index('"follow-unsupported-walk"')
-                attempt = walk.rindex("TrySupportedFollowPart(", 0, refused)
+                self.assertIn("TryFollowFloorPoints(", walk[:refused])
+                attempt = walk.rindex("TryFollowFloorPoints(", 0, refused)
                 self.assertIn(route, walk[attempt:refused])
                 self.assertIn("BlockFollow(", walk[attempt:refused])
                 launched = walk.index("init.Launch()", refused)
                 self.assertIn("GroundWalkSupported(", walk[refused:launched])
-                self.assertIn("RememberSupportedFollowPart(", walk[launched:])
-        part = body(MOVE, "static bool TrySupportedFollowPart(")
-        for check in ("IsNonRaidDungeon()", "CanJudgeFollowDetour(", "GroundWalkBlockedAt(bot, nullptr",
-                      "FollowRouteClear(", "FollowGroundLineClear(", "SupportedFollowPart("):
-            self.assertIn(check, part)
-        memory = body(MOVE, "static void RememberSupportedFollowPart(")
-        self.assertIn('"follow-supported-part"', memory)
-        self.assertIn("directFollowerSplineId", memory)
+                self.assertIn('"follow-floor-points"', walk[launched:])
+        repair = body(MOVE, "static std::size_t TryFollowFloorPoints(")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GroundFollowLeader(", "CanJudgeFollowDetour(",
+                      "GroundWalkBlockedAt(", "FollowRouteClear(", "FollowGroundLineClear(", "GroundMeshLine("):
+            self.assertIn(check, repair)
+        corridor = body(GROUND, "inline std::optional<float> GroundMeshLine(")
+        for check in ("GroundMeshNearFloor(*query, start", "GroundMeshNearFloor(*query, end",
+                      "corridor[count - 1] != endPoly", "hit < 1.0f", "getPolyHeight(corridor[poly]"):
+            self.assertIn(check, corridor)
 
     def test_ground_checks_share_height_first_mesh_support(self):
         for signature in ("inline bool GroundFollowFloor(", "inline std::optional<float> GroundFootFloor(",
@@ -318,11 +320,10 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         left = dispatch.index("WalkStartLeft(bot, pointPath.front())", stop)
         again = dispatch.index("GroundWalkSupported(bot, groundTrail", left)
         self.assertLess(again, dispatch.index("init.Launch()", stop))
-        # Both the recorded descent and the supported part are checked from a stationary start.
+        # Both the recorded descent and the sampled mesh route need the exact checked start.
         exact = re.findall(r"[^\n]*pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f", dispatch)
-        self.assertEqual(len(exact), 2)
-        self.assertIn("recordedRunFollow ?", exact[0])
-        self.assertIn("if (part &&", exact[1])
+        self.assertEqual(len(exact), 1)
+        self.assertRegex(dispatch, r"\(recordedRunFollow \|\| floorPoint\) \?\s*" + re.escape(exact[0].strip()))
 
     def test_a_mounted_bot_far_behind_still_gets_the_older_walk(self):
         self.assertIn("!bot->IsMounted()", body(MOVE, "static bool CanJudgeFollowDetour("))
