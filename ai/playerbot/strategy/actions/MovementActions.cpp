@@ -11444,7 +11444,8 @@ bool AvoidAoeAction::ReactionEndsEarly() const
                     CreatureAuraCombatExempt(*row, tank, inCombat))
                     continue;
                 // A relaxed landing can be inside the keep-out margin without being in the damaging pulse.
-                hazards.push_back({unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), row->pulseRadius});
+                hazards.push_back({unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(),
+                    AoeCircleRadius(row->pulseRadius, bot->GetCombatReach(), true)});
             }
         }
         if (PackGuardOn())
@@ -11471,6 +11472,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
 
 bool AvoidAoeAction::Execute(Event& event)
 {
+    SetDuration(sPlayerbotAIConfig.reactDelay);
     (void)event;
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Hazard); // a hazard step wins over the stand (the keep-out ring's rule)
     float radius = 0.0f;
@@ -11500,8 +11502,6 @@ bool AvoidAoeAction::Execute(Event& event)
     {
         bool const fromKeepout = !keepoutSource.IsEmpty();
         bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
-        if (keepLanding)
-            SetDuration(sPlayerbotAIConfig.reactDelay);
         uint32 const splineId = bot->movespline->GetId();
         bool const keptWalk = ownedBefore && splineId == splineBefore;
         bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
@@ -11916,18 +11916,21 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // pass at least their pulse, so a step-out never lands in another one.
     struct OtherKeepout { WorldPosition centre; CreatureAuraKeepout const* row; };
     std::vector<OtherKeepout> otherKeepouts;
+    std::vector<AoeHazardCircle> creaturePulses;
     if (sPlayerbotAIConfig.avoidCreatureAuras)
     {
         ObjectGuid const explicitTarget = AI_VALUE(ObjectGuid, "explicit attack target");
         for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible triggers"))
         {
-            if (guid == keepoutSource)
-                continue;
             Unit* unit = ai->GetUnit(guid);
             CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit);
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;
-            otherKeepouts.push_back({ WorldPosition(unit), row });
+            if (guid != keepoutSource)
+                otherKeepouts.push_back({ WorldPosition(unit), row });
+            if (keepoutRow)
+                creaturePulses.push_back({unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(),
+                    AoeCircleRadius(row->pulseRadius, bot->GetCombatReach(), true)});
         }
     }
     // Damaging circles: every trap the value lists (the one being left
@@ -11939,6 +11942,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     std::vector<AoeHazardCircle> dynObjHazards;
     CollectDamagingDynObjHazards(ai, bot, dynObjHazards);
     damagingHazards.insert(damagingHazards.end(), dynObjHazards.begin(), dynObjHazards.end());
+    damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
     // Every live proximity mine round the bot (#1080): a landing inside a mine's ring is no safer than the one being left (the
     // Agents drop one every 20-24 s, three or four stand round the tank). A scan of its own: the cached 15 yd trigger list
     // does not reach the widest landing (20 yd) plus a ring (Codex review of #1083).
@@ -12448,7 +12452,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         if (SameLevelFloorHeight(bot->GetMap(), away.getX(), away.getY(), botPos.getZ(), awayZ))
         {
             away.setZ(awayZ);
-            if (bot->IsWithinLOS(away.getX(), away.getY(), away.getZ() + bot->GetCollisionHeight()) &&
+            if (!LandingInsideHazard(creaturePulses, away.getX(), away.getY(), awayZ) &&
+                bot->IsWithinLOS(away.getX(), away.getY(), away.getZ() + bot->GetCollisionHeight()) &&
                 botPos.canPathTo(away, bot) && !stepOverLedge(away) && !doorVetoed(away.getX(), away.getY(), away.getZ()) &&
                 MoveTo(bot->GetMapId(), away.getX(), away.getY(), away.getZ(), false, IsReaction(), false, true))
             {

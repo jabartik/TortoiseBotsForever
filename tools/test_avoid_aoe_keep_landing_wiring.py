@@ -7,6 +7,7 @@ Run: python3 -m unittest tools/test_avoid_aoe_keep_landing_wiring.py
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -46,14 +47,19 @@ struct Bot
 {
     Spline* movespline;
     float x = 0;
+    bool playerLedDungeon = false;
     float GetPositionX() const { return x; }
     float GetPositionY() const { return 0; }
     float GetPositionZ() const { return 0; }
 };
-namespace TortoiseBots::aoe { bool KeepLandingOn(Bot*, bool = false) { return false; } }
+namespace TortoiseBots::aoe
+{
+    bool KeepLandingOn(Bot* bot, bool holdWalk) { return holdWalk && bot->playerLedDungeon; }
+}
 struct Brain
 {
-    bool PartyReclaimHeld() const { return true; }
+    bool reclaimHeld = true;
+    bool PartyReclaimHeld() const { return reclaimHeld; }
     void NoteReactionHazardOrder(float, float) {}
 };
 namespace ai { bool LedgeHoldStepOutArmed(Brain*, Bot*) { return false; } }
@@ -71,13 +77,15 @@ struct AvoidAoeAction
     bool hazardIsMine = false, ledgeStepExempt = false, stepFromCloud = true, corpseCloud = false;
     AoeStayClock ledgeStay;
     uint32 launchId = 0;
+    uint32 duration = 0;
+    bool cloud = true, mine = false;
     bool OwnsHazardWalk() const;
     bool Execute(Event&);
-    bool AvoidAuraWithDynamicObj(float&, WorldPosition&) { return true; }
+    bool AvoidAuraWithDynamicObj(float&, WorldPosition&) { return cloud; }
     bool AvoidDamagingTrap(float&, WorldPosition&) { return false; }
-    bool AvoidTriggerNpc(float&, WorldPosition&) { return false; }
+    bool AvoidTriggerNpc(float&, WorldPosition&) { return hazardIsMine = mine; }
     void RecallPetFromHazard(float, WorldPosition const&) {}
-    void SetDuration(uint32) {}
+    void SetDuration(uint32 value) { duration = value; }
     void LogMineStep(AoeStepOutcome, bool) {}
     void LogLedgeStay() {}
     uint32 CreatureAuraNoLandingUntilMs(int, uint32) { return 0; }
@@ -117,20 +125,102 @@ int main()
 }
 """
 
+DURATION_REPLAY = r"""
+int main()
+{
+    Spline spline;
+    Bot bot{&spline};
+    bot.playerLedDungeon = true;
+    Brain brain{false};
+    Event event;
+    AvoidAoeAction action{&brain, &bot};
+
+    action.launchId = 2;
+    assert(action.Execute(event) && action.OwnsHazardWalk());
+    assert(action.duration == spline.Duration() + sPlayerbotAIConfig.reactDelay);
+
+    action.cloud = false;
+    action.mine = true;
+    action.launchId = 3;
+    assert(action.Execute(event) && !action.OwnsHazardWalk());
+    assert(action.duration == sPlayerbotAIConfig.reactDelay);
+}
+"""
+
+PULSE_REPLAY = r"""
+#include "ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"
+#include <cassert>
+
+using namespace ai;
+struct Unit
+{
+    float GetPositionX() const { return 5.8f; }
+    float GetPositionY() const { return 0.0f; }
+    float GetPositionZ() const { return 0.0f; }
+};
+struct Bot { float GetCombatReach() const { return 1.5f; } };
+
+int main()
+{
+    CreatureAuraKeepout const* row = FindCreatureAuraKeepout(349, 12222);
+    Unit sludge;
+    Unit* unit = &sludge;
+    Bot player;
+    Bot* bot = &player;
+    std::vector<AoeHazardCircle> creaturePulses, hazards;
+    CHECKS
+    assert(LandingInsideHazard(creaturePulses, 0, 0, 0));
+
+    AoeKeptStep step;
+    step.keepout = true;
+    step.landing = {0, 0, 0};
+    assert(AoeKeptJudge(step, true, {8, 0, 0}, 100, hazards, [](auto const&, float) { return false; }) ==
+        AoeKeptVerdict::Stop);
+}
+"""
+
+
+def run_replay(source):
+    with tempfile.TemporaryDirectory() as folder:
+        fixture = Path(folder) / "replay.cpp"
+        executable = fixture.with_suffix("")
+        fixture.write_text(source)
+        subprocess.run(
+            [os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT), str(fixture), "-o", str(executable)],
+            check=True,
+        )
+        subprocess.run([str(executable)], check=True)
+
+
+def replay_execute(replay):
+    owns = body("bool AvoidAoeAction::OwnsHazardWalk() const") + "\n}\n"
+    execute = body("bool AvoidAoeAction::Execute(Event& event)") + "\n}\n"
+    run_replay(FIXTURE + owns + execute + replay)
+
 
 class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
     def test_reclaim_hold_keeps_only_the_hazard_walk(self):
-        owns = body("bool AvoidAoeAction::OwnsHazardWalk() const") + "\n}\n"
-        execute = body("bool AvoidAoeAction::Execute(Event& event)") + "\n}\n"
-        with tempfile.TemporaryDirectory() as folder:
-            fixture = Path(folder) / "replay.cpp"
-            executable = fixture.with_suffix("")
-            fixture.write_text(FIXTURE + owns + execute + REPLAY)
-            subprocess.run(
-                [os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT), str(fixture), "-o", str(executable)],
-                check=True,
-            )
-            subprocess.run([str(executable)], check=True)
+        replay_execute(REPLAY)
+
+    def test_a_mine_reaction_does_not_inherit_the_cloud_walk_duration(self):
+        execute = body("bool AvoidAoeAction::Execute(Event& event)")
+        self.assertLess(execute.index("SetDuration(sPlayerbotAIConfig.reactDelay);"),
+                        execute.index("AvoidAuraWithDynamicObj("))
+        replay_execute(DURATION_REPLAY)
+
+    def test_landing_inside_a_sludges_spell_reach_is_unsafe(self):
+        choose = body("bool AvoidAoeAction::StrafeToSafety(")
+        walking = body("bool AvoidAoeAction::ReactionEndsEarly() const")
+        checks = []
+        for source, circles in ((choose, "creaturePulses"), (walking, "hazards")):
+            pulse = re.search(rf"{circles}\.push_back\(\{{[^;]+row->pulseRadius[^;]*\);", source)
+            self.assertIsNotNone(pulse, f"Missing creature pulse check in {circles}")
+            self.assertIn("AoeCircleRadius(row->pulseRadius, bot->GetCombatReach(), true)", pulse[0])
+            checks.append(pulse[0])
+        self.assertIn("damagingHazards.end(), creaturePulses.begin(), creaturePulses.end()", choose)
+        self.assertIn("AoeRingSearch(damagingHazards, current,", choose)
+        self.assertIn("LandingInsideHazard(creaturePulses, away.getX(), away.getY(), awayZ)", choose)
+        run_replay(PULSE_REPLAY.replace("CHECKS", "\n    ".join(checks)))
 
     def test_no_config_line_keeps_escape_walks_in_player_led_dungeons_too(self):
         config = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
