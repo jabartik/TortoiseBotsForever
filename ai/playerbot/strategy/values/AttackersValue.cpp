@@ -17,6 +17,7 @@
 #include "runtime/BossPlanQuery.h"
 #include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
 #include "PathGenerator.h"
 #include "host/run/TbRunHooks.h"
@@ -1173,6 +1174,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
 
         // If the target is not fighting the player (and if the owner bot is not pulling the target)
         if (checkInCombat && !explicitAttackTarget && !selfDefence &&
+            !SideRoomPlayerGuardian(viewerAi, playerToCheckAgainst, target) &&
             !InCombat(target, player, (player == owner)))
         {
             bool isRtiTarget = false;

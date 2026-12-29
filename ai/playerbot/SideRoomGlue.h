@@ -13,12 +13,11 @@ class Unit;
 
 namespace ai
 {
-    // Whether this map is in a bot-only dungeon run whose boss has an active side-room fight now: the key on, a non-raid
-    // dungeon, a bot-led run with every group member a bot, and a living boss creature in combat and not evading within
-    // 150 yd whose entry is the boss_entry of a TankIgnore row on this map. roomAdd gets that row's target entry.
+    // With the key on, a matching boss is fighting in a bot-only run, or a living guardian is visible in a player-led party.
+    // roomAdd gets the guardian entry.
     bool SideRoomFight(Player* bot, std::uint32_t* roomAdd = nullptr);
 
-    // SideRoomFight and the route from the bot to that boss crosses a shut published door. Answer and boss guid are cached
+    // SideRoomFight and the route to the boss or player leader crosses a shut published door. The answer is cached
     // per bot for kSideRoomCacheMs. Also logs the change in a `side-room` run event.
     bool SideRoomCutOff(PlayerbotAI* ai, Player* bot);
 
@@ -36,4 +35,5 @@ namespace ai
     // fight refuses `unit`: !SideRoomTargetAllowed(SideRoomFight, SideRoomCutOff, unit entry is the row's add, in sight,
     // unit's victim is the bot or its pet).
     bool SideRoomRefusesTarget(PlayerbotAI* ai, Player* bot, Unit* unit);
+    bool SideRoomPlayerGuardian(PlayerbotAI* ai, Player* bot, Unit* unit);
 }

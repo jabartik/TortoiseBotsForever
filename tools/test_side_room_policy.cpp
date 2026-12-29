@@ -110,6 +110,33 @@ int main()
         CHECK(SideRoomTankIgnoreInRange(false, 39.0f, 40.0f));
     }
 
+    // A trapped healer sees two idle guardians 24 yards away. The same picks are available to a tank.
+    {
+        SideRoomXYZ const healer{251, 1, 73}, tank{251, 2, 73}, leader{200, 1, 73};
+        std::vector<SideRoomXYZ> const guardians{{227, 1, 73}, {227, 2, 73}};
+        XPlaneDoor const door{220, 72, 77};
+        for (SideRoomXYZ const& bot : {healer, tank})
+        {
+            bool const shut = SideRoomRouteCrosses({bot, leader}, door);
+            bool const cutOffWithDoorOpen =
+                SideRoomRouteCrosses({bot, leader}, [](auto const&, auto const&) { return false; });
+            CHECK(shut && !cutOffWithDoorOpen);
+            std::size_t picks = 0, picksAfterGuardiansDie = 0;
+            for (SideRoomXYZ const& guardian : guardians)
+            {
+                bool const seen = !SideRoomRouteCrosses({bot, guardian}, door);
+                CHECK(guardian.x + 24.0f == bot.x);
+                picks += SideRoomPlayerGuardianAllowed(true, shut, true, seen);
+                CHECK(!SideRoomPlayerGuardianAllowed(true, cutOffWithDoorOpen, true, seen));
+                picksAfterGuardiansDie += SideRoomPlayerGuardianAllowed(true, shut, false, seen);
+            }
+            CHECK(picks == 2);
+            CHECK(picksAfterGuardiansDie == 0);
+            CHECK(!SideRoomPlayerGuardianAllowed(true, shut, true, false));
+            CHECK(!SideRoomPlayerGuardianAllowed(false, shut, true, true));
+        }
+    }
+
     std::cout << "RESULT: PASS\n";
     return 0;
 }
