@@ -72,6 +72,7 @@ inline float TrailDist(float ax, float ay, float az, float bx, float by, float b
 
 constexpr float kOwnerGapHopYd = 15.0f;
 constexpr float kOwnerGapHeightYd = 6.0f;
+constexpr float kFollowGroundTrailPieceYd = 7.0f;
 constexpr float kFollowTrailLeaderYd = 80.0f;
 constexpr float kFollowTrailJoinYd = 10.0f;
 constexpr float kFollowTrailDetourRatio = 2.0f;
@@ -143,7 +144,7 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         nearest = gap;
         first = i - 1;
     }
-    float remaining = kOwnerGapHopYd;
+    float remaining = kFollowGroundTrailPieceYd;
     for (std::size_t i = first; i <= trail.steps.size() && remaining > 0.001f; ++i)
     {
         if (i != first && step(i).jump)
@@ -159,7 +160,7 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         from = to;
         remaining -= std::min(remaining, length);
     }
-    return remaining < kOwnerGapHopYd;
+    return remaining < kFollowGroundTrailPieceYd;
 }
 
 inline bool FollowFallbackTooLow(float fromZ, float leaderZ, float endZ, bool hasTrail)

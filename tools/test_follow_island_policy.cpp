@@ -76,7 +76,7 @@ int main()
         walked.clear();
         while (distance(here, goal) > 0.001f)
         {
-            CHECK(++pieces <= 3);
+            CHECK(++pieces <= 6);
             float length = 0;
             auto const append = [&](ai::TrailStep const& step)
             {
@@ -88,11 +88,11 @@ int main()
                     walked.push_back(step.x);
             };
             CHECK(ai::FollowGroundTrailWalk(trail, here, goal, deck, append));
-            CHECK(length > 0 && length <= 15.001f);
+            CHECK(length > 0 && length <= 7.001f);
         }
-        CHECK(pieces > 1);
+        return pieces;
     };
-    walkAll(bridge);
+    CHECK(walkAll(bridge) == 6);
     CHECK((walked == std::vector<float>{2051.5f, 2054, 2056.5f, 2060.3f, 2061.8f, 2070.4f}));
     auto const hole = [](ai::TrailStep const& from, ai::TrailStep const& to)
     {
@@ -100,8 +100,8 @@ int main()
     };
     walked.clear();
     auto const append = [&](ai::TrailStep const& step) { walked.push_back(step.x); };
-    CHECK(!ai::FollowGroundTrailWalk(bridge, bridge.steps.front(), bridge.steps.back(), hole, append));
-    CHECK((walked == std::vector<float>{2051.5f, 2054, 2056.5f}));
+    CHECK(!ai::FollowGroundTrailWalk(bridge, bridge.steps[2], bridge.steps.back(), hole, append));
+    CHECK((walked == std::vector<float>{2056.5f}));
 
     ai::FollowRefusalRetry retry;
     retry.Probed(1000, 0, 0, 0);
@@ -117,7 +117,7 @@ int main()
     withJump.steps = {{0, 0, 80}, {12, 0, 80}, {24, 0, 80}, {33, 0, 80}, {36, 0, 80, 0, true}, {42, 0, 80}};
     auto here = withJump.steps.front();
     auto const advance = [&](ai::TrailStep const& step) { here = step; };
-    for (float x : {15.0f, 30.0f, 33.0f})
+    for (float x : {7.0f, 14.0f, 21.0f, 28.0f, 33.0f})
     {
         CHECK(ai::FollowGroundTrailWalk(withJump, here, withJump.steps.back(), deck, advance));
         CHECK(here.x == x);
@@ -131,7 +131,7 @@ int main()
     dip.steps = {{0, 0, 80}, {8, 0, 72}, {14, 0, 72}, {24, 0, 76}, {35, 0, 80}};
     auto const blockedAhead = [](ai::TrailStep const& from, ai::TrailStep const& to)
     {
-        return !(from.x < 20 && to.x >= 20);
+        return !(from.x < 9 && to.x >= 9);
     };
     CHECK(ai::FollowGroundTrailWalk(dip, dip.steps.front(), dip.steps.back(), blockedAhead, advance));
     CHECK(ai::FollowFallbackTooLow(dip.steps.front().z, dip.steps.back().z, here.z, true));
@@ -144,7 +144,7 @@ int main()
 
     ai::OwnerTrail stairs;
     stairs.steps = {{0, 0, 80}, {4, 0, 76}, {8, 0, 72}, {12, 0, 68}};
-    walkAll(stairs);
+    CHECK(walkAll(stairs) == 3);
     CHECK((walked == std::vector<float>{4, 8, 12}));
     CHECK(!ai::FollowFallbackTooLow(80, 68, 66, true));
 

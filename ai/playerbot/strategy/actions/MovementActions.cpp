@@ -3445,7 +3445,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     }
 
     Player* const following = !swimLeg && followTarget ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr;
-    Player* const dropCheckLeader = !swimLeg && getName() == "follow" ?
+    Player* const dropCheckLeader = !swimLeg && (getName() == "follow" || getName() == "formation station") ?
         (followTarget ? following : ai::GroundFollowLeader(ai, bot)) : nullptr;
     Player* const groundLeader = following ? following : (!swimLeg ? GroundWalkLeader(ai, bot) : nullptr);
     if (!groundLeader)
@@ -7303,17 +7303,18 @@ bool MovementAction::TryFollowGroundTrail(Player* leader)
         walk.push_back({p.x, p.y, p.z});
     };
     if (!ai::FollowGroundTrailWalk(*trail, ai::GroundFollowPoint(bot), ai::GroundFollowPoint(leader), clear, append) ||
-        ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true) ||
-        !FollowRouteClear(ai, bot, points, nullptr, {}, true) || (launchGuard && !launchGuard(points)) ||
+        ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))
+        return false;
+    PackHoldResult hold;
+    TravelPath(start.fromPointsArray(points)).ClipBeforePack(ai, bot, false, hold, true,
+        sPlayerbotAIConfig.dungeonFollowHoldBeforePacks);
+    if (hold.hold || !FollowRouteClear(ai, bot, points, nullptr, {}, true) || (launchGuard && !launchGuard(points)) ||
         ai::StandLeashJudgeDestination(ai, bot, ai::StandLeashSource::Follow, goal.x, goal.y, goal.z).move !=
             ai::StandLeashMove::Allow)
         return false;
     std::vector<StandPullIdlePack> packs;
     ai::CollisionIdlePacksRead(ai, bot, packs);
-    PackHoldResult hold;
-    if (sPlayerbotAIConfig.dungeonFollowHoldBeforePacks)
-        TravelPath(start.fromPointsArray(points)).ClipBeforePack(ai, bot, false, hold, true);
-    if (hold.hold || ai::WalkWakesIdlePack(bot, walk, packs))
+    if (ai::WalkWakesIdlePack(bot, walk, packs))
         return false;
 
     ai->StopMoving();

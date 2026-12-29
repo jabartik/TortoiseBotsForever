@@ -9,6 +9,8 @@ MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 TRIGGERS = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
+TARGETS = (ACTIONS.parent / "values/PossibleTargetsValue.cpp").read_text()
+TRAVEL = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
 RETRY = (ROOT / "ai/playerbot/RouteReplayPolicy.h").read_text()
 LAST_MOVE = (ACTIONS.parent / "values/LastMovementValue.h").read_text()
@@ -52,8 +54,9 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
-        gate = trail[trail.index("if (!ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
-        self.assertIn("||\n        ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true) ||", gate)
+        gate = trail[trail.index("if (!ai::FollowGroundTrailWalk("):trail.index("PackHoldResult hold;")]
+        self.assertRegex(gate, r"\|\|\s*ai::FollowFallbackTooLow\(start\.z, goal\.z, points\.back\(\)\.z, true\)\)"
+                               r"\s*return false;")
         self.assertLess(trail.index("FollowFallbackTooLow("), trail.index("init.Launch()"))
 
     def test_door_closing_during_ground_trail_reaches_live_stop(self):
@@ -67,11 +70,32 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_each_ground_trail_piece_rechecks_the_pack_hold_margin(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
-        self.assertIn("remaining = kOwnerGapHopYd", policy)
+        self.assertIn("kFollowGroundTrailPieceYd = 7.0f", POLICY)
+        self.assertIn("remaining = kFollowGroundTrailPieceYd", policy)
         self.assertIn("remaining / length", policy)
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         for check in ("FollowGroundTrailWalk(", "dungeonFollowHoldBeforePacks", "ClipBeforePack(", "if (hold.hold ||"):
             self.assertLess(trail.index(check), trail.index("init.Launch()"))
+
+    def test_trail_reads_packs_outside_attack_range_even_without_the_hold_margin(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertRegex(trail, r"PackHoldResult hold;\s*TravelPath\(start.fromPointsArray\(points\)\)\.ClipBeforePack\("
+                                r"ai, bot, false, hold, true,\s*sPlayerbotAIConfig\.dungeonFollowHoldBeforePacks\);")
+        pack = body(TRAVEL, "void TravelPath::ClipBeforePack(")
+        self.assertRegex(pack, r'if \(alongRoute\)\s*nearby = .*"possible targets no los"[^;]+\+ ":1"\);')
+        self.assertIn("extraMargin ? kDungeonFollowHoldMarginYd : 0.0f", pack)
+        targets = body(TARGETS, "std::list<ObjectGuid> PossibleTargetsValue::Calculate()")
+        self.assertIn('shouldIgnoreValidate = Qualified::getMultiQualifierInt(qualifier, 1, ":")', targets)
+        self.assertIn("shouldIgnoreValidate || AcceptUnit(unit)", targets)
+
+    def test_formation_walk_checks_the_final_drop_like_follow(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertRegex(dispatch, r'dropCheckLeader = !swimLeg && \(getName\(\) == "follow" \|\| '
+                                   r'getName\(\) == "formation station"\) \?\s*'
+                                   r'\(followTarget \? following : ai::GroundFollowLeader\(ai, bot\)\) : nullptr;')
+        endpoint = dispatch.index("FollowFallbackDrops(ai, bot, dropCheckLeader, pointPath.back().z)")
+        self.assertLess(endpoint, dispatch.index("if (lowerFollow ||"))
+        self.assertLess(endpoint, dispatch.rindex("init.Launch()"))
 
     def test_single_point_drop_refusal_enables_pack_hold_recovery(self):
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")

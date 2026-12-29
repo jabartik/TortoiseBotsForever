@@ -1323,7 +1323,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
 // (recalculated at most once a second by its own cache; the pull and step-out code
 // read the same list), so this adds no grid search of its own.
 void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold,
-    bool alongRoute)
+    bool alongRoute, bool extraMargin)
 {
     bool const reuseTargets = packHold.reuseTargets;
     packHold = PackHoldResult();
@@ -1428,7 +1428,7 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         return false;
     };
     FollowHoldResult const hold = FindFollowHoldPoint(route.data(), route.size(), packs.data(), packs.size(),
-        kDungeonFollowHoldMarginYd, visible);
+        extraMargin ? kDungeonFollowHoldMarginYd : 0.0f, visible);
     if (!hold.hold)
         return;
 
