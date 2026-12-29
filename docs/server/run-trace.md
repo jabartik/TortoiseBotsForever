@@ -91,6 +91,7 @@ For player-led dungeon swims, leg refusals distinguish sight, liquid and hazards
 `follow-ground-trail` records the end of a checked trail section of up to seven yards when no complete route reaches
 the player, when a walk has been refused for missing floor support, or when a follower continues along the trail.
 `follow-ground-trail-end` gives a single reason when the trail ends or a section is refused, at most once a second per bot.
+`segment: join floor`, `join sight`, `door`, `cloud`, `liquid` and `hazard` report the failed sample or leg in `to`.
 `follow-island-step` records a stalled follower's launched step or hop from isolated floor in a dungeon led by a player.
 `follow-island-no-floor` records a probe that found no safe, connected landing. The `to` fields give the bot's position.
 `station-floor-refused` records a formation walk refused because its landing had no complete route back to the leader.

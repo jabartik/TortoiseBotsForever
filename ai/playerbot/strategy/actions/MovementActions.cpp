@@ -1366,8 +1366,15 @@ bool ai::GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     auto* const context = ai->GetAiObjectContext();
     auto const& move = AI_VALUE(LastMovement&, "last movement");
-    return move.followGroundTrailSpline == bot->movespline->GetId() && bot->movespline->Finalized() &&
-        target && ai->IsRealPlayer(target) && TortoiseBots::aoe::PlayerLedDungeon(bot);
+    if (!bot->movespline->Finalized() || !target || !ai->IsRealPlayer(target) || !TortoiseBots::aoe::PlayerLedDungeon(bot))
+        return false;
+    if (move.followGroundTrailSpline == bot->movespline->GetId())
+        return true;
+    if ((move.followStartProbeMs && WorldTimer::getMSTime() - *move.followStartProbeMs < kOwnerStepsProbeMs) ||
+        !GroundFollowRetryDue(ai, bot, target) || !CanReadFollowTrail(bot, target->ToPlayer()))
+        return false;
+    auto const* trail = FollowWalkTrail(ai, bot, target->ToPlayer());
+    return trail && !trail->falling && trail->steps.size() >= 2 && GroundTrailSupports(trail, GroundFollowPoint(bot));
 }
 
 static bool FollowFallbackDrops(PlayerbotAI* ai, Player* bot, Player* leader, float endZ)
@@ -7724,11 +7731,13 @@ bool MovementAction::RefusedFollowWalkPending(Unit* target)
 }
 
 static bool RefusedFollowLineClear(ai::RefusedFollowWalk<ai::TrailStep> const& refusal, G3D::Vector3 const& from,
-    G3D::Vector3 const& to)
+    G3D::Vector3 const& to, ai::OwnerTrail const* trail)
 {
     if (!refusal.refusedAt)
         return true;
     auto const& p = *refusal.refusedAt;
+    if (ai::GroundTrailSupports(trail, p))
+        return true;
     G3D::Vector3 const refused(p.x, p.y, p.z);
     auto const leg = to - from;
     float const lengthSquared = leg.squaredLength();
@@ -7747,12 +7756,15 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     bool const continuing = playerLedDungeon && bot->movespline->Finalized() &&
         move.followGroundTrailSpline == bot->movespline->GetId();
-    auto const refuse = [&](char const* reason)
+    auto const refuse = [&](char const* reason, ai::TrailStep const* point = nullptr)
     {
         if (continuing)
             move.followGroundTrailSpline.reset();
         if (playerLedDungeon && leader)
-            ai::NoteFollowPlace(bot, leader, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), reason);
+        {
+            auto const p = point ? *point : ai::GroundFollowPoint(bot);
+            ai::NoteFollowPlace(bot, leader, p.x, p.y, p.z, reason);
+        }
         return false;
     };
     if (!CanTryPlayerGroundTrail(ai, bot, leader) || !CanReadFollowTrail(bot, leader) || ai->IsFollowDrinkHold() ||
@@ -7775,6 +7787,8 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         return refuse("follow-ground-trail-end: arrived");
     if (!trail || trail->steps.size() < 2)
         return refuse("follow-ground-trail-end: missing");
+    if (playerLedDungeon && !continuing)
+        move.followStartProbeMs = WorldTimer::getMSTime();
     bool supportRefused = move.gapBlocked == leader->GetGUID() &&
         move.followRefusal.SupportRefusalDue(WorldTimer::getMSTime());
     if (refusedWalk)
@@ -7786,21 +7800,36 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         return refuse("follow-ground-trail-end: mesh");
 
     auto const* clouds = CloudsForWalk();
+    auto const* trailSupport = playerLedDungeon ? trail : nullptr;
+    ai::GroundWalkFailure<ai::TrailStep> failure;
     auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded)
     {
-        if (refusedWalk && !RefusedFollowLineClear(move.refusedFollowWalk, {from.x, from.y, from.z}, {to.x, to.y, to.z}))
+        G3D::Vector3 const a(from.x, from.y, from.z), b(to.x, to.y, to.z);
+        if (refusedWalk && !RefusedFollowLineClear(move.refusedFollowWalk, a, b, trail))
+        {
+            failure = {*move.refusedFollowWalk.refusedAt, 0.0f, "refused gap"};
             return false;
-        return (!clouds || (!CloudWalkEnters(true, *clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z}) &&
-                !CorpseCloudWalkEnters(*clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z}))) &&
-            ai::GroundCrossingLineClear(bot, {from.x, from.y, from.z}, {to.x, to.y, to.z}, [&](auto const& p)
-                { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); }, false, recorded);
+        }
+        if (clouds && (CloudWalkEnters(true, *clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z}) ||
+                CorpseCloudWalkEnters(*clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z})))
+        {
+            failure = {to, 0.0f, "cloud"};
+            return false;
+        }
+        return ai::GroundCrossingLineClear(bot, a, b, [&](auto const& p)
+            { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); },
+            false, recorded, trailSupport, &failure);
     };
     Movement::PointsArray points{start.getVector3()};
     bool usesLiveStep = false;
     auto const append = [&](auto const& p, bool liveStep) { points.emplace_back(p.x, p.y, p.z); usesLiveStep = liveStep; };
     if (!ai::FollowGroundTrailWalk(*trail, ai::GroundFollowPoint(bot), {goal.x, goal.y, goal.z},
         clear, append, continuing, refusedWalk && !continuing))
+    {
+        if (failure.reason)
+            return refuse((std::string("follow-ground-trail-end: segment: ") + failure.reason).c_str(), &failure.point);
         return refuse("follow-ground-trail-end: segment");
+    }
     if (ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))
         return refuse("follow-ground-trail-end: height");
     if (!FollowRouteClear(ai, bot, points, nullptr, {}, true) || (launchGuard && !launchGuard(points)))
@@ -8438,8 +8467,9 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
         {
             if (FollowWalkWakesIdlePack(bot, line, packs))
                 return false;
+            auto const* trail = FollowWalkTrail(ai, bot, leader);
             for (std::size_t i = 1; i < line.size(); ++i)
-                if (!RefusedFollowLineClear(movement.refusedFollowWalk, line[i - 1], line[i]))
+                if (!RefusedFollowLineClear(movement.refusedFollowWalk, line[i - 1], line[i], trail))
                     return false;
         }
         return (followRim || FollowRouteClear(ai, bot, line, leader, {}, false, followIsland)) && (!savedGuard || savedGuard(line));

@@ -117,7 +117,8 @@ If repair fails on a complete route, a follower can walk the supported part once
 stopping one yard before the first failed sample.
 The next fallback joins the nearest recorded step on the follower's floor.
 Ten seconds at the same spot can hand control to the existing stall rescue.
-A trail walk checks floor on the join and uses the player's recorded heights for walking segments and their endpoints.
+A trail walk accepts nearby recorded steps as join support, samples every yard or less, and limits the join to ten yards.
+Recorded walk segments use the player's heights and keep door, body sight, cloud, hazard and liquid checks.
 The jump projection only measures progress along the trail. Floor clearance applies to the walking join.
 A walk following the player can use the player's latest recorded drop after the player walks on from the landing.
 In a player-led group, follow, fight, heal and raise walks can take a short drop to a checked landing.

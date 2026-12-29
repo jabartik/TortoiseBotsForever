@@ -2,6 +2,7 @@
 
 import math
 import pathlib
+import re
 import unittest
 
 ACTIONS = pathlib.Path(__file__).resolve().parents[1] / "ai/playerbot/strategy/actions"
@@ -12,6 +13,7 @@ ROOT = ACTIONS.parents[3]
 GROUND = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
 POLICY = (ACTIONS.parents[1] / "RouteReplayPolicy.h").read_text()
 TRACE = (ROOT / "runtime/RunTrace.cpp").read_text()
+TRAIL = (ACTIONS.parents[1] / "policy/move/OwnerTrailPolicy.h").read_text()
 
 PLAYER = (3521.1, -3409.1, 134.9)
 PACK = ((3535.8, -3416.2, 134.7), (3540.3, -3413.6, 134.4), (3548.0, -3427.4, 135.7))
@@ -239,6 +241,115 @@ class RefusedFollowWalkReplay(unittest.TestCase):
         self.assertIn("!ai::FormationStationSameFloor(", pending)
         self.assertLess(execute.index("RefusedFollowWalkPending("), execute.index("FollowHoldingBeforePacks("))
         self.assertIn("10000u", body(POLICY, "struct RefusedFollowWalk"))
+
+
+class ThornBridgeReplay(unittest.TestCase):
+    OUT = (
+        (2049, 1543, 80.1), (2056, 1543, 78.2), (2058, 1544, 80.4), (2061, 1548, 80.4),
+        (2063, 1555, 81.3), (2065.5, 1558.5, 80.9), (2070.4, 1565.6, 80.2), (2074.1, 1565.9, 81.3),
+        (2076.8, 1563.8, 82.3), (2085.1, 1557.5, 81.9), (2092, 1552.2, 81.5),
+    )
+    BACK = (
+        OUT[-1], (2090.7, 1557.3, 81.6), (2084.5, 1560.5, 82), (2078.2, 1563.8, 82.3),
+        (2074.1, 1565.9, 81.3), (2070.9, 1566.1, 80.8), (2067.9, 1562.1, 80.7),
+        (2065.5, 1558.5, 81), (2063, 1555, 81.3), (2061, 1548, 80.4),
+        (2058, 1544, 80.4), (2056, 1543, 78.2), (2052.6, 1543, 78.9), (2049, 1543, 79.6),
+    )
+
+    def setUp(self):
+        self.walk = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.crossing = body(GROUND, "bool GroundCrossingLineClear(")
+        self.join_support = bool(re.search(r"false, recorded, trail\w*\b", self.walk))
+        self.foot_sight_on_recorded = "(!recorded || !trail) && !sees(0.5f)" not in self.crossing
+
+    @staticmethod
+    def steps(route, spacing):
+        legs = list(zip(route, route[1:]))
+        total = sum(math.dist(a, b) for a, b in legs)
+        steps, walked = [route[0]], 0
+        for start, end in legs:
+            length = math.dist(start, end)
+            while len(steps) * spacing < walked + length:
+                steps.append(ThornBridgeReplay.between(start, end, (len(steps) * spacing - walked) / length))
+            walked += length
+        return steps + [route[-1]], total
+
+    @staticmethod
+    def between(start, end, fraction):
+        return tuple(a + (b - a) * fraction for a, b in zip(start, end))
+
+    def cross(self, start, end, steps, *, recorded=False, wall=False, thorns=False, start_floor=False):
+        if wall and "sees(bot->GetCollisionHeight())" in self.crossing:
+            return "join sight"
+        if thorns and (not recorded or self.foot_sight_on_recorded):
+            return "foot sight"
+        count = max(1, math.ceil(math.dist(start, end)))
+        for index in range(count + 1):
+            x, y, z = self.between(start, end, index / count)
+            supported = any(math.hypot(x - sx, y - sy) <= 3.000001 and abs(z - sz) <= 1.5
+                            for sx, sy, sz in steps)
+            if not (recorded or (index == 0 and start_floor) or (supported and self.join_support)):
+                return "join floor"
+        return None
+
+    def test_whole_bridge_with_no_floor_and_thorns_on_walk_segments(self):
+        piece = float(re.search(r"kFollowGroundTrailPieceYd = ([\d.]+)f", TRAIL)[1])
+        for route in (self.OUT, self.BACK):
+            for spacing in range(1, 8):
+                steps, length = self.steps(route, spacing)
+                self.assertGreater(length, 50)
+                for offset in range(1, 4):
+                    with self.subTest(start=route[0], spacing=spacing, offset=offset):
+                        x, y, z = steps[0]
+                        bot = (x, y - offset, z)
+                        self.assertIsNone(self.cross(bot, steps[0], steps))
+                        remaining = piece - math.dist(bot, steps[0])
+                        for start, end in zip(steps, steps[1:]):
+                            if math.dist(start, end) > remaining:
+                                stop = self.between(start, end, remaining / math.dist(start, end))
+                                if remaining > 0.001:
+                                    self.assertIsNone(self.cross(start, stop, steps, recorded=True, thorns=True))
+                                start, remaining = stop, piece
+                            self.assertIsNone(self.cross(start, end, steps, recorded=True, thorns=True))
+                            remaining -= math.dist(start, end)
+                            bot = end
+                        self.assertEqual(bot, route[-1])
+
+    def test_join_refuses_a_real_hole_and_a_wall(self):
+        steps, _ = self.steps(self.OUT, 7)
+        x, y, z = steps[0]
+        self.assertEqual(self.cross((x, y - 8, z), steps[0], steps, start_floor=True), "join floor")
+        self.assertEqual(self.cross((x, y - 2, z), steps[0], steps, wall=True), "join sight")
+
+    def test_thorns_allow_recorded_walks_and_still_block_a_join(self):
+        start, end = self.OUT[4:6]
+        self.assertIsNone(self.cross(start, end, self.OUT, recorded=True, thorns=True))
+        self.assertEqual(self.cross(start, end, self.OUT, thorns=True), "foot sight")
+
+    def test_refused_gap_uses_recorded_support_and_keeps_other_gap_checks(self):
+        line = body(MOVE, "static bool RefusedFollowLineClear(")
+        self.assertIn("GroundTrailSupports(trail, p)", line)
+        self.assertIn(".squaredLength() >= 0.25f", line)
+
+    def test_first_supported_attempt_precedes_hold_and_reports_the_failed_sample(self):
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(follow.index("GroundFollowTrailDue("), follow.index("FollowHoldingBeforePacks("))
+        self.assertIn("GroundTrailSupports(", body(MOVE, "bool ai::GroundFollowTrailDue("))
+        for check in ("join floor", "join sight", "door", "cloud", "liquid", "hazard"):
+            self.assertIn(f'"{check}"', self.walk + self.crossing)
+        self.assertIn("&failure.point", self.walk)
+        self.assertIn('key = "follow-ground-trail-end"', TRACE)
+
+    def test_walk_stops_before_a_recorded_jump(self):
+        walk = body(TRAIL, "bool FollowGroundTrailWalk(")
+        self.assertRegex(walk, r"if \(i != first && step\(i\).jump\)\s+break;")
+        owner_steps = body(FOLLOW, "bool FollowAction::FollowOwnerSteps(")
+        self.assertIn("action == ai::TrailAction::Jump", owner_steps)
+        self.assertIn("MoveJump(", owner_steps)
+
+    def test_a_nearer_jump_cannot_allow_a_walk_join_beyond_ten_yards(self):
+        walk = body(TRAIL, "bool FollowGroundTrailWalk(")
+        self.assertIn("gap > (pastTakeoff ? kOwnerGapHopYd : kFollowTrailJoinYd)", walk)
 
 
 if __name__ == "__main__":
