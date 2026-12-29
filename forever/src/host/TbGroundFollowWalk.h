@@ -209,7 +209,8 @@ inline bool GroundFightHopTarget(Player* bot, Unit* target)
 
 template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
-    TrailStep const* legStart = nullptr, std::vector<int32> const& links = {})
+    TrailStep const* legStart = nullptr, std::vector<int32> const& links = {},
+    GroundWalkFailure<TrailStep>* failure = nullptr)
 {
     TrailStep start = legStart ? *legStart : GroundFollowPoint(bot);
     auto const point = [&](int32 i)
@@ -221,7 +222,7 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
     {
         if (link < first || link >= end)
             continue;
-        auto const blocked = GroundWalkBlockedAt(bot, trail, first, link, at, &start);
+        auto const blocked = GroundWalkBlockedAt(bot, trail, first, link, at, &start, {}, failure);
         if (blocked != link)
             return blocked;
         start = point(link);
@@ -229,15 +230,22 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
     }
     GroundMeshProbe mesh(bot);
     int32 const departure = FirstGroundDeparture(start, first, end, point,
-        [&](TrailStep const& p) { return GroundFootFloor(mesh, p); });
-    if (departure != end && !(trail && OwnerTrailFollowsDrop(*trail, start, point(departure))))
+        [&](TrailStep const& p) { return GroundFootFloor(mesh, p); }, failure);
+    bool const leftFloor = departure != end && !(trail && OwnerTrailFollowsDrop(*trail, start, point(departure)));
+    if (leftFloor && !failure)
         return departure;
-    return FirstUnsupportedGroundLeg(start, first, end, point,
+    GroundWalkFailure<TrailStep> steepFailure;
+    int32 const steep = FirstUnsupportedGroundLeg(start, first, end, point,
         [&](float x, float y, float z) { return GroundFollowFloor(mesh, x, y, z); },
         [&](TrailStep const& from, TrailStep const& to, int32)
         {
             return trail && OwnerTrailFollowsDrop(*trail, from, to);
-        });
+        }, failure ? &steepFailure : nullptr);
+    if (failure && (!leftFloor || (steep != end && steepFailure.walked < failure->walked)))
+        *failure = steep != end ? steepFailure : GroundWalkFailure<TrailStep>{};
+    if (failure && (leftFloor || steep != end) && !GroundFootFloor(mesh, start))
+        *failure = {start, 0.0f, "start floor"};
+    return leftFloor ? departure : steep;
 }
 
 inline bool GroundFightNeedsPath(Player* bot, Unit* target)

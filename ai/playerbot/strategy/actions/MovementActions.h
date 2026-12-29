@@ -532,6 +532,7 @@ namespace ai
                 getName() == "reach party member to heal" || getName() == "ranged sight walk";
         }
         Unit* groundFightTarget = nullptr;
+        bool RefusedFollowWalkPending(Unit* target);
         bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches);
         bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
         bool TryFollowDetour(Player* leader, Movement::PointsArray const& way);
@@ -544,7 +545,8 @@ namespace ai
         bool TryPlayerFollowGapHop(Player* leader);
         bool TryGroundGapHop(Player* leader, Unit* target);
         bool RecoverGroundFight(Player* leader, Unit* target);
-        std::optional<bool> RecoverPlayerFollow(Unit* target, WorldPosition const* retryDestination = nullptr);
+        std::optional<bool> RecoverPlayerFollow(Unit* target, WorldPosition const* retryDestination = nullptr,
+            bool refusedWalkRescue = false);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
         virtual float MeshHoleSpellRange() const { return 0.0f; }
         std::optional<bool> MeshHoleUnitWalk(Unit* target, float stopDistance, float spellRange, bool follow = false,

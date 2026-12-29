@@ -49,6 +49,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Between fights in five-player dungeons you lead, followers can walk a checked part of a route before a gap.
+- Followers that cannot go farther try to join your recorded steps on their own floor.
+- A follower still stuck after ten seconds can try the existing rescue once from that spot.
 - Bots can lead a party through the [shipped dungeon routes](docs/play/dungeon-reference.md#shipped-plans).
 - Where a route is available, an optional guide can give directions while you tank and pull for the bots.
 - Player boss plans are off by default. Set `TortoiseBots.Player.BossPlans = 1` to set the kill order, area spells, fear, crowd control and tank position from chat or the addon.

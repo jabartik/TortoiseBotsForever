@@ -796,6 +796,8 @@ void RunTraceSession::NoteFollowPlace(Player* bot, Unit* leader, float x, float 
         key = "swim-refused";
     else if (std::string_view(why).rfind("follow-ground-trail-end:", 0) == 0)
         key = "follow-ground-trail-end";
+    else if (std::string_view(why).rfind("follow-unsupported-walk:", 0) == 0)
+        key = "follow-unsupported-walk";
     auto const added = followPlaceMs_.emplace(RunTrace::GuidHex(guid) + key, elapsedMs_);
     if (!added.second)
     {

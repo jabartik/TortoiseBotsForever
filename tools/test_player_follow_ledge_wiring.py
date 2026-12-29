@@ -351,7 +351,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         # Both the recorded descent and the sampled mesh route need the exact checked start.
         exact = re.findall(r"[^\n]*pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f", dispatch)
         self.assertEqual(len(exact), 1)
-        self.assertRegex(dispatch, r"\(recordedRunFollow \|\| repair \|\| followLanding\) \?\s*" +
+        self.assertRegex(dispatch, r"\(recordedRunFollow \|\| repair \|\| followLanding \|\| refusedPrefix\) \?\s*" +
                          re.escape(exact[0].strip()))
 
     def test_a_mounted_bot_far_behind_still_gets_the_older_walk(self):

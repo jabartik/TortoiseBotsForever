@@ -136,7 +136,7 @@ int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailSt
 
 template <typename Clear, typename Append>
 bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep const& leader, Clear clear, Append append,
-    bool continuing = false)
+    bool continuing = false, bool joinRecordedStep = false)
 {
     auto const distance = [](auto const& a, auto const& b) { return TrailDist(a.x, a.y, a.z, b.x, b.y, b.z); };
     auto const between = [](auto const& a, auto const& b, float t)
@@ -155,11 +155,16 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         float const lengthSquared = dx * dx + dy * dy + dz * dz;
         float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
-        auto const point = lengthSquared > 0.0f ? between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
+        auto const point = !joinRecordedStep && lengthSquared > 0.0f ?
+            between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
         float const gap = distance(from, point);
-        bool const pastTakeoff = b.jump && dot > 0.0f;
+        bool const pastTakeoff = !joinRecordedStep && b.jump && dot > 0.0f;
         bool const resume = continuing && gap <= kFollowGroundTrailResumeYd;
-        if (gap >= nearest || gap > kOwnerGapHopYd || (!pastTakeoff && gap > 0.001f && !clear(from, point, resume)))
+        if (gap >= nearest || gap > kOwnerGapHopYd)
+            continue;
+        if (joinRecordedStep && (a.jump || std::fabs(from.z - point.z) > kGroundTrailHeightYd))
+            continue;
+        if ((joinRecordedStep || (!pastTakeoff && gap > 0.001f)) && !clear(from, point, resume))
             continue;
         nearest = gap;
         nearestIsJump = pastTakeoff;

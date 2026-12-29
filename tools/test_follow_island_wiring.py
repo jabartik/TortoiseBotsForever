@@ -238,9 +238,10 @@ class FollowIslandWiring(unittest.TestCase):
     def test_nearest_segment_considers_the_approach_to_a_future_jump(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
         self.assertIn("i = trail.steps.size(); i > 0; --i", policy)
-        self.assertRegex(policy, r"bool const (\w+) = b\.jump && dot > 0\.0f;\s*bool const resume = .*;\s*"
-                                 r"if \(gap >= nearest \|\| gap > kOwnerGapHopYd \|\| "
-                                 r"\(!\1 && gap > 0\.001f && !clear\(from, point, resume\)\)\)")
+        self.assertRegex(policy, r"bool const (\w+) = !joinRecordedStep && b\.jump && dot > 0\.0f;[\s\S]*?"
+                                 r"if \(\(joinRecordedStep \|\| \(!\1 && gap > 0\.001f\)\) && "
+                                 r"!clear\(from, point, resume\)\)")
+        self.assertIn("std::fabs(from.z - point.z) > kGroundTrailHeightYd", policy)
         self.assertRegex(policy, r"if \(nearestIsJump\)\s*continue;\s*join = point;")
 
     def test_ground_trail_keeps_its_endpoint_through_the_stop_before_the_next_section(self):

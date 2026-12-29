@@ -49,6 +49,11 @@ In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward 
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
+A follower can take the checked part of a complete route when the first gap is at least three yards ahead.
+It stops a yard short and checks for enemies, doors and hazards.
+At the same spot or with a gap at its feet, the follower looks for the nearest recorded step it can walk to on its floor.
+After ten seconds at the same spot, the existing rescue gets one try if you are more than twenty yards away
+or on another floor.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower outside combat follows your recent swim in checked legs of up to 12 yards
