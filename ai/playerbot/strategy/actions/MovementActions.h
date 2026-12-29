@@ -448,7 +448,7 @@ namespace ai
         bool dispatchLaunched = false;
         bool recordRunFollowLaunch = false;
         bool runUnstickPointWalk = false;
-        bool followLanding = false, followRim = false;
+        bool followLanding = false, followRim = false, followIsland = false;
         RunFollowLaunch runFollowLaunch;
         ObjectGuid waterMovementTarget;
         uint32 waterMovementSplineId = 0;

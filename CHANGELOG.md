@@ -42,7 +42,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
 - A follower stepping back onto the walking map in a five-player dungeon checks that the landing leads to the party leader.
-- A stalled follower on isolated floor can step or hop over a low rim onto nearby floor that leads to the party leader.
+- In dungeons you lead, stalled followers can step or hop down up to eight yards to safe floor with a route to you.
 - When no formation spot works, bot-led parties try a checked walk to the leader and player-led parties return to ordinary follow.
 - A follow destination on a different floor needs a route back to the dungeon leader, even beyond six yards.
 - A leader moving during a checked step off isolated ground no longer interrupts that step.

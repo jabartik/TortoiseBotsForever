@@ -1307,11 +1307,11 @@ static bool FollowGroundLineClear(PlayerbotAI* ai, Player* bot, G3D::Vector3 con
 }
 
 static bool FollowRouteClear(PlayerbotAI* ai, Player* bot, Movement::PointsArray const& line,
-    Player* dropTarget = nullptr, std::vector<int32> const& links = {})
+    Player* dropTarget = nullptr, std::vector<int32> const& links = {}, bool island = false)
 {
     if (line.size() < 2 || (!GroundWalkSupported(bot, nullptr, 1, line.size(), [&](int32 i) { return line[i]; }, links) &&
         !(line.size() == 2 && dropTarget && ai::GroundDropLeader(ai, bot) &&
-            ai::GroundDropLine(bot, dropTarget, line.back()))))
+            ai::GroundDropLine(bot, dropTarget, line.back(), island))))
         return false;
     auto const& end = line.back();
     WorldPosition const spot(bot->GetMapId(), end.x, end.y, end.z);
@@ -3665,7 +3665,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             [&](int32 i) { return path[i].getVector3(); }))
     {
         auto line = botPos.toPointsArray(path);
-        if ((drop = ai::GroundDropRoute(bot, dropTarget, line, followLanding)))
+        if ((drop = ai::GroundDropRoute(bot, dropTarget, line, followLanding, followIsland)))
             path = botPos.fromPointsArray(line);
     }
 
@@ -3979,7 +3979,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     ai::FollowFloorRepair repair;
     if (groundLeader && !drop && !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(),
             [&](int32 i) { return pointPath[i]; }) &&
-        !(drop = !approachingDoor && ai::GroundDropRoute(bot, dropTarget, pointPath, followLanding)) &&
+        !(drop = !approachingDoor && ai::GroundDropRoute(bot, dropTarget, pointPath, followLanding, followIsland)) &&
         !(repair = repairableFollow ? TryFollowFloorPoints(ai, bot, following, groundTrail, pointPath) :
             ai::FollowFloorRepair{}))
     {
@@ -3993,7 +3993,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         NoteGroundFightBlocked(ai, dispatchMove, bot, groundFightTarget, WorldTimer::getMSTime());
         return false;
     }
-    if (drop && following && !followRim && !FollowRouteClear(ai, bot, pointPath, following))
+    if (drop && following && !followRim && !FollowRouteClear(ai, bot, pointPath, following, {}, followIsland))
         return false;
     if (CloudWalkVerdict(clouds, pointPath.back().x, pointPath.back().y, pointPath.back().z) != CloudWalk::Allow)
     {
@@ -4127,7 +4127,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             return false;
         }
         // The launch starts at the place where the stop left the bot, so the ground is asked once more from there.
-        if (groundLeader && !followRim && (drop ? !ai::GroundDropLine(bot, dropTarget, pointPath.back()) :
+        if (groundLeader && !followRim && (drop ? !ai::GroundDropLine(bot, dropTarget, pointPath.back(), followIsland) :
             !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(), [&](int32 i) { return pointPath[i]; },
                 repair.links)))
             return false;
@@ -7334,17 +7334,19 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
         return !ai::PathCrossesExit(bot, line) && !ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot) &&
             (!packs || !ai::WalkWakesIdlePack(bot, points, *packs)) && !ai::HealSightWalkWakes(ai, bot, spot, &line);
     };
+    bool const island = stalled && !botLed;
+    float const maxDrop = island ? ai::kGroundDropMaxHeightYd : ai::kFollowIslandDropYd;
     auto const safe = [&](G3D::Vector3 const& end, bool& blocked) {
         float const distance = (end - from).length();
         if (distance <= sPlayerbotAIConfig.targetPosRecalcDistance || distance > range + 0.01f ||
-            (stalled && !ai::FollowIslandLandingHeight(from.z, end.z)) ||
+            (stalled && !ai::FollowIslandLandingHeight(from.z, end.z, maxDrop)) ||
             CloudWalkVerdict(clouds, end.x, end.y, end.z) != CloudWalk::Allow)
             return false;
         bool const drop = (stalled && from.z - end.z > ai::kGroundDepartureYd) ||
             !GroundWalkSupported(bot, nullptr, 0, 1, [&](int32) { return end; });
         if (drop && !botLed && !ai::GroundDropLeader(ai, bot))
             return false;
-        blocked = (drop && !ai::GroundDropLine(bot, leader, end)) || !clearLeg(from, end, drop);
+        blocked = (drop && !ai::GroundDropLine(bot, leader, end, island)) || !clearLeg(from, end, drop);
         return !blocked && safeRoute({from, end});
     };
     auto const rimPath = [&](G3D::Vector3 const& end, Movement::PointsArray& line) {
@@ -7352,7 +7354,8 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
         G3D::Vector3 door, lift(0.0f, 0.0f, 1.0f);
         if (!bot->InSamePhase(leader) || (!botLed && !ai::GroundDropLeader(ai, bot)) || !safeRoute({from, end}) ||
             map->FindClosedDoorOnSegment(bot->GetPhaseShift(), from + lift, end + lift, door) ||
-            !ai::GroundDropAllowed(ai::GroundFollowPoint(bot), landing, ai::GroundFollowPoint(leader), 0, 0, true, true) ||
+            !ai::GroundDropAllowed(ai::GroundFollowPoint(bot), landing, ai::GroundFollowPoint(leader),
+                0, 0, true, true, island) ||
             !ai::GroundCrossingLineClear(bot, from, end, [&](auto const& p) { return unsafe(p, true); }, true))
             return false;
         line = {from};
@@ -7360,7 +7363,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
                 line.push_back(b);
                 return map->isInLineOfSight(bot->GetPhaseShift(), a.x, a.y, a.z + 0.02f, b.x, b.y, b.z + 0.02f,
                     LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing) && clearLeg(a, b, true);
-            }) && safeRoute(line);
+            }, island ? maxDrop : ai::kFollowIslandRimDropYd) && safeRoute(line);
     };
     auto const walk = [&](G3D::Vector3 const& landing, bool needsMesh)
     {
@@ -7395,9 +7398,10 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
         };
         followLanding = checkLanding;
         followRim = !rim.empty();
+        followIsland = island;
         bool const moved = MoveTo2(end, false, false, false, false, nullptr, "move_follow", &leg, true, false, leader,
             true, false, true);
-        followLanding = followRim = false;
+        followLanding = followRim = followIsland = false;
         launchGuard = std::move(savedGuard);
         if (!moved || bot->movespline->GetId() == before || bot->movespline->Finalized())
             return false;
@@ -7418,7 +7422,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
         auto const floor = [&](ai::LedgePoint& point)
         {
             float const z = map->GetHeight(bot->GetPhaseShift(), point.x, point.y, from.z + ai::kFollowIslandRiseYd,
-                true, ai::kFollowIslandRiseYd + ai::kFollowIslandDropYd);
+                true, ai::kFollowIslandRiseYd + maxDrop);
             G3D::Vector3 mesh(point.x, point.y, z);
             if (z <= INVALID_HEIGHT || !PathTurnPointOnMesh(bot, mesh))
                 return false;
@@ -7443,7 +7447,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             return distance;
         };
         bool const moved = ai::TryFollowIslandLanding({from.x, from.y, from.z}, {goal.x, goal.y, goal.z},
-            connected, floor, score, [&](ai::LedgePoint const& point) { return walk({point.x, point.y, point.z}, true); });
+            connected, floor, score, [&](ai::LedgePoint const& p) { return walk({p.x, p.y, p.z}, true); }, maxDrop);
         movement.followIslandStep.Probed(now, connected ? ai::LedgeProbeResult::NotStuck :
             (moved ? ai::LedgeProbeResult::Stepped : ai::LedgeProbeResult::NoFloor));
         if (!connected && !moved)
@@ -7815,7 +7819,7 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     auto savedGuard = std::move(launchGuard);
     launchGuard = [&](Movement::PointsArray const& line)
     {
-        return (followRim || FollowRouteClear(ai, bot, line, leader)) && (!savedGuard || savedGuard(line));
+        return (followRim || FollowRouteClear(ai, bot, line, leader, {}, followIsland)) && (!savedGuard || savedGuard(line));
     };
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
     auto const tryDestination = [&]

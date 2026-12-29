@@ -10,6 +10,7 @@ from test_follow_island_wiring import FOLLOW, MOVE, REACH, ROOT, STATION, body
 
 FIXTURE = r"""
 #include "ai/playerbot/FormationStationPolicy.h"
+#include "ai/playerbot/RouteReplayPolicy.h"
 #include "ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include <cassert>
 #include <functional>
@@ -20,6 +21,9 @@ namespace G3D
 struct Vector3
 {
     float x, y, z;
+    Vector3() = default;
+    Vector3(float x, float y, float z) : x(x), y(y), z(z) {}
+    Vector3 operator+(Vector3 p) const { return {x + p.x, y + p.y, z + p.z}; }
     Vector3 operator-(Vector3 p) const { return {x - p.x, y - p.y, z - p.z}; }
     float length() const { return std::hypot(std::hypot(x, y), z); }
 };
@@ -86,6 +90,8 @@ struct Player
     Player* GetMotionMaster() { return this; }
     int GetCurrentMovementGeneratorType() const { return 0; }
     Guid GetGUID() const { return {1}; }
+    int GetPhaseShift() const { return 0; }
+    bool InSamePhase(Player*) const { return true; }
     void UpdateAllowedPositionZ(float, float, float& z) { z -= groundDrop; }
 };
 using Unit = Player;
@@ -345,6 +351,69 @@ bool DeckLeg(PlayerbotAI* ai, Player* bot, Player* leader, Vector3 landing, Vect
     return true;
 }
 
+namespace ai
+{
+using TrailStep = LedgePoint;
+TrailStep GroundFollowPoint(Player* player) { return {player->feet.x, player->feet.y, player->feet.z}; }
+bool GroundDropLeader(PlayerbotAI*, Player*) { return true; }
+template <class... Args>
+bool GroundDropLine(Player* bot, Player* leader, Vector3 end, Args... args)
+{
+    return GroundDropAllowed(GroundFollowPoint(bot), {end.x, end.y, end.z}, GroundFollowPoint(leader),
+        0, 0, true, true, args...);
+}
+template <class Hazard>
+bool GroundCrossingLineClear(Player*, Vector3, Vector3, Hazard, bool) { return true; }
+}
+
+template <class Point>
+bool GroundWalkSupported(Player*, void*, int, int, Point) { return false; }
+enum class CloudWalk { Allow };
+CloudWalk CloudWalkVerdict(void*, float, float, float) { return CloudWalk::Allow; }
+struct { float targetPosRecalcDistance = 0.1f; } sPlayerbotAIConfig;
+constexpr int LINEOFSIGHT_ALL_CHECKS = 0;
+namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
+
+bool IslandDescent(PlayerbotAI* ai, Player* bot, Player* leader, LedgePoint landing, bool botLed, bool rim)
+{
+    struct Map
+    {
+        bool FindClosedDoorOnSegment(int, Vector3, Vector3, Vector3&) const { return false; }
+        bool isInLineOfSight(int, float, float, float, float, float, float, int, VMAP::ModelIgnoreFlags) const
+        {
+            return true;
+        }
+    } const terrain;
+    auto const* map = &terrain;
+    bool const stalled = true;
+    float const range = 15;
+    auto const from = bot->feet;
+    auto const goal = GroundFollowPoint(leader);
+    void* clouds = nullptr;
+    auto const unsafe = [](Vector3, bool) { return false; };
+    auto const safeRoute = [](Movement::PointsArray const&) { return true; };
+    auto const clearLeg = [&](Vector3 a, Vector3 b, bool) {
+        return !rim || a.z != from.z || (a.x == b.x && a.y == b.y);
+    };
+    ISLAND_LANDING_CHECKS
+    bool const connected = DungeonFollowFloorReaches(ai, bot, from, leader);
+    auto const floor = [&](LedgePoint& point) {
+        if (LedgeHorizontalDistance(point, landing) > 0.8f)
+            return false;
+        point = landing;
+        return true;
+    };
+    auto const score = [](LedgePoint const&) { return 0.0f; };
+    auto const walk = [&](Vector3 end, bool) {
+        bool blocked = false;
+        Movement::PointsArray hop;
+        return (safe(end, blocked) || (blocked && rimPath(end, hop))) &&
+            DungeonFollowFloorReaches(ai, bot, end, leader);
+    };
+    ISLAND_LANDING_SEARCH
+    return moved;
+}
+
 int main(int argc, char** argv)
 {
     assert(argc == 2);
@@ -354,6 +423,34 @@ int main(int argc, char** argv)
     FormationStationMemory memory;
     LastMovement lastMove;
     memory.formation = 1;
+    if (scenario == "kraul-island-descent" || scenario == "blackfathom-island-descent")
+    {
+        bool const kraul = scenario == "kraul-island-descent";
+        bot.feet = kraul ? Vector3{1984.3f, 1597.2f, 83.0f} : Vector3{-304.6f, 87.2f, -52.2f};
+        leader.feet = kraul ? Vector3{1994.0f, 1615.0f, 83.8f} : Vector3{-304.6f, 87.2f, -49.0f};
+        LedgePoint landing = kraul ? LedgePoint{1984.0f, 1598.4f, 80.25f} : LedgePoint{-306.7f, 88.3f, -57.9f};
+        bot.route = {{landing.x, landing.y, landing.z}, leader.feet};
+        assert(!GroundDropAllowed(GroundFollowPoint(&bot), landing, GroundFollowPoint(&leader), 0, 0, true, true));
+        for (bool rim : {false, true})
+        {
+            assert(IslandDescent(&brain, &bot, &leader, landing, false, rim));
+            assert(!IslandDescent(&brain, &bot, &leader, landing, true, rim));
+            bot.pathType = 2;
+            assert(!IslandDescent(&brain, &bot, &leader, landing, false, rim));
+            bot.pathType = PATHFIND_NORMAL;
+        }
+        for (float depth : {8.0f, 9.0f})
+        {
+            landing.z = bot.feet.z - depth;
+            bot.route.front().z = landing.z;
+            assert(GroundDropAllowed(GroundFollowPoint(&bot), landing, landing, 0, 0, true, true) == (depth == 8.0f));
+            for (bool rim : {false, true})
+            {
+                assert(IslandDescent(&brain, &bot, &leader, landing, false, rim) == (depth == 8.0f));
+                assert(!IslandDescent(&brain, &bot, &leader, landing, true, rim));
+            }
+        }
+    }
     if (scenario == "interrupted")
     {
         MotionMaster motion;
@@ -629,6 +726,7 @@ class FollowIslandReplay(unittest.TestCase):
         recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
         off_mesh = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         deck_guard = off_mesh[off_mesh.index("G3D::Vector3 meshEnd = points.back();"):].split("\n        };", 1)[0]
+        checks_start = off_mesh.index("\n    };", off_mesh.index("auto const safeRoute =")) + len("\n    };")
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
         stalled = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         owner = body((ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(), "void PlayerbotAI::UpdateOwnerSteps()")
@@ -655,6 +753,9 @@ class FollowIslandReplay(unittest.TestCase):
                 "if (runStation || floorLeader)")],
             "STATION_OUTCOME": station[station.index("bool const noRoute ="):].replace("WorldTimer::getMSTime()", "now"),
             "DECK_LANDING_PROOF": deck_guard.replace("(!savedGuard || savedGuard(points))", "true"),
+            "ISLAND_LANDING_CHECKS": off_mesh[checks_start:off_mesh.index("auto const walk =", checks_start)],
+            "ISLAND_LANDING_SEARCH": off_mesh[off_mesh.index("bool const moved = ai::TryFollowIslandLanding("):
+                                            off_mesh.index("movement.followIslandStep.Probed(")],
             "ZERO_GUARD": follow[follow.index("if (target && ai->KeepTrackedShore())"):
                                  follow.index("if (target && target->GetMap()")],
         }
@@ -668,6 +769,7 @@ class FollowIslandReplay(unittest.TestCase):
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT),
                             str(fixture), "-o", str(exe)], check=True)
             scenarios = ("interrupted", "cached-no-second-search", "kraul-stationary-perch", "bot-led-leader-fallback",
+                         "kraul-island-descent", "blackfathom-island-descent",
                          "landing-clears-slot", "floor-change-clears-slot", "combat-reach-offset",
                          "kraul-copied-path-start", "connected-stairs-two-checks",
                          "shelf", "nearby-feet-recovery",

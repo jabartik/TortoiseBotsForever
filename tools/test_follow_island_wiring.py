@@ -29,6 +29,17 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertLess(dispatch.index("launchGuard && !launchGuard(pointPath)"),
                         dispatch.index("init.MovebyPath(pointPath)"))
 
+    def test_only_player_island_recovery_uses_the_relaxed_drop_checks(self):
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertIn("bool const island = stalled && !botLed;", recovery)
+        self.assertIn("GroundDropLine(bot, leader, end, island)", recovery)
+        self.assertIn("followIsland = island;", recovery)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("GroundDropRoute(bot, dropTarget, pointPath, followLanding, followIsland)", dispatch)
+        self.assertIn("GroundDropLine(bot, dropTarget, pointPath.back(), followIsland)", dispatch)
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertIn("FollowRouteClear(ai, bot, line, leader, {}, followIsland)", recover)
+
     def test_disconnected_partial_station_walk_arms_recovery_before_the_standing_hold(self):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
         refused = station[station.index("if (!moved && checkedLanding"):]
@@ -149,7 +160,7 @@ class FollowIslandWiring(unittest.TestCase):
             self.assertIn(check, complete)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertIn("if (groundLeader && !followLanding)\n            ai::RestorePlayerGroundWalk(ai);", dispatch)
-        self.assertIn("GroundDropRoute(bot, dropTarget, pointPath, followLanding)", dispatch)
+        self.assertIn("GroundDropRoute(bot, dropTarget, pointPath, followLanding, followIsland)", dispatch)
         self.assertLess(dispatch.index("launchGuard && !launchGuard(pointPath)"), dispatch.rindex("init.Launch()"))
 
     def test_return_checks_real_start_height_before_using_the_path(self):
