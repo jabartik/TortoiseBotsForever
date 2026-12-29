@@ -928,26 +928,34 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
     return true;
 }
 
-// In a player's own cleared dungeon copy, a bot far behind the living player (past the one-piece path search limit)
-// walks to him in checked legs: the raise walk's long query, partial way and pack/shut-door guards. A pack that would
-// wake or a shut door on the way stops it before it starts; the normal follow's wait stays.
 bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
 {
     moved = false;
     Player* const owner = followTarget ? followTarget->ToPlayer() : nullptr;
-    if (!owner || owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon() ||
-        !bot->IsAlive() || !owner->IsAlive() || bot->IsInCombat() || owner->IsInCombat() ||
+    if (!owner || !bot->IsAlive() || !owner->IsAlive() || bot->IsInCombat() || owner->IsInCombat() ||
         bot->GetMapId() != owner->GetMapId() || bot->GetInstanceId() != owner->GetInstanceId() ||
         bot->GetTransport() || owner->GetTransport() || bot->IsBeingTeleported() || owner->IsBeingTeleported() ||
-        ai::ExitLatchBlocks(ai, bot) || bot->GetExactDist(owner) <= ai::kMaxTravelPathSearchYd)
+        ai::ExitLatchBlocks(ai, bot))
+        return false;
+    bool const completeFollow = bot->GetExactDist(owner) <= ai::kMaxTravelPathSearchYd;
+    if (completeFollow ? (!bot->GetMap()->IsNonRaidDungeon() || ai::GroundDropLeader(ai, bot) != owner ||
+            bot->GetGroup()->isRaidGroup() || !ai::GroundFollowOnFoot(owner) || owner->IsFalling() ||
+            ai->IsStateActive(BotState::BOT_STATE_COMBAT)) : (owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon()))
         return false;
     std::vector<ObjectGuid> packs;
-    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), &packs);
+    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), &packs, 0, completeFollow);
+    if (leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        ai->StopMoving();
+    moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, &packs, false);
+    if (completeFollow && !packs.empty())
+    {
+        ai->StopMoving();
+        ai->TellPlayerNoFacing(owner, "An idle pack is in the way. I will wait here.");
+        moved = true;
+        return true;
+    }
     if (!leg.hasLeg)
         return leg.blocked || leg.pending || leg.unreachable;
-    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-        ai->StopMoving();
-    moved = WalkPartyRaiseLeg(leg.route, &packs, false);
     if (!moved)
         return true;
     ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");

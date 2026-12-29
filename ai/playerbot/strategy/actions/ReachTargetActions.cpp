@@ -2275,7 +2275,8 @@ bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, 
         blockedByPack = !packs.empty();
         if (blockers)
             *blockers = std::move(packs);
-        return walked.size() > 1 && !blockedByPack;
+        return walked.size() > 1 && !blockedByPack && CloudWalkVerdict(raiseMove ? nullptr : CloudsForWalk(),
+            walked.back().x, walked.back().y, walked.back().z) == ai::CloudWalk::Allow;
     };
     uint32 const before = bot->movespline->GetId();
     bool const moved = MoveTo2(route.back(), false, false, false, false, nullptr, "move_raise", &route,
@@ -2332,7 +2333,7 @@ static void LogRaiseNoWay(TortoiseBots::partyraise::RaiseWayRead& read, WorldPos
 
 // Check the full available route before dispatching any leg of it.
 ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs,
-    std::size_t keepSearches)
+    std::size_t keepSearches, bool completeFollow)
 {
     using namespace TortoiseBots::partyraise;
     RaiseWalkLeg out;
@@ -2347,7 +2348,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     std::uint64_t const goal = target->GetGUID().GetCounter();
     std::uint32_t const now = WorldTimer::getMSTime();
     bool const checkedWay = ai->UsesPartyRaiseRoute(target);
-    bool const liveOwner = target->IsPlayer() && target->IsAlive() && ai->InPlayerLedDungeon();
+    bool const liveOwner = completeFollow || (target->IsPlayer() && target->IsAlive() && ai->InPlayerLedDungeon());
     RaiseWayRead* read = nullptr;
     std::vector<WorldPosition> route;
     if (body != target || target == ai->PartyRaiseCompanyPlayer())
@@ -2372,13 +2373,17 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     {
         bool dry = false;
         std::uint32_t type = 0;
-        route = PartyWayPath(ai, bot, goal, to, &dry, keepSearches, (read || checkedWay) ? &type : nullptr);
+        route = PartyWayPath(ai, bot, goal, to, &dry, keepSearches, read || checkedWay || completeFollow ? &type : nullptr);
         if (dry)
         {
             NoteRaiseSearchPending(ai, target, read, now);
             out.pending = out.deferred = true;
             return out;
         }
+        if (completeFollow && (type != PATHFIND_NORMAL || route.size() < 2 || !to.isPathTo(route, 1.5f) ||
+                (std::fabs(from.z - to.z) <= kGroundWalkCheckDz &&
+                    from.getPathLength(route) - from.distance(to) <= kFollowDetourExtraYd)))
+            return out;
         bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
         bool const doorOnWay = ai::PlayerDungeonShutDoorOnWay(ai, bot, route);
         // A shut door on the way to a body she does not see: a stand is tried, as where the way does not reach.
@@ -2397,7 +2402,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
                 reaches = true;
             }
         }
-        if (reaches && !drop)
+        if (reaches && !drop && !completeFollow)
         {
             bool const seen = bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
             bool const arrives = to.isPathTo(route, 1.5f);
@@ -2495,7 +2500,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         stopYd = 0.0f;
     if (route.front().distance(from) > 2.0f)
         route.insert(route.begin(), from);
-    if (!partial && checkedWay)
+    if (!partial && (checkedWay || completeFollow))
         stopYd = std::max(0.0f, stopYd - route.back().distance(to));
     else if (!partial && route.back().distance(to) > 0.5f)
         route.push_back(to);
