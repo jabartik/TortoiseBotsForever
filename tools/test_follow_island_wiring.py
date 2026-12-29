@@ -152,7 +152,7 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_a_matching_endpoint_cannot_make_a_long_return_valid(self):
         spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(")
-        self.assertIn("DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true, nearbyHeight)", spot)
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true)", spot)
         floor = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
         self.assertIn("!FormationStationReturnShort(", floor)
         self.assertIn("PathLengthCompat(path)", floor)
@@ -330,7 +330,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertRegex(point, r"checkedZ\)\)\s*\{\s*dispatchMove\.moveFailReason = MOVE_FAIL_NO_LAND_PATH;\s*"
                                 r"dispatchMove\.BlockFollow\(dropCheckLeader->GetGUID\(\)\);\s*return false;")
         hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
-        self.assertLess(hold.index("MoveTo2("), hold.index("RecoverPlayerFollow(followTarget)"))
+        self.assertLess(hold.index("MoveTo2("), hold.index("RecoverPlayerFollow(followTarget,"))
         recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
         self.assertLess(recover.index("moveFailReason == MOVE_FAIL_NO_LAND_PATH"), recover.index("TryFollowGroundTrail("))
 
@@ -433,9 +433,10 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("memory.floorChecks.Refused(", station)
         self.assertLess(station.index("FormationStationSafeSlot("), station.index("FormationStationBackSpot("))
 
-    def test_nearby_height_difference_is_checked_before_direct_formation_follow(self):
+    def test_low_formation_places_are_checked_before_direct_follow(self):
         spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(")
-        self.assertIn("FormationFollowNeedsFloorProof(", spot)
+        self.assertIn("goal.distance(player) <= 0.1f", spot)
+        self.assertNotIn("FormationStationSameFloor(", spot)
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
         self.assertIn("!ai::FormationStationSameFloor(leader->GetPositionZ(), spot.z)", follow)
         self.assertLess(follow.index("PlayerDungeonFormationSpot("), follow.index("->MoveFollow("))

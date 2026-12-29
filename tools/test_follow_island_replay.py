@@ -55,6 +55,7 @@ enum MoveFailReason
 struct LastMovement
 {
     FormationStationMemory formationStation;
+    FormationPlayerStand formationStand;
     FormationStationFloorChecks followReturn, followLandingReturn;
     Guid gapBlocked;
     unsigned int directFollowerSplineId = 0;
@@ -99,7 +100,7 @@ struct Player
     int pathType = 1;
     int pathSearches = 0;
     bool bridge = false, stairs = false, botLed = false, stationRouteClear = false;
-    bool magma = false;
+    bool magma = false, unsupported = false, raid = false;
     std::optional<float> meshZ;
     std::optional<LedgePoint> landingArea;
     float landingRadius = 0.6f;
@@ -111,6 +112,8 @@ struct Player
     float GetPositionY() const { return feet.y; }
     float GetPositionZ() const { return feet.z; }
     float GetOrientation() const { return 0; }
+    bool IsInCombat() const { return false; }
+    float GetExactDist(Player* other) const { return (feet - other->feet).length(); }
     Player* GetMotionMaster() { return this; }
     int GetCurrentMovementGeneratorType() const { return 0; }
     Guid GetGUID() const { return {1}; }
@@ -129,7 +132,7 @@ struct PlayerbotAI
     int packReads = 0;
     unsigned int GetTransitionGeneration() const { return 0; }
     bool KeepTrackedShore() const { return false; }
-    void StopMoving() { assert(false); }
+    void StopMoving(bool = true) { assert(false); }
 };
 
 struct PathGenerator
@@ -164,6 +167,7 @@ struct WorldPosition
     explicit WorldPosition(Player* p) : WorldPosition(p->GetMapId(), p->feet.x, p->feet.y, p->feet.z) {}
     unsigned int GetMapId() const { return mapId; }
     Vector3 getVector3() const { return {x, y, z}; }
+    float distance(WorldPosition const& other) const { return (getVector3() - other.getVector3()).length(); }
     static void ExcludeSteepSlopes(PathGenerator&) {}
     std::vector<WorldPosition> fromPointsArray(std::vector<Vector3> const& points) const
     {
@@ -222,8 +226,21 @@ bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, 
 }
 void NoteFollowPlace(Player*, Player*, float, float, float, char const*) {}
 bool FormationWalkGuardOn(PlayerbotAI*, Player*) { return false; }
+using TrailStep = LedgePoint;
+template <class At>
+int32 GroundWalkBlockedAt(Player* bot, std::nullptr_t, int32 first, int32 end, At, TrailStep const*)
+{
+    return bot->unsupported ? first : end;
+}
 Player* GroundFollowLeader(PlayerbotAI*, Player* bot, Unit* target) { return bot->botLed ? nullptr : target; }
-Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* target) { return GroundFollowLeader(ai, bot, target); }
+Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    return bot->raid ? nullptr : GroundFollowLeader(ai, bot, target);
+}
+Player* DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    return FormationStationSameFloor(bot->feet.z, target->feet.z) ? DungeonFormationLeader(ai, bot, target) : nullptr;
+}
 FormationSlotRead PlayerDungeonFormationSpot(PlayerbotAI*, Player*, Unit*, WorldPosition&, bool = false);
 void PlayerDungeonHasShutDoor(PlayerbotAI*, Player*, uint32*, Player*) {}
 FormationStationShutDoors RunFormationStationShutDoors(Player*) { return {}; }
@@ -270,6 +287,7 @@ bool StationTick(FormationStationMemory& memory, LastMovement& lastMove, Playerb
     Player* const floorLeader = DungeonFormationLeader(ai, bot, followTarget);
     auto const [botX, botY, botZ] = bot->feet;
     auto const [leaderX, leaderY, leaderZ] = followTarget->feet;
+    STATION_REST
     FormationStationLeader const leader{leaderX, leaderY, leaderZ, bot->GetMapId(), 1, 1};
     auto const floorGuide = leader;
     FormationStationShutDoors const shutDoors;
@@ -282,6 +300,7 @@ bool StationTick(FormationStationMemory& memory, LastMovement& lastMove, Playerb
     if (FormationStationDropsSlot(before, memory.slotRead) &&
         FormationWalkInFlight(memory, !bot->motion.finalized, bot->motion.destination.x, bot->motion.destination.y))
         bot->motion.finalized = true;
+    STATION_STAY
     return memory.wantWalk;
 }
 
@@ -409,7 +428,6 @@ bool DeckLeg(PlayerbotAI* ai, Player* bot, Player* leader, Vector3 landing, Vect
 
 namespace ai
 {
-using TrailStep = LedgePoint;
 TrailStep GroundFollowPoint(Player const* player) { return {player->feet.x, player->feet.y, player->feet.z}; }
 bool GroundDropLeader(PlayerbotAI*, Player*) { return true; }
 template <class... Args>
@@ -494,6 +512,65 @@ int main(int argc, char** argv)
     FormationStationMemory memory;
     LastMovement lastMove;
     memory.formation = 1;
+    if (scenario == "rubble-return" || scenario == "shallow-stair-return")
+    {
+        leader.feet = {3482.4f, -3396.7f, 138.2f};
+        Vector3 const rubble{3481.2f, -3398.6f, 139.4f};
+        WorldPosition slot(47, rubble.x, rubble.y, rubble.z);
+        bot.route = {rubble, leader.feet};
+        bot.unsupported = scenario == "rubble-return";
+        auto const expected = bot.unsupported ? FormationSlotRead::Replaced : FormationSlotRead::Clear;
+        for (unsigned int tick = 0; tick < 60; ++tick)
+        {
+            slot = WorldPosition(47, rubble.x, rubble.y, rubble.z);
+            brain.now = 1000 + tick * 1000;
+            assert(PlayerDungeonFormationSpot(&brain, &bot, &leader, slot) == expected);
+        }
+        assert(bot.pathSearches == 1);
+        for (auto const outsideScope : {0, 1})
+        {
+            bot.botLed = outsideScope == 0;
+            bot.raid = outsideScope == 1;
+            slot = WorldPosition(47, rubble.x, rubble.y, rubble.z);
+            assert(PlayerDungeonFormationSpot(&brain, &bot, &leader, slot) == FormationSlotRead::Clear);
+        }
+        assert(bot.pathSearches == 1);
+    }
+    if (scenario == "refused-floor")
+    {
+        bot.feet = {3481.2f, -3398.6f, 139.4f};
+        leader.feet = {3515.2f, -3406.4f, 135.0f};
+        brain.lastMove.BlockFollow(leader.GetGUID(), true);
+        bot.groundDrop = 0;
+        Follow follow{&brain, &bot};
+        follow.adjustedEnd = Vector3{3481.3f, -3400.3f, 140.5f};
+        assert(!follow.Start(&leader, 0, 0));
+        assert(!follow.attempted.empty());
+    }
+    if (scenario == "one-station-place")
+    {
+        bot.feet = {0, 1, 0};
+        bot.stairs = true;
+        StationRecovery recovery;
+        recovery.bot = &bot;
+        auto& movement = recovery.lastMove;
+        auto& stand = movement.formationStand;
+        auto const tick = [&](unsigned int now, WorldPosition slot) {
+            recovery.now = now;
+            FormationPlayerStandTick(stand, leader.feet.x, leader.feet.y, false, now, 1.5f);
+            return StationTick(recovery.memory, movement, &brain, &bot, &leader, slot, false, now);
+        };
+        FormationPlayerStandTick(stand, 0, 0, false, 1, 1.5f);
+        WorldPosition const slot(47, 4, 0, 0);
+        assert(tick(1001, slot));
+        assert(recovery.Finish(&brain, &leader, slot, {bot.feet, slot.getVector3()}));
+        bot.feet = slot.getVector3();
+        for (unsigned int now = 2001; now <= 61001; now += 1000)
+            assert(!tick(now, WorldPosition(47, -4, 0, 0)));
+        assert(bot.pathSearches == 1);
+        leader.feet.x = 1.6f;
+        assert(tick(62001, WorldPosition(47, 5.6f, 0, 0)));
+    }
     if (scenario == "kraul-island-descent" || scenario == "blackfathom-island-descent")
     {
         bool const kraul = scenario == "kraul-island-descent";
@@ -874,11 +951,15 @@ class FollowIslandReplay(unittest.TestCase):
             "LANDING_RESET": off_mesh[off_mesh.index("movement.directFollowerSplineId ="):
                                       off_mesh.index("auto const& actual = checkLanding")],
             "STATION_ENTRY": trigger_scope.replace("FormationStationMemory& memory = lastMove.formationStation;", ""),
+            "STATION_REST": STATION[STATION.index("bool const resting ="):
+                                    STATION.index("std::uint32_t doorRevision =")],
             "STATION_CURRENT": STATION[STATION.index(" : leader;\n") + len(" : leader;\n"):
                                        STATION.index("// The common case after a walk:")],
             "STATION_FEET": STATION[STATION.index("bool const proveAtFeet ="):
                                     STATION.index("if (memory.formation", STATION.index("bool const proveAtFeet ="))],
             "STATION_TICK": STATION[trigger_start:trigger_end],
+            "STATION_STAY": STATION[STATION.index("if (resting && !memory.wantWalk"):
+                                    STATION.index("if (!memory.wantWalk)")],
             "RETURN_PROOF": body(MOVE, "bool ai::DungeonFollowFloorReaches(") + "\n}",
             "FOLLOW_SPOT": body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(").replace(
                 'ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', "ai->lastMove"
@@ -917,6 +998,7 @@ class FollowIslandReplay(unittest.TestCase):
                          "cached-no-second-search", "kraul-stationary-perch", "bot-led-base-parity",
                          "kraul-island-descent", "blackfathom-island-descent",
                          "landing-clears-slot", "floor-change-clears-slot", "combat-reach-offset",
+                         "rubble-return", "shallow-stair-return", "refused-floor", "one-station-place",
                          "kraul-copied-path-start", "connected-stairs-two-checks",
                          "shelf", "nearby-feet-recovery",
                          "station-recovery", "unstalled-nopath-drop",

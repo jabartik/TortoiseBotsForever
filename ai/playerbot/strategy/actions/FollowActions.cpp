@@ -222,8 +222,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     bool moved = false;
     Formation* formation = wetTrail ? nullptr : AI_VALUE(Formation*, "formation");
     if (formation && !ai->OwnerStepsWalking() &&
-        (lastMove.gapFloorBlocked || (lastMove.formationStation.formation == formation->GetSerial() &&
-            lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
+        (lastMove.formationStand.placed || lastMove.gapFloorBlocked ||
+            (lastMove.formationStation.formation == formation->GetSerial() &&
+                lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
         ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
         return false;
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
@@ -1702,6 +1703,11 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 
     PackHoldResult packHold;
     packHold.reuseTargets = holdStanding;
+    auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    bool const standing = player && lastMove.formationStand.stands;
+    float const startGap = player ? bot->GetExactDist(player) : 0.0f;
+    if (standing && startGap <= 10.0f && !lastMove.gapFloorBlocked)
+        return true;
     // The destination is the leader's follow spot, not the leader's feet:
     // MoveTo2 reuses the cached route unless the destination moved 10% of
     // the way, so feet would re-plan every second for a moving leader.
@@ -1709,21 +1715,20 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     if (Formation* formation = AI_VALUE(Formation*, "formation"))
     {
         WorldPosition loc = formation->GetLocation();
-        FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+        FormationStationMemory const& station = lastMove.formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
-        {
-            destination = WorldPosition(loc);
-            if (ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination) == FormationSlotRead::Waiting)
-                return true;
-        }
+            destination = loc;
     }
     auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);
     if (doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot)
         return true;
+    auto read = ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination);
+    std::optional<bool> floorReaches;
+    if (read == FormationSlotRead::Waiting || (read == FormationSlotRead::Replaced && player &&
+        (ai::HoldRefusedDungeonFormation(ai, bot, followTarget) || (moved = TryFollowGroundTrail(player, floorReaches)))))
+        return true;
     std::vector<ai::StandPullIdlePack> packs;
-    bool const standing = player && AI_VALUE(LastMovement&, "last movement").formationStand.stands;
-    float const startGap = player ? bot->GetExactDist(player) : 0.0f;
     if (player)
     {
         ai::CollisionIdlePacksRead(ai, bot, packs);
@@ -1737,8 +1742,12 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             if (points.empty())
                 return false;
             auto const& end = points.back();
-            if (ai::DungeonFollowPointRefused(player,
-                WorldPosition(bot->GetMapId(), end.x, end.y, end.z), standing && startGap <= 10.0f, packs))
+            WorldPosition landing(bot->GetMapId(), end.x, end.y, end.z);
+            if (ai::DungeonFollowPointRefused(player, landing, standing && startGap <= 10.0f, packs))
+                return false;
+            float const gap = landing.distance(destination);
+            if (gap > 0.1f && (startGap <= 10.0f || gap <= 2.0f) &&
+                (read = ai::PlayerDungeonFormationSpot(ai, bot, followTarget, landing, true)) != FormationSlotRead::Clear)
                 return false;
             if (!standing || startGap <= 10.0f || packs.empty())
                 return true;
@@ -1749,6 +1758,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             return !ai::WalkWakesPlayerDungeonIdlePack(bot, route, packs);
         };
     }
+    read = FormationSlotRead::Clear;
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
     moved = MoveTo2(destination, false, false, false, false, farHold ? &packHold : nullptr, "move_follow",
         nullptr, false, false, followTarget);
@@ -1765,7 +1775,9 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     {
         if (!moved)
         {
-            if (auto const recovered = RecoverPlayerFollow(followTarget))
+            WorldPosition const feet(followTarget);
+            if (auto const recovered = RecoverPlayerFollow(followTarget,
+                    read == FormationSlotRead::Replaced ? &feet : nullptr))
             {
                 SetDuration(kDungeonFollowHoldRecheckMs);
                 moved = *recovered;
@@ -2143,6 +2155,8 @@ bool FormationStationAction::Execute(Event& event)
         checkFloor(WorldPosition(bot).getVector3(), true);
     if (noRoute || moved || !checkedLanding || floorReaches == true)
         FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
+    if (moved && lastMove.formationStand.stands && floorLeader && bot->GetExactDist(floorLeader) <= 10.0f)
+        lastMove.formationStand.placed = true;
     memory.wantWalk = false;
     if (!moved && checkedLanding && !floorReaches.value_or(false))
     {

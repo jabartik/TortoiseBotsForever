@@ -49,12 +49,14 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("GroundFollowLeader(ai, bot, followed)", scope)
         self.assertIn("IsNonRaidDungeon()", scope)
         self.assertIn("movement.followReturn", spot)
-        self.assertLess(spot.index("FormationStationSameFloor("), spot.index("read.Reaches("))
-        self.assertIn("DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true, nearbyHeight)", spot)
+        self.assertLess(spot.index("goal.distance(player) <= 0.1f"), spot.index("read.Reaches("))
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true)", spot)
+        self.assertNotIn("read.checks.clear()", spot)
         path = body(MOVEMENT, "bool ai::DungeonFollowFloorReaches(", "\n}\n")
         self.assertIn("path.CalculatePath(from.x, from.y, from.z, goal.x, goal.y, goal.z, false)", path)
         self.assertIn("path.GetPathType() != PATHFIND_NORMAL", path)
         self.assertIn("FormationStationReturnShort(", path)
+        self.assertIn("GroundWalkBlockedAt(bot, nullptr, 1, count, point, &startFeet)", path)
         self.assertIn("goal = player;", spot)
 
     def test_player_dungeon_formation_looks_from_the_slot_toward_the_player(self):
