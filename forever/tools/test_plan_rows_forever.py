@@ -40755,6 +40755,7 @@ def main():
                       ('shadowfang_keep yard floor', test_shadowfang_keep_yard_floor),
                       ('shadowfang_keep yard door', test_shadowfang_keep_yard_door),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
+                      ('blackfathom_deeps lake shore walk', test_blackfathom_lake_shore),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_north Reaver room', test_dire_maul_north_reaver_room),
                       ('planned fight-back crowd control scope', test_plan_fight_back_cc_scope),
@@ -43683,6 +43684,51 @@ def test_blackfathom_route_1225():
     kept, kept_units = apply_migration(wrong, before_units, text, 'blackfathom_deeps', source=name)
     if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
         problems.append('the guard does not hold: a plan whose approach row differs changed')
+    return problems
+
+
+def test_blackfathom_lake_shore():
+    plan = 'blackfathom_deeps'
+    name = '2026_12_29_00_tortoisebots_plan_blackfathom_deeps_lake_shore.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    key = sorted(before)[212]
+    if key != (2, 103):
+        return [f'step 212 is {key}, expected leg 2 seq 103']
+
+    expected = dict(before)
+    expected[key] = dict(before[key], kind='move', entry=0, entries='', radius=0, flags=0, x=-261, y=20, z=-55,
+                         comment='via: stay on the shore above the lake floor')
+    expected_units = [u for u in before_units if (u['leg'], u['seq']) != key]
+    problems = []
+    if rows != expected or units != expected_units:
+        problems.append('step 212 must become a plain shore move and only its unit row must go')
+    counts = (len({leg for leg, _ in rows}), len(rows), sum(r['kind'] == 'pull' for r in rows.values()), len(units))
+    if counts != (7, 394, 141, 195):
+        problems.append(f'route counts are {counts}, expected 7 legs, 394 steps, 141 pulls and 195 unit rows')
+
+    spawn = (-277.164, 43.624, -66.959)
+    for i, row_key in enumerate(sorted(rows)):
+        row = rows[row_key]
+        nearby_pull = i in (209, 210) or (213 <= i <= 216 and row['kind'] == 'pull')
+        later_target = i > 212 and (row['entry'] == 4818 or '4818' in row['entries'].split(','))
+        if (nearby_pull or later_target) and math.dist(spawn[:2], zf_xyz(row)[:2]) <= row['radius'] + 1:
+            problems.append(f'step {i} includes the lake spawn in its pull band')
+    scope = PC.scope_rows((2, 100, 107))
+    problems.extend(f'clearance: {f.text}' for f in PC.clearance_findings(rows, units, 48, scope=scope))
+
+    if not os.path.exists(path):
+        return problems + [f'{name} is missing']
+    if header_counts(path, plan) != counts:
+        problems.append(f'migration header counts differ from the route counts {counts}')
+    text = _sql_text(path)
+    edited_steps = {**before, key: dict(before[key], z=-67)}
+    edited_units = [dict(u, comment='local edit') if (u['leg'], u['seq']) == key else u for u in before_units]
+    for label, state in (('second apply', (rows, units)), ('edited step', (edited_steps, before_units)),
+                         ('edited unit', (before, edited_units))):
+        if apply_migration(*state, text, plan, source=name) != state:
+            problems.append(f'{label} changes the route')
     return problems
 
 
