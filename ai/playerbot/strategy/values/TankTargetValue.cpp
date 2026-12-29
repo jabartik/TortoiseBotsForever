@@ -218,16 +218,27 @@ Unit* ai::PlayerKillFirstBoss(PlayerbotAI* ai, Player* bot)
     if (!map || !map->IsNonRaidDungeon() || !group || group->GetMembersCount() > 5)
         return nullptr;
     Player* const leader = PlayerDungeonRealPlayer(ai, bot, true);
-    if (!leader || !leader->IsAlive() || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
+    if (!leader || !leader->IsAlive() || !leader->IsInCombat() ||
+        !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
         return nullptr;
-    Unit* boss = leader->GetVictim();
+    Unit* boss = nullptr;
     for (auto const slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL})
         if (Spell* const spell = leader->GetCurrentSpell(slot); spell && !spell->m_spellInfo->IsPositive())
         {
             boss = ai->GetUnit(spell->m_targets.GetUnitTargetGUID());
-            break;
+            if (boss)
+                break;
         }
-    return boss && boss->IsAlive() && !boss->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
+    if (!boss)
+        boss = leader->GetVictim();
+    if (!boss)
+    {
+        boss = ai->GetUnit(leader->GetTarget());
+        if (!boss || !boss->IsCreature() || !leader->IsValidAttackTarget(boss))
+            return nullptr;
+    }
+    return boss && boss->IsAlive() && boss->IsInMap(bot) && boss->IsInCombat() && boss->IsInCombatWith(leader) &&
+        !boss->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
         DungeonPlanSnapshot()->IsBossEntry(boss->GetMapId(), boss->GetEntry(), /*requiresKillOrder=*/true) &&
         BossIsFirst(bot, boss) &&
         PossibleAttackTargetsValue::IsValid(boss, bot) ? boss : nullptr;
