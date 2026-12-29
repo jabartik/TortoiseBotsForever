@@ -1129,7 +1129,8 @@ Unit* DpsTargetValue::Calculate()
     bool tankTargetRead = !skullGuid.IsEmpty();
     Player* assistedTank = nullptr;
     Unit* tankTarget = tankTargetRead ? GetGroupTankTarget(ai, &assistedTank) : nullptr;
-    bool const skullDefers = tankTargetRead && !(rti && PlayerChaseLeader(ai, bot) && PlayerChaseMarked(bot, rti)) &&
+    bool const skullDefers = tankTargetRead &&
+        !(rti && PlayerChaseMarked(bot, rti) && (PlayerChaseLeader(ai, bot) || PlayerKillFirstBoss(ai, bot))) &&
         SkullDefersToTank(ai, dpsGroup, skullGuid, tankTarget, assistedTank);
     bool const rtiIsSkull = rti && !skullGuid.IsEmpty() && rti->GetGUID() == skullGuid;
 

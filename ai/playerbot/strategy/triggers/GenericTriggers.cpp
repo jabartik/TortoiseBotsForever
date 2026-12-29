@@ -1701,6 +1701,10 @@ bool TankAssistTrigger::IsActive()
             return true;
     if (!tankTarget || currentTarget == tankTarget)
         return false;
+    Unit* blockedBoss = nullptr;
+    if (TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty() &&
+        (HeldKillFirstBoss(ai, bot, &blockedBoss) || currentTarget == blockedBoss))
+        return true;
     if (PlayerChaseHeld(ai, bot, currentTarget) ||
         (PlayerChaseLeader(ai, bot) &&
             (PlayerChaseMarked(bot, tankTarget) || ai->WasPlayerRunnerHeld(tankTarget->GetGUID()))))
