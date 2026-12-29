@@ -3,6 +3,7 @@
 #include "ItemForSpellValue.h"
 #include "playerbot/ServerFacade.h"
 #include "host/TbSpellHelpers.h"
+#include "host/TbWeaponBuffSlot.h"
 #include "Containers.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
 
@@ -111,7 +112,7 @@ Item* ItemForSpellValue::GetItemFitsToSpellRequirements(Item* itemForSpell, Spel
         return nullptr;
 
     uint32 const effect0 = spellInfo->GetEffects().empty() ? 0u : spellInfo->GetEffects()[0].Effect;
-    if(effect0 != SPELL_EFFECT_ENCHANT_ITEM && itemForSpell->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+    if(effect0 != SPELL_EFFECT_ENCHANT_ITEM && itemForSpell->GetEnchantmentId(tbhost::WeaponBuffSlot(spellInfo)))
         return NULL;
 
     if (effect0 == SPELL_EFFECT_ENCHANT_ITEM && itemForSpell->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) &&  urand(0,5))

@@ -12,7 +12,7 @@ never (no read site in the policy).
 import csv, sys
 
 F = "filled"; C = "config"; X = "forced"; N = "notknown"; S = "skipped"
-GRP = "Group.h:341 GetMemberSlots"
+GRP = "Group.h:343 GetMemberSlots"
 T = {}
 def put(names, status, src):
     for n in names.split():
@@ -20,7 +20,7 @@ def put(names, status, src):
 
 # ---- A (read in the simulated run) ----
 put("checkpointRoster", F, "ReadParty captures original group slot GUIDs before filtering for party bring and manual landing checkpoints")
-put("players", F, "slots of the lead's group that are not host bots (Group.h:341, ObjectAccessor::FindPlayer)")
+put("players", F, "slots of the lead's group that are not host bots (Group.h:343, ObjectAccessor::FindPlayer)")
 put("doorNeedName", S, "the door's template name shown to a player asked to open it (TbRunGiveItems.cpp ReadNeedFacts)")
 put("clickGateName", S, "the name and entry of the held door (TbRunDoorWatch.cpp ReadClickGateHold)")
 put("clickGateExpired", S, "whether the door wait has reached its limit (TbRunDoorWatch.cpp ReadClickGateHold)")
@@ -28,7 +28,7 @@ put("clickGateWaitMs", S, "time spent waiting at the door in milliseconds (TbRun
 put("clickGateReopen", S, "the door entry when the lead bot can reopen it (TbRunDoorWatch.cpp ReadClickGateHold)")
 put("clickGateBack", S, "the lead bot's return point during the door wait (TbRunDoorWatch.cpp ReadClickGateHold)")
 put("raid", F, "a raid run only (Rec::raid and the group still a raid): RollUpRaid sets raid.on, the tank/healer totals, the raid rest floor and the near-wipe stop; every other raid sub-rule is forced off")
-put("raidIcons raidIconsRead", F, "Group::GetTargetIcon Group.h:365, each mark a guid handle")
+put("raidIcons raidIconsRead", F, "Group::GetTargetIcon Group.h:367, each mark a guid handle")
 put("playerSkull", F, "bossplan::PlayerSkull: the skull a real player set himself (CMSG_UPDATE_RAID_TARGET), while it is still there")
 put("bossDeadNearSpot bossDeadNearLead bossCorpseGuid bossCorpseX bossCorpseY bossCorpseZ", F, "grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive")
 put("bossOwnDead bossOwnDeadEntry", F, "spawn id of the S5 unit row (role boss) -> Map::GetCreatureBySpawnId Map.h:456; not loaded: Map::GetCreatureRespawnTime Map.h:554 in the future = dead. No unit row matched: not known (false)")
@@ -64,7 +64,7 @@ put("bossTacticNoCc", C, "the map's kill_first and linked_death entries (ai::Get
 put("rescueRead rescueReadX rescueReadY rescueReadZ rescueReadGate rescueReach", F, "the rescue's own point read (ReadRescueFacts): a point grid search of the hostile creatures within kRescueScanYd, their aggro reach at the party's lowest level; read only on the tick the run asks")
 put("teleportReturnYd reviveHoldYd dryWalk rezHold lootFfaOn", X, "forced off: the teleport return and the revive stand-still hold are GM powers, the dry walk has no reader")
 put("standPullPreCc totemFocus auraGatedTargets packFocusSparesTacticUnits", X, "forced off whatever the conf says: the readers of these features (pre-pull crowd control, totems, the aura-gated skip) are not ported")
-put("engagedUnits engagedRead staleCombat anyInCombat leadInCombat", F, "Unit::getAttackers Unit.h:752, GetVictim :754, IsInCombat :1091 of the bots and their pets")
+put("engagedUnits engagedRead staleCombat anyInCombat leadInCombat", F, "Unit::getAttackers Unit.h:756, GetVictim :754, IsInCombat :1091 of the bots and their pets")
 put("ownFightRead ownFightUnits", F, "one ObjectAccessor::GetUnit per remembered guid handle (Alive/Dead/Gone; a dropped handle stays Unknown)")
 put("killFirst", F, "the engaged units whose entry the plan lists in kill_first (the grid read of a totem key is not ported)")
 put("leadHasAttacker leadAttacker leadHit partyAttackers leadIsTank leadStaying leadStayKnown leadStayX leadStayY leadStayZ leadReaching reachAggro leadPullRead leadPullActive", F, "getAttackers of the lead and of the party bots within kGuardYd, Unit::CanReachWithMeleeAutoAttack, PlayerbotAI::IsTank, the 'stay' strategy and 'position' value, PullStrategy")
@@ -75,10 +75,10 @@ put("leadAlive leadX leadY leadZ carrier team", F, "the lead Player (Player::IsA
 put("leadOffFloor leadFloorZ", F, "Map height read (GetHeightCompat, Map.h:333) and the navmesh presence (WorldPosition::isMmapLoaded); no feet probe: leadFloorZ is the height read")
 put("leadResting leadCasting leadMoving leadInWater leadMoveFailed leadMoveFailReason", F, "PlayerbotAI seated meal, Unit::GetStandState, IsNonMeleeSpellCast, isMoving, IsInWater; 'last movement' value")
 put("pointLiquid", F, "terrain liquid status at the point (TbCompat LiquidStatusCompat over TerrainInfo::GetLiquidStatus); an unreadable terrain refuses the point")
-put("anchorPathRead anchorReachable", F, "one PathGenerator query (PathGenerator.h:122), only on the tick after a gather asked")
+put("anchorPathRead anchorReachable", F, "one PathGenerator query (PathGenerator.h:124), only on the tick after a gather asked")
 put("proofRead proofUp", F, "TbRunFacts.cpp CoreStepWorld::ProofAt (#1035): the open_proof row's one `entries` entry within its radius of the row's point, a spawned game object (GameObject::isSpawned) or, with flag 2048, a living creature; read only when the lead is alive on the plan's map, the point in reach and its grid loaded, or the instance's done Secret Circle on Sunken Temple (#1107)")
 put("directPathCrossesPack", N, "false: the test needs the live list of uncleared packs along the path")
-put("approachIncomplete approachKnown approachRead approachX approachY approachZ seen leadPathGood leadIsland", F, "one PathGenerator query toward the step point (PathGenerator.h:122/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false")
+put("approachIncomplete approachKnown approachRead approachX approachY approachZ seen leadPathGood leadIsland", F, "one PathGenerator query toward the step point (PathGenerator.h:124/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false")
 put("units patrollers packResidue packNearestLeft packNearestLeftRead", F, "grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation")
 put("hopUnits", F, "Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Notifiers/GridNotifiers.h:1190 + Cell::VisitAllObjects, IsWithinLOSInMap Object.h:364, at most 4 path queries")
 put("leadShotYd", F, "PullStrategy::GetRangedOpeningRange of the lead bot, on an authored stand-pull step only (fx::LeadShotYd, #942); 0 elsewhere and under 20 yd")

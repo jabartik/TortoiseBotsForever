@@ -106,7 +106,7 @@ def check_reads(cpp):
         assert read in cpp, f"the item row must read {read} from the item instance"
     assert "tbcompat::ItemProto" not in cpp, "the item template mirror is the base template, not this item instance"
     assert "item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)" in cpp, "the item line must carry the permanent enchant id"
-    assert "item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)" in cpp, "the item line must carry the temporary enchant id"
+    assert "item->GetEnchantmentId(::tbhost::ShownWeaponBuffSlot(item))" in cpp, "the item line must carry the temporary enchant id"
     assert "item->GetItemRandomBonusListId()" in cpp, "the item line must carry the random bonus-list id"
     assert "SpecSourceWord(" in cpp and "spec_src" in cpp, "a fallback spec must be marked as one"
     assert "KindWord(" in cpp, "the talent row must say which id space its `id` came from"

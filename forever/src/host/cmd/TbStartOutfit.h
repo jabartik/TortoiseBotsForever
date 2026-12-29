@@ -1,9 +1,9 @@
 // The module's guarded access to the core's start-outfit data: whether an item entry is one of the items the core creates a character with.
 //
 // The data: `PlayerInfo::item` (ObjectMgr.h:716), filled at load from the DB2 character loadouts for new characters (`CharacterLoadoutItem` by
-// `CharacterLoadoutID`, `CharacterLoadout::IsForNewCharacter`, ObjectMgr.cpp:4434-4473) and then from the world-table overrides
-// `playercreateinfo_item` (ObjectMgr.cpp:4474-4533); Player::Create stores each of them with `StoreNewItemInBestSlots` (Player.cpp:552-553). This
-// core keys the record by race and class only (ObjectMgr::GetPlayerInfo, ObjectMgr.cpp:11078-11080, the `_playerInfo` map is {race, class}); the
+// `CharacterLoadoutID`, `CharacterLoadout::IsForNewCharacter`, ObjectMgr.cpp:4473-4512) and then from the world-table overrides
+// `playercreateinfo_item` (ObjectMgr.cpp:4513-4572); Player::Create stores each of them with `StoreNewItemInBestSlots` (Player.cpp:554-555). This
+// core keys the record by race and class only (ObjectMgr::GetPlayerInfo, ObjectMgr.cpp:11132-11134, the `_playerInfo` map is {race, class}); the
 // gender of a character does not change its starting items, so it is not part of the data or of this signature.
 //
 // The guard: GetPlayerInfo answers nullptr for a race/class the core has no row for, and the miss is answered false here, never dereferenced. The

@@ -19,7 +19,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PIN = (ROOT / "forever/PINNED_CORE").read_text().strip()
 # The pin whose Player.h declares GetEnchantmentTimeLeft and IsQuestTrivial. A pin move must reverify them.
-VERIFIED_PIN = "a7675fb9b7c9a8e81bc8bae207fa5f3594aa244b"
+VERIFIED_PIN = "d4a7d7836248265d9b32bce71543a295c073b12a"
 
 
 def read(rel):
@@ -55,7 +55,7 @@ class Core0143Compat(unittest.TestCase):
     def test_imbue_parts_goes_through_the_pin_compat_helper(self):
         self.assertIn('#include "host/TbCore0143Compat.h"', self.hybrid)
         imbue = body(self.hybrid, "std::vector<std::string> ImbueParts(Player* bot)")
-        self.assertIn("::tbhost::core0143::EnchantmentTimeLeftMs(bot, weapon, TEMP_ENCHANTMENT_SLOT);", imbue)
+        self.assertIn("::tbhost::core0143::EnchantmentTimeLeftMs(bot, weapon, slot);", imbue)
         self.assertNotIn("GetEnchantmentDuration", self.hybrid)
         self.assertNotIn("GetEnchantmentTimeLeft", self.hybrid)
 

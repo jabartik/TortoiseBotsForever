@@ -5,12 +5,12 @@
 // Reused, not added: PetSpellIdsCompat (TbCompat_V.h:198, the spells of a pet that are not removed), HandlePetActionCompat (TbCompat_A.h:284).
 #pragma once
 
-// Teach the pet a spell. T `Pet::LearnSpell(id)`; F `Pet::learnSpell` (Pet.cpp:2185): adds the spell, and for a pet that is not loading tells the owner,
+// Teach the pet a spell. T `Pet::LearnSpell(id)`; F `Pet::learnSpell` (Pet.cpp:2239): adds the spell, and for a pet that is not loading tells the owner,
 // re-sends the pet bar and refreshes the training points. A spell the core refuses (already known, no spell entry) changes nothing.
 inline void PetLearnSpellCompat(Pet* pet, uint32 spellId) { pet->learnSpell(spellId); }
 
-// Switch a pet spell's autocast. T `Pet::ToggleAutocast(id, on)`. F: the same two calls the client's autocast opcode makes (PetHandler.cpp:701-706):
-// `Pet::ToggleAutocast(SpellInfo const*, bool)` (Pet.cpp:2359, keeps m_autospells and the spell's active state) and `CharmInfo::SetSpellAutocast`
+// Switch a pet spell's autocast. T `Pet::ToggleAutocast(id, on)`. F: the same two calls the client's autocast opcode makes (PetHandler.cpp:704-709):
+// `Pet::ToggleAutocast(SpellInfo const*, bool)` (Pet.cpp:2413, keeps m_autospells and the spell's active state) and `CharmInfo::SetSpellAutocast`
 // (the action bar button). The opcode's own refusals come first: a spell the pet does not know, or that is not autocastable (a passive), is left alone.
 inline void PetToggleAutocastCompat(Pet* pet, uint32 spellId, bool on)
 {
@@ -36,7 +36,7 @@ inline bool PetDismissCommandCompat(Player* bot, Pet* pet)
 }
 
 // Visit every guardian the bot controls except its pet and totems, with a snapshot of the list (a visitor may dismiss one). T
-// `CallForAllControlledUnits(visitor, CONTROLLED_GUARDIANS)`; F `Unit::m_Controlled` (Unit.h:1282, one set of pets, guardians, totems, charms).
+// `CallForAllControlledUnits(visitor, CONTROLLED_GUARDIANS)`; F `Unit::m_Controlled` (Unit.h:1293, one set of pets, guardians, totems, charms).
 // The visitor is called as visitor(Unit*).
 template <class Visitor>
 inline void ForAllGuardiansCompat(Player* bot, Visitor&& visitor)
@@ -48,8 +48,8 @@ inline void ForAllGuardiansCompat(Player* bot, Visitor&& visitor)
 }
 
 // Is the bot's pet dead. T (StatsValues.cpp PetIsDeadValue): the pet object is not alive, or the pet guid is set with no object. F removes a dead
-// hunter pet's body after its timer (Pet.cpp:835-837, saved PET_SAVE_NOT_IN_SLOT) and then keeps only the stable row with Health 0; Call Pet refuses
-// with SPELL_FAILED_DONT_REPORT while any active pet is dead (Spell.cpp:6918-6926) and Revive Pet reads that row (Spell.cpp:6827-6851), so the value
+// hunter pet's body after its timer (Pet.cpp:838-840, saved PET_SAVE_NOT_IN_SLOT) and then keeps only the stable row with Health 0; Call Pet refuses
+// with SPELL_FAILED_DONT_REPORT while any active pet is dead (Spell.cpp:7006-7014) and Revive Pet reads that row (Spell.cpp:6915-6939), so the value
 // must read true for it or "no pet" fires and Call Pet fails silently for ever (G2). A pet that is out reads by its own state.
 inline bool PetDeadCompat(Player const* bot)
 {

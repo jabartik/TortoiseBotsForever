@@ -1667,7 +1667,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     o.homeYd = ReadCreatureHomeYd(creature);
     o.randomMoves = ReadCreatureRandomMoves(creature);
     o.ownWaypoint = WalksWaypointPath(creature);
-    if (CreatureGroup* group = creature->GetFormation())             // Creature.h:416, CreatureGroups.h GetLeader
+    if (CreatureGroup* group = creature->GetFormation())             // Creature.h:425, CreatureGroups.h GetLeader
         if (Creature* leader = group->GetLeader())
             if (leader != creature)
                 o.followsWaypointLeader = leader->IsAlive() && WalksWaypointPath(leader);
@@ -3039,7 +3039,7 @@ void ReadLead(Ctx& c, Facts& f)
     if (map)
         ++c.R().heightQueries;
     g = ReadLeadGroundOf(lead, map, leadZ);
-    // The group's raid icons (Group.h:365): a mark is a handle.
+    // The group's raid icons (Group.h:367): a mark is a handle.
     if (Group* group = lead->GetGroup())
     {
         for (uint8 i = 0; i < 8; ++i)
