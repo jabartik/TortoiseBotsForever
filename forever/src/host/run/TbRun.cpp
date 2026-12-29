@@ -7005,6 +7005,27 @@ ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot)
     return &rec->stalledFollowTrail;
 }
 
+std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead)
+{
+    Map const* const map = bot ? bot->FindMap() : nullptr;
+    if (!map || !lead)
+        return std::nullopt;
+    Group* const group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || !map->IsNonRaidDungeon() || !group->IsLeader(lead->GetGUID()))
+        return std::nullopt;
+    auto const* rec = Find(lead->GetGUID());
+    if (!rec || IsPlayerLed(*rec) || rec->raid || rec->pl.guide || rec->run.state != State::Running || !rec->run.plan ||
+        !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) ||
+        rec->run.phase == Phase::Rest || rec->run.phase == Phase::Wait || rec->run.phase == Phase::Hold ||
+        rec->run.fighting || PartyHasPlayer(group) || PartyGroupInCombat(lead->ToPlayer()))
+        return std::nullopt;
+    auto const* step = DungeonRun::Current(rec->run);
+    if (!step || step->kind == ai::PlanStepKind::Sneak || step->kind == ai::PlanStepKind::Rest ||
+        DungeonRun::StealthBaitRow(step))
+        return std::nullopt;
+    return rec->startedMs;
+}
+
 ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch)
 {
     RunRec* const rec = RunOfBot(bot);

@@ -41,6 +41,40 @@
 
 namespace ai
 {
+    struct RunFollowUnstickWatch
+    {
+        void ResetWindow() { successes = 0; }
+
+        void Observe(uint32_t now, float x, float y, float z)
+        {
+            float const dx = x - anchorX, dy = y - anchorY, dz = z - anchorZ;
+            if (!successes || dx * dx + dy * dy + dz * dz >= 1.0f)
+            {
+                ResetWindow();
+                anchorMs = now;
+                anchorX = x;
+                anchorY = y;
+                anchorZ = z;
+            }
+        }
+
+        void NoteSuccess() { if (successes < 5) ++successes; }
+
+        bool TakeAttempt(uint32_t now)
+        {
+            if (attempts >= 3 || successes < 5 || now - anchorMs < 8000)
+                return false;
+            ++attempts;
+            ResetWindow();
+            return true;
+        }
+
+    private:
+        uint32_t anchorMs = 0;
+        float anchorX = 0, anchorY = 0, anchorZ = 0;
+        uint8_t successes = 0, attempts = 0;
+    };
+
     // The bot counts as behind beyond its follow range plus this, and never
     // inside the shared follow dead zone (the open-world follow range is
     // narrower than that zone, so its slack alone would rescue a bot the

@@ -489,6 +489,7 @@ namespace ai
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
             bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
             bool meshHoleChecked = false, bool recordedRunFollow = false);
+        bool WalkRunFollowUnstick(Unit* target);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers = nullptr,

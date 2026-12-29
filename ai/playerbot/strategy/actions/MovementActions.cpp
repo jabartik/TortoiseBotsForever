@@ -7319,6 +7319,82 @@ bool MovementAction::LaunchFollowRecovery(Player* leader, Movement::PointsArray 
     return true;
 }
 
+bool MovementAction::WalkRunFollowUnstick(Unit* target)
+{
+    WorldPosition const start(bot);
+    auto& trace = TortoiseBots::RunTraceService::Instance();
+    std::string state;
+    if (trace.Active())
+    {
+        uint32 flags = 0;
+        for (uint32 bit = 1; bit != 0; bit <<= 1)
+            if (bot->HasUnitMovementFlag(static_cast<MovementFlags>(bit)))
+                flags |= bit;
+        state = "flags " + std::to_string(flags) + " stand " + std::to_string(static_cast<uint32>(bot->GetStandState())) +
+            " finalized " + std::to_string(bot->movespline->Finalized()) +
+            " root " + std::to_string(bot->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    }
+    auto const note = [&](WorldPosition const& point, char const* outcome)
+    {
+        if (!state.empty())
+            trace.NoteFollowPlace(bot, target, point.x, point.y, point.z, "follow-unstick", (state + outcome).c_str());
+    };
+
+    auto const path = WorldPosition(target).getPathStepFrom(start, bot);
+    auto const next = std::find_if(path.begin(), path.end(),
+        [&](WorldPosition const& p) { return p.distance(start) >= 3.0f; });
+    if (next == path.end())
+    {
+        note(start, " no-path");
+        return false;
+    }
+    WorldPosition const& previous = next == path.begin() ? start : *std::prev(next);
+    float const fraction = std::min(1.0f, (5.0f - previous.distance(start)) / previous.distance(*next));
+    WorldPosition goal = previous + (*next - previous) * fraction;
+    if (!SameLevelFloorHeight(bot->GetMap(), goal.x, goal.y, goal.z, goal.z, 1.0f) ||
+        ai::FormationWalkRefused(ai, bot, goal.x, goal.y, goal.z) || ai::LeadWayWaitBeforeWalk(ai, bot) ||
+        ai::FollowShutDoorWaitBeforeFollow(ai, bot, goal.x, goal.y, goal.z))
+    {
+        note(goal, " refused");
+        return false;
+    }
+
+    auto& movement = AI_VALUE(LastMovement&, "last movement");
+    movement.ClearRoute();
+    movement.splineId = 0;
+    movement.plannedRouteSplineId = 0;
+    movement.directFollowerSplineId = 0;
+    movement.runFollowSplineId = 0;
+    movement.followShutDoor.pointSplineId = 0;
+    movement.plannedRouteSplineEndSet = false;
+    ai->StopMoving(false);
+    bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+    auto savedGuard = std::move(launchGuard);
+    launchGuard = [&](Movement::PointsArray const& points)
+    {
+        if (points.size() < 2)
+            return false;
+        float const reach = (points.back() - start.getVector3()).length();
+        if (reach < 3.0f || reach > 6.0f || (savedGuard && !savedGuard(points)))
+            return false;
+        for (std::size_t i = 1; i < points.size(); ++i)
+            if (!FollowGroundLineClear(ai, bot, points[i - 1], points[i]))
+                return false;
+        return true;
+    };
+    LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
+    ai::FollowShutDoorWalkScope const doorWalk(ai, bot);
+    uint32 const before = bot->movespline->GetId();
+    bool const moved = WalkChecked(goal, false, true, false, nullptr, false, true) && dispatchLaunched &&
+        bot->movespline->GetId() != before && !bot->movespline->Finalized();
+    launchGuard = std::move(savedGuard);
+    if (moved)
+        movement.directFollowerSplineId = movement.followShutDoor.pointSplineId = bot->movespline->GetId();
+    note(goal, moved ? " launched" : " refused");
+    return moved;
+}
+
 bool MovementAction::TryFollowStartAside(Player* leader)
 {
     G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());

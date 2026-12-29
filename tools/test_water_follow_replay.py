@@ -386,6 +386,7 @@ struct FollowAction : MovementAction
 {
     using MovementAction::MovementAction;
     DungeonFollowStallWatch followStallWatch;
+    RunFollowUnstickWatch runFollowUnstick;
     DungeonRescueSwimWatch rescueSwim;
     bool holdGateOpen = false;
     unsigned steps = 0, rescueCalls = 0, followCalls = 0;
@@ -408,6 +409,7 @@ struct FollowAction : MovementAction
         return true;
     }
     bool Execute(Event&);
+    bool ExecuteDryFollow(Unit* target) { return ExecuteFollow(target); }
     bool ExecuteFollow(Unit* target)
     {
         if (ai->shoreReady && ai->shore.Wet())

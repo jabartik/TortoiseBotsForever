@@ -20,6 +20,9 @@ namespace ai
 
     private:
         bool ExecuteFollow(Unit* followTarget);
+        bool ExecuteDryFollow(Unit* target);
+        RunFollowUnstickWatch runFollowUnstick;
+        std::optional<uint32> unstickRunId;
         bool FollowOwnerShore(Unit* followTarget);
         bool FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, uint32 now);
         bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim);

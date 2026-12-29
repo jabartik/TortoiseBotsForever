@@ -26,6 +26,7 @@
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "host/run/TbRunPlan.h"      // RunRoleOf
+#include "host/TbGroundFollowWalk.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTuning.h"
 #include "ObjectAccessor.h"
@@ -103,10 +104,12 @@ bool FollowAction::Execute(Event&)
     PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
     bool const swimWater = trail && InSwimmableWater(bot, true);
     bool const wet = InWaterForApproach(bot);
+    if (wet || trail)
+        runFollowUnstick.ResetWindow();
     if (!wet && !swimWater)
     {
         if (!trail)
-            return ExecuteFollow(followTarget);
+            return ExecuteDryFollow(followTarget);
         uint32 const splineBefore = bot->movespline->GetId();
         if (!ai->OwnerShoreReady() && trail->swimSpline == splineBefore && !bot->movespline->Finalized() &&
             !bot->IsInCombat() && !followTarget->IsInCombat())
@@ -137,6 +140,40 @@ bool FollowAction::Execute(Event&)
     if (moved && bot->IsBeingTeleported())
         return moved;
     return WaterMovementResult(moved, splineBefore, followTarget, true);
+}
+
+bool FollowAction::ExecuteDryFollow(Unit* target)
+{
+    bool const candidate = getName() == "follow" && target && target != bot && target->IsPlayer() &&
+        ai->IsSafe(target) && target->IsAlive() &&
+        target->FindMap() == bot->FindMap() && bot->GetExactDist(target) > 15.0f &&
+        !bot->IsInCombat() && !target->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        ai::GroundFollowOnFoot(bot) && !bot->IsMounted() && !bot->HasUnitMovementFlag(MOVEMENTFLAG_ROOT) &&
+        !bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) && !bot->HasAuraType(SPELL_AURA_MOD_STEALTH) &&
+        !bot->IsNonMeleeSpellCast(true, false, true);
+    auto const runId = candidate ? TortoiseBots::run::BotRunFollowUnstickId(bot, target) : std::nullopt;
+    if (!runId || !ai->CanMove() || ai->HasStrategy("stay", ai->GetState()) || ai->RunHoldActive() || holdStanding ||
+        ai->SightHoldActive() || ai::StandLeashHoldsMember(ai, bot) || ai::ExitLatchBlocks(ai, bot) ||
+        ai::FollowShutDoorRoundHasPriority(ai, bot) || ai->PartyHoldFollow(target) || ai->KeepTrackedShore() ||
+        (bot->IsSitState() && (ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false))))
+    {
+        runFollowUnstick.ResetWindow();
+        return ExecuteFollow(target);
+    }
+    if (unstickRunId != runId)
+    {
+        unstickRunId = runId;
+        runFollowUnstick = {};
+    }
+    uint32 const now = WorldTimer::getMSTime();
+    runFollowUnstick.Observe(now, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    if (runFollowUnstick.TakeAttempt(now))
+        return WalkRunFollowUnstick(target);
+    bool const moved = ExecuteFollow(target);
+    // Follow can report success without launching a spline. Position is the progress check.
+    if (moved)
+        runFollowUnstick.NoteSuccess();
+    return moved;
 }
 
 bool FollowAction::ExecuteFollow(Unit* followTarget)

@@ -75,7 +75,9 @@ class WaterReachWiring(unittest.TestCase):
     def test_dry_follower_tries_a_shore_leg_only_after_follow_fails_to_move(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(")
         dry = body(execute, "if (!wet && !swimWater)")
-        self.assertRegex(dry, r"if \(!trail\)\s+return ExecuteFollow\(followTarget\);")
+        self.assertRegex(dry, r"if \(!trail\)\s+return ExecuteDryFollow\(followTarget\);")
+        dry_follow = body(FOLLOW, "bool FollowAction::ExecuteDryFollow(")
+        self.assertIn("return ExecuteFollow(target);", dry_follow)
         self.assertLess(dry.index("trail->swimSpline == splineBefore"), dry.index("bool const moved = ExecuteFollow("))
         self.assertRegex(dry, r"if \(moved \|\| !bot->movespline->Finalized\(\)\)\s*\{\s*trail->ResetProgress\(\);")
         self.assertLess(dry.index("trail->ResetProgress()"), dry.index("FollowPlayerSwim("))

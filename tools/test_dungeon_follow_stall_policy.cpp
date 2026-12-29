@@ -34,6 +34,39 @@ int main()
 {
     std::cout << "Starting TortoiseBots dungeon follow stall policy tests...\n";
 
+    {
+        ai::RunFollowUnstickWatch watch;
+        watch.Observe(1000, 0, 0, 0);
+        for (int i = 0; i < 4; ++i)
+            watch.NoteSuccess();
+        CHECK(!watch.TakeAttempt(9000));
+        watch.NoteSuccess();
+        watch.Observe(9000, 0, 0, 0.99f);
+        CHECK(watch.TakeAttempt(9000));
+        CHECK(!watch.TakeAttempt(9000));
+        for (uint32_t t : {10000u, 20000u, 30000u})
+        {
+            watch.Observe(t, 0, 0, 0);
+            for (int i = 0; i < 5; ++i)
+                watch.NoteSuccess();
+            CHECK(!watch.TakeAttempt(t + 7999));
+            CHECK(watch.TakeAttempt(t + 8000) == (t != 30000u));
+        }
+    }
+
+    {
+        ai::RunFollowUnstickWatch watch;
+        watch.Observe(1000, 0, 0, 0);
+        for (int i = 0; i < 5; ++i)
+            watch.NoteSuccess();
+        watch.Observe(9000, 1, 0, 0);
+        CHECK(!watch.TakeAttempt(9000));
+        for (int i = 0; i < 5; ++i)
+            watch.NoteSuccess();
+        watch.ResetWindow();
+        CHECK(!watch.TakeAttempt(17000));
+    }
+
     // Gate: dungeon and out of combat only.
     {
         CHECK(UseDungeonFollowWatch(true, false));
