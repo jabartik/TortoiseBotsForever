@@ -6,6 +6,7 @@ import pathlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+AI_CPP = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
@@ -22,6 +23,24 @@ def body(text, start, end="\n}"):
 
 
 class HealSightWalkWiringTest(unittest.TestCase):
+    def test_player_dungeon_healer_wakes_and_uses_the_capped_walk(self):
+        update = body(AI_CPP, "void PlayerbotAI::UpdateAI(")
+        wake = body(update, "bool const healNow = dungeonHealerDrinking && !isWaiting", "\n        }")
+        self.assertIn('AI_VALUE(Unit*, "party member to heal")', wake)
+        self.assertIn("HealSightUrgentPartyMember(", wake)
+        self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", wake)
+        self.assertIn("ResetAIInternalUpdateDelay();", wake)
+        self.assertLess(update.index(wake), update.index("// wake up if in combat"))
+        self.assertIn("!dungeonHealerDrinking && HasSeatedAura(bot)", update)
+        scope = body(REACH_CPP, "bool ai::PlayerDungeonHealer(")
+        self.assertIn("IsNonRaidDungeon()", scope)
+        self.assertIn("GroundDropLeader(ai, bot)", scope)
+        walk = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")
+        self.assertIn("urgentHeal = playerDetour && HealSightUrgentPartyMember(", walk)
+        self.assertRegex(walk, r"walkLimit = playerDetour && !urgentHeal[^;]+kHealSightMaxWalkYd\);")
+        reach = body(REACH_H, "class ReachPartyMemberToHealAction", "\n    };")
+        self.assertIn("WalkIntoSight(target, false, nullptr, true)", reach)
+
     def test_key_is_on_by_default(self):
         self.assertIn('healerSightWalk = config.GetBoolDefault("AiPlayerbot.HealerSightWalk", true);', CONFIG_CPP)
 

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 #define CHECK(x) do { \
@@ -72,6 +73,34 @@ static void TestStep()
     f.inSight = true;                  CHECK(!ai::HealSightHeldByPull(f));
     f = Stuck();                       CHECK(!ai::HealSightHeldByPull(f));
     f.sightPull = true; f.healer = false; CHECK(!ai::HealSightHeldByPull(f));
+}
+
+static void TestPlayerDungeonHealer()
+{
+    // The healer is out of combat and drinking. Only the tank's fight matters.
+    bool const drinking = true;
+    bool const inSight = false;
+    ApproachPoint const tank = P(19, 0, 8);
+    std::vector<ApproachPoint> const ramp = {P(0, 0), P(0, 9), tank};
+    auto const sees = [&](ApproachPoint const& point)
+    {
+        return point.z >= 6.0f && ai::ApproachDistanceSq(point, tank) <= 30.0f * 30.0f;
+    };
+    auto const step = [&](bool playerDungeonHealer, std::uint32_t mana, float health, bool safe)
+    {
+        bool const wakes = ai::HealSightUrgentPatient(playerDungeonHealer && drinking, mana, health, true);
+        bool const wanted = !inSight && ai::HealSightUrgentPatient(playerDungeonHealer, mana, health, true);
+        bool const walks = wanted && SelectHealSightPoint(ramp, sees, AllSteps,
+            [safe](ApproachPoint const&) { return safe; }).valid;
+        return std::make_pair(wakes, ai::HealSightStepFor(false, wanted, walks));
+    };
+    CHECK(step(true, 88, 79, true) == std::make_pair(true, ai::HealSightStep::Walk));
+    CHECK(step(true, 96, 90, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(step(true, 96, 80, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(step(true, 88, 79, false) == std::make_pair(true, ai::HealSightStep::Hold));
+    CHECK(step(true, 0, 79, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(step(false, 88, 79, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 79, false));
 }
 
 // The route is capped: a friend a floor below can be 15 yd off and 120 yd by path.
@@ -339,6 +368,7 @@ int main()
 {
     TestWanted();
     TestStep();
+    TestPlayerDungeonHealer();
     TestCap();
     TestEnds();
     TestHiddenTank();

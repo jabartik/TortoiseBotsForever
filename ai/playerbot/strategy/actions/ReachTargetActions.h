@@ -108,6 +108,8 @@ namespace ai
     bool LedgeSightWalkWanted(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& ledge);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    bool PlayerDungeonHealer(PlayerbotAI* ai, Player* bot);
+    bool HealSightUrgentPartyMember(Player* bot, Unit* target, bool playerDungeonHealer);
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
@@ -1312,7 +1314,8 @@ namespace ai
             };
 
             std::size_t nearestSegment = 0;
-            float const walkLimit = playerDetour ? TortoiseBots::partyraise::kPlayerPartyDetourYd :
+            bool const urgentHeal = playerDetour && HealSightUrgentPartyMember(bot, target, PlayerDungeonHealer(ai, bot));
+            float const walkLimit = playerDetour && !urgentHeal ? TortoiseBots::partyraise::kPlayerPartyDetourYd :
                 (hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
             RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,
                 walkLimit, ledge || playerDetour ? &nearestSegment : nullptr);
@@ -2536,7 +2539,8 @@ namespace ai
         // (issue #904, HealReachPolicy.h); with no covering healer it stays.
         virtual bool isUseful() override
         {
-            if (BossOwnerHoldsHealReach(ai, bot, GetTarget()))
+            if (BossOwnerHoldsHealReach(ai, bot, GetTarget()) ||
+                (!bot->GetPower(POWER_MANA) && PlayerDungeonHealer(ai, bot)))
                 return false;
             if (!ReachTargetAction::isUseful())
                 return false;
@@ -2553,7 +2557,8 @@ namespace ai
         {
             return sPlayerbotAIConfig.healerSightWalk && target && target->IsAlive() &&
                 !InWaterForApproach(bot) && !InWaterForApproach(target) &&
-                (ai->InPlayerLedDungeon() || (bot->GetMap()->IsNonRaidDungeon() && ai::GroundFollowLeader(ai, bot)));
+                (ai->InPlayerLedDungeon() || (bot->GetMap()->IsNonRaidDungeon() && ai::GroundFollowLeader(ai, bot)) ||
+                    HealSightUrgentPartyMember(bot, target, PlayerDungeonHealer(ai, bot)));
         }
     };
 

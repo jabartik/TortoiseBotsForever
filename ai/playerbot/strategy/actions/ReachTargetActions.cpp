@@ -534,6 +534,20 @@ static bool HealSightPullNotArrived(Player* bot)
     return ai::StandLeashPhaseOf(leash, tankFighting) == ai::StandLeashPhase::Window;
 }
 
+bool ai::PlayerDungeonHealer(PlayerbotAI* ai, Player* bot)
+{
+    return sPlayerbotAIConfig.healerSightWalk && bot->GetMap()->IsNonRaidDungeon() && bot->GetGroup() &&
+        !bot->GetGroup()->isRaidGroup() && PlayerbotAI::IsHeal(bot, true) && GroundDropLeader(ai, bot);
+}
+
+bool ai::HealSightUrgentPartyMember(Player* bot, Unit* target, bool playerDungeonHealer)
+{
+    return target && target->IsPlayer() && target->IsAlive() && target->FindMap() == bot->FindMap() &&
+        target->ToPlayer()->GetGroup() == bot->GetGroup() && HealSightUrgentPatient(playerDungeonHealer,
+            bot->GetPower(POWER_MANA), target->GetHealthPct(), target->IsInCombat() &&
+            (target->GetVictim() || !target->getAttackers().empty()));
+}
+
 ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range)
 {
     HealSightFacts f;
