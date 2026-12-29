@@ -41,6 +41,7 @@ struct ObjectGuid
     ObjectGuid(int v) : value(v) {}
     bool IsEmpty() const { return value == 0; }
     bool operator==(ObjectGuid other) const { return value == other.value; }
+    bool operator!=(ObjectGuid other) const { return !(*this == other); }
 };
 enum class BotState { BOT_STATE_COMBAT };
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
