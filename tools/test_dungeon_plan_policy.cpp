@@ -423,6 +423,35 @@ static void TestTable()
     CHECK(table.StepCount() == 3 && table.PlanCount() == 1 && table.All().size() == 1);
 }
 
+static void TestPlayerLedEscortVictim()
+{
+    DungeonPlanTable table;
+    CHECK(table.AddPlan("escort", 43));
+    PlanStep wave = Step(1, 0, PlanStepKind::Hold);
+    wave.entries = {5755};
+    wave.radius = 40.0f;
+    wave.flags = kPlanFlagEscortNpc;
+    CHECK(table.AddStep("escort", wave) == PlanStepRefusal::None);
+
+    PlanStep gossip = Step(0, 1, PlanStepKind::Gossip);
+    gossip.entry = 3678;
+    gossip.param = 1;
+    CHECK(table.AddStep("escort", gossip) == PlanStepRefusal::None);
+    gossip = Step(2, 0, PlanStepKind::Gossip);
+    gossip.entry = 3679;
+    gossip.param = 1;
+    CHECK(table.AddStep("escort", gossip) == PlanStepRefusal::None);
+    table.Seal();
+
+    CHECK(table.IsNearbyEscort(43, 3678, 2.0f, true, true));
+    CHECK(table.IsNearbyEscort(43, 3678, 25.0f, true, true));
+    CHECK(!table.IsNearbyEscort(43, 3678, 40.0f, true, true));
+    CHECK(!table.IsNearbyEscort(43, 3679, 2.0f, true, true));
+    CHECK(!table.IsNearbyEscort(43, 3678, 2.0f, false, true));
+    CHECK(!table.IsNearbyEscort(43, 3678, 2.0f, true, false));
+    CHECK(!table.IsNearbyEscort(1, 3678, 2.0f, true, true));
+}
+
 static void TestStepLabel()
 {
     // The row's comment is the dashboard's step label: clipped at kPlanMaxLabel bytes, never inside a UTF-8 character.
@@ -1778,6 +1807,7 @@ static void TestPlanFlagsAreDistinctSingleBits()
 
 int main()
 {
+    TestPlayerLedEscortVictim();
     TestPlanFlagsAreDistinctSingleBits();
     TestPullRowItemIsTheBodiesCeiling();
     TestQuestOnlyOkFlag();

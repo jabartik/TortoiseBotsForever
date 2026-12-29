@@ -1,11 +1,13 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/DungeonPlanMgr.h"
 #include "AttackersValue.h"
 #include "PossibleTargetsValue.h"
 #include "PossibleAttackTargetsValue.h"
 #include "EnemyPlayerValue.h"
 #include "Map.h"
 #include "Pet.h"
+#include "ScriptedEscortAI.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
@@ -1175,6 +1177,17 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
         if (checkInCombat && !explicitAttackTarget && !selfDefence &&
             !InCombat(target, player, (player == owner)))
         {
+            Unit* const victim = target->GetVictim();
+            Creature* const npc = victim ? victim->ToCreature() : nullptr;
+            auto* const escort = npc ? dynamic_cast<EscortAI*>(npc->AI()) : nullptr;
+            Group* const group = playerToCheckAgainst->GetGroup();
+            Player* const lead = escort && group && !group->isRaidGroup() ?
+                ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
+            bool const escortAttacker = IsRealPlayer(lead) && npc->IsInMap(lead) && lead->IsInMap(playerToCheckAgainst) &&
+                escort->HasEscortState(STATE_ESCORT_ESCORTING) && npc->IsFriendlyTo(lead) &&
+                PlayerbotAI::IsTank(playerToCheckAgainst) && DungeonPlanSnapshot()->IsNearbyEscort(
+                    npc->GetMapId(), npc->GetEntry(), lead->GetExactDist(npc), npc->GetMap()->IsNonRaidDungeon(),
+                    TortoiseBots::run::BotLedRunLeadOfParty(playerToCheckAgainst).IsEmpty());
             bool isRtiTarget = false;
             if (PlayerbotAIStorage::Instance().GetAI(player) && !PlayerbotAIStorage::Instance().GetAI(player)->HasActivePlayerMaster())
             {
@@ -1183,7 +1196,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
                     isRtiTarget = true;
             }
 
-            if(!isRtiTarget)
+            if (!isRtiTarget && !escortAttacker)
                 return false;
         }
 

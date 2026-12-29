@@ -117,6 +117,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Repairs
 
+- In player-led dungeons, bot tanks defend nearby escorts under attack, and damage dealers follow the tank.
 - Party bots continue playing in battlegrounds and arenas without trying to catch up with the party by entering a dungeon.
 - A dungeon follower already in the air can finish a knockback even if another fight starts during the return after a wipe.
 - Logging out clears the wait before a follower can notify you again that it has fallen behind.
