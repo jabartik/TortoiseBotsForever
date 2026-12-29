@@ -50,11 +50,11 @@ It checks the floor, doors, sight and hazards along each leg, including harmful 
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
 When no route is found, bots can wait up to a second before checking again.
-Between fights in a five-player dungeon you lead, a swimmer follows your recent swim in checked legs of up to 12 yards
-and skips points it has reached.
+In a five-player dungeon you lead, a follower outside combat follows your recent swim in checked legs of up to 12 yards
+and uses only the part of the recording after the last point it reached.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
-If its walk fails, a dry follower can enter deep water within 6 yards and up to 4 yards below on a clear route toward you
-or your recorded swim. A wading follower can enter nearby deep water or wade toward you over level or descending ground.
+A dry follower can enter deep water within 6 yards across and 8 yards down, trying your recorded swim before your current position.
+A wading follower can enter nearby deep water or wade toward you over level or descending ground.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
 If the straight walk is blocked, they can take a normal route of up to 25 yards to the edge before diving.

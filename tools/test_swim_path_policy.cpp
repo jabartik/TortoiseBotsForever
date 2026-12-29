@@ -759,7 +759,8 @@ static void TestPlayerSwimEntryFromPoolEdge()
     constexpr float edge = -53.67f, surface = -55.8f, floor = -63.2f, height = 2.0f;
     CHECK(PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeWater, true));
     CHECK(!PlayerSwimEntryAllowed(36.1f, edge, surface, floor, height, kLiquidTypeWater, true));
-    CHECK(!PlayerSwimEntryAllowed(36.0f, edge + 2.0f, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(PlayerSwimEntryAllowed(36.0f, surface + 8.0f, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, surface + 8.1f, surface, floor, height, kLiquidTypeWater, true));
     CHECK(!PlayerSwimEntryAllowed(36.0f, edge, edge + 0.1f, floor, height, kLiquidTypeWater, true));
     CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeMagma, true));
     CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeSlime, true));

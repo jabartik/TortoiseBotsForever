@@ -1587,7 +1587,7 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()});
     // A shore leg owns its spline before the bot reaches swimmable water.
     if (playerSwimTrail.failedSince &&
-        (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) || leader->IsInCombat() ||
+        (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) ||
             HasStrategy("stay", GetState()) || !CanMove() ||
             (!ai::InSwimmableWater(bot, true) && !bot->movespline->Finalized() &&
                 playerSwimTrail.swimSpline != bot->movespline->GetId())))

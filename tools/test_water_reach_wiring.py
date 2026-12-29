@@ -72,15 +72,15 @@ class WaterReachWiring(unittest.TestCase):
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertIn("TrySwimApproach(", follow)
 
-    def test_dry_follower_tries_a_shore_leg_only_after_follow_fails_to_move(self):
+    def test_dry_follower_tries_a_shore_entry_before_ordinary_follow(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(")
-        dry = body(execute, "if (!wet && !swimWater)")
-        self.assertRegex(dry, r"if \(!trail\)\s+return ExecuteDryFollow\(followTarget\);")
+        self.assertIn("return trail ? ExecuteFollow(followTarget) : ExecuteDryFollow(followTarget);", execute)
         dry_follow = body(FOLLOW, "bool FollowAction::ExecuteDryFollow(")
         self.assertIn("return ExecuteFollow(target);", dry_follow)
-        self.assertLess(dry.index("trail->swimSpline == splineBefore"), dry.index("bool const moved = ExecuteFollow("))
-        self.assertRegex(dry, r"if \(moved \|\| !bot->movespline->Finalized\(\)\)\s*\{\s*trail->ResetProgress\(\);")
-        self.assertLess(dry.index("trail->ResetProgress()"), dry.index("FollowPlayerSwim("))
+        usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(usual.index("if (wetTrail && TryPlayerSwimEntry("), usual.index("RescueStalledDungeonFollow("))
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        self.assertLess(entry.index("!bot->movespline->Finalized()"), entry.index("MoveTo2("))
         useful = body(FOLLOW, "bool FollowAction::isUseful(")
         self.assertIn("InWaterForApproach(bot) && !WaterMovementLive(followTarget, true)", useful)
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")

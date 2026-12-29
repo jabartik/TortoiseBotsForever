@@ -106,23 +106,7 @@ bool FollowAction::Execute(Event&)
     bool const swimWater = trail && (trail->swimSpline == bot->movespline->GetId() || InSwimmableWater(bot, true));
     bool const wet = InWaterForApproach(bot);
     if (!wet && !swimWater)
-    {
-        if (!trail)
-            return ExecuteDryFollow(followTarget);
-        uint32 const splineBefore = bot->movespline->GetId();
-        if (!ai->OwnerShoreReady() && trail->swimSpline == splineBefore && !bot->movespline->Finalized() &&
-            !bot->IsInCombat() && !followTarget->IsInCombat())
-            return true;
-        bool const moved = ExecuteFollow(followTarget);
-        if (moved || !bot->movespline->Finalized())
-        {
-            trail->ResetProgress();
-            return moved;
-        }
-        if (FollowPlayerSwim(followTarget, *trail, false))
-            return WaterMovementResult(true, splineBefore, followTarget, true);
-        return false;
-    }
+        return trail ? ExecuteFollow(followTarget) : ExecuteDryFollow(followTarget);
     uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = ExecuteFollow(followTarget);
     if (moved && ai->OwnerShoreReady())
@@ -199,6 +183,14 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     SetDuration(sPlayerbotAIConfig.reactDelay);
     if (ai::FollowShutDoorRoundHasPriority(ai, bot))
         return true;
+    auto* const wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
+    bool const liveSwim = wetTrail && wetTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized();
+    if (wetTrail && (liveSwim || InWaterForApproach(bot) || InSwimmableWater(bot, true)))
+    {
+        if (ai->KeepTrackedShore())
+            return true;
+        return FollowPlayerSwim(followTarget, *wetTrail, liveSwim);
+    }
     // A direct step's follower crosses on one spline across the hole: the
     // follow that wakes after the order's sleep must not clear it before the
     // follower lands (Follow() would clear the spline and plan a navmesh route).
@@ -213,11 +205,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return false;
     if (ai->KeepTrackedShore())
         return true;
-    auto* const wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
-    if (wetTrail && (wetTrail->swimSpline == bot->movespline->GetId() ||
-            InWaterForApproach(bot) || InSwimmableWater(bot, true)))
-        return FollowPlayerSwim(followTarget, *wetTrail,
-            wetTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized());
+    if (wetTrail && TryPlayerSwimEntry(followTarget))
+        return true;
     if (ai->OwnerShoreReady() && FollowOwnerShore(followTarget))
         return true;
     if (SwimStalledRunFollow(followTarget))
@@ -768,22 +757,20 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     }
     if (continuingSwim)
         return true;
-    bool const fromShore = trail.swimSpline != bot->movespline->GetId() &&
-        !InWaterForApproach(bot) && !InSwimmableWater(bot, true);
-    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+    bool const fromShore = !InSwimmableWater(bot) && InSwimmableWater(bot, true);
+    if (!bot->movespline->Finalized() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving(false);
 
     WorldPosition const start(bot), goal(followTarget);
     float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
     float const distance = start.distance(goal);
-    if (distance <= stop && (fromShore || bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS)))
+    if (distance <= stop && bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))
     {
         trail.ResetProgress();
         return false;
     }
     uint32 const now = WorldTimer::getMSTime();
-    if (fromShore ? !ai->OwnerShoreReady() && !trail.FailureReady(now) :
-        trail.failedSince && now - *trail.failedSince < kPlayerSwimFailureMs)
+    if (trail.failedSince && !trail.FailureReady(now))
         return false;
 
     LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
@@ -792,7 +779,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     auto const clear = [&](WorldPosition const& end)
     {
         refusal = "swim-leg-refused: line or hazard";
-        if (!SwimLegClear(start, end, true, true, fromShore, false, recorded))
+        if (!SwimLegClear(start, end, false, true, fromShore, false, recorded))
             return false;
         bool const door = ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, end}, followTarget);
         bool const exit = !door && ai::PathCrossesExit(bot, {start.getVector3(), end.getVector3()});
@@ -811,7 +798,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         }
         uint32 const before = bot->movespline->GetId();
         if ((!recorded && ai::FormationWalkRefused(ai, bot, end.x, end.y, end.z)) ||
-            !TrySwimLeg(end, "move_follow", true, true, fromShore, recorded).value_or(false) ||
+            !TrySwimLeg(end, "move_follow", false, true, fromShore, recorded).value_or(false) ||
             bot->movespline->GetId() == before)
             return false;
         trail.swimSpline = bot->movespline->GetId();
@@ -819,29 +806,19 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         return true;
     };
 
-    if (!fromShore)
-    {
-        float const fraction = SwimApproachFraction(distance, stop, std::min(sPlayerbotAIConfig.reactDistance, 12.0f));
-        if (clear(goal) && swim(start + (goal - start) * fraction))
-            return true;
-    }
+    float const fraction = SwimApproachFraction(distance, stop, std::min(sPlayerbotAIConfig.reactDistance, 12.0f));
+    if (clear(goal) && swim(start + (goal - start) * fraction))
+        return true;
 
     auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
     FollowTrailPoint const here{start.x, start.y, start.z};
-    auto const clearPoint = [&](FollowTrailPoint const& p) { return clear(position(p)); };
-    if (!fromShore)
-    {
-        auto const leg = trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
-            return clearPoint(p) && (!recorded || swim(position(p)));
-        }, &recorded);
-        if (leg && (recorded || swim(position(*leg))))
-            return true;
-        if (!InSwimmableWater(bot, true) && TryPlayerSwimEntry(followTarget))
-            return true;
-        trail.failedSince = now;
-    }
-    else if (auto const* point = trail.Waypoint(here, 1.5f, clearPoint); point && swim(position(*point)))
+    auto const leg = trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
+        return clear(position(p)) && (!recorded || swim(position(p)));
+    }, &recorded);
+    if ((leg && (recorded || swim(position(*leg)))) ||
+        (!InSwimmableWater(bot, true) && TryPlayerSwimEntry(followTarget)))
         return true;
+    trail.failedSince = now;
     ai::NoteFollowPlace(bot, followTarget, goal.x, goal.y, goal.z, refusal);
     return false;
 }
@@ -1943,6 +1920,8 @@ bool FormationStationAction::Execute(Event& event)
     if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
         return true;
     Unit* const leader = AI_VALUE(Unit*, "follow target");
+    if (ai->GetPlayerSwimTrail(leader, true))
+        return false;
     if (SwimStalledRunFollow(leader))
         return true;
     if (FollowClimbOut(leader))
