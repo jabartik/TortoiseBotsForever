@@ -45,7 +45,7 @@ namespace ai
     bool RestorePlayerGroundWalk(PlayerbotAI* ai);
     bool PlayerGroundRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points);
     bool GroundFightHeld(PlayerbotAI* ai, Unit* target);
-    bool GroundFightApproachBlocked(PlayerbotAI* ai, Unit* target);
+    bool GroundFightApproachBlocked(PlayerbotAI* ai, Unit* target, bool checkGap = false);
     bool GroundReachHeld(PlayerbotAI* ai, Unit* target);
     void NoteGroundReachRefused(PlayerbotAI* ai, Unit* target);
     void NoteGroundReachSpline(PlayerbotAI* ai, Unit* target, uint32 spline);

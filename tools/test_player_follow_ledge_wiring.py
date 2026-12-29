@@ -578,6 +578,55 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         recovery = body(MOVE, "bool MovementAction::RecoverGroundFight(")
         self.assertIn("!melee && bot->IsWithinLOSInMap(target", recovery)
 
+    def test_lbrs_melee_checks_the_plank_and_the_gap_at_equal_height(self):
+        start = (-64.0, -318.3, 71.3)
+        guard = body(MOVE, "bool ai::GroundFightApproachBlocked(")
+        for target, crosses_gap in (((-62.8, -318.3, 29.0), True),
+                                    ((-61.0, -318.3, 71.3), True),
+                                    ((-63.5, -318.3, 71.3), False)):
+            with self.subTest(target=target):
+                samples = math.ceil(math.dist(start, target))
+                points = [tuple(a + (b - a) * i / samples for a, b in zip(start, target))
+                          for i in range(samples + 1)]
+                self.assertEqual(any(-63.0 < x < -61.5 or z < 70.3 for x, _, z in points), crosses_gap)
+                self.assertIn("!GroundCrossingLineClear(", guard)
+                self.assertIn("!meleeFloor && GroundDropLeader(ai, bot)", guard)
+        path = body(GROUND, "inline bool GroundFightReachable(")
+        self.assertIn("!requirePath && bot->IsWithinMeleeRange(target)", path)
+        self.assertIn("path.GetPathType() == PATHFIND_NORMAL && endGap <= (requirePath ? 1.0f", path)
+        chase = body(MOVE, "bool MovementAction::ChaseTo(")
+        gate = "GroundFightApproachBlocked(ai, orderedUnit, true)"
+        self.assertIn(gate, chase)
+        self.assertLess(chase.index(gate), chase.index("return MoveTo("))
+        self.assertIn("GroundFightApproachBlocked(ai, groundFightTarget, true)", body(MOVE, "bool MovementAction::MoveTo2("))
+
+    def test_lbrs_off_floor_recovery_runs_before_combat_or_follow_retries(self):
+        feet = (20.1, -588.7, 29.0)
+        lower_floor = (16.0, -585.0, -17.7)
+        self.assertGreater(feet[2] - lower_floor[2], 3.0)
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        recovery = update[:update.index("auto& fight = move.groundFight")]
+        self.assertIn("GroundFloorMissing(bot)", recovery)
+        self.assertIn("footing.anchor.last", recovery)
+        self.assertIn("footing.instanceId == bot->GetInstanceId()", recovery)
+        self.assertLess(recovery.index("StopMoving(false)"), recovery.index("NearTeleportTo("))
+        self.assertIn("move.BlockFollow(leader->GetGUID(), false, now)", recovery)
+        self.assertNotIn("IsInCombat()", recovery)
+        self.assertEqual(limit((ROOT / "ai/playerbot/policy/combat/LedgeHoldPolicy.h").read_text(),
+                               "kLedgeHoldFloorBelowYd"), 3.0)
+        for signature in ("GuardedFollow", "LaunchLandWalk", "DispatchMovement", "StepDownOffLedge"):
+            self.assertIn("GroundFloorMissing(bot)", body(MOVE, f"bool MovementAction::{signature}("))
+
+    def test_lbrs_repair_leaves_recorded_walks_and_bot_led_runs_alone(self):
+        scope = body(MOVE, "static Player* PlayerDungeonGroundLeader(")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GetMembersCount() <= 5", "GroundWalkLeader(ai, bot, true)"):
+            self.assertIn(check, scope)
+        self.assertIn("!= ai::OwnerRunRole::BotLed", body(MOVE, "static Player* GroundWalkLeader("))
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        recovery = update[:update.index("auto& fight = move.groundFight")]
+        for check in ("move.followGroundTrailSpline", "move.gapDropSpline", "GroundSplineOnMapLink(", "GroundStopOnFoot("):
+            self.assertIn(check, recovery)
+
     def test_recorded_drops_need_ground_in_both_directions(self):
         drop = limit(POLICY, "kGroundWalkCheckDz")
         self.assertEqual(drop, 6.0)

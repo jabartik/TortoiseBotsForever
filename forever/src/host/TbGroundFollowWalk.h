@@ -458,9 +458,9 @@ inline uint32 LaunchGroundDrop(Player* bot, WorldObject const* target, Movement:
 }
 
 inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk,
-    float searchRange = std::numeric_limits<float>::max(), bool canDrop = false)
+    float searchRange = std::numeric_limits<float>::max(), bool canDrop = false, bool requirePath = false)
 {
-    if (bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+    if (!requirePath && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
         return true;
     if (!canWalk || bot->GetExactDist(target) > searchRange)
         return false;
@@ -471,7 +471,7 @@ inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk,
     auto const& points = path.GetPath();
     auto const& end = points.back();
     float const endGap = target->GetExactDist(end.x, end.y, end.z);
-    if (path.GetPathType() == PATHFIND_NORMAL && endGap <= bot->GetMeleeRange(target) &&
+    if (path.GetPathType() == PATHFIND_NORMAL && endGap <= (requirePath ? 1.0f : bot->GetMeleeRange(target)) &&
         GroundWalkBlockedAt(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }) == int32(points.size()))
         return true;
     return canDrop && GroundDropPathReaches(path.GetPathType(), endGap) && GroundDropLine(bot, target, end);
