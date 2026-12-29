@@ -14,6 +14,7 @@ FEED = "forever/src/host/TbHostBehaviourFeed.cpp"
 AI = "ai/playerbot/PlayerbotAI.cpp"
 POLICY = "runtime/IdleClearPolicy.h"
 MOVEMENT = "ai/playerbot/strategy/actions/MovementActions.cpp"
+MELEE_STRATEGY = "ai/playerbot/strategy/generic/MeleeCombatStrategy.cpp"
 
 
 def read(file):
@@ -74,7 +75,7 @@ class PlayerMeleeIdle(unittest.TestCase):
         source = read(REACH_H).split("class ReachMeleeAction", 1)[1].split("class ReachSpellAction", 1)[0]
         self.assertIn("return ReachTargetAction::isUseful() && !PlayerMeleeReachHeld(ai, bot, target);", source)
         reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
-        walk = "return PlayerChaseWalkWakes(ai, bot, target, ChasePoint(bot), ChasePoint(target), nullptr);"
+        walk = "return PlayerChaseWalkWakes("
         for condition in ("PlayerMeleeIdleGuardOn(ai, bot, target)", "target->GetVictim() == bot",
                           "RecentPlayerChaseVictim(target) == bot", "PlayerbotAI::IsTank(member)",
                           "member->GetExactDist(target)"):
@@ -82,6 +83,59 @@ class PlayerMeleeIdle(unittest.TestCase):
         for move in ("WaitNearPlayer(", "MoveTo(", "StopMoving(", "NoteGroundReachRefused("):
             self.assertNotIn(move, reach)
         self.assertIn("PlayerChaseLegWakes(bot, start, end, pack)", body(REACH, "bool PlayerChaseWalkWakes("))
+
+    def test_running_melee_reach_stops_its_own_unsafe_route_inside_twenty_yards(self):
+        leader, tank, bot = (0, 0), (2, 0), (3, 0)
+        first_target, moved_target = (8, 0), (18, 0)
+        stop, idle, wake = (13, 0), (19, 0), 7
+        self.assertLessEqual(math.dist(first_target, tank), 8)
+        self.assertGreater(math.dist(moved_target, tank), 8)
+        self.assertLess(math.dist(stop, leader), 20)
+        self.assertGreater(math.dist(bot, idle), wake)
+        self.assertLess(math.dist(stop, idle), wake)
+
+        supervise = body(REACH, "void ai::PlayerChaseSupervise(")
+        self.assertRegex(supervise, r"PlayerMeleeReachHeld\(ai, bot, target, &route\)\)\s+return ai->StopMoving\(false\);")
+        self.assertIn("meleeChase == bot->GetMotionMaster()->GetCurrentMovementGenerator()", supervise)
+        self.assertIn("meleeReachSplineId == bot->movespline->GetId()", supervise)
+        self.assertIn("FightTetherRemainingRoute(bot)", supervise)
+        self.assertIn("playerChaseWait.meleeChase =", body(MOVEMENT, "bool MovementAction::GuardedChase("))
+        self.assertIn('wait.meleeReachSplineId = moved && !water && getName() == "reach melee"',
+                      body(REACH_H, "bool Execute(Event& event) final"))
+
+    def test_rear_flank_and_both_set_behind_destinations_check_idle_packs(self):
+        bot, idle, wake = (4, 0), (-7, 0), 9
+        self.assertGreater(math.dist(bot, idle), wake)
+        for end in ((-1.25, 2.17), (-1.25, -2.17), (-4, 0), (0, 1)):
+            self.assertLess(math.dist(end, idle), wake)
+
+        strategy = body(MELEE_STRATEGY, "void SetBehindCombatStrategy::InitCombatTriggers(")
+        self.assertIn('new NextAction("rear flank", ACTION_HIGH + 1)', strategy)
+        self.assertIn('new NextAction("set behind", ACTION_HIGH)', strategy)
+        flank = body(MOVEMENT, "bool RearFlankAction::Execute(")
+        self.assertIn("if (leftBad && rightBad)", flank)
+        behind = body(MOVEMENT, "bool SetBehindTargetAction::Execute(")
+        self.assertRegex(behind, r"idleSteps = .* \|\| ai::PlayerMeleeIdleGuardOn\(ai, bot, target\)")
+        first, fallback = behind.split("if (!moved && !isLos)")
+        for step in (first, fallback):
+            self.assertLess(step.index("idleSteps && ai::WalkWakesIdlePack("), step.index("moved = MoveTo("))
+            self.assertIn("return refuseWake();", step)
+
+    def test_melee_approach_checks_the_near_side_of_a_stationary_caster(self):
+        bot, tank, caster, pack = (0, 0), (2, 0), (12, 0), (18, 0)
+        wake, melee = 8, 5
+        stop = (caster[0] - melee, 0)
+        self.assertGreater(math.dist(tank, caster), 8)
+        self.assertLess(math.dist(caster, pack), wake)
+        self.assertGreater(math.dist(stop, pack), wake)
+        self.assertLess(math.dist(bot, stop), math.dist(bot, caster))
+
+        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
+        self.assertIn("IdleClearWalkEnd(start, ChasePoint(target),", reach)
+        self.assertIn("bot->GetMeleeRange(target) : 0.0f", reach)
+        self.assertIn("bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", reach)
+        self.assertIn("GetPathStepFrom(WorldPosition(bot), bot)", reach)
+        self.assertIn("PlayerChaseWalkWakes(ai, bot, target, start, end,", reach)
 
 
 class PlayerChase(unittest.TestCase):

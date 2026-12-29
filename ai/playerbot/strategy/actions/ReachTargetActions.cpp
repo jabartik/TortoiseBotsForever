@@ -3690,7 +3690,7 @@ bool ai::PlayerMeleeIdleGuardOn(PlayerbotAI* ai, Player* bot, Unit* target)
         GroundDropLeader(ai, bot) && TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
 }
 
-bool ai::PlayerMeleeReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::PlayerMeleeReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, std::vector<WorldPosition> const* route)
 {
     if (!PlayerMeleeIdleGuardOn(ai, bot, target) || target->GetVictim() == bot ||
         ai->RecentPlayerChaseVictim(target) == bot || StandPullPlayerOrdered(ai, target))
@@ -3699,7 +3699,13 @@ bool ai::PlayerMeleeReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
         if (member->IsInWorld() && member->IsAlive() && member->FindMap() == bot->FindMap() &&
             PlayerbotAI::IsTank(member) && member->GetExactDist(target) <= 8.0f)
             return false;
-    return PlayerChaseWalkWakes(ai, bot, target, ChasePoint(bot), ChasePoint(target), nullptr);
+    auto const start = ChasePoint(bot);
+    auto const end = IdleClearWalkEnd(start, ChasePoint(target), !route &&
+        bot->GetExactDist(target) <= sPlayerbotAIConfig.sightDistance &&
+        bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) ? bot->GetMeleeRange(target) : 0.0f);
+    auto const path = route || ai->PlayerChaseIdlePacks().empty() ? std::vector<WorldPosition>{} :
+        WorldPosition(bot->GetMapId(), end.x, end.y, end.z).GetPathStepFrom(WorldPosition(bot), bot);
+    return PlayerChaseWalkWakes(ai, bot, target, start, end, route ? route : (path.size() > 1 ? &path : nullptr));
 }
 
 bool ai::PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd,
@@ -3740,16 +3746,20 @@ void ai::PlayerChaseSupervise(PlayerbotAI* ai, Player* bot)
     if (!tbhost::livekeys::Get().playerKeepClearOfIdle || !bot->IsInWorld() || bot->movespline->Finalized() ||
         !bot->GetMap()->IsNonRaidDungeon())
         return;
-    LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    auto& wait = movement.playerChaseWait;
+    auto& wait = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().playerChaseWait;
+    auto const motion = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
     Unit* target = nullptr;
-    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+    if (motion == CHASE_MOTION_TYPE)
         target = sServerFacade.GetChaseTarget(bot);
     else if (wait.reachSplineId && wait.reachSplineId == bot->movespline->GetId())
         target = ai->GetUnit(wait.reachTarget);
     if (!target)
         return;
     auto const route = FightTetherRemainingRoute(bot);
+    if ((motion == CHASE_MOTION_TYPE ? wait.meleeChase == bot->GetMotionMaster()->GetCurrentMovementGenerator() :
+            motion != EFFECT_MOTION_TYPE && wait.meleeReachSplineId == bot->movespline->GetId()) &&
+        !ExitLatchBlocks(ai, bot) && PlayerMeleeReachHeld(ai, bot, target, &route))
+        return ai->StopMoving(false);
     if (!PlayerChaseHeld(ai, bot, target, -1.0f, &route))
         return;
     wait.refused = target->GetGUID();

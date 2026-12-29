@@ -145,7 +145,8 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 
 After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
-With idle enemy avoidance enabled in a five-player dungeon you lead, melee damage dealers check their approach and rear steps for idle enemies during combat.
+With idle enemy avoidance enabled in a five-player dungeon you lead, melee damage dealers check both flanks and every spot they try behind a target during combat.
+They check the walk to striking distance and stop an approach already under way if the remaining walk would wake idle enemies.
 An attack order ends fishing and puts the bot's weapons back before it engages.
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.

@@ -7768,6 +7768,8 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle, boo
         MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
         behindChaseTarget.Clear();
     }
+    AI_VALUE(LastMovement&, "last movement").playerChaseWait.meleeChase =
+        getName() == "reach melee" ? bot->GetMotionMaster()->GetCurrentMovementGenerator() : nullptr;
     return true;
 }
 
@@ -13038,12 +13040,10 @@ bool SetFacingTargetAction::isPossible()
 
 bool SetBehindTargetAction::Execute(Event& event)
 {
-    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
-    uint32 const nowMs = WorldTimer::getMSTime();
-    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
-        return false;
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target)
+    bool const idleSteps = ai::ClearOfIdleStepsOn(bot) || ai::PlayerMeleeIdleGuardOn(ai, bot, target);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if ((idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs)) || !target)
         return false;
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (idleSteps)
