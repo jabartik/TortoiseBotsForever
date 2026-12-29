@@ -522,7 +522,8 @@ inline float GroundCrossingFloor(Player* bot, float x, float y, float z)
 
 template <typename Hazard>
 bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, Hazard hazard,
-    bool checkedDrop = false, bool recorded = false, OwnerTrail const* trail = nullptr)
+    bool checkedDrop = false, bool recorded = false, OwnerTrail const* trail = nullptr,
+    GroundWalkFailure<TrailStep>* failure = nullptr)
 {
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
@@ -531,11 +532,18 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
         return map->isInLineOfSight(phase, from.x, from.y, from.z + height, to.x, to.y, to.z + height,
             LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
     };
+    auto const blocked = [&](char const* reason, G3D::Vector3 const& point)
+    {
+        if (failure)
+            *failure = {{point.x, point.y, point.z}, 0.0f, reason};
+        return false;
+    };
     G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
     G3D::Vector3 door;
-    if (!checkedDrop && (!sees(0.5f) || !sees(bot->GetCollisionHeight()) ||
-            map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door)))
-        return false;
+    if (!checkedDrop && map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
+        return blocked("door", door);
+    if (!checkedDrop && (((!recorded || !trail) && !sees(0.5f)) || !sees(bot->GetCollisionHeight())))
+        return blocked(recorded ? "sight" : "join sight", to);
     int const samples = std::max(1, static_cast<int>(std::ceil((to - from).length())));
     for (int i = 0; i <= samples; ++i)
     {
@@ -550,14 +558,16 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
         if (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f)
         {
             if (!GroundTrailSupports(trail, {p.x, p.y, p.z}))
-                return false;
+                return blocked("join floor", p);
             floor = p.z;
         }
         float const z = std::min(floor, p.z);
         LiquidData liquid{};
         auto const status = map->GetLiquidStatus(phase, p.x, p.y, z, {}, &liquid);
-        if (TortoiseBots::run::liquid::PointRefused(static_cast<uint32>(status), liquid.level, z) || hazard(p))
-            return false;
+        if (TortoiseBots::run::liquid::PointRefused(static_cast<uint32>(status), liquid.level, z))
+            return blocked("liquid", p);
+        if (hazard(p))
+            return blocked("hazard", p);
     }
     return true;
 }

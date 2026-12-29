@@ -233,7 +233,7 @@ one mesh ray and one height read per interior sample plus at most 63 reads when 
 With clear sight, the start, landing and half-yard samples each make at most one fallback read.
 An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
-The recorded trail supplies the height for body clearance, liquid and hazard checks when the map misses the deck.
+The trail can support a missed floor sample on the join and supply the height for body clearance, liquid and hazard checks.
 The recorded trail spline skips ground-stop sampling and correction and sets the anchor at its endpoint on arrival.
 For checked player follow, the spline ID carries the approved connection indices into the periodic ground check.
 The ground check can return the location and reason of the first failed sample for a refused follow walk.

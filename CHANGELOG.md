@@ -11,6 +11,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
 - Followers keep walking across a recorded bridge when they finish a section where the map has no floor.
+- In five-player dungeons you lead, followers can join your nearby steps on a bridge the map misses.
+- Thorns at foot height no longer stop followers between your recorded walk steps. Recorded jumps still end the walk.
+- Stuck followers beside your steps try the checked trail before retrying the formation walk.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
 - Swimming followers check the whole direct line before taking a shortcut and swim forward along your recorded route if blocked.
 - Tanks and melee bots pause automatic walks toward an enemy during the opening hold.
@@ -231,6 +234,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The player-led run checker measures the tank's response only when the tank can act and counts a cast once, including when it hits several enemies.
 - Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
 - Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.
+- Run traces give the check and location when a section of a recorded walk is refused.
 - The dashboard keeps saved fight replays after a restart.
 - The server clears old records from area spell checks and walks to buff party members.
 - The route guard tools run on Python 3.9.
