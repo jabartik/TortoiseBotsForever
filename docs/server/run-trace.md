@@ -83,7 +83,7 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
 `follow-from-off-mesh` records a landing back on the walking map. In five-player dungeons it must lead to the leader.
-`follow-ground-trail` records a checked walk on the player's trail when no complete walking route reaches the player.
+`follow-ground-trail` records the end of a checked trail section of up to 15 yards when no complete walking route reaches the player.
 `follow-island-step` records a launched step from isolated floor. `follow-island-no-floor` records a probe that found no
 safe, connected landing and gives the bot's position in the `to` fields.
 `station-floor-refused` records a formation walk refused because its landing had no complete route back to the leader.

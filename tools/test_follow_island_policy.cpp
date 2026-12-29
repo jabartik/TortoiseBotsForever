@@ -1,6 +1,7 @@
 #include "../ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "../ai/playerbot/policy/move/OwnerTrailPolicy.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <vector>
@@ -63,19 +64,42 @@ int main()
     ai::OwnerTrail bridge;
     bridge.steps = {{2048, 1541, 78}, {2051.5f, 1541.3f, 78.1f}, {2054, 1541.5f, 78.1f},
         {2056.5f, 1542.5f, 78.2f}, {2060.3f, 1547, 78.7f}, {2061.8f, 1552.5f, 79}, {2070.4f, 1565.6f, 80}};
-    auto const& start = bridge.steps.front();
-    auto const& goal = bridge.steps.back();
     std::vector<float> walked;
-    auto const append = [&](ai::TrailStep const& step) { walked.push_back(step.x); };
     auto const deck = [](ai::TrailStep const&, ai::TrailStep const&) { return true; };
-    CHECK(ai::FollowGroundTrailWalk(bridge, start, goal, deck, append));
+    auto const distance = [](auto const& a, auto const& b) { return ai::TrailDist(a.x, a.y, a.z, b.x, b.y, b.z); };
+    auto const walkAll = [&](ai::OwnerTrail const& trail)
+    {
+        auto here = trail.steps.front();
+        auto const& goal = trail.steps.back();
+        int pieces = 0;
+        walked.clear();
+        while (distance(here, goal) > 0.001f)
+        {
+            CHECK(++pieces <= 3);
+            float length = 0;
+            auto const append = [&](ai::TrailStep const& step)
+            {
+                CHECK(step.x > here.x);
+                length += distance(here, step);
+                here = step;
+                if (std::any_of(trail.steps.begin(), trail.steps.end(),
+                    [&](auto const& p) { return distance(p, step) == 0; }))
+                    walked.push_back(step.x);
+            };
+            CHECK(ai::FollowGroundTrailWalk(trail, here, goal, deck, append));
+            CHECK(length > 0 && length <= 15.001f);
+        }
+        CHECK(pieces > 1);
+    };
+    walkAll(bridge);
     CHECK((walked == std::vector<float>{2051.5f, 2054, 2056.5f, 2060.3f, 2061.8f, 2070.4f}));
     auto const hole = [](ai::TrailStep const& from, ai::TrailStep const& to)
     {
         return !(from.y < 1545 && to.y > 1545);
     };
     walked.clear();
-    CHECK(!ai::FollowGroundTrailWalk(bridge, start, goal, hole, append));
+    auto const append = [&](ai::TrailStep const& step) { walked.push_back(step.x); };
+    CHECK(!ai::FollowGroundTrailWalk(bridge, bridge.steps.front(), bridge.steps.back(), hole, append));
     CHECK((walked == std::vector<float>{2051.5f, 2054, 2056.5f}));
 
     CHECK(ai::FollowFallbackTooLow(80, 80, 66, false));
@@ -85,8 +109,7 @@ int main()
 
     ai::OwnerTrail stairs;
     stairs.steps = {{0, 0, 80}, {4, 0, 76}, {8, 0, 72}, {12, 0, 68}};
-    walked.clear();
-    CHECK(ai::FollowGroundTrailWalk(stairs, stairs.steps.front(), stairs.steps.back(), deck, append));
+    walkAll(stairs);
     CHECK((walked == std::vector<float>{4, 8, 12}));
     CHECK(!ai::FollowFallbackTooLow(80, 68, 66, true));
 

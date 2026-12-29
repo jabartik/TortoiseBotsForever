@@ -22,7 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <limits>
 
 namespace ai
 {
@@ -118,25 +117,47 @@ int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailSt
 template <typename Clear, typename Append>
 bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep const& leader, Clear clear, Append append)
 {
-    auto const same = [](TrailStep const& a, TrailStep const& b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-    int const join = FollowTrailDetourJoin(trail, from, leader, std::numeric_limits<float>::infinity(),
-        [&](TrailStep const& step) { return same(from, step) || clear(from, step); }, true);
-    if (join < 0)
+    auto const distance = [](auto const& a, auto const& b) { return TrailDist(a.x, a.y, a.z, b.x, b.y, b.z); };
+    auto const between = [](auto const& a, auto const& b, float t)
+    { return TrailStep{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)}; };
+    if (trail.falling || distance(from, leader) > kFollowTrailLeaderYd)
         return false;
-    auto const add = [&](TrailStep const& to)
+    auto const step = [&](std::size_t i) -> TrailStep const& { return i < trail.steps.size() ? trail.steps[i] : leader; };
+    std::size_t first = trail.steps.size() + 1;
+    float nearest = kFollowTrailJoinYd;
+    TrailStep join;
+    // A piece can end between samples, so reconnect to the recorded segment itself.
+    for (std::size_t i = trail.steps.size(); i > 0 && !step(i).jump; --i)
     {
-        if (same(from, to))
-            return true;
+        auto const &a = step(i - 1), &b = step(i);
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        float const lengthSquared = dx * dx + dy * dy + dz * dz;
+        if (lengthSquared == 0.0f)
+            continue;
+        float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
+        auto const point = between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f));
+        float const gap = distance(from, point);
+        if (gap > nearest || (first < trail.steps.size() && gap == nearest) || (gap > 0.001f && !clear(from, point)))
+            continue;
+        join = point;
+        nearest = gap;
+        first = i - 1;
+    }
+    float remaining = kOwnerGapHopYd;
+    for (std::size_t i = first; i <= trail.steps.size() && remaining > 0.001f; ++i)
+    {
+        auto const& end = i == first ? join : step(i);
+        float const length = distance(from, end);
+        if (length <= 0.001f)
+            continue;
+        auto const to = length <= remaining ? end : between(from, end, remaining / length);
         if (!clear(from, to))
             return false;
         append(to);
         from = to;
-        return true;
-    };
-    for (std::size_t i = join; i < trail.steps.size(); ++i)
-        if (!add(trail.steps[i]))
-            return false;
-    return add(leader);
+        remaining -= std::min(remaining, length);
+    }
+    return remaining < kOwnerGapHopYd;
 }
 
 inline bool FollowFallbackTooLow(float fromZ, float leaderZ, float endZ, bool hasTrail)

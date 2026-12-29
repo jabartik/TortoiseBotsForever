@@ -3569,7 +3569,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         }
         movePosition = WorldPosition(movePosition.GetMapId(), checkedX, checkedY, checkedZ);
         if (FollowFallbackDrops(ai, bot, dropCheckLeader, checkedZ))
+        {
+            dispatchMove.moveFailReason = MOVE_FAIL_NO_LAND_PATH;
+            dispatchMove.BlockFollow(dropCheckLeader->GetGUID());
             return false;
+        }
         if (CloudWalkVerdict(clouds, checkedX, checkedY, checkedZ) != CloudWalk::Allow)
         {
             dispatchMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
@@ -7298,7 +7302,10 @@ bool MovementAction::TryFollowGroundTrail(Player* leader)
         return false;
     std::vector<StandPullIdlePack> packs;
     ai::CollisionIdlePacksRead(ai, bot, packs);
-    if (ai::WalkWakesIdlePack(bot, walk, packs))
+    PackHoldResult hold;
+    if (sPlayerbotAIConfig.dungeonFollowHoldBeforePacks)
+        TravelPath(start.fromPointsArray(points)).ClipBeforePack(ai, bot, false, hold, true);
+    if (hold.hold || ai::WalkWakesIdlePack(bot, walk, packs))
         return false;
 
     ai->StopMoving();
@@ -7311,9 +7318,9 @@ bool MovementAction::TryFollowGroundTrail(Player* leader)
     if (init.Launch() <= 0)
         return false;
     auto& move = AI_VALUE(LastMovement&, "last movement");
-    move.followGroundTrailSpline = move.directFollowerSplineId = bot->movespline->GetId();
+    move.followGroundTrailSpline = move.directFollowerSplineId = move.playerDungeonDoors.splineId = bot->movespline->GetId();
     move.ClearFollowRefusal();
-    ai::NoteFollowPlace(bot, leader, goal.x, goal.y, goal.z, "follow-ground-trail");
+    ai::NoteFollowPlace(bot, leader, points.back().x, points.back().y, points.back().z, "follow-ground-trail");
     return true;
 }
 
@@ -11151,10 +11158,14 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         outZ = height;
         return true;
     };
-    // No lava or slime under the landing point (GetHeight returns the bed
-    // under a liquid, which can sit inside the height band) and no AoE hazard.
-    auto const landingSafe = [this, map](LedgePoint const& point)
+    // Both searches already require a partial path to the target.
+    // GetHeight can put a landing on the bed under lava or slime.
+    auto const* trail = target == playerLeader ? FollowWalkTrail(ai, bot, playerLeader) : nullptr;
+    auto const landingSafe = [&](LedgePoint const& point)
     {
+        if (target == playerLeader && ai::FollowFallbackTooLow(from.z, goal.z, point.z,
+            trail && !trail->falling && trail->steps.size() >= 2) && CanTryPlayerGroundTrail(ai, bot, playerLeader))
+            return false;
         LiquidData liquid{};
         // Half a yard above the bed: a ray from exactly on it can miss its own floor (t > 0, WorldModel.cpp:75; cf. GridMap.cpp:1212).
         if (TerrainLiquidStatus(map->GetTerrain(), point.x, point.y, point.z + 0.5f, &liquid) != LIQUID_MAP_NO_WATER &&
@@ -11260,14 +11271,12 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
     legs.push_back(G3D::Vector3(choice.point.x, choice.point.y, choice.point.z));
 
-    auto const* trail = target == playerLeader ? FollowWalkTrail(ai, bot, playerLeader) : nullptr;
     bool const followsDown = trail && ai::OwnerTrailFollowsDrop(*trail, {from.x, from.y, from.z},
         {choice.point.x, choice.point.y, choice.point.z});
     bool drop = false;
-    if ((target == playerLeader && FollowFallbackDrops(ai, bot, playerLeader, choice.point.z)) ||
-        (!followsDown && (playerLeader || GroundWalkLeader(ai, bot)) &&
-            !GroundWalkSupported(bot, nullptr, 1, legs.size(), [&](int32 i) { return legs[i]; }) &&
-            !(drop = ai::GroundDropLeader(ai, bot) && ai::GroundDropRoute(bot, target, legs))))
+    if (!followsDown && (playerLeader || GroundWalkLeader(ai, bot)) &&
+        !GroundWalkSupported(bot, nullptr, 1, legs.size(), [&](int32 i) { return legs[i]; }) &&
+        !(drop = ai::GroundDropLeader(ai, bot) && ai::GroundDropRoute(bot, target, legs)))
     {
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NoFloor);
         return false;

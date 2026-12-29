@@ -9,6 +9,7 @@ MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 TRIGGERS = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
+POLICY = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
 
 
 def body(source, signature):
@@ -17,6 +18,46 @@ def body(source, signature):
 
 
 class FollowIslandWiring(unittest.TestCase):
+    def test_door_closing_during_ground_trail_reaches_live_stop(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertRegex(trail[trail.index("init.Launch()"):],
+                         r"move\.playerDungeonDoors\.splineId = bot->movespline->GetId\(\);")
+        door_net = body(REACH, "void PlayerDungeonFollowDoorNet(")
+        self.assertIn("movement.playerDungeonDoors.splineId != bot->movespline->GetId()", door_net)
+        self.assertLess(door_net.index("world.Running(true)"), door_net.index("FirstShutDoorOnRoute("))
+        self.assertLess(door_net.index("FirstShutDoorOnRoute("), door_net.index("FollowDoorStop(ai, bot)"))
+
+    def test_each_ground_trail_piece_rechecks_the_pack_hold_margin(self):
+        policy = body(POLICY, "bool FollowGroundTrailWalk(")
+        self.assertIn("remaining = kOwnerGapHopYd", policy)
+        self.assertIn("remaining / length", policy)
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        for check in ("FollowGroundTrailWalk(", "dungeonFollowHoldBeforePacks", "ClipBeforePack(", "if (hold.hold ||"):
+            self.assertLess(trail.index(check), trail.index("init.Launch()"))
+
+    def test_single_point_drop_refusal_enables_pack_hold_recovery(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        point = dispatch[dispatch.index("if (FollowFallbackDrops(ai, bot, dropCheckLeader, checkedZ))"):]
+        point = point[:point.index("if (CloudWalkVerdict(")]
+        self.assertRegex(point, r"checkedZ\)\)\s*\{\s*dispatchMove\.moveFailReason = MOVE_FAIL_NO_LAND_PATH;\s*"
+                                r"dispatchMove\.BlockFollow\(dropCheckLeader->GetGUID\(\)\);\s*return false;")
+        hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        self.assertLess(hold.index("MoveTo2("), hold.index("RecoverPlayerFollow(followTarget)"))
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recover.index("moveFailReason == MOVE_FAIL_NO_LAND_PATH"), recover.index("if (TryFollowGroundTrail"))
+
+    def test_ledge_refuses_low_candidates_before_choosing_a_landing(self):
+        ledge = body(MOVE, "bool MovementAction::StepDownOffLedge(")
+        safety = ledge[ledge.index("auto const landingSafe ="):ledge.index("auto const clearLine =")]
+        self.assertIn("FollowFallbackTooLow(from.z, goal.z, point.z,", safety)
+        self.assertIn("CanTryPlayerGroundTrail(ai, bot, playerLeader)", safety)
+        self.assertIn("UseLedgeStepDown(true, incomplete,", ledge)
+        self.assertIn("followSideStep = incomplete &&", ledge)
+        search = ledge[ledge.index("SelectLedgeRecovery("):ledge.index("if (!choice.valid)")]
+        for selector in ("SelectLedgeStepDownPoint", "SelectMeshSideStep"):
+            self.assertIn(f"{selector}(from, goal, groundAt, landingSafe,", search)
+        self.assertNotIn("FollowFallbackDrops(", ledge[ledge.index("if (!choice.valid)"):])
+
     def test_player_ground_trail_is_checked_before_launch_and_lower_fallbacks_are_refused(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         launch = trail.index("init.Launch()")
@@ -36,8 +77,7 @@ class FollowIslandWiring(unittest.TestCase):
         recovery = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
         self.assertLess(recovery.index("TryFollowGroundTrail(leader)"), recovery.index("TryFollowFromOffMesh("))
         for signature, launch_call in (("bool ai::BrakePlayerGroundWalk(", "BrakeGroundFollow("),
-                                       ("bool MovementAction::DispatchMovement(", "init.Launch()"),
-                                       ("bool MovementAction::StepDownOffLedge(", "init.Launch()")):
+                                       ("bool MovementAction::DispatchMovement(", "init.Launch()")):
             walk = body(MOVE, signature)
             self.assertLess(walk.index("FollowFallbackDrops("), walk.rindex(launch_call))
 

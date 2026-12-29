@@ -150,7 +150,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
             self.assertLess(launch.index("GroundDropRoute("), launch.index("launchGuard", launch.index("GroundDropRoute(")))
             self.assertIn("gapDropSpline =", launch)
         brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
-        self.assertLess(brake.index("if (keepPrefix &&"), brake.index("GroundDropRoute("))
+        self.assertLess(brake.index("if (!lowerEnd && keepPrefix &&"), brake.index("GroundDropRoute("))
         self.assertLess(brake.index("GroundDropRoute("), brake.index("BrakeGroundFollow("))
         self.assertIn("gapDropSpline =", brake)
         basic = body(MANAGER, "void BotMgr::CheckBasicFollowWalk(")

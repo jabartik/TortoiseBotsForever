@@ -215,9 +215,13 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   and they have not come two yards closer for three seconds.
 - Bots keep their formation walk while getting closer and keep gathering within their allowed range.
 - When a ground route fails, followers try your recent steps, including crossings up to 15 yards on the same level.
-- Between fights in a five-player dungeon, followers on foot can walk your checked trail across gaps in the walking map.
+- Between fights in a five-player dungeon, followers on foot cross gaps in the walking map along your trail.
+- Followers stop if a door closes ahead during a trail walk.
+- Followers check for idle packs before each section of up to 15 yards and leave extra space when pack holding is enabled.
 - With no complete route to you, followers refuse moves that end over four yards below both of you while they have your trail
   or you are on their level.
+- Followers look for another way to reach you after refusing a step that lands too low.
+- While stepping off a ledge, followers skip low landings and can try a shallower landing or a step sideways.
 - In five-player dungeons you lead, they then try another bot’s recent walk.
 - Followers then test a safe start two to five yards aside and can still take a short ledge step.
 - They retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
