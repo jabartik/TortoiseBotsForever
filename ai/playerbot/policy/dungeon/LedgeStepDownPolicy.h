@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -91,6 +93,50 @@ namespace ai
         float const dx = a.x - b.x;
         float const dy = a.y - b.y;
         return std::sqrt(dx * dx + dy * dy);
+    }
+
+    inline constexpr float kFollowIslandDropYd = 6.0f;
+    inline constexpr float kFollowIslandRiseYd = 1.5f;
+
+    template <typename Point, typename Clear>
+    bool FollowIslandRimClear(Point from, Point landing, Clear clear)
+    {
+        Point const up{from.x, from.y, from.z + 1.6f}, across{landing.x, landing.y, up.z};
+        return landing.z < from.z && from.z - landing.z <= 5.0f &&
+            std::hypot(landing.x - from.x, landing.y - from.y) <= 4.0f &&
+            clear(from, up) && clear(up, across) && clear(across, landing);
+    }
+
+    inline bool FollowIslandLandingHeight(float fromZ, float landingZ)
+    {
+        return landingZ >= fromZ - kFollowIslandDropYd && landingZ <= fromZ + kFollowIslandRiseYd;
+    }
+
+    template <typename Floor, typename Score, typename Walk>
+    bool TryFollowIslandLanding(LedgePoint const& bot, LedgePoint const& leader, bool connected,
+        Floor floor, Score score, Walk walk)
+    {
+        if (connected)
+            return false;
+        struct Candidate
+        {
+            LedgePoint point;
+            float distance;
+        };
+        std::array<Candidate, 24> candidates;
+        std::size_t count = 0;
+        float const bearing = std::atan2(leader.y - bot.y, leader.x - bot.x);
+        for (float const radius : {2.0f, 4.0f, 6.0f})
+            for (int direction = 0; direction < 8; ++direction)
+            {
+                float const angle = bearing + direction * (3.14159265f / 4.0f);
+                LedgePoint point{bot.x + radius * std::cos(angle), bot.y + radius * std::sin(angle), bot.z};
+                if (floor(point) && FollowIslandLandingHeight(bot.z, point.z))
+                    candidates[count++] = {point, score(point)};
+            }
+        auto const end = candidates.begin() + count;
+        std::stable_sort(candidates.begin(), end, [](auto const& a, auto const& b) { return a.distance < b.distance; });
+        return std::any_of(candidates.begin(), end, [&](auto const& candidate) { return walk(candidate.point); });
     }
 
     // Only inside a dungeon or raid (the owner's choice), only on a partial

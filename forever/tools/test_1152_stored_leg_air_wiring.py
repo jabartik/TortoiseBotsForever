@@ -50,10 +50,11 @@ class StoredLegAirGuard(unittest.TestCase):
         after_replay = dispatch[replay_end:dispatch.index("std::vector<G3D::Vector3> pointPath =", replay_end)]
         air_scan = after_replay.index("\n    std::size_t const airAt = drop ? path.size() : "
                                       "ai::FirstAirborneIndex(path.size(),")
-        self.assertIn("bool drop = false;", after_replay[:air_scan])
+        self.assertIn("bool drop = followRim;", after_replay[:air_scan])
+        self.assertIn("if (!drop && dropTarget", after_replay[:air_scan])
         self.assertEqual(after_replay[:air_scan].count("drop ="), 2)
         self.assertRegex(after_replay[:air_scan], r"auto line = botPos\.toPointsArray\(path\);\s*"
-                         r"if \(\(drop = ai::GroundDropRoute\(bot, dropTarget, line\)\)\)\s*"
+                         r"if \(\(drop = ai::GroundDropRoute\(bot, dropTarget, line, followLanding\)\)\)\s*"
                          r"path = botPos\.fromPointsArray\(line\);")
         air_trim = after_replay.index("\n    if (airAt < path.size())", air_scan)
         scan = after_replay[air_scan:air_trim]

@@ -448,6 +448,7 @@ namespace ai
         bool dispatchLaunched = false;
         bool recordRunFollowLaunch = false;
         bool runUnstickPointWalk = false;
+        bool followLanding = false, followRim = false;
         RunFollowLaunch runFollowLaunch;
         ObjectGuid waterMovementTarget;
         uint32 waterMovementSplineId = 0;
@@ -525,7 +526,7 @@ namespace ai
                 getName() == "reach party member to heal" || getName() == "ranged sight walk";
         }
         Unit* groundFightTarget = nullptr;
-        bool TryFollowFromOffMesh(Unit* target);
+        bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
         bool TryFollowStartAside(Player* leader);
         bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;

@@ -41,6 +41,20 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot-only parties can borrow potions, and eligible party bots can refill ammunition.
 - After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
+- A follower stepping back onto the walking map in a five-player dungeon checks that the landing leads to the party leader.
+- A stalled follower on isolated floor can step or hop over a low rim onto nearby floor that leads to the party leader.
+- When no formation spot works, bot-led parties try a checked walk to the leader and player-led parties return to ordinary follow.
+- A follow destination on a different floor needs a route back to the dungeon leader, even beyond six yards.
+- A leader moving during a checked step off isolated ground no longer interrupts that step.
+- A follower keeps retrying from isolated floor while its player leader waits nearby.
+- A refused formation spot leaves the usual stuck-follower recovery available in bot-led runs.
+- Followers can cross solid ground where the walking map has a gap and check the way back from each landing on the map.
+- A formation walk with no route uses one of three attempts and checks the floor under the follower.
+- A follower on isolated floor within a yard and a half of its spot can start recovery while its player leader waits.
+- Followers reconsider refused formation spots after recovery or a change of floor.
+- Formation spots more than two yards above or below the leader need a short way back.
+- A shut gate blocks a return route even around a corner, and followers reconsider the route when the gate changes.
+- Following close to the leader still checks the actual place where the bot would walk.
 - Followers can cross short, clear connections marked on the walking map between two supported points.
 - Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
 - Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.

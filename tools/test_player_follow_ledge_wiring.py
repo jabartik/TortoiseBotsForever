@@ -351,7 +351,8 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         # Both the recorded descent and the sampled mesh route need the exact checked start.
         exact = re.findall(r"[^\n]*pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f", dispatch)
         self.assertEqual(len(exact), 1)
-        self.assertRegex(dispatch, r"\(recordedRunFollow \|\| repair\) \?\s*" + re.escape(exact[0].strip()))
+        self.assertRegex(dispatch, r"\(recordedRunFollow \|\| repair \|\| followLanding\) \?\s*" +
+                         re.escape(exact[0].strip()))
 
     def test_a_mounted_bot_far_behind_still_gets_the_older_walk(self):
         self.assertIn("!bot->IsMounted()", body(MOVE, "static bool CanJudgeFollowDetour("))
@@ -475,7 +476,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertLess(recovery.index("getPathStepFrom("), recovery.index("FollowWalkTrail("))
         self.assertLess(recovery.index("FollowWalkTrail("), recovery.index("queryPolygons("))
         self.assertLess(recovery.index("std::sort(points.begin()"), recovery.index("std::any_of(points.begin()"))
-        self.assertIn("std::vector<WorldPosition> const leg{start, end}", recovery)
+        self.assertIn("rim.empty() ? std::vector<WorldPosition>{start, end}", recovery)
         self.assertNotIn("Teleport", recovery)
         for check in ("GroundWalkSupported(", "directFollowerSplineId"):
             self.assertIn(check, recovery)

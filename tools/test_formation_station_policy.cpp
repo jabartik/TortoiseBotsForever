@@ -1222,6 +1222,66 @@ static void TestStationBelowTheLeader()
     CHECK(routeReads == 3 && x < 8.0f && Near(z, leadZ));
 }
 
+static void TestDisconnectedDungeonStations()
+{
+    FormationStationFloorChecks floor;
+    FormationStationLeader const kraul{1985.1f, 1603.0f, 80.3f, 47, 1, 1};
+    LeaderFloorPoint const slot{1983.0f, 1597.4f, 80.9f};
+    LeaderFloorPoint const perch{1984.3f, 1597.2f, 83.0f};
+    CHECK(!FormationFollowNeedsFloorProof(kraul.x, kraul.y, kraul.z, slot.x, slot.y, slot.z));
+    CHECK(FormationFollowNeedsFloorProof(kraul.x, kraul.y, kraul.z, perch.x, perch.y, perch.z));
+    CHECK(floor.Refresh(kraul, slot));
+    int searches = 0;
+    auto const noReturn = [&] {
+        ++searches;
+        return false;
+    };
+    CHECK(floor.Reaches(slot, perch, 1000, noReturn) == false);
+    CHECK(floor.Refused(slot));
+    CHECK(!floor.Refresh(kraul, slot));
+    CHECK(floor.Reaches(slot, perch, 3100, noReturn) == false && searches == 1);
+
+    float x = slot.x, y = slot.y, z = slot.z;
+    FormationSightMemory sight;
+    auto const sees = [](auto const&, float, float, float) { return false; };
+    auto const allowed = [&](float px, float py, float pz) { return !floor.Refused({px, py, pz}); };
+    CHECK(FormationStationSafeSlot(x, y, z, kraul.x, kraul.y, kraul.z, nullptr, 0, nullptr, 0, sight, 3100,
+        sees, allowed) == FormationSlotRead::Replaced);
+    LeaderFloorPoint const next{x, y, z};
+    auto const connected = [&] {
+        ++searches;
+        return true;
+    };
+    CHECK(floor.Reaches(next, next, 3100, connected) == true && searches == 2);
+
+    FormationStationLeader const deadmines{-193.6f, -465.7f, 54.3f, 36, 1, 1};
+    LeaderFloorPoint const shelf{-193.2f, -469.0f, 56.3f};
+    CHECK(FormationFollowNeedsFloorProof(deadmines.x, deadmines.y, deadmines.z, shelf.x, shelf.y, shelf.z));
+    CHECK(floor.Refresh(deadmines, shelf));
+    CHECK(!floor.Reaches(shelf, shelf, 3150, noReturn).has_value() && searches == 2);
+    CHECK(floor.Reaches(shelf, shelf, 3600, noReturn) == false && searches == 3);
+    CHECK(floor.Refused(shelf) && !floor.Refused(slot));
+}
+
+static void TestConnectedDungeonStations()
+{
+    FormationStationFloorChecks floor;
+    auto const retainsSlot = [&](FormationStationLeader const& leader, LeaderFloorPoint const& slot) {
+        CHECK(FormationFollowNeedsFloorProof(leader.x, leader.y, leader.z, slot.x, slot.y, slot.z));
+        CHECK(floor.Refresh(leader, slot));
+        return !floor.Refused(slot);
+    };
+    auto const walk = [] { return true; };
+
+    // Nearby points on the west stairs and the starting slope, with complete paths.
+    LeaderFloorPoint const stair{-586.6f, 59.9f, -65.5f};
+    CHECK(retainsSlot({-589.1f, 57.9f, -67.3f, 109, 1, 1}, stair));
+    CHECK(floor.Reaches(stair, stair, 1000, walk) == true);
+    LeaderFloorPoint const slope{-5912.7f, -979.2f, 61.5f};
+    CHECK(retainsSlot({-5914.01f, -977.2f, 63.38f, 3001, 1, 1}, slope));
+    CHECK(floor.Reaches(slope, slope, 1500, walk) == true && !floor.Refused(slope));
+}
+
 static void TestStationPathSearchCount()
 {
     FormationStationMemory memory;
@@ -1388,6 +1448,8 @@ static void TestPlayerDungeonDoorRead()
 
 int main()
 {
+    TestDisconnectedDungeonStations();
+    TestConnectedDungeonStations();
     TestStationSightWait();
     TestStationPathSearchCount();
     TestStationBelowTheLeader();

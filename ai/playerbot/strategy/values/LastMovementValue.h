@@ -13,6 +13,7 @@
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
@@ -71,6 +72,7 @@ namespace ai
         MOVE_FAIL_TRACK_START = 28,
         MOVE_FAIL_TRACK_STOP = 29,
         MOVE_FAIL_EXIT_TRIGGER = 30,
+        MOVE_FAIL_DISCONNECTED_LANDING = 31,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -107,6 +109,7 @@ namespace ai
             case MOVE_FAIL_TRACK_START: return "track-start";
             case MOVE_FAIL_TRACK_STOP: return "track-stop";
             case MOVE_FAIL_EXIT_TRIGGER: return "exit-trigger";
+            case MOVE_FAIL_DISCONNECTED_LANDING: return "disconnected-landing";
             default: return "none";
         }
     }
@@ -225,7 +228,6 @@ namespace ai
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
-            stationReturn = other.stationReturn;
             followReturn = other.followReturn;
             underwaterClimb = other.underwaterClimb;
             formationPacks = other.formationPacks;
@@ -469,6 +471,7 @@ namespace ai
         std::vector<int32> followMapLinks;
         std::optional<uint32> gapTrailSpline;
         std::optional<uint32> followStartProbeMs;
+        LedgeStepDownClock followIslandStep;
         ObjectGuid gapBlocked;
         ObjectGuid gapBlockedFollow;
         uint32 gapBlockedInstanceId = 0;
@@ -492,19 +495,22 @@ namespace ai
         void ClearFollowRefusal()
         {
             gapBlocked.Clear();
+            gapFloorBlocked = false;
             gapWaitSaid.Clear();
             followRefusal = {};
         }
 
-        void BlockFollow(ObjectGuid leader)
+        void BlockFollow(ObjectGuid leader, bool floor = false)
         {
             if (gapBlocked != leader)
             {
                 ClearFollowRefusal();
                 gapBlocked = leader;
             }
+            gapFloorBlocked |= floor;
         }
 
+        bool gapFloorBlocked = false;
         ai::DungeonFollowStallWatch groundFollowStall;
         ObjectGuid groundFollowTarget;
         uint32 groundFollowInstance = 0;
@@ -573,15 +579,7 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
-        struct FormationReturnRead
-        {
-            WorldPosition slot, player;
-            uint32 ms, instance;
-            uint64 transition;
-            ObjectGuid leader;
-            bool clear;
-        };
-        std::optional<FormationReturnRead> stationReturn, followReturn;
+        FormationStationFloorChecks followReturn;
         // The running underwater climb-out (UnderwaterShorePolicy.h): its spline, start and attempt watch.
         // clear() leaves it alone: a move's clear must not end a climb-out or restart the retry clock.
         ai::UnderwaterClimbMemory underwaterClimb;

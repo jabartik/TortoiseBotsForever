@@ -17,6 +17,7 @@
 #include <vector>
 #include "FollowDeadZonePolicy.h"
 #include "policy/move/FloorLevelPolicy.h"
+#include "policy/move/LeaderFloorPolicy.h"
 #include "policy/combat/StandPullLeashPolicy.h"   // StandPullTargetNearIdlePack: whether an idle enemy's waking range covers a point
 
 namespace ai
@@ -111,6 +112,78 @@ namespace ai
         float x, y, z;
         unsigned int map, instance;
         std::uint64_t guid;
+        std::uint32_t doorRevision = 0;
+        FormationStationShutDoors shutDoors = {};
+        std::uint64_t transition = 0;
+    };
+
+    inline bool FormationFollowNeedsFloorProof(float leaderX, float leaderY, float leaderZ, float x, float y, float z)
+    {
+        return std::fabs(z - leaderZ) > 1.5f && std::hypot(x - leaderX, y - leaderY) <= 6.0f;
+    }
+
+    struct FormationStationFloorChecks
+    {
+        // Three slot reads and up to eleven back spots.
+        static constexpr std::size_t MaxChecks = 14;
+        struct Check { LeaderFloorPoint slot, end; bool reaches; };
+        std::optional<FormationStationLeader> leader;
+        std::optional<std::uint32_t> probeMs;
+        LeaderFloorPoint original;
+        float fromZ = 0.0f;
+        std::vector<Check> checks;
+        std::optional<Check> feet;
+
+        bool LeaderCurrent(FormationStationLeader const& next) const
+        {
+            return leader && next.guid == leader->guid && next.map == leader->map && next.instance == leader->instance &&
+                next.transition == leader->transition && next.doorRevision == leader->doorRevision &&
+                next.shutDoors == leader->shutDoors &&
+                LeaderFloorStraightYd({next.x, next.y, next.z}, {leader->x, leader->y, leader->z}) <=
+                    kFormationStationReaimYd;
+        }
+
+        bool Refresh(FormationStationLeader const& next, LeaderFloorPoint const& slot, float botZ = 0.0f)
+        {
+            if (LeaderCurrent(next) && LeaderFloorStraightYd(slot, original) <= kFormationStationReaimYd)
+                return false;
+            leader = next;
+            original = slot;
+            fromZ = botZ;
+            checks.clear();
+            feet.reset();
+            return true;
+        }
+
+        bool Refused(LeaderFloorPoint const& slot) const
+        {
+            auto const last = std::find_if(checks.rbegin(), checks.rend(), [&](Check const& check) {
+                return LeaderFloorStraightYd(check.slot, slot) <= 0.1f;
+            });
+            return last == checks.rend() ? checks.size() == MaxChecks : !last->reaches;
+        }
+
+        template <class Walk>
+        std::optional<bool> Reaches(LeaderFloorPoint const& slot, LeaderFloorPoint const& end,
+            std::uint32_t nowMs, Walk const& walk, bool atFeet = false)
+        {
+            if (atFeet && feet && LeaderFloorStraightYd(feet->end, end) <= 0.1f)
+                return feet->reaches;
+            auto const match = atFeet ? checks.end() : std::find_if(checks.begin(), checks.end(), [&](Check const& check) {
+                return LeaderFloorStraightYd(check.slot, slot) <= 0.1f && LeaderFloorStraightYd(check.end, end) <= 0.1f;
+            });
+            if (match != checks.end())
+                return match->reaches;
+            if (!atFeet && checks.size() == MaxChecks)
+                return false;
+            if (probeMs && nowMs - *probeMs < kFormationStationReaimMs)
+                return std::nullopt;
+            probeMs = nowMs;
+            if (atFeet)
+                return feet.emplace(Check{slot, end, walk()}).reaches;
+            checks.push_back({slot, end, walk()});
+            return checks.back().reaches;
+        }
     };
 
     struct FormationStationCheck
@@ -187,11 +260,21 @@ namespace ai
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
         std::optional<FormationStationCheck> checkedSlot;
+        FormationStationFloorChecks floorChecks;
+        LeaderFloorPoint floorSlot;
         std::optional<FormationStationSightWait> sightWait;
         bool wakeRetrySet = false;  // a formation-place walk woke an idle pack: ask again once per 2 s
         std::uint32_t wakeRetryMs = 0;
         float apartYd = 0.0f;       // #1319: the walk to the leader when the bot is on another floor, else 0
         std::uint32_t leaderWalkMs = 0; // when that walk was last asked for
+
+        void ResetFloorChecks()
+        {
+            floorChecks = {};
+            checkedSlot.reset();
+            sightWait.reset();
+            settled = gaveUp = false;
+        }
     };
 
     // 2D distance between two points. The caller passes the bot and slot
