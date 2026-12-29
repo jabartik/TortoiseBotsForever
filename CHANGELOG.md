@@ -92,6 +92,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The detour ends immediately if another usual healing choice falls below 80%, or if the member being approached stops fighting or reaches 80% health.
 - A member still in combat with a living enemy after casting a hostile spell can qualify for the detour.
 - In those dungeons, a checked healing detour can be up to 80 yards at any health.
+- With the player-tank guide on, bots trapped in Scholomance can attack visible guardians before the tank hits them.
 - In dungeons and raids you lead, bots retry blocked walks to attack, heal or raise after two seconds or two yards of movement.
 - Dead bots can wait up to 15 seconds longer for a resurrection that a party member is already casting.
 - After you release in a five-player dungeon you lead, bots get two seconds to release together once the fight is over and a wipe is confirmed. A member with self-resurrection ready gets up to 30 seconds.

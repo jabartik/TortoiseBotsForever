@@ -36,12 +36,24 @@ class GuideHold(unittest.TestCase):
         self.assertIn('hurtlog::ForgetPlayerHits(', run)
         self.assertIn('if (rec && rec->pl.guide && !Ended(*rec) && GuideRosterBot(*rec, guid, bot->GetGroup()))', run)        # no guide run (key 0): nothing is held
 
+    def test_sealed_room_guardians_bypass_the_shared_hold(self):
+        hold = span(SRC, 'bool GuideHoldsUnit(', 'bool GuideHoldsArea(')
+        exception = 'if (ai::SideRoomPlayerGuardian(ai, bot, unit))\n        return false;'
+        self.assertIn(exception, hold)
+        self.assertLess(hold.index('GuideControlled(ai, unit)'), hold.index(exception))
+        self.assertLess(hold.index(exception), hold.index('gd::MayHarm('))
+        for function, end in (('bool GuideHoldVeto(', 'Unit* GuidePickTarget('),
+                              ('Unit* GuidePickTarget(', 'bool SpellIsCleaveToggle('),
+                              ('bool GuideHoldsSpell(', 'bool HeldBystanderInTotemReach(')):
+            self.assertIn('GuideHoldsUnit(', span(SRC, function, end))
+
     def test_the_live_fights(self):
         harmful = span(SRC, 'bool IsHarmfulTargetedAction(Action* action)', '// Mechanics that make a cast control')
         cleave = span(SRC, 'bool IsCleaveToggleAction(Action* action)', '// Whether a single-target action hurts')
         hold = span(SRC, 'gd::Enemy GuideEnemyOf(', 'bool SpellIsCleaveToggle(')
         code = r'''
 #include "host/run/TbRunGuidePure.h"
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -76,11 +88,15 @@ Player player;
 std::vector<Unit*> area;
 std::map<Unit*, std::uint32_t> weakBy; Unit* ordered = nullptr; Unit* selected = nullptr; std::vector<Unit*> attackers;
 namespace TortoiseBots { namespace run {
-Player* GuidePlayerOf(Player*) { return guided ? &player : nullptr; }
+Player* GuidePlayerOf(Player* bot) { return guided && std::abs(player.x - bot->x) <= gd::kPlayerAwayYd ? &player : nullptr; }
 bool GuideHitSince(Player*, Unit* u, std::uint32_t& since) { return hits.Since(1, u->id, now, since); }
 std::uint32_t GuideOnWeakMs(Player*, Unit* u) { return weakBy.count(u) ? weakBy[u] : weakMs; }
 bool GuideNearestMelee(Player*, Unit*) { return nearest; }
 } }
+Unit* sealedGuardian = nullptr;
+namespace ai {
+bool SideRoomPlayerGuardian(PlayerbotAI*, Player*, Unit* unit) { return unit && unit == sealedGuardian; }
+}
 bool IsAreaDamageAction(PlayerbotAI*, Action* a) { return a && a->area; }
 Unit* marked = nullptr; Unit* sheep = nullptr;
 bool GuideOrdered(PlayerbotAI*, Player*, Unit* u, bool control) { return u == ordered || (control && u == sheep); }
@@ -161,6 +177,21 @@ int main()
     CastHealingSpellAction heal; heal.target = &a; heal.area = true; CHECK(!held(heal));
     CastHealingSpellAction flash; flash.targetName = "party member to heal"; flash.target = &bot; CHECK(!held(flash));
     guided = false; CHECK(!held(nova)); CHECK(!held(melee));
+
+    // A chamber between the gates at x = -10 and x = 10. The bot and idle guardian are in the east room.
+    guided = true; hits = gd::HitLog(); a.victim = nullptr; selected = nullptr;
+    PlayerbotAI::heal = true;
+    bot.x = 15; a.x = 14; sealedGuardian = &a;
+    for (float tankX : {-15.0f, 14.0f})
+    {
+        player.x = tankX;
+        CHECK(TortoiseBots::run::GuidePlayerOf(&bot) == &player);
+        CHECK(pick() == &a); CHECK(!held(melee)); CHECK(!held(reach)); CHECK(!held(single));
+    }
+    marked = &a; CHECK(pick() == nullptr); CHECK(held(single)); marked = nullptr;
+    attackers = { &a, &b }; area = attackers; CHECK(held(nova));
+    sealedGuardian = nullptr; // the gate opens and the normal first-hit rule returns
+    CHECK(pick() == nullptr); CHECK(held(melee)); CHECK(held(single));
     if (fails) std::printf("%d failures\n", fails);
     return fails ? 1 : 0;
 }
