@@ -1,6 +1,5 @@
 
 #include "playerbot/playerbot.h"
-#include "playerbot/DungeonPlanMgr.h"
 #include "AttackersValue.h"
 #include "PossibleTargetsValue.h"
 #include "PossibleAttackTargetsValue.h"
@@ -495,6 +494,21 @@ bool WieldsWand(Player* member)
 bool IsRealPlayer(Player* player)
 {
     return player && player->GetSession() && !player->GetSession()->IsBot();
+}
+
+bool AttacksPartyEscort(Unit* target, Player* viewer)
+{
+    Unit* const victim = target->GetVictim();
+    Creature* const npc = victim ? victim->ToCreature() : nullptr;
+    return CountsEscortAttacker(npc && npc->IsInWorld() && npc->GetMap()->IsNonRaidDungeon() && !npc->IsPet(),
+        [&]() -> std::optional<float> {
+            auto* const escort = dynamic_cast<EscortAI*>(npc->AI());
+            Group* const group = escort && escort->HasEscortState(STATE_ESCORT_ESCORTING) ? viewer->GetGroup() : nullptr;
+            Player* const lead = group && !group->isRaidGroup() && group->GetMembersCount() <= 5 ?
+                ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
+            return IsRealPlayer(lead) && lead->IsInMap(viewer) && npc->IsInMap(lead) && npc->IsFriendlyTo(lead) ?
+                std::optional<float>{lead->GetExactDist(npc)} : std::nullopt;
+        }, [&] { return !TortoiseBots::run::BotLedRunLeadOfParty(viewer).IsEmpty(); });
 }
 
 Player* PartyRealPlayer(Player* viewer)
@@ -1177,17 +1191,6 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
         if (checkInCombat && !explicitAttackTarget && !selfDefence &&
             !InCombat(target, player, (player == owner)))
         {
-            Unit* const victim = target->GetVictim();
-            Creature* const npc = victim ? victim->ToCreature() : nullptr;
-            auto* const escort = npc ? dynamic_cast<EscortAI*>(npc->AI()) : nullptr;
-            Group* const group = playerToCheckAgainst->GetGroup();
-            Player* const lead = escort && group && !group->isRaidGroup() ?
-                ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
-            bool const escortAttacker = IsRealPlayer(lead) && npc->IsInMap(lead) && lead->IsInMap(playerToCheckAgainst) &&
-                escort->HasEscortState(STATE_ESCORT_ESCORTING) && npc->IsFriendlyTo(lead) &&
-                PlayerbotAI::IsTank(playerToCheckAgainst) && DungeonPlanSnapshot()->IsNearbyEscort(
-                    npc->GetMapId(), npc->GetEntry(), lead->GetExactDist(npc), npc->GetMap()->IsNonRaidDungeon(),
-                    TortoiseBots::run::BotLedRunLeadOfParty(playerToCheckAgainst).IsEmpty());
             bool isRtiTarget = false;
             if (PlayerbotAIStorage::Instance().GetAI(player) && !PlayerbotAIStorage::Instance().GetAI(player)->HasActivePlayerMaster())
             {
@@ -1196,7 +1199,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
                     isRtiTarget = true;
             }
 
-            if (!isRtiTarget && !escortAttacker)
+            if (!isRtiTarget && !AttacksPartyEscort(target, playerToCheckAgainst))
                 return false;
         }
 

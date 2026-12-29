@@ -1415,16 +1415,9 @@ namespace ai
                     {
                         return a.leg != b.leg ? a.leg < b.leg : a.item < b.item;
                     });
-                std::uint32_t gossip = 0;
                 for (const PlanStep& step : steps)
-                {
                     if (step.kind == PlanStepKind::Boss && step.entry)
                         bossEntries_.insert(BossKey(entry.second.map, step.entry));
-                    if (step.kind == PlanStepKind::Gossip)
-                        gossip = step.entry;
-                    if (gossip && (step.flags & kPlanFlagEscortNpc))
-                        escortEntries_.insert(BossKey(entry.second.map, gossip));
-                }
                 // TBF #1032: a map whose plan flags a row as deep water (kPlanFlagSwimOk) is a map the swim mode serves.
                 for (const PlanStep& step : steps)
                     if ((step.flags & kPlanFlagSwimOk) != 0)
@@ -1562,9 +1555,6 @@ namespace ai
             return bossEntries_.count(BossKey(map, entry)) != 0;
         }
 
-        bool IsNearbyEscort(std::uint32_t map, std::uint32_t entry, float distance, bool dungeon, bool playerLed) const
-        { return dungeon && playerLed && distance <= 25.0f && Sealed() && escortEntries_.count(BossKey(map, entry)); }
-
         // The boss entries of one map (the same set IsBossEntry answers from), sorted. Empty before the seal.
         std::vector<std::uint32_t> BossEntriesOf(std::uint32_t map) const
         {
@@ -1585,7 +1575,6 @@ namespace ai
         }
 
         std::unordered_set<std::uint64_t> bossEntries_;
-        std::unordered_set<std::uint64_t> escortEntries_;
         std::unordered_set<std::uint32_t> swimMaps_;   // maps with a swim-flagged row, set by the seal
         std::unordered_map<std::string, DungeonPlan> plans_;
         std::unordered_map<std::string, std::unordered_set<std::uint32_t>> stepKeys_;
