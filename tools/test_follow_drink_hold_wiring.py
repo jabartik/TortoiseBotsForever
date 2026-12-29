@@ -190,8 +190,8 @@ class FollowDrinkHoldWiring(unittest.TestCase):
     def test_dungeon_far_player_ends_the_hold(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         self.assertIn("bool const dungeon = map && map->IsNonRaidDungeon();", ai)
-        self.assertIn("if ((ai::FollowDrinkHoldDungeonBreak(in)", ai)
-        wake = body(ai, "if ((ai::FollowDrinkHoldDungeonBreak(in)", "\n        }\n")
+        self.assertIn("if (seatedMeal && (healNow || ai::FollowDrinkHoldDungeonBreak(in)", ai)
+        wake = body(ai, "if (seatedMeal && (healNow || ai::FollowDrinkHoldDungeonBreak(in)", "\n        }\n")
         self.assertRegex(wake, r"\|\| \(followDrinkHold && breakHold\) \|\|\s*followDrinkHoldOrderOff\)\)")
         self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", wake)
         self.assertIn("ResetAIInternalUpdateDelay();", wake)

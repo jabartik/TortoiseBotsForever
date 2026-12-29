@@ -300,11 +300,11 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_low_landing_candidates_reuse_the_failed_floor_check(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
-        self.assertRegex(recovery, r"if \(!floorReaches\)\s*floorReaches = ai::DungeonFollowFloorReaches\(bot, from,")
+        self.assertRegex(recovery, r"if \(!floorReaches\)\s*floorReaches = ai::DungeonFollowFloorReaches\(ai, bot, from,")
         self.assertIn("TryFollowGroundTrail(leader, floorReaches)", recovery)
-        safe = recovery[recovery.index("auto const safe ="):recovery.index("unsigned int searchesLeft")]
+        safe = recovery[recovery.index("auto const safe ="):recovery.index("auto const rimPath =")]
         self.assertRegex(safe, r"FollowFallbackTooLow\(from.z, goal.z, end.z,[\s\S]+?&&\s*!connectedFromStart\(\)")
-        self.assertIn("points.size() != 2 || !safe(points.back())", recovery)
+        self.assertIn("rim.empty() ? points.size() != 2 || !safe(points.back(), blocked) : points != rim", recovery)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertIn("!followLanding && FollowFallbackDrops(ai, bot, dropCheckLeader, pointPath.back().z)", dispatch)
 

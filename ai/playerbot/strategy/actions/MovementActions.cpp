@@ -7504,7 +7504,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
 
     constexpr float range = 15.0f;
     auto const* const trail = FollowWalkTrail(ai, bot, leader);
-    bool const checkLowLanding = checkLanding && !botLed && (getName() == "follow" || getName() == "formation station");
+    bool const checkLowLanding = checkLanding && (getName() == "follow" || getName() == "formation station");
     auto const connectedFromStart = [&]
     {
         if (!floorReaches)

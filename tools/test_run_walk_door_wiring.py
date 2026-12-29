@@ -208,7 +208,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         recorded = function_body(moves, r"MovementAction::RecoverPlayerFollow\(")
         checked_route = "FollowDetourReplacement(ai, bot, guide, {}, false, nullptr, trail)"
         self.assertLess(recorded.index(checked_route), recorded.index("LaunchFollowRecovery("))
-        self.assertIn("FollowRouteClear(ai, bot, line, leader, {}, followIsland)", recorded)
+        self.assertIn("FollowRouteClear(ai, bot, line, leader, {}, false, followIsland)", recorded)
         launch = function_body(moves, r"bool MovementAction::LaunchFollowRecovery\(")
         self.assertIn("savedGuard(launched)", launch)
         self.assertIn('"move_follow",\n        &route, true, true, leader, true)', launch)

@@ -458,6 +458,12 @@ bool IslandDescent(PlayerbotAI* ai, Player* bot, Player* leader, LedgePoint land
     auto const clearLeg = [&](Vector3 a, Vector3 b, bool) {
         return !rim || a.z != from.z || (a.x == b.x && a.y == b.y);
     };
+    // No recorded steps of the player here: the walk in his steps has its own replay.
+    bool const checkLowLanding = false;
+    struct { bool falling; std::vector<int> steps; } const* trail = nullptr;
+    auto const FollowFallbackTooLow = [](auto&&...) { return false; };
+    auto const CanTryPlayerGroundTrail = [](auto&&...) { return false; };
+    auto const connectedFromStart = [] { return false; };
     ISLAND_LANDING_CHECKS
     bool const connected = DungeonFollowFloorReaches(ai, bot, from, leader);
     ISLAND_FLOOR
@@ -890,10 +896,11 @@ class FollowIslandReplay(unittest.TestCase):
             "DROP_ROUTE": body(drop, "inline bool GroundDropRoute(") + "\n}",
             "FIRST_DROP_CHECK": first_drop,
             "FINAL_DROP_CHECK": "!approachingDoor && " + final_drop,
-            "ISLAND_LANDING_CHECKS": off_mesh[checks_start:off_mesh.index("auto const walk =", checks_start)],
+            "ISLAND_LANDING_CHECKS": off_mesh[checks_start:off_mesh.index("auto const walk =", checks_start)].replace(
+                "ai::FollowFallbackTooLow(", "FollowFallbackTooLow("),
             "ISLAND_FLOOR": off_mesh[floor_start:off_mesh.index("\n        };", floor_start)] + "\n        };",
             "ISLAND_LANDING_SEARCH": off_mesh[off_mesh.index("bool const moved = ai::TryFollowIslandLanding("):
-                                            off_mesh.index("movement.followIslandStep.Probed(")],
+                                            off_mesh.index("if (!connected)\n            movement.followIslandStep.Probed(")],
             "ZERO_GUARD": follow[follow.index("if (target && ai->KeepTrackedShore())"):
                                  follow.index("if (target && target->GetMap()")],
         }

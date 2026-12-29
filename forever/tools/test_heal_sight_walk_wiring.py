@@ -32,7 +32,7 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", wake)
         self.assertIn("ResetAIInternalUpdateDelay();", wake)
         self.assertLess(update.index(wake), update.index("// wake up if in combat"))
-        self.assertIn("in.anyoneInCombat = fighting;", update)
+        self.assertIn("in.anyoneInCombat = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();", update)
         self.assertRegex(update, r"bot->IsSitState\(\) &&\s+HasSeatedAura\(bot\) &&\s+\(IsGroupMemberNearInCombat")
         scope = body(REACH_CPP, "bool ai::PlayerDungeonHealer(")
         self.assertIn("IsNonRaidDungeon()", scope)

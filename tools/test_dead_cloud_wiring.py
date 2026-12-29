@@ -61,7 +61,8 @@ class DeadCloudWiringTest(unittest.TestCase):
         segment = body(POLICY, "inline bool WalkEntersAoeHazard(", "    ")
         self.assertIn("if (hazard.flat)", segment)
         flat = segment[segment.index("if (hazard.flat)"):segment.index("float const len2 = dx * dx + dy * dy + dz * dz;")]
-        self.assertIn("kAoeFlatDzYd", flat)
+        self.assertIn("hazard.flatDzYd", flat)
+        self.assertIn("float flatDzYd = kAoeFlatDzYd;", (ROOT / "ai/playerbot/AvoidAoePolicy.h").read_text())
         self.assertIn("dx * dx + dy * dy", flat)
 
     def test_off_mesh_follow_checks_the_landing_for_clouds(self):

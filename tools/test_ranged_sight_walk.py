@@ -324,6 +324,7 @@ static bool MoveBlockedByCast(bool casting, bool) { return casting; }
 static bool BossSeatVetoesReach(PlayerbotAI*, Player*) { return false; }
 static bool BossOwnerHoldsCasterReach(PlayerbotAI*, Player*, Unit*) { return false; }
 static bool LedgeHoldReachHeld(PlayerbotAI*, Player*, Unit*) { return false; }
+static bool OpeningHoldFor(PlayerbotAI*, Player*, Unit*, bool = false) { return false; }
 static bool LedgeHoldReachBlocked(PlayerbotAI*, Player* bot, Unit* target, char const*, LedgeHold* line)
 {
     return TortoiseBots::run::LedgeHoldRowOfMember(bot, *line) && LedgeHoldBeyond(*line, target->x, target->y);
@@ -380,6 +381,7 @@ static void CollectDamagingDynObjHazardsAt(PlayerbotAI*, Player*, float x, float
 class MovementAction
 {
 public:
+    bool playerOrder = false;
     MovementAction(PlayerbotAI* ai) : ai(ai), bot(ai->bot), context(&ai->context) {}
     PlayerbotAI* ai;
     Player* bot;

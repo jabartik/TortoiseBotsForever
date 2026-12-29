@@ -164,7 +164,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         detour = between(move, "static std::optional<Movement::PointsArray> FollowDetourReplacement", "if (!shortDetour)")
         self.assertIn("FollowTrailDetourJoin(", detour)
         self.assertIn("if (routeClear(line))", detour)
-        self.assertIn("FollowRouteClear(ai, bot, line)", detour)
+        self.assertIn("FollowRouteClear(ai, bot, line, nullptr, {}, !checkFloor)", detour)
 
     def test_long_way_launches_once_until_the_spline_finishes_or_is_replaced(self):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
