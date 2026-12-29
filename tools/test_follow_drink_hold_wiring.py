@@ -55,7 +55,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
 
     def test_sleep_end_and_master_stand_ask_hold_seat(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
-        self.assertIn("followDrinkHoldSeat = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,", ai)
+        self.assertRegex(ai, r"followDrinkHoldSeat = !healNow &&\s*ai::FollowDrinkHoldStaysSeated\(in\.playerLed, in\.raid, seatedMeal,")
         self.assertIn("!followDrinkHoldSeat)", ai)
         self.assertIn("else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping &&", ai)
         self.assertLess(ai.index("aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping &&"),
@@ -74,7 +74,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         self.assertIn("playerLed && !raid && !breakHold && (seatedMeal || holding)", seat)
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         self.assertIn("breakHold = lostMaster || ai::FollowDrinkHoldBreaks(in);", ai)
-        self.assertIn("(followDrinkHold && breakHold)", ai)
+        self.assertIn("if (seatedMeal && (healNow || ai::FollowDrinkHoldDungeonBreak(in) || (followDrinkHold && breakHold) ||", ai)
         self.assertIn("FollowDrinkHoldNext(followDrinkHold, in)", ai)
 
     def test_resume_gap_and_five_seconds(self):
@@ -118,7 +118,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         self.assertIn("in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;", ai)
         self.assertIn("in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;", ai)
         self.assertIn("followDrinkHoldOrderOff = ai::FollowDrinkHoldOrderBlocks(in);", ai)
-        self.assertIn("|| followDrinkHoldOrderOff) && seatedMeal)", ai)
+        self.assertRegex(ai, r"\(followDrinkHold && breakHold\) \|\|\s*followDrinkHoldOrderOff\)\)")
         header = read("ai/playerbot/PlayerbotAI.h")
         self.assertIn("bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }", header)
         self.assertIn("uint32 orderedMs = 0;", header)
@@ -192,7 +192,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         self.assertIn("bool const dungeon = map && map->IsNonRaidDungeon();", ai)
         self.assertIn("if ((ai::FollowDrinkHoldDungeonBreak(in)", ai)
         wake = body(ai, "if ((ai::FollowDrinkHoldDungeonBreak(in)", "\n        }\n")
-        self.assertIn("|| (followDrinkHold && breakHold) || followDrinkHoldOrderOff) && seatedMeal)", wake)
+        self.assertRegex(wake, r"\|\| \(followDrinkHold && breakHold\) \|\|\s*followDrinkHoldOrderOff\)\)")
         self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", wake)
         self.assertIn("ResetAIInternalUpdateDelay();", wake)
         self.assertIn("(HasSeatedMeal(true) || HasSeatedMeal(false));", ai)

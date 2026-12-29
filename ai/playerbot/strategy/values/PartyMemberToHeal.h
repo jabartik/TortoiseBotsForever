@@ -20,6 +20,7 @@ namespace ai
         virtual bool Check(Unit* player);
 
     private:
+        friend Unit* HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly, Unit* walkingTo);
         std::vector<Player*> GetPartyMembers();
         TargetPickNote lastTargetPick;
     };

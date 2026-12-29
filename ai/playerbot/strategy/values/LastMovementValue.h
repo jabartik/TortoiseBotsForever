@@ -420,7 +420,7 @@ namespace ai
         std::string reachWalkSpell;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
-        bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
+        enum class HealPick { None, Triage, Urgent } reachWalkHealPick = HealPick::None;
         bool reachWalkHostile = false;  // a ranged damage dealer's walk into sight of his target (RangedSightSupervise)
         bool reachWalkLedge = false;
         RangedSightClock sightClock;    // how long that target has been out of sight

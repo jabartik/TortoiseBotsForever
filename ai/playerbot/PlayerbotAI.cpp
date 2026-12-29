@@ -869,13 +869,17 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bool const newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
         bool const breakHold = lostMaster || ai::FollowDrinkHoldBreaks(in);
         followDrinkHoldOrderOff = ai::FollowDrinkHoldOrderBlocks(in);
-        if ((ai::FollowDrinkHoldDungeonBreak(in) || (followDrinkHold && breakHold) || followDrinkHoldOrderOff) && seatedMeal)
+        bool const healNow = seatedMeal && HasSeatedMeal(true) && !isWaiting && !HasStrategy("stay", GetState()) &&
+            ai::HealSightTarget(this, bot, true);
+        if (seatedMeal && (healNow || ai::FollowDrinkHoldDungeonBreak(in) || (followDrinkHold && breakHold) ||
+            followDrinkHoldOrderOff))
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
             ResetAIInternalUpdateDelay();
         }
-        followDrinkHold = newHold;
-        followDrinkHoldSeat = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal, newHold, breakHold);
+        followDrinkHold = newHold && !healNow;
+        followDrinkHoldSeat = !healNow &&
+            ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal, newHold, breakHold);
     }
 
     // Sample the leader's path on every AI tick, because the follow action is

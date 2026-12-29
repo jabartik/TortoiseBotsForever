@@ -2,11 +2,13 @@
 // does not take him back (Stratholme living step 32, 12-24: 43 s without a heal, the tank died).
 #include "../ai/playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "../ai/playerbot/policy/death/PartyRaisePolicy.h"
 #include "../ai/playerbot/HealingTriagePolicy.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 #define CHECK(x) do { \
@@ -74,12 +76,57 @@ static void TestStep()
     f.sightPull = true; f.healer = false; CHECK(!ai::HealSightHeldByPull(f));
 }
 
+static void TestPlayerDungeonHealer()
+{
+    // The healer is out of combat and drinking. Only the tank's fight matters.
+    bool const drinking = true;
+    bool const inSight = false;
+    ApproachPoint const tank = P(19, 0, 8);
+    std::vector<ApproachPoint> const ramp = {P(0, 0), P(0, 9), tank};
+    auto const sees = [&](ApproachPoint const& point)
+    {
+        return point.z >= 6.0f && ai::ApproachDistanceSq(point, tank) <= 30.0f * 30.0f;
+    };
+    auto const step = [&](bool playerDungeonHealer, std::uint32_t mana, float health, bool safe)
+    {
+        bool const wakes = ai::HealSightUrgentPatient(playerDungeonHealer && drinking, mana, health, true);
+        bool const wanted = !inSight && ai::HealSightUrgentPatient(playerDungeonHealer, mana, health, true);
+        bool const walks = wanted && SelectHealSightPoint(ramp, sees, AllSteps,
+            [safe](ApproachPoint const&) { return safe; }).valid;
+        return std::make_pair(wakes, ai::HealSightStepFor(false, wanted, walks));
+    };
+    CHECK(step(true, 88, 79, true) == std::make_pair(true, ai::HealSightStep::Walk));
+    CHECK(step(true, 96, 90, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(step(true, 96, 80, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(step(true, 88, 79, false) == std::make_pair(true, ai::HealSightStep::Hold));
+    CHECK(step(true, 0, 79, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(step(false, 88, 79, true) == std::make_pair(false, ai::HealSightStep::Other));
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 79, false));
+
+    ai::HealingCandidate const tankCandidate{ 1, 65, 100, 0, true, false, false, false };
+    ai::HealingCandidate const visibleMember{ 2, 85, 100, 0, false, false, false, true };
+    std::vector<ai::HealingCandidate> triage = { visibleMember, tankCandidate };
+    ai::FilterHealingLineOfSight(triage, false, true, true);
+    CHECK(triage.size() == 1 && triage[0].guid == visibleMember.guid);
+    CHECK(ai::HealSightUrgentPatient(true, 88, tankCandidate.health, true, visibleMember.health));
+    CHECK(step(true, 88, tankCandidate.health, true) == std::make_pair(true, ai::HealSightStep::Walk));
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 79, true, 15)); // the visible tank already has the heal pick
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 65, true, 79)); // an ordinary pick below 80 % keeps its place
+    CHECK(ai::HealSightUrgentPatient(true, 88, 65, true, 85, 79));
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 79, true, 85, 65));
+}
+
 // The route is capped: a friend a floor below can be 15 yd off and 120 yd by path.
 static void TestCap()
 {
     std::vector<ApproachPoint> const path = { P(0, 0), P(30, 0), P(30, 30) };
     auto const far = [](ApproachPoint const& p) { return p.y >= 15.0f; };   // 45 yd of walking
     CHECK(!SelectHealSightPoint(path, far, AllSteps).valid);
+    for (float health : {79.0f, 81.0f})
+    {
+        CHECK(ai::HealSightUrgentPatient(true, 88, health, true) == (health < 80.0f));
+        CHECK(SelectHealSightPoint(path, far, AllSteps, TortoiseBots::partyraise::kPlayerPartyDetourYd).valid);
+    }
     auto const near = [](ApproachPoint const& p) { return p.y >= 5.0f; };   // 35 yd
     CHECK(SelectHealSightPoint(path, near, AllSteps).valid);
 }
@@ -339,6 +386,7 @@ int main()
 {
     TestWanted();
     TestStep();
+    TestPlayerDungeonHealer();
     TestCap();
     TestEnds();
     TestHiddenTank();

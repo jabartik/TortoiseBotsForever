@@ -390,7 +390,7 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            Unit* target = AI_VALUE(Unit*, GetTargetName());
+            Unit* target = HealSightTarget(ai, bot);
             if (!target)
                 return false;
 

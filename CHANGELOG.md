@@ -83,6 +83,15 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot-led Scholomance runs use the bot-led side-room rules even when a player leads the party.
 - In Scholomance, a trapped bot keeps fighting visible guardians after you release outside while the dungeon waits for your return.
 - Side-room checks search the active runs only in Scholomance when a player leads the party.
+- In five-player dungeons you lead, a healer with mana can stop drinking and take a safe route to a fighting member below 80% when its usual healing choice is absent or at 80% or higher.
+- The healer follows focus assignments and skips temporarily refused routes.
+- The healer checks for damaging ground effects around distant hidden members before choosing whom to help.
+- The healer stops a detour if another healer can cover the member, unless the member is at critical health.
+- The detour ends if the member leaves the group or the healer's focus list, or can no longer be healed.
+- A healer below 50% health gives priority to healing itself and skips or stops this detour.
+- The detour ends immediately if another usual healing choice falls below 80%, or if the member being approached stops fighting or reaches 80% health.
+- A member still in combat with a living enemy after casting a hostile spell can qualify for the detour.
+- In those dungeons, a checked healing detour can be up to 80 yards at any health.
 - In dungeons and raids you lead, bots retry blocked walks to attack, heal or raise after two seconds or two yards of movement.
 - Dead bots can wait up to 15 seconds longer for a resurrection that a party member is already casting.
 - After you release in a five-player dungeon you lead, bots get two seconds to release together once the fight is over and a wipe is confirmed. A member with self-resurrection ready gets up to 30 seconds.
