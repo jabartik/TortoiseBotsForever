@@ -43,7 +43,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
 - A follower stepping back onto the walking map in a five-player dungeon checks that the landing leads to the party leader.
 - A stalled follower on isolated floor can take a short, clear step onto nearby floor that leads to the party leader.
-- A formation walk is refused if it would end on floor that has no route back to the party leader.
+- Dungeon followers try another formation spot or the leader's recent steps when the first spot has no walking route back.
+- A follow spot near the dungeon leader needs a walking route back if it is more than a yard and a half higher or lower.
 - Followers can cross short, clear connections marked on the walking map between two supported points.
 - Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
 - Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.

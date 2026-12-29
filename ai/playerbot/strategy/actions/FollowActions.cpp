@@ -1951,28 +1951,38 @@ bool FormationStationAction::Execute(Event& event)
         return false;
 
     bool const runStation = ai::RunFormationStationApplies(bot, leader);
-    auto const* const group = bot->GetGroup();
-    bool const playerStation = group && !group->isRaidGroup() && group->GetMembersCount() <= 5 &&
-        bot->GetMap()->IsNonRaidDungeon() && leader && ai::GroundFollowLeader(ai, bot, leader) == leader;
-    if (runStation || playerStation)
+    Player* const floorLeader = ai::DungeonFormationLeader(ai, bot, leader);
+    std::optional<bool> floorReaches;
+    std::optional<G3D::Vector3> checkedLanding;
+    uint32 const now = WorldTimer::getMSTime();
+    if (floorLeader)
+    {
+        memory.floorChecks.Refresh({floorLeader->GetPositionX(), floorLeader->GetPositionY(), floorLeader->GetPositionZ(),
+            bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter()},
+            memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot);
+    }
+    auto const checkFloor = [&](G3D::Vector3 const& end) {
+        checkedLanding = end;
+        floorReaches = memory.floorChecks.Reaches(memory.floorSlot, {end.x, end.y, end.z}, now, [&] {
+            return ai::DungeonFollowFloorReaches(bot, end, WorldPosition(floorLeader).getVector3());
+        });
+        return floorReaches.value_or(false);
+    };
+    if (runStation || floorLeader)
     {
         launchGuard = [&](std::vector<G3D::Vector3> const& points) {
-            WorldPosition const lead(leader);
-            if (points.empty() || !ai::DungeonFollowFloorReaches(bot, points.back(), lead.getVector3()))
-            {
-                memory.slotRead = FormationSlotRead::NoSpot;
+            if (points.empty() || (floorLeader && !checkFloor(points.back())))
                 return false;
-            }
             if (!runStation)
                 return true;
-            WorldPosition const goal(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ);
-            bool const toLeader = goal.distance(lead) == 0.0f;
+            WorldPosition const lead(leader);
+            bool const toLeader = slot.distance(lead) == 0.0f;
             std::vector<WorldPosition> route{WorldPosition(bot)};
             for (std::size_t i = 1; i < points.size(); ++i)
                 route.emplace_back(memory.slotMap, points[i].x, points[i].y, points[i].z);
             bool const shortWalk = ai::FormationStationSameFloor(lead.z, points.back().z) &&
-                ai::FormationStationRouteShort(route.front().distance(goal), route.front().GetPathLength(route));
-            bool const blocked = ai::RouteCrossesShutDoor(bot, route, goal);
+                ai::FormationStationRouteShort(route.front().distance(slot), route.front().GetPathLength(route));
+            bool const blocked = ai::RouteCrossesShutDoor(bot, route, slot);
             if (blocked && toLeader)
                 ai::RunWalkDoorVetoed(ai, bot, points, "formation station");
             bool const clear = (toLeader || shortWalk) && !blocked;
@@ -1984,6 +1994,23 @@ bool FormationStationAction::Execute(Event& event)
     bool const moved = swim ? *swim : MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
     launchGuard = {};
+    if (floorLeader && !moved && !swim && !checkedLanding &&
+        (lastMove.moveFailReason == MOVE_FAIL_NO_LAND_PATH || lastMove.moveFailReason == MOVE_FAIL_EMPTY_ROUTE ||
+            lastMove.moveFailReason == MOVE_FAIL_DISPATCH_SHORT || lastMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY))
+        checkFloor(slot.getVector3());
+    if (!moved && checkedLanding && !floorReaches.value_or(false))
+    {
+        memory.wantWalk = false;
+        if (!floorReaches)
+            return false;
+        auto const& end = *checkedLanding;
+        ai::NoteFollowPlace(bot, floorLeader, end.x, end.y, end.z, "station-floor-refused");
+        memory.checkedSlot.reset();
+        memory.sightWait.reset();
+        memory.slotRead = FormationSlotRead::NoSpot;
+        memory.walking = memory.settled = false;
+        return RecoverPlayerFollow(leader).value_or(false);
+    }
     FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
     return moved || (!swim && RecoverPlayerFollow(leader).value_or(false));

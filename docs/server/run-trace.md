@@ -85,6 +85,7 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `follow-from-off-mesh` records a landing back on the walking map. In five-player dungeons it must lead to the leader.
 `follow-island-step` records a launched step from isolated floor. `follow-island-no-floor` records a probe that found no
 safe, connected landing and gives the bot's position in the `to` fields.
+`station-floor-refused` records a formation walk refused because its landing had no complete route back to the leader.
 `follow-unstick` records a short recovery attempt, including a point-generator retry. `follow-stall` gives the reason a
 stationary follower could not try, once per stall after eight seconds and at most three times per bot per run.
 Both give movement flags, stand state, spline finalization, control states and speeds. `points` and `length` describe the

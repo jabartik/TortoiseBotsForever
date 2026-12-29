@@ -62,6 +62,7 @@
 #include "host/run/TbRunHooks.h"       // BotInLiveRun
 #include "host/run/TbRunDoorWatch.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/move/RunFollowTrailPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunTuning.h"     // RangedWalkForSightOn
@@ -3463,39 +3464,85 @@ bool ai::RunFormationStationRouteClear(Player* bot, LastMovement const& memory, 
     return FormationStationRouteShort(directYd, length) && !RouteCrossesShutDoor(bot, route, goal);
 }
 
-bool ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal, bool station)
+Player* ai::DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed)
 {
-    if (!followed || goal.GetMapId() != bot->GetMapId() || !bot->GetMap()->IsNonRaidDungeon())
+    auto const* group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || group->GetMembersCount() > 5 || !bot->GetMap()->IsNonRaidDungeon() ||
+        !GroundFollowOnFoot(bot) || bot->IsFalling() || ai->IsJumping())
+        return nullptr;
+    Player* const leader = RunFormationStationApplies(bot, followed) ?
+        ObjectAccessor::FindPlayer(TortoiseBots::BotCommands::BotLedRunLead(bot)) : GroundFollowLeader(ai, bot, followed);
+    return leader && leader != bot && leader->FindMap() == bot->FindMap() && leader->IsAlive() &&
+        GroundFollowOnFoot(leader) && !leader->IsFalling() ? leader : nullptr;
+}
+
+bool ai::DungeonFormationTrailSpot(PlayerbotAI* ai, Player* bot, Player* leader, float& x, float& y, float& z)
+{
+    auto const nearby = [&](auto const& step) {
+        float const distance = leader->GetExactDist(step.x, step.y, step.z);
+        if (distance < 1.5f || distance > 6.0f)
+            return false;
+        x = step.x;
+        y = step.y;
+        z = step.z;
+        return true;
+    };
+    if (auto const* trail = TortoiseBots::run::BotRunStalledFollowTrail(bot))
+    {
+        uint32 const now = GameTime::GetGameTimeMS();
+        return std::any_of(trail->samples.rbegin(), trail->samples.rend(), [&](auto const& sample) {
+            return !sample.wet && RunFollowSampleFresh(now, sample) && nearby(sample.point);
+        });
+    }
+    auto const& owner = ai->GetOwnerSteps();
+    if (owner.ownerKey != leader->GetGUID().GetCounter() || owner.mapId != bot->GetMapId() ||
+        owner.instanceId != bot->GetInstanceId())
         return false;
-    Player* const leader = GroundFollowLeader(ai, bot, followed);
-    if (!leader || !GroundFollowOnFoot(leader) || leader->IsFalling() ||
-        FormationStationSameFloor(leader->GetPositionZ(), goal.z))
+    uint32 const now = WorldTimer::getMSTime();
+    auto const& steps = owner.trail.steps;
+    return std::any_of(steps.rbegin(), steps.rend(), [&](auto const& step) {
+        return !step.jump && now - step.ms <= 10000u && nearby(step);
+    });
+}
+
+bool ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal)
+{
+    if (!followed || goal.GetMapId() != bot->GetMapId())
+        return false;
+    Player* const leader = DungeonFormationLeader(ai, bot, followed);
+    if (!leader)
+        return false;
+    WorldPosition const player(leader);
+    bool const nearbyHeight = FormationFollowNeedsFloorProof(player.x, player.y, player.z, goal.x, goal.y, goal.z);
+    if (!nearbyHeight && FormationStationSameFloor(player.z, goal.z))
         return false;
 
-    WorldPosition const player(leader);
     auto& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    auto& read = station ? movement.stationReturn : movement.followReturn;
+    auto& read = movement.followReturn;
     uint32 const now = WorldTimer::getMSTime();
     auto const hasReturn = [&] {
         if (read && read->leader == leader->GetGUID() && read->slot.GetMapId() == goal.GetMapId() &&
             read->instance == bot->GetInstanceId() && read->transition == ai->GetTransitionGeneration())
         {
             uint32 const age = now - read->ms;
-            if (age < 2000u && goal.distance(read->slot) <= kFormationStationReaimYd &&
+            if (age < 2000u && goal.distance(read->slot) <= 0.1f &&
                 player.distance(read->player) <= kFormationStationReaimYd)
                 return read->clear;
-            // A moving slot must not spend a path search on every position update: on stairs the last answer holds until then.
             if (age < kFormationStationReaimMs)
-                return read->clear;
+                return false;
         }
 
         PathGenerator path(bot);
+        WorldPosition::ExcludeSteepSlopes(path);
         bool const found = path.CalculatePath(goal.x, goal.y, goal.z, player.x, player.y, player.z, false);
         auto const& points = PathPointsCompat(path);
         G3D::Vector3 const start(goal.x, goal.y, goal.z), end(player.x, player.y, player.z);
+        bool const complete = PathIsCompleteCompat(path);
         bool const clear = found && points.size() >= 2 &&
-            FormationStationReturnShort(PathIsCompleteCompat(path), goal.distance(player), PathLengthCompat(path),
-                (points.front() - start).length(), (PathActualEndCompat(path) - end).length()) &&
+            (nearbyHeight ? FormationFloorPathReaches(complete, (points.front() - start).length(),
+                (points.back() - end).length()) :
+                FormationStationReturnShort(complete, goal.distance(player), PathLengthCompat(path),
+                    (points.front() - start).length(), (PathActualEndCompat(path) - end).length())) &&
             !PlayerDungeonShutDoorOnWay(ai, bot, goal.fromPointsArray(points), followed);
         read = LastMovement::FormationReturnRead{goal, player, now, bot->GetInstanceId(), ai->GetTransitionGeneration(),
             leader->GetGUID(), clear};

@@ -167,7 +167,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
 - In a five-player dungeon, a step onto the walking map needs a complete path from the landing to the leader.
 - Out of combat, a stalled follower on foot can take a clear step down or sideways to nearby connected floor.
-- A formation walk ends on floor that has a walking route back to the leader.
+- A dungeon formation walk needs a complete route back to the leader. If the first spot fails, bots try other formation spots, then the leader's recent steps.
+- A follow spot near the dungeon leader that is more than a yard and a half higher or lower needs a complete route back to the leader.
 - After two seconds without progress in a five-player run with only bots, a follower can join the lead's recent steps
   within six yards and 2.5 yards of height difference, even where the height check finds no floor.
   Bot-led parties with a player use four yards.

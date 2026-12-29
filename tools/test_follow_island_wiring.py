@@ -7,6 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ACTIONS = ROOT / "ai/playerbot/strategy/actions"
 MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
+REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
+TRIGGERS = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
 
 
 def body(source, signature):
@@ -42,9 +44,23 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_station_checks_where_the_walk_would_end(self):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
-        self.assertIn("DungeonFollowFloorReaches(bot, points.back(),", station)
-        self.assertLess(station.index("DungeonFollowFloorReaches"), station.index("MoveTo(memory.slotMap"))
-        self.assertIn("memory.slotRead = FormationSlotRead::NoSpot", station)
+        self.assertIn("memory.floorChecks.Reaches(", station)
+        self.assertIn("checkFloor(points.back())", station)
+        self.assertIn("DungeonFollowFloorReaches(bot, end,", station)
+        self.assertLess(station.index("memory.floorChecks.Reaches("), station.index("MoveTo(memory.slotMap"))
+        self.assertIn('"station-floor-refused"', station)
+
+    def test_refused_station_tries_existing_spots_before_the_trail(self):
+        station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
+        self.assertIn("memory.floorChecks.Refused(", station)
+        self.assertLess(station.index("FormationStationSafeSlot("), station.index("FormationStationBackSpot("))
+        self.assertLess(station.index("FormationStationBackSpot("), station.index("DungeonFormationTrailSpot("))
+
+    def test_nearby_height_difference_is_checked_before_direct_formation_follow(self):
+        spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
+        self.assertIn("FormationFollowNeedsFloorProof(", spot)
+        follow = body(MOVE, "bool MovementAction::GuardedFollow(")
+        self.assertLess(follow.index("PlayerDungeonFormationSpot("), follow.index("->MoveFollow("))
 
 
 if __name__ == "__main__":

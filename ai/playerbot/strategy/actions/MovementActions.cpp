@@ -7134,6 +7134,38 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         return false;
     if (target && ai->KeepTrackedShore())
         return true;
+    if (target && distance > 0.0f)
+    {
+        if (Player* const leader = ai::DungeonFormationLeader(ai, bot, target))
+        {
+            WorldPosition spot(target);
+            StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
+            bot->UpdateAllowedPositionZ(spot.x, spot.y, spot.z);
+            if (ai::FormationFollowNeedsFloorProof(leader->GetPositionX(), leader->GetPositionY(),
+                    leader->GetPositionZ(), spot.x, spot.y, spot.z))
+            {
+                bool refused = false;
+                auto savedGuard = std::move(launchGuard);
+                launchGuard = [&](Movement::PointsArray const& points) {
+                    if (points.empty())
+                        return false;
+                    auto const& end = points.back();
+                    WorldPosition landing(bot->GetMapId(), end.x, end.y, end.z);
+                    refused = ai::PlayerDungeonFormationSpot(ai, bot, target, landing);
+                    return !refused && (!savedGuard || savedGuard(points));
+                };
+                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                    ai->StopMoving();
+                bool moved = MoveTo2(spot, false, false, false, false, nullptr, "move_follow",
+                    nullptr, false, false, target);
+                if (!moved && refused)
+                    moved = MoveTo2(WorldPosition(leader), false, false, false, false, nullptr, "move_follow",
+                        nullptr, false, false, leader);
+                launchGuard = std::move(savedGuard);
+                return moved;
+            }
+        }
+    }
     if (target && target->GetMap() == bot->GetMap() && ai::PlayerDungeonHasShutDoor(ai, bot))
     {
         WorldPosition spot(target);
@@ -7198,8 +7230,8 @@ bool ai::DungeonFollowFloorReaches(Player* bot, G3D::Vector3 const& from, G3D::V
     if (!path.CalculatePath(from.x, from.y, from.z, goal.x, goal.y, goal.z, false))
         return false;
     auto const& points = path.GetPath();
-    return path.GetPathType() == PATHFIND_NORMAL && points.size() >= 2 &&
-        (points.front() - from).length() <= 1.0f && (points.back() - goal).length() <= 1.0f;
+    return points.size() >= 2 && ai::FormationFloorPathReaches(path.GetPathType() == PATHFIND_NORMAL,
+        (points.front() - from).length(), (points.back() - goal).length());
 }
 
 bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
@@ -7264,6 +7296,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
     auto const* const trail = FollowWalkTrail(ai, bot, leader);
     auto const* clouds = CloudsForWalk();
     std::vector<StandPullIdlePack> packs;
+    bool packsRead = false;
     auto const safe = [&](G3D::Vector3 const& end)
     {
         float const distance = (end - from).length();
@@ -7279,6 +7312,8 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             return false;
         auto const unsafe = [&](G3D::Vector3 const& p)
         {
+            if (checkLanding && CloudWalkVerdict(clouds, p.x, p.y, p.z) != CloudWalk::Allow)
+                return true;
             if (checkLanding && drop)
             {
                 LiquidData liquid{};
@@ -7292,8 +7327,13 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             return false;
         WorldPosition const spot(bot->GetMapId(), end.x, end.y, end.z);
         Movement::PointsArray const line{from, end};
+        if (checkLanding && !packsRead)
+        {
+            ai::CollisionIdlePacksRead(ai, bot, packs);
+            packsRead = true;
+        }
         return !ai::PathCrossesExit(bot, line) && !ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot) &&
-            (!stalled || !ai::WalkWakesIdlePack(bot, {{from.x, from.y, from.z}, {end.x, end.y, end.z}}, packs)) &&
+            (!checkLanding || !ai::WalkWakesIdlePack(bot, {{from.x, from.y, from.z}, {end.x, end.y, end.z}}, packs)) &&
             !ai::HealSightWalkWakes(ai, bot, spot, &line);
     };
 
@@ -7343,8 +7383,6 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
     if (stalled)
     {
         bool const connected = ai::DungeonFollowFloorReaches(bot, from, goal.getVector3());
-        if (!connected)
-            ai::CollisionIdlePacksRead(ai, bot, packs);
         auto const floor = [&](ai::LedgePoint& point)
         {
             float const z = map->GetHeight(bot->GetPhaseShift(), point.x, point.y, from.z + ai::kFollowIslandRiseYd,
@@ -7355,15 +7393,22 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             point = {mesh.x, mesh.y, mesh.z};
             return true;
         };
-        auto const* const leadAI = botLed ? PlayerbotAIStorage::Instance().GetAI(leader) : nullptr;
-        auto const* const leadTrail = leadAI ? leadAI->GetRecentFollowTrail() : trail;
+        auto const* const runTrail = botLed ? TortoiseBots::run::BotRunStalledFollowTrail(bot) : nullptr;
+        uint32 const trailNow = GameTime::GetGameTimeMS();
         auto const score = [&](ai::LedgePoint const& point)
         {
             G3D::Vector3 const p(point.x, point.y, point.z);
             float distance = (p - goal.getVector3()).squaredLength();
-            if (leadTrail)
-                for (auto const& step : leadTrail->steps)
+            if (trail)
+                for (auto const& step : trail->steps)
                     distance = std::min(distance, (p - G3D::Vector3(step.x, step.y, step.z)).squaredLength());
+            if (runTrail)
+                for (auto const& sample : runTrail->samples)
+                    if (!sample.wet && ai::RunFollowSampleFresh(trailNow, sample))
+                    {
+                        auto const& step = sample.point;
+                        distance = std::min(distance, (p - G3D::Vector3(step.x, step.y, step.z)).squaredLength());
+                    }
             return distance;
         };
         bool const moved = ai::TryFollowIslandLanding({from.x, from.y, from.z}, {goal.x, goal.y, goal.z},
