@@ -34,6 +34,7 @@ struct Guid
     int value = 0;
     bool IsEmpty() const { return value == 0; }
     bool operator==(Guid other) const { return value == other.value; }
+    bool operator!=(Guid other) const { return value != other.value; }
 };
 
 struct Player
