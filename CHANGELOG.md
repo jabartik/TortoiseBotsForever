@@ -77,11 +77,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers check for doors, idle enemies and harmful clouds before taking shortcuts, stepping aside or heading into water.
 - A bot-led follower close to its tank can wait and retry a shorter walk before taking a long way round. Player-led followers also check for shorter ways to reach you between fights.
 - Near the start of a swim, dry followers can walk to your entry point and dive once the way is clear. A bot in the air finishes its dive even if you change maps.
-- A follower whose walk is blocked tries nearby ways into the water toward you or your recorded swim.
+- A dry follower tries your recorded swim first and can enter deep water within six yards across and eight yards down.
 - With swim tracking enabled, followers can retrace your swim and leave the water where you did. They fall back to ordinary follow if that gives them no way to move.
 - Followers in a five-player dungeon you lead stay with your swim through shallows.
 - Followers take shorter legs along your recorded swim and wait where they are if the way ahead stays blocked.
-- While you swim, followers skip dry formation spots and stay beside you in the water.
+- While you swim, swimming followers stay in the water and wait there if the way ahead is blocked.
+- Followers keep swimming with you when you fight underwater until they enter combat themselves.
 - Run traces show why a follower could not enter the water or continue a swim, at most once every two seconds per bot.
 - After coming up for air, swimming followers can dive along your route again.
 - An underwater follower can swim up to a nearby dry party member instead of taking a long loop. It finishes climbing out before taking another follow order.

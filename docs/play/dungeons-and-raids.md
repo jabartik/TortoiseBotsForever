@@ -81,13 +81,14 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
-- Out of combat in a five-player dungeon you lead, a swimmer tries a direct swim before using your recorded route.
+- In a five-player dungeon you lead, a follower outside combat tries a direct swim before using your recorded route, even while you fight.
 - If the direct swim is blocked, it joins the nearest clear recorded point and takes legs of up to 12 yards.
   Walls, shut doors, exits and hazards can block a leg. Followers wait five seconds and retry the way ahead.
 - A swimming follower stays at your depth on a dive and can resume your route after coming up for air.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A bot in shallow water can still take a step up or down to rejoin the group.
-- In a five-player dungeon you lead, followers stay in the water with you through shallows and skip dry formation spots.
+- While you swim, followers stay in the water with you through shallows and wait in the water if they cannot follow.
+- A dry follower can cross a clear rim and enter deep water within six yards across and eight yards down, trying your recorded swim first.
 - A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
 - Out of combat, a swimming party bot on follow, stay or guard can use your clear exit within 60 yards, even if it started walking around the pool. Other movement waits during the climb and resumes if the route is blocked or you move away before the climb starts. A follow order given during the climb takes effect when it ends.
 - For five seconds after you enter deep water, dry followers within 20 yards head only to your last dry edge.
