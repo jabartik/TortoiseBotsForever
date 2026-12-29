@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### For players
 
 - Followers can use a complete walking route on stairs when the height data misses the floor.
+- Melee bots no longer step away from the harmless cannonball between Cannon Master Willey's riflemen.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
 - Healers resume following you when a resurrection walk stalls.
 - Distant followers wait to walk for buffs that would take them farther from you.

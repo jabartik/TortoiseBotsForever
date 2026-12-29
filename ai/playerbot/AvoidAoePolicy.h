@@ -58,6 +58,10 @@ namespace ai
         return spellRadiusYd > 0.0f ? spellRadiusYd + kTrapHazardMarginYd : trapRadius;
     }
 
+    // Trap objects that cast without a break and hurt nobody. 176211 Cannonball (spell 17278 Cannon Fire) lies between Cannon Master
+    // Willey's riflemen in Stratholme: played on 30 December 2026, 40 casts beside a player and 1540 in two fights, no hit.
+    inline bool HarmlessTrapEntry(std::uint32_t entry) { return entry == 176211; }
+
     constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
 
     // A damaging ground effect as plain numbers (a trap GO's spell circle, a
