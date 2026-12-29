@@ -7357,7 +7357,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
     };
     auto const walk = [&](G3D::Vector3 const& landing, bool needsMesh)
     {
-        if (checkLanding && !searchesLeft)
+        if (needsMesh && checkLanding && !searchesLeft)
             return false;
         Movement::PointsArray rim;
         bool blocked = false;
@@ -7375,9 +7375,9 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             G3D::Vector3 meshEnd = points.back();
             if (!needsMesh && std::fabs(meshEnd.z - landing.z) > 0.1f)
                 return false;
-            if ((needsMesh || checkLanding) && !PathTurnPointOnMesh(bot, meshEnd))
+            if (needsMesh && !PathTurnPointOnMesh(bot, meshEnd))
                 return false;
-            if (checkLanding)
+            if (needsMesh && checkLanding)
             {
                 if (!searchesLeft)
                     return false;
@@ -7406,6 +7406,8 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
     if (stalled)
     {
         bool const connected = ai::DungeonFollowFloorReaches(ai, bot, from, leader);
+        if (connected && movement.gapBlocked == leader->GetGUID())
+            movement.gapFloorBlocked = false;
         auto const floor = [&](ai::LedgePoint& point)
         {
             float const z = map->GetHeight(bot->GetPhaseShift(), point.x, point.y, from.z + ai::kFollowIslandRiseYd,

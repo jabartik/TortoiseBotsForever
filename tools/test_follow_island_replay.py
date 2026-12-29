@@ -29,6 +29,13 @@ using namespace ai;
 namespace Movement { using PointsArray = std::vector<Vector3>; }
 constexpr int FOLLOW_MOTION_TYPE = 1;
 
+struct Guid
+{
+    int value = 0;
+    bool IsEmpty() const { return value == 0; }
+    bool operator==(Guid other) const { return value == other.value; }
+};
+
 struct Player
 {
     Vector3 feet{};
@@ -47,7 +54,7 @@ struct Player
     float GetOrientation() const { return 0; }
     Player* GetMotionMaster() { return this; }
     int GetCurrentMovementGeneratorType() const { return 0; }
-    int GetGUID() const { return 1; }
+    Guid GetGUID() const { return {1}; }
     void UpdateAllowedPositionZ(float, float, float& z) { z -= 3; }
 };
 using Unit = Player;
@@ -221,32 +228,75 @@ struct StationRecovery
     FormationStationMemory memory;
     struct
     {
-        int gapBlocked = 0;
+        Guid gapBlocked;
         bool gapFloorBlocked = false;
         MoveFailReason moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
-        void BlockFollow(int guid) { gapBlocked = guid; }
+        void BlockFollow(Guid guid) { gapBlocked = guid; }
+        void ClearFollowRefusal() { gapBlocked = {}; gapFloorBlocked = false; }
     } lastMove;
     LedgeStepDownClock clock;
     unsigned int now = 1000;
     Player* bot;
+    bool runStation = false;
 
     std::optional<bool> RecoverPlayerFollow(Player* leader, WorldPosition const* retryDestination = nullptr)
     {
+        if (runStation)
+            return std::nullopt;
         auto& movement = lastMove;
         RECOVERY_REFUSAL
-        return clock.Due(now, bot->feet.x, bot->feet.y, leader->GetGUID());
+        return TryFollowFromOffMesh(leader, true);
     }
 
-    bool Finish(PlayerbotAI* ai, Player* leader)
+    bool TryFollowFromOffMesh(Player* leader, bool)
     {
-        std::optional<Vector3> const checkedLanding = bot->route.back();
-        std::optional<bool> const floorReaches = DungeonFollowFloorReaches(ai, bot, *checkedLanding, leader, true);
-        bool const moved = floorReaches.value_or(false);
+        return clock.Due(now, bot->feet.x, bot->feet.y, leader->GetGUID().value);
+    }
+
+    bool StalledTick(Player* followTarget)
+    {
+        auto const& movement = lastMove;
+        bool const ground = false;
+        auto const StepDownOffLedge = [](Player*) { return false; };
+        bool moved = false;
+        STALLED_STEP
+        return false;
+    }
+
+    void UpdateOwnerSteps(Player* owner)
+    {
+        bool const gapTrail = true, ownerUsable = true;
+        float const gap = (bot->feet - owner->feet).length();
+        auto const GetRange = [](char const*) { return 5.0f; };
+        OWNER_PROXIMITY
+    }
+
+    bool Finish(PlayerbotAI* ai, Player* leader, WorldPosition slot, std::vector<Vector3> const& route)
+    {
         auto* const floorLeader = leader;
+        std::optional<bool> floorReaches;
+        std::optional<Vector3> checkedLanding;
+        std::optional<bool> const swim;
+        memory.floorSlot = {slot.x, slot.y, slot.z};
+        STATION_CHECK
+        bool const moved = !route.empty() && checkFloor(route.back());
+        STATION_NO_ROUTE
         STATION_REFUSAL
         return moved;
     }
 };
+
+bool PathTurnPointOnMesh(Player*, Vector3 const& end) { return end.x >= 35.0f; }
+
+bool DeckLeg(PlayerbotAI* ai, Player* bot, Player* leader, Vector3 landing, bool needsMesh)
+{
+    bool const checkLanding = true;
+    unsigned int searchesLeft = 24;
+    std::vector<Vector3> const points{bot->feet, landing};
+    DECK_LANDING_PROOF
+    bot->feet = landing;
+    return true;
+}
 
 int main(int argc, char** argv)
 {
@@ -296,20 +346,56 @@ int main(int argc, char** argv)
         StationTick(memory, &brain, &bot, &leader, slot, false, 2200);
         assert(memory.slotRead == FormationSlotRead::Replaced && memory.slotX < 4);
     }
-    if (scenario == "station-recovery")
+    if (scenario == "station-recovery" || scenario == "bot-led-recovery")
     {
         bot.feet = {2, 0, 2};
         bot.route = {bot.feet, {1.5f, 0, 2}, {1, 0, 2}};
         bot.pathType = 2;
         StationRecovery recovery;
         recovery.bot = &bot;
+        recovery.runStation = scenario == "bot-led-recovery";
         assert(!recovery.RecoverPlayerFollow(&leader).has_value());
-        assert(!recovery.Finish(&brain, &leader));
+        assert(!recovery.Finish(&brain, &leader, WorldPosition(47, 1, 0, 2), bot.route));
         assert(recovery.lastMove.moveFailReason == MOVE_FAIL_DISCONNECTED_LANDING);
+        if (recovery.runStation)
+        {
+            assert(recovery.lastMove.gapBlocked.IsEmpty() && !recovery.lastMove.gapFloorBlocked);
+            assert(!recovery.StalledTick(&leader));
+            recovery.now += kLedgeStandStillMs;
+            assert(recovery.StalledTick(&leader));
+            return 0;
+        }
         assert(recovery.memory.slotRead == FormationSlotRead::NoSpot && recovery.lastMove.gapFloorBlocked);
-        assert(recovery.clock.target == leader.GetGUID());
-        recovery.now += kLedgeStandStillMs;
+        assert(recovery.clock.target == leader.GetGUID().value);
+        recovery.now += kLedgeStandStillMs / 2;
+        recovery.UpdateOwnerSteps(&leader);
+        assert(recovery.RecoverPlayerFollow(&leader) == false);
+        recovery.now += kLedgeStandStillMs / 2;
+        recovery.UpdateOwnerSteps(&leader);
         assert(recovery.RecoverPlayerFollow(&leader) == true);
+    }
+    if (scenario == "empty-station-route")
+    {
+        bot.feet = {2, 0, 2};
+        WorldPosition const slot(47, 1, 0, 0);
+        bot.route = {slot.getVector3(), leader.feet};
+        assert(DungeonFollowFloorReaches(&brain, &bot, slot.getVector3(), &leader, true));
+        StationRecovery recovery;
+        recovery.bot = &bot;
+        recovery.lastMove.moveFailReason = MOVE_FAIL_EMPTY_ROUTE;
+        assert(!recovery.Finish(&brain, &leader, slot, {}));
+        assert(recovery.lastMove.gapFloorBlocked);
+        assert(!recovery.memory.floorChecks.Refused({slot.x, slot.y, slot.z}));
+        assert(recovery.memory.floorChecks.Refused({bot.feet.x, bot.feet.y, bot.feet.z}));
+    }
+    if (scenario == "unmeshed-deck")
+    {
+        leader.feet = {40, 0, 0};
+        assert(DeckLeg(&brain, &bot, &leader, {15, 0, 0}, false));
+        assert(DeckLeg(&brain, &bot, &leader, {30, 0, 0}, false));
+        assert(!DeckLeg(&brain, &bot, &leader, {35, 0, 0}, true));
+        bot.route = {{35, 0, 0}, leader.feet};
+        assert(DeckLeg(&brain, &bot, &leader, {35, 0, 0}, true));
     }
     if (scenario == "detour")
     {
@@ -367,14 +453,28 @@ class FollowIslandReplay(unittest.TestCase):
         trigger_end = STATION.index("}, apartYd);", trigger_start) + len("}, apartYd);")
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
         recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        off_mesh = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        stalled = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        owner = body((ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(), "void PlayerbotAI::UpdateOwnerSteps()")
+        proximity = owner[owner.index("if (gapTrail && ownerUsable && gap <= GetRange"):owner.index("if (recordSteps)")]
         fixtures = {
             "LANDING_CLEAR": dispatch[start:stop],
             "STATION_TICK": STATION[trigger_start:trigger_end],
             "RETURN_PROOF": body(MOVE, "bool ai::DungeonFollowFloorReaches(") + "\n}",
             "RECOVERY_REFUSAL": recover[recover.index("bool const refused ="):recover.index("uint32 const now")],
+            "OWNER_PROXIMITY": proximity.replace(
+                'aiObjectContext->GetValue<LastMovement&>("last movement")->Get()', "lastMove"),
+            "STALLED_STEP": stalled[stalled.index("if (!ground && movement.gapBlocked.IsEmpty()"):stalled.index(
+                "if (!ground && !watch.WalkDue(nowMs))")].rsplit("}", 1)[0],
+            "STATION_CHECK": station[station.index("auto const checkFloor ="):station.index(
+                "if (runStation || floorLeader)")],
+            "STATION_NO_ROUTE": station[station.index("if (floorLeader && !moved && !swim && !checkedLanding"):station.index(
+                "if (!moved && checkedLanding")],
             "STATION_REFUSAL": station[station.index("if (!moved && checkedLanding"):
                                        station.index("FormationStationAimed(")],
+            "DECK_LANDING_PROOF": off_mesh[off_mesh.index("G3D::Vector3 meshEnd = points.back();"):off_mesh.index(
+                "return !savedGuard || savedGuard(points);")],
             "ZERO_GUARD": follow[follow.index("if (target && ai->KeepTrackedShore())"):
                                  follow.index("if (target && target->GetMap()")],
         }
@@ -387,7 +487,8 @@ class FollowIslandReplay(unittest.TestCase):
             fixture.write_text(source)
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT),
                             str(fixture), "-o", str(exe)], check=True)
-            scenarios = ("interrupted", "cached-no-second-search", "shelf", "station-recovery", "detour", "gate", "zero")
+            scenarios = ("interrupted", "cached-no-second-search", "shelf", "station-recovery", "bot-led-recovery",
+                         "empty-station-route", "unmeshed-deck", "detour", "gate", "zero")
             for scenario in scenarios:
                 with self.subTest(scenario=scenario):
                     subprocess.run([str(exe), scenario], check=True)

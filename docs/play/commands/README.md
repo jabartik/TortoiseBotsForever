@@ -166,9 +166,11 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - The tank steps closer for a second attempt when a nearby pull starts no fight.
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
 - In a five-player dungeon, a step onto the walking map needs a complete path from the landing to the leader.
+- Followers can cross continuous solid ground in stages where the walking map is missing.
 - Out of combat, a stalled follower on foot can step or hop over a low rim to nearby connected floor.
 - A dungeon formation walk needs a complete route back to the leader. If the available spots fail, ordinary follow resumes.
-- A refused landing can start a recovery attempt even while the leader stands nearby.
+- When a formation walk has no route, the follower checks the floor under its feet for a way back to the leader.
+- A refused landing can start recovery in a bot-led run or while a nearby player leader stands still.
 - A follow spot near the dungeon leader that is more than a yard and a half higher or lower needs a complete route back to the leader.
 - After two seconds without progress in a five-player run with only bots, a follower can join the lead's recent steps
   within six yards and 2.5 yards of height difference, even where the height check finds no floor.

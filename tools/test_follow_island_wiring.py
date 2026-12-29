@@ -42,6 +42,31 @@ class FollowIslandWiring(unittest.TestCase):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertLess(execute.index("GroundFollowRetryDue("), execute.index("if (stationStop)"))
 
+    def test_owner_proximity_keeps_a_matching_floor_refusal(self):
+        owner = body((ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(), "void PlayerbotAI::UpdateOwnerSteps()")
+        identity = owner[owner.index("if (ownerSteps.ownerKey !="):owner.index("if (owner->GetTransport())")]
+        self.assertIn("move.ClearFollowRefusal();", identity)
+        nearby = owner[owner.index('gap <= GetRange("follow")'):owner.index("if (recordSteps)")]
+        self.assertRegex(nearby, r"if \(!move.gapFloorBlocked \|\| move.gapBlocked != owner->GetGUID\(\)\)"
+                                 r"\s+move.ClearFollowRefusal\(\);")
+
+    def test_bot_led_station_refusal_does_not_block_recovery(self):
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        refused = station[station.index("if (!moved && checkedLanding"):]
+        self.assertRegex(refused, r"if \(runStation\)\s+return false;\s+lastMove.BlockFollow\(")
+
+    def test_intermediate_floor_crossing_does_not_need_a_mesh_landing(self):
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertIn("walk({end.x, end.y, floor}, false)", recovery)
+        guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved = MoveTo2(")]
+        self.assertIn("if (needsMesh && !PathTurnPointOnMesh(bot, meshEnd))", guard)
+        self.assertRegex(guard, r"if \(needsMesh && checkLanding\)[\s\S]*DungeonFollowFloorReaches\(")
+
+    def test_missing_station_route_checks_feet_without_refusing_slot(self):
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        self.assertIn("checkFloor(WorldPosition(bot).getVector3(), true);", station)
+        self.assertIn("atFeet ? point : memory.floorSlot, point", station)
+
     def test_finalized_native_follow_cannot_interrupt_landing(self):
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         start = dispatch.index("if (fixedSpline || approachingDoor || groundLeader)")

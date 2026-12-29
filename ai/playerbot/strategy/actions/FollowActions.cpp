@@ -1966,9 +1966,10 @@ bool FormationStationAction::Execute(Event& event)
             runStation ? ai::RunFormationStationShutDoors(bot) : ai::FormationStationShutDoors{}},
             memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot);
     }
-    auto const checkFloor = [&](G3D::Vector3 const& end) {
+    auto const checkFloor = [&](G3D::Vector3 const& end, bool atFeet = false) {
         checkedLanding = end;
-        floorReaches = memory.floorChecks.Reaches(memory.floorSlot, {end.x, end.y, end.z}, now, [&] {
+        ai::LeaderFloorPoint const point{end.x, end.y, end.z};
+        floorReaches = memory.floorChecks.Reaches(atFeet ? point : memory.floorSlot, point, now, [&] {
             return ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
         });
         return floorReaches.value_or(false);
@@ -2003,7 +2004,7 @@ bool FormationStationAction::Execute(Event& event)
     if (floorLeader && !moved && !swim && !checkedLanding &&
         (lastMove.moveFailReason == MOVE_FAIL_NO_LAND_PATH || lastMove.moveFailReason == MOVE_FAIL_EMPTY_ROUTE ||
             lastMove.moveFailReason == MOVE_FAIL_DISPATCH_SHORT || lastMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY))
-        checkFloor(slot.getVector3());
+        checkFloor(WorldPosition(bot).getVector3(), true);
     if (!moved && checkedLanding && !floorReaches.value_or(false))
     {
         memory.wantWalk = false;
@@ -2015,9 +2016,11 @@ bool FormationStationAction::Execute(Event& event)
         memory.sightWait.reset();
         memory.slotRead = FormationSlotRead::NoSpot;
         memory.walking = memory.settled = false;
+        lastMove.moveFailReason = MOVE_FAIL_DISCONNECTED_LANDING;
+        if (runStation)
+            return false;
         lastMove.BlockFollow(floorLeader->GetGUID());
         lastMove.gapFloorBlocked = true;
-        lastMove.moveFailReason = MOVE_FAIL_DISCONNECTED_LANDING;
         return RecoverPlayerFollow(leader).value_or(false);
     }
     FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);

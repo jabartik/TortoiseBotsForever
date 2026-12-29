@@ -2110,7 +2110,8 @@ void PlayerbotAI::UpdateOwnerSteps()
     if (gapTrail && ownerUsable && gap <= GetRange("follow"))
     {
         auto& move = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-        move.ClearFollowRefusal();
+        if (!move.gapFloorBlocked || move.gapBlocked != owner->GetGUID())
+            move.ClearFollowRefusal();
     }
     if (recordSteps)
     {

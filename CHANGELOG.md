@@ -46,7 +46,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon followers return to ordinary follow when their formation places have no walking route back.
 - A follow spot near the dungeon leader needs a walking route back if it is more than a yard and a half higher or lower.
 - A leader moving during a checked step off isolated ground no longer interrupts that step.
-- Followers can retry a walk from isolated floor even when the leader is standing nearby.
+- A follower keeps retrying from isolated floor while its player leader waits nearby.
+- A refused formation spot leaves the usual stuck-follower recovery available in bot-led runs.
+- Followers can cross solid ground in stages where the walking map has a gap.
+- When a formation walk has no route, the follower checks whether it can reach the leader from where it stands.
 - A follower already beside its place on a different floor checks the way back before settling.
 - Formation spots more than two yards above or below the leader need a short way back.
 - A shut gate blocks a return route even around a corner, and followers reconsider the route when the gate changes.
