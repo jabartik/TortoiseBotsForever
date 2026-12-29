@@ -224,7 +224,9 @@ class OwnerShoreWiring(unittest.TestCase):
 
     def test_wet_track_takes_over_running_follow_once_it_has_a_route(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
-        self.assertIn("!ai->OwnerShoreReady() && trail->swimSpline", execute)
+        usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        # A wet bot keeps the walk ashore that already runs, and only then swims behind the player.
+        self.assertRegex(usual, r"if \(ai->KeepTrackedShore\(\)\)\s*return true;\s*return FollowPlayerSwim\(followTarget, \*wetTrail, liveSwim\);")
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertLess(execute.index("SurfacingForBreath("), execute.index("ExecuteFollow("))
         self.assertLess(replay.index("if (live)"), replay.index("OwnerShoreWetGoal("))

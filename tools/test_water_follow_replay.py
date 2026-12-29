@@ -463,7 +463,6 @@ struct FollowAction : MovementAction
     bool ExecuteDryFollow(Unit* target) { return ExecuteFollow(target); }
     bool ExecuteFollow(Unit* followTarget)
     {
-        LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
 WET_FOLLOW
         if (ai->shoreReady && ai->shore.Wet())
         {
