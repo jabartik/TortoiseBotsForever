@@ -40,7 +40,7 @@ struct WorldPosition {
     std::vector<WorldPosition> GetPathTo(WorldPosition end, Bot*) const { return {*this, end}; }
 };
 #include "ai/playerbot/LandWalkPolicy.h"
-struct HazardPosition { WorldPosition first; float second; int source = 0; };
+struct HazardPosition { WorldPosition first; float second; bool creatureAura = false; };
 std::list<HazardPosition> activeHazards;
 #define AI_VALUE(type, name) activeHazards
 namespace BotState { enum { BOT_STATE_COMBAT }; }
@@ -56,7 +56,7 @@ inline void SummonCreatureCompat(Bot* owner, int entry, float x, float y, float 
 struct AI { bool HasStrategy(const char*, int) const { return false; } } aiObject;
 struct MovementAction {
     Bot* bot = &botObject; AI* ai = &aiObject;
-    int const* escapeSource = nullptr;
+    bool creatureEscape = false;
     bool allowLeft = true, allowRight = true;
     bool GeneratePathAvoidingHazards(std::vector<WorldPosition>&);
     WorldPosition CalculatePerpendicularPoint(WorldPosition, WorldPosition hazard, float offset, bool left) {
@@ -84,11 +84,11 @@ int main() {
     path = original;
     assert(!action.GeneratePathAvoidingHazards(path));
     assert(path[1].y == 0); // no accepted detour: no invented movement
-    int const source = 1;
-    activeHazards = {{{0,0,0,0},2,source}};
-    action.escapeSource = &source;
+    activeHazards = {{{0,0,0,0},2,true}, {{0,-1,0,0},2,true}};
+    path = {{0,-1,0,0},{0,0,0,0},{0,5,0,0}};
+    action.creatureEscape = true;
     action.allowLeft = true;
-    assert(!action.GeneratePathAvoidingHazards(path)); // leave the source through the interior point
+    assert(!action.GeneratePathAvoidingHazards(path)); // the dispatch guard checks the original waypoints
     activeHazards.clear();
     assert(!action.GeneratePathAvoidingHazards(path));
     assert(path[1].y == 0);

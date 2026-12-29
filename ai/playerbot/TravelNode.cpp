@@ -1220,7 +1220,7 @@ bool TravelPath::UpcommingSpecialMovement(WorldPosition startPos, float maxDist,
 }
 
 void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult* packHold,
-    ObjectGuid const* escapeSource)
+    bool creatureEscape)
 {
     auto startP = getNextPoint(mover, 0.0f, false);
     if (startP == fullPath.end())
@@ -1262,23 +1262,13 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
             break;
         }
 
-        if (endP != fullPath.end())
-            break;
-
-        for (const HazardPosition& hazard : hazards)
+        // Creature escapes check every leg of the actual spline at launch.
+        if (endP != fullPath.end() || (!creatureEscape && std::any_of(hazards.begin(), hazards.end(),
+            [&p](auto const& hazard) { return p->point.sqDistance(hazard.first) <= hazard.second * hazard.second; })))
         {
-            const WorldPosition& hazardPosition = hazard.first;
-            const float hazardRange = hazard.second;
-            const float distance = p->point.sqDistance(hazardPosition);
-            if (distance <= hazardRange * hazardRange && (!escapeSource || hazard.source != *escapeSource))
-            {
-                endP = p;
-                break;
-            }
-        }
-
-        if (endP != fullPath.end())
+            endP = p;
             break;
+        }
 
         if (p->type == PathNodeType::NODE_TRANSPORT)
         {

@@ -463,10 +463,9 @@ namespace ai
         bool PlayerDungeonSwimFollow(Unit* target);
         std::optional<bool> PlayerSwimShortcut(Unit* target, WorldPosition const& start,
             std::vector<WorldPosition> const& path, char const* site, float stopYd = 0.0f);
-        // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
-        // under way and breaks a cast only once launched.
+        // Guarded walks check the path at launch, bypass spline reuse and break a cast only once launched.
         LaunchGuard launchGuard;
-        ObjectGuid const* escapeSource = nullptr;
+        bool creatureEscape = false;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.

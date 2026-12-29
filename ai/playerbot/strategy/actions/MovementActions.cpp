@@ -5465,7 +5465,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
 
     std::size_t const pathSizeBeforeClip = movePath.getPath().size();
     if (!exactPath)
-        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, escapeSource);
+        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, creatureEscape);
 
     if (!cloudRoute.empty() && movePath.getPath().size() < 2)
     {
@@ -11114,7 +11114,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
 bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& movePath)
 {
     std::list<HazardPosition> hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
-    if (hazards.empty())
+    if (creatureEscape || hazards.empty())
         return false;
 
     std::vector<WorldPosition> collidingHazards;
@@ -11134,10 +11134,8 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
     {
         bool pointInserted = false;
         WorldPosition pathPoint = movePath[i];
-        for (auto const& [hazardPosition, hazardRange, source] : hazards)
+        for (auto const& [hazardPosition, hazardRange, creatureAura] : hazards)
         {
-            if (escapeSource && source == *escapeSource)
-                continue;
             const float hazardRangeOffset = hazardRange * 1.5f;
 
             // Check if the path point is inside a hazard
@@ -11495,10 +11493,10 @@ bool AvoidAoeAction::Execute(Event& event)
     bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
     bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
     bool const keepCreatureWalk = keepLanding && fromKeepout;
-    escapeSource = keepCreatureWalk ? &keepoutSource : nullptr;
+    creatureEscape = keepCreatureWalk;
     bool const moved = StrafeToSafety(center, radius,
         keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(), &outcome);
-    escapeSource = nullptr;
+    creatureEscape = false;
     // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
     if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
         ai->NoteReactionHazardOrder(center.getX(), center.getY());
@@ -11967,8 +11965,26 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
     auto moveToLanding = [&](WorldPosition const& out)
     {
+        if (creatureEscape)
+            launchGuard = [&](Movement::PointsArray const& path) {
+                for (auto const& [center, radius, creatureAura] : AI_VALUE(std::list<HazardPosition>, "hazards"))
+                {
+                    AoeHazardCircle const ring{center.getX(), center.getY(), center.getZ(), radius};
+                    auto const enters = [&](G3D::Vector3 const& from, G3D::Vector3 const& to) {
+                        if (creatureAura && AoeHazardDistance(ring, from.x, from.y, from.z) <= radius)
+                            return false;
+                        return AoeHazardDistance(ring, to.x, to.y, to.z) <= radius ||
+                            WalkEntersAoeHazard(ring, from.x, from.y, from.z, to.x, to.y, to.z);
+                    };
+                    if (std::adjacent_find(path.begin(), path.end(), enters) != path.end())
+                        return false;
+                }
+                return true;
+            };
         bool const moved = MoveTo(out, false, IsReaction(), false, true);
-        if (!moved || !escapeSource || !bot->movespline->Initialized() || bot->movespline->Finalized())
+        if (creatureEscape)
+            launchGuard = nullptr;
+        if (!moved || !creatureEscape || !bot->movespline->Initialized() || bot->movespline->Finalized())
             return moved;
         auto const to = bot->movespline->FinalDestination();
         keptStep.keepout = AoePointDistance(to.x, to.y, to.z, out.getX(), out.getY(), out.getZ()) <= 1.0f &&

@@ -22,7 +22,10 @@ def body(signature):
 
 FIXTURE = r"""
 #include "ai/playerbot/AvoidAoePolicy.h"
+#include "ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"
 #include <cassert>
+#include <functional>
+#include <list>
 
 using namespace ai;
 using uint32 = std::uint32_t;
@@ -30,12 +33,21 @@ struct Event {};
 struct ObjectGuid { int id = 0; bool IsEmpty() const { return id == 0; } };
 struct WorldPosition
 {
-    float x = 0;
+    float x = 0, y = 0, z = 0;
     float getX() const { return x; }
-    float getY() const { return 0; }
-    float getZ() const { return 0; }
+    float getY() const { return y; }
+    float getZ() const { return z; }
+    float sqDistance(WorldPosition other) const
+    {
+        float const dx = x - other.x, dy = y - other.y, dz = z - other.z;
+        return dx * dx + dy * dy + dz * dz;
+    }
 };
 namespace G3D { using Vector3 = AoePoint; }
+namespace Movement { using PointsArray = std::vector<G3D::Vector3>; }
+struct HazardPosition { WorldPosition first; float second; bool creatureAura; };
+#define AI_VALUE(type, name) hazards
+struct Waypoint { WorldPosition point; };
 namespace ai { enum class StandLeashSource { Hazard }; }
 struct LeashSourceScope { LeashSourceScope(class AvoidAoeAction&, StandLeashSource) {} };
 struct Spline
@@ -44,9 +56,11 @@ struct Spline
     G3D::Vector3 destination{4, 0, 0};
     uint32 GetId() const { return id; }
     bool Initialized() const { return true; }
-    bool Finalized() const { return false; }
+    bool finalized = false;
+    uint32 duration = 300;
+    bool Finalized() const { return finalized; }
     G3D::Vector3 FinalDestination() const { return destination; }
-    uint32 Duration() const { return 300; }
+    uint32 Duration() const { return duration; }
 };
 struct Bot
 {
@@ -54,9 +68,10 @@ struct Bot
     float x = 0;
     bool playerLedDungeon = false;
     bool botLedRun = false;
+    float y = 0, z = 0;
     float GetPositionX() const { return x; }
-    float GetPositionY() const { return 0; }
-    float GetPositionZ() const { return 0; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
 };
 namespace TortoiseBots::aoe
 {
@@ -81,7 +96,7 @@ struct AvoidAoeAction
     Bot* bot;
     AoeKeptStep keptStep;
     ObjectGuid keepoutSource;
-    ObjectGuid const* escapeSource = nullptr;
+    bool creatureEscape = false;
     int* keepoutRow = nullptr;
     uint32 keepoutNoLandingUntilMs = 0;
     bool hazardIsMine = false, ledgeStepExempt = false, stepFromCloud = true, corpseCloud = false;
@@ -91,6 +106,11 @@ struct AvoidAoeAction
     uint32 reachDuration = 300;
     bool cloud = true, mine = false, spin = false, creature = false;
     std::vector<AoeHazardCircle> damagingHazards;
+    std::list<HazardPosition> hazards;
+    std::vector<Waypoint> route;
+    WorldPosition chosen{10};
+    std::function<bool(Movement::PointsArray const&)> launchGuard;
+    int launches = 0;
     bool OwnsHazardWalk() const;
     bool Execute(Event&);
     bool AvoidAuraWithDynamicObj(float&, WorldPosition&) { return cloud; }
@@ -111,17 +131,38 @@ struct AvoidAoeAction
     {
         if (launchId)
         {
+            if (!route.empty())
+            {
+                auto fullPath = route;
+                auto endP = fullPath.end();
+                for (auto p = fullPath.begin(); p != fullPath.end(); ++p)
+                {
+                    // Hazard clip from TravelPath::ClipPath
+                }
+                if (endP != fullPath.end())
+                    fullPath.erase(std::next(endP), fullPath.end());
+                auto const end = fullPath.back().point;
+                keptStep.way = {{bot->x, bot->y, bot->z}};
+                for (auto const& waypoint : fullPath)
+                    keptStep.way.push_back({waypoint.point.x, waypoint.point.y, waypoint.point.z});
+                if (launchGuard && !launchGuard(keptStep.way))
+                    return false;
+                bot->movespline->destination = {end.x, end.y, end.z};
+            }
+            else
+                keptStep.way = {{0, 0, 0}, bot->movespline->destination};
             bot->movespline->id = launchId;
-            keptStep.way = {{0, 0, 0}, bot->movespline->destination};
+            ++launches;
             SetDuration(reachDuration);
         }
         return true;
     }
     bool StrafeToSafety(WorldPosition const&, float, bool, AoeStepOutcome*)
     {
-        AoeHazardCircle const hazardCircle{0, 0, 0, 8};
+        AoeHazardCircle const hazardCircle = hazards.empty() ? AoeHazardCircle{0, 0, 0, 8} :
+            AoeHazardCircle{hazards.front().first.x, hazards.front().first.y, hazards.front().first.z, 8};
         // Dispatch helper from StrafeToSafety
-        return creature ? moveToLanding({10}) : MoveTo({}, false, IsReaction(), false, true);
+        return creature ? moveToLanding(chosen) : MoveTo({}, false, IsReaction(), false, true);
     }
 };
 """
@@ -230,6 +271,79 @@ int main()
 }
 """
 
+OVERLAP_REPLAY = r"""
+int main()
+{
+    WorldPosition const start{774.4f, -173.0f, -56.3f}, end{766.1f, -177.0f, -57.8f};
+    float const t = 4.0f / std::sqrt(start.sqDistance(end));
+    WorldPosition const middle{start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t,
+        start.z + (end.z - start.z) * t};
+    auto const* row = FindCreatureAuraKeepout(349, 12222);
+    float const radius = CreatureAuraHazardRadius(*row);
+    std::list<HazardPosition> const sludges{
+        {{773.1f, -168.4f, -55.8f}, radius, true}, {{777.1f, -167.0f, -55.5f}, radius, true},
+        {{777.0f, -167.0f, -55.5f}, radius, true}, {{775.6f, -167.4f, -55.6f}, radius, true}};
+    assert(std::count_if(sludges.begin(), sludges.end(), [&](auto const& hazard) {
+        return middle.sqDistance(hazard.first) < radius * radius;
+    }) == 2);
+
+    auto noPack = [](std::vector<AoePoint> const&, float) { return false; };
+    for (bool playerLed : {false, true})
+    {
+        WorldTimer::now = 47474;
+        Spline spline;
+        spline.duration = 48783 - WorldTimer::now;
+        Bot bot{&spline, start.x, playerLed, !playerLed, start.y, start.z};
+        Brain brain{false};
+        Event event;
+        AvoidAoeAction action{&brain, &bot};
+        action.cloud = false;
+        action.creature = true;
+        action.launchId = 2;
+        action.chosen = end;
+        action.hazards = sludges;
+        for (auto const& hazard : sludges)
+            action.damagingHazards.push_back(CreaturePulseCircle(hazard.first.x, hazard.first.y, hazard.first.z,
+                row->pulseRadius, 1.5f));
+        action.route = {{middle}, {end}};
+        assert(action.Execute(event) && action.OwnsHazardWalk());
+        assert(action.duration == spline.Duration() + sPlayerbotAIConfig.reactDelay);
+        assert(action.keptStep.way.size() == 3 && action.keptStep.way[1].x == middle.x);
+        for (unsigned now : {47573, 47674, 47774, 47873, 47974, 48071, 48172, 48274, 48375, 48478, 48577, 48677})
+        {
+            float const walked = float(now - 47474) / float(48783 - 47474);
+            AoePoint const at{start.x + (end.x - start.x) * walked, start.y + (end.y - start.y) * walked,
+                start.z + (end.z - start.z) * walked};
+            assert(AoeKeptJudge(action.keptStep, action.OwnsHazardWalk(), at, now, {}, noPack, false,
+                action.damagingHazards) == AoeKeptVerdict::Keep);
+        }
+        bot.x = end.x;
+        bot.y = end.y;
+        bot.z = end.z;
+        spline.finalized = true;
+        assert(AoeKeptJudge(action.keptStep, action.OwnsHazardWalk(), {bot.x, bot.y, bot.z}, 48783,
+            {}, noPack, false, action.damagingHazards) == AoeKeptVerdict::Over);
+        assert(action.launches == 1 && action.keptStep.landing.x == end.x);
+
+        bot.x = start.x;
+        bot.y = start.y;
+        bot.z = start.z;
+        spline.finalized = false;
+        action.launchId = 3;
+        action.route = {{middle}, {end}, {middle}, {end}};
+        assert(!action.Execute(event)); // re-entry after leaving the overlap
+        action.route = {{middle}, {end}};
+        WorldPosition const between{(middle.x + end.x) * 0.5f, (middle.y + end.y) * 0.5f, (middle.z + end.z) * 0.5f};
+        action.hazards.push_back({between, 1, true});
+        assert(!action.Execute(event)); // a new ring crossed between two waypoints
+        action.hazards.pop_back();
+        action.hazards.push_back({start, 4.5f, false});
+        assert(!action.Execute(event)); // a waypoint inside a non-aura hazard is blocked
+        assert(action.launches == 1);
+    }
+}
+"""
+
 def run_replay(source):
     with tempfile.TemporaryDirectory() as folder:
         fixture = Path(folder) / "replay.cpp"
@@ -248,7 +362,12 @@ def replay_execute(replay):
     strafe = body("bool AvoidAoeAction::StrafeToSafety(")
     start = strafe.index("auto moveToLanding = ")
     dispatch = strafe[start:strafe.index("\n    };", start) + len("\n    };")]
+    travel = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
+    clip = travel[travel.index("void TravelPath::ClipPath("):]
+    clip_start = clip.index("        if (endP != fullPath.end() || (!creatureEscape")
+    clip = clip[clip_start:clip.index("        if (p->type == PathNodeType::NODE_TRANSPORT)", clip_start)]
     fixture = FIXTURE.replace("// Dispatch helper from StrafeToSafety", dispatch)
+    fixture = fixture.replace("// Hazard clip from TravelPath::ClipPath", clip)
     run_replay(fixture + owns + execute + replay)
 
 
@@ -270,42 +389,24 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
     def test_only_the_chosen_creature_landing_is_held(self):
         replay_execute(CREATURE_REPLAY)
 
-    def test_creature_escape_keeps_the_interior_waypoint_without_ignoring_other_hazards(self):
-        travel = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
-        start = travel.index("for (const HazardPosition& hazard : hazards)", travel.index("void TravelPath::ClipPath("))
-        clip = travel[start:travel.index("\n        if (endP", start)]
-        run_replay(r"""
-#include <cassert>
-#include <vector>
-struct ObjectGuid { int id; };
-bool operator!=(ObjectGuid a, ObjectGuid b) { return a.id != b.id; }
-struct WorldPosition
-{
-    float x;
-    float sqDistance(WorldPosition other) const { return (x - other.x) * (x - other.x); }
-};
-struct HazardPosition { WorldPosition first; float second; ObjectGuid source; };
-struct Waypoint { WorldPosition point; };
-float clip(std::vector<HazardPosition> const& hazards, ObjectGuid const* escapeSource)
-{
-    std::vector<Waypoint> const fullPath{{{6}}, {{10}}};
-    auto endP = fullPath.end();
-    for (auto p = fullPath.begin(); p != fullPath.end(); ++p)
-    {
-""" + clip + r"""
-        if (endP != fullPath.end())
-            return endP->point.x;
-    }
-    return fullPath.back().point.x;
-}
-int main()
-{
-    ObjectGuid const sludge{1};
-    assert(clip({{{0}, 9, sludge}}, &sludge) == 10);
-    assert(clip({{{0}, 9, sludge}}, nullptr) == 6);
-    assert(clip({{{0}, 9, sludge}, {{0}, 9, {2}}}, &sludge) == 6);
-}
-""")
+    def test_overlapping_sludge_escape_is_one_walk_for_each_party(self):
+        replay_execute(OVERLAP_REPLAY)
+
+    def test_creature_escape_checks_the_route_after_waypoint_processing(self):
+        step = body("bool AvoidAoeAction::StrafeToSafety(")
+        dispatch = step[step.index("auto moveToLanding = "):step.index("std::vector<AoeSleeper> sleepers;")]
+        self.assertIn("launchGuard =", dispatch)
+        self.assertLess(dispatch.index("launchGuard ="), dispatch.index("bool const moved = MoveTo("))
+        self.assertIn("WalkEntersAoeHazard(", dispatch)
+        self.assertIn("launchGuard = nullptr;", dispatch)
+        move_dispatch = body("bool MovementAction::DispatchMovement(")
+        self.assertLess(move_dispatch.index("GeneratePathAvoidingHazards(path)"),
+                        move_dispatch.index("if (launchGuard && !launchGuard(pointPath))"))
+        self.assertIn("if (launchGuard && !(*launchGuard)(points))", body("bool MovementAction::LaunchLandWalk("))
+        rewrite = body("bool MovementAction::GeneratePathAvoidingHazards(")
+        self.assertIn("if (creatureEscape || hazards.empty())\n        return false;", rewrite)
+        trigger = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
+        self.assertIn("CreatureAuraHazardRadius(*row), true);", trigger)
 
     def test_cloud_height_uses_the_effect_radius_for_contact_and_landings(self):
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
@@ -389,7 +490,7 @@ int main()
         self.assertIn("bool const fromKeepout = !keepoutSource.IsEmpty();", execute)
         self.assertIn("bool const keepCreatureWalk = keepLanding && fromKeepout;", execute)
         self.assertIn("splineId != splineBefore && (keepEffectWalk || keptStep.keepout || ai->PartyReclaimHeld())", execute)
-        self.assertIn("escapeSource = keepCreatureWalk ? &keepoutSource : nullptr;", execute)
+        self.assertIn("creatureEscape = keepCreatureWalk;", execute)
         duration = ("if (keepEffectWalk || (keepCreatureWalk && keptStep.keepout))\n"
                     "                SetDuration(bot->movespline->Duration()")
         self.assertIn(duration, execute)
