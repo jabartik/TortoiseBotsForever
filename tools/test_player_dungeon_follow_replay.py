@@ -1,0 +1,106 @@
+"""Replay sampled Stratholme destinations with the player held at the stop."""
+
+import math
+import pathlib
+import unittest
+
+ACTIONS = pathlib.Path(__file__).resolve().parents[1] / "ai/playerbot/strategy/actions"
+FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
+MOVE = (ACTIONS / "MovementActions.cpp").read_text()
+REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
+
+PLAYER = (3521.1, -3409.1, 134.9)
+PACK = ((3535.8, -3416.2, 134.7), (3540.3, -3413.6, 134.4), (3548.0, -3427.4, 135.7))
+BOTS = ((3515.6, -3406.8, 134.2), (3514.1, -3406.0, 135.1),
+        (3520.7, -3409.9, 134.7), (3516.6, -3406.9, 134.2))
+PAST_PLAYER = (3530.1, -3412.3, 134.7)
+ATTEMPTS = (
+    (20, 1, (3512.1, -3402.3, 134.3)),
+    (1418, 2, (3510.1, -3404.3, 134.7)),
+    (2324, 2, (3519.3, -3408.2, 134.2)),
+    (3068, 0, (3524.5, -3415.5, 135.0)),
+    (4226, 0, (3518.9, -3410.7, 134.5)),
+    (5242, 0, (3518.9, -3410.7, 134.5)),
+    (6854, 1, (3513.2, -3405.5, 134.3)),
+    (7060, 0, (3522.2, -3412.7, 135.1)),
+    (8118, 0, (3516.6, -3404.3, 134.1)),
+    (9123, 0, (3515.9, -3405.0, 134.1)),
+    (10862, 3, (3514.3, -3405.8, 134.2)),
+    (11225, 2, PLAYER),
+    (11375, 2, PAST_PLAYER),
+    (12628, 2, (3523.9, -3409.5, 134.5)),
+    (13022, 3, (3515.8, -3410.6, 134.5)),
+)
+
+
+def body(text, signature):
+    start = text.index(signature)
+    return text[start:text.index("\n}", start)]
+
+
+class PlayerDungeonFollowReplay(unittest.TestCase):
+    def setUp(self):
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        self.hold = "HoldRefusedDungeonFormation(" in execute and "HoldRefusedDungeonFormation(" in station
+        self.guard = "DungeonFollowPointRefused(" in body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+
+    def destination(self, bot, player, goal, *, stood=True, refused=True, bot_led=False, same_floor=True):
+        if bot_led or not same_floor:
+            return goal
+        if self.hold and refused and stood and math.dist(bot, player) <= 10:
+            return bot
+        if self.guard and (stood and math.dist(goal, player) > 5 or any(
+            math.dist(player, enemy) <= 30 and math.dist(goal, enemy) < math.dist(player, enemy) for enemy in PACK
+        )):
+            return player
+        return goal
+
+    def test_four_bots_wait_through_fourteen_seconds_of_refused_places(self):
+        positions = list(BOTS)
+        for elapsed_ms, member, goal in ATTEMPTS:
+            with self.subTest(elapsed_ms=elapsed_ms, member=member):
+                end = self.destination(positions[member], PLAYER, goal)
+                self.assertLessEqual(math.dist(positions[member], end), 2)
+                for enemy in (enemy for enemy in PACK if math.dist(PLAYER, enemy) <= 30):
+                    self.assertGreaterEqual(math.dist(end, enemy), math.dist(PLAYER, enemy))
+                positions[member] = end
+
+    def test_moving_player_releases_the_bots_on_the_next_check(self):
+        player = (3517.1, -3409.1, 134.9)
+        goal = (3517.1, -3406.1, 134.9)
+        for bot in BOTS:
+            self.assertEqual(self.destination(bot, player, goal, stood=False), goal)
+            self.assertEqual(self.destination(bot, player, PAST_PLAYER, stood=False), player)
+
+    def test_a_bot_twelve_yards_away_catches_up_to_the_player(self):
+        bot = (3509.1, -3409.1, 134.9)
+        self.assertEqual(self.destination(bot, PLAYER, PAST_PLAYER), PLAYER)
+
+    def test_bot_led_and_other_floor_follow_keep_their_destinations(self):
+        for scope in ({"bot_led": True}, {"same_floor": False}):
+            self.assertEqual(self.destination(BOTS[2], PLAYER, PAST_PLAYER, **scope), PAST_PLAYER)
+
+    def test_follow_and_sidestep_ask_the_same_pack_question(self):
+        self.assertTrue(self.guard)
+        guard = body(REACH, "bool ai::DungeonFollowPointRefused(")
+        self.assertIn("leader->GetExactDist(point.x, point.y, point.z) > 5.0f", guard)
+        self.assertIn("gap <= 30.0f", guard)
+        self.assertIn("pack.x, pack.y, pack.z) < gap", guard)
+        self.assertIn("DungeonFollowPointRefused(", body(REACH, "bool ai::FormationWalkRefused("))
+        sidestep = body(MOVE, "bool MoveOutOfCollisionAction::Execute(")
+        self.assertIn("DungeonFollowPointRefused(", sidestep)
+        self.assertIn('std::min(ai->GetRange("follow"), 2.0f)', sidestep)
+
+    def test_refusal_stops_follow_before_recovery_on_connected_floor(self):
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(execute.index("HoldRefusedDungeonFormation("), execute.index("RescueStalledDungeonFollow("))
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recover.index("HoldRefusedDungeonFormation("), recover.index("TryFollowGroundTrail("))
+        hold = body(REACH, "bool ai::HoldRefusedDungeonFormation(")
+        for check in ("bot->GetExactDist(leader) > 10.0f", "IsWithinLOSInMap(", "DungeonFollowFloorReaches("):
+            self.assertIn(check, hold)
+
+
+if __name__ == "__main__":
+    unittest.main()

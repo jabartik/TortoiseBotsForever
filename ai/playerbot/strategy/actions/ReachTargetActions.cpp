@@ -1432,8 +1432,12 @@ bool ai::FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader)
         stand = ai::FormationPlayerStand();
         return false;
     }
-    return ai::FormationPlayerStandTick(stand, player->GetPositionX(), player->GetPositionY(), sServerFacade.isMoving(player),
-        WorldTimer::getMSTime());
+    auto const* group = bot->GetGroup();
+    bool const dungeon = bot->GetMap()->IsNonRaidDungeon() && group && !group->isRaidGroup() &&
+        group->GetMembersCount() <= 5 && group->IsLeader(player->GetGUID());
+    return ai::FormationPlayerStandTick(stand, player->GetPositionX(), player->GetPositionY(),
+        !dungeon && sServerFacade.isMoving(player),
+        WorldTimer::getMSTime(), dungeon ? 1.5f : ai::kFormationPlayerStillYd);
 }
 
 // #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot): the same units and waking ranges as
@@ -1600,19 +1604,67 @@ bool ai::FormationWalkGuardOn(PlayerbotAI* ai, Player* bot)
     return false;
 }
 
+Player* ai::DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    Player* const leader = ai::DungeonFormationLeader(ai, bot, target);
+    if (!leader || !bot->GetGroup()->IsLeader(leader->GetGUID()) || bot->IsInCombat() || leader->IsInCombat() ||
+        ai->IsStateActive(BotState::BOT_STATE_COMBAT) ||
+        !ai::FormationStationSameFloor(leader->GetPositionZ(), bot->GetPositionZ()))
+        return nullptr;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        if (member->FindMap() == bot->FindMap() && member->IsInCombat())
+            return nullptr;
+    ai::FormationPlayerStandDue(ai, bot, leader);
+    return leader;
+}
+
+bool ai::HoldRefusedDungeonFormation(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    Player* const leader = target ? ai::DungeonFollowGuardLeader(ai, bot, target) : nullptr;
+    if (!leader || bot->GetExactDist(leader) > 10.0f || !bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
+        return false;
+    auto& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    if (!move.formationStand.stands)
+        return false;
+    ai::LeaderFloorPoint const feet{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    auto const reaches = move.formationStation.floorChecks.Reaches(feet, feet, WorldTimer::getMSTime(), [&] {
+        return ai::DungeonFollowFloorReaches(ai, bot, {feet.x, feet.y, feet.z}, leader, true, true);
+    }, true);
+    // The refused slot can spend this tick's floor probe before we get to check the bot's feet.
+    if (!reaches.value_or(true))
+        return false;
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        ai->StopMoving();
+    return true;
+}
+
+bool ai::DungeonFollowPointRefused(Player* leader, WorldPosition const& point, bool standing,
+    std::vector<StandPullIdlePack> const& packs)
+{
+    return (standing && leader->GetExactDist(point.x, point.y, point.z) > 5.0f) ||
+        std::any_of(packs.begin(), packs.end(), [&](auto const& pack) {
+            float const gap = leader->GetExactDist(pack.x, pack.y, pack.z);
+            return gap <= 30.0f && ai::StandPullLeashDistance(point.x, point.y, point.z, pack.x, pack.y, pack.z) < gap;
+        });
+}
+
 // Whether the walk to (x, y, z) is refused because its place or way wakes an idle pack: the bot stays where it stands
 // and asks again after the side steps' 2 s retry.
 bool ai::FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z)
 {
-    if (!ai::FormationWalkGuardOn(ai, bot) || !ai->GetAiObjectContext() || !bot->GetMap())
+    Player* const leader = ai && bot ? ai::DungeonFollowGuardLeader(ai, bot) : nullptr;
+    if ((!ai::FormationWalkGuardOn(ai, bot) && !leader) || !ai->GetAiObjectContext() || !bot->GetMap())
         return false;
-    ai::FormationStationMemory& memory =
-        ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
+    LastMovement& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    ai::FormationStationMemory& memory = move.formationStation;
     std::uint32_t const nowMs = WorldTimer::getMSTime();
-    if (!ai::MoveOutCollisionSearchDue(memory.wakeRetrySet, memory.wakeRetryMs, nowMs))
+    if (!leader && !ai::MoveOutCollisionSearchDue(memory.wakeRetrySet, memory.wakeRetryMs, nowMs))
         return true;
     std::vector<ai::StandPullIdlePack> packs;
     ai::CollisionIdlePacksRead(ai, bot, packs);
+    if (leader)
+        return ai::DungeonFollowPointRefused(leader, WorldPosition(bot->GetMapId(), x, y, z),
+            move.formationStand.stands, packs);
     if (packs.empty() || !ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), packs))
     {
         memory.wakeRetrySet = false;

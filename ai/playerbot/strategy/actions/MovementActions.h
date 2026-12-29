@@ -136,6 +136,10 @@ namespace ai
     // or way leaves the bot where it stands and asks again after 2 s.
     bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
     bool FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+    Player* DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    bool HoldRefusedDungeonFormation(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool DungeonFollowPointRefused(Player* leader, WorldPosition const& point, bool standing,
+        std::vector<StandPullIdlePack> const& packs);
     // #1319 (LeaderFloorPolicy.h), for a real player's party: the walk to `leader` when the bot is on another floor
     // than he is, else 0.
     float LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader);

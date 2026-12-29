@@ -413,10 +413,11 @@ namespace ai
     };
 
     // Clocks his stand. True once, on the tick it has lasted kFormationPlayerStillMs.
-    inline bool FormationPlayerStandTick(FormationPlayerStand& stand, float x, float y, bool moving, std::uint32_t nowMs)
+    inline bool FormationPlayerStandTick(FormationPlayerStand& stand, float x, float y, bool moving, std::uint32_t nowMs,
+        float stillYd = kFormationPlayerStillYd)
     {
         if (!stand.seen || moving ||
-            FormationStationDistance(x, y, stand.x, stand.y) > kFormationPlayerStillYd)
+            FormationStationDistance(x, y, stand.x, stand.y) > stillYd)
         {
             stand = FormationPlayerStand{true, false, x, y, nowMs};
             return false;
