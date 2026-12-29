@@ -13,6 +13,7 @@ VALUES = "ai/playerbot/strategy/values/"
 FEED = "forever/src/host/TbHostBehaviourFeed.cpp"
 AI = "ai/playerbot/PlayerbotAI.cpp"
 POLICY = "runtime/IdleClearPolicy.h"
+MOVEMENT = "ai/playerbot/strategy/actions/MovementActions.cpp"
 
 
 def read(file):
@@ -28,6 +29,59 @@ def body(file, signature):
         if not depth:
             return source[start:index + 1]
     raise AssertionError(f"Unclosed body for {signature}")
+
+
+class PlayerMeleeIdle(unittest.TestCase):
+    def test_scholomance_melee_reach_and_flank(self):
+        self.assertTrue("bool ai::PlayerMeleeReachHeld(" in read(REACH), "missing the melee reach guard")
+        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
+        tank_yards = float(re.search(r"member->GetExactDist\(target\) <= ([\d.]+)f", reach)[1])
+        rogue = (263.5, 104.0, 110.0)
+        tank = (260.4, 104.0, 110.0)
+        target = (249.6, 103.3, 110.0)
+        idle = (249.3, 118.0, 110.0)
+        flank_from = (259.0, 106.1, 110.0)
+        flank_end = (256.5, 106.1, 110.0)
+        # Use a visible 15-yard waking range for the test. The trace records positions, not the computed range.
+        wake_yards = 15.0
+        self.assertGreater(math.dist(rogue, idle), wake_yards)
+        self.assertLess(math.dist(target, idle), wake_yards)
+        self.assertGreater(math.dist(target, tank), tank_yards)
+        self.assertEqual(tank_yards, 8.0)
+        self.assertLessEqual(math.dist((252.4, 104.0, 110.0), tank), tank_yards)
+        self.assertGreater(math.dist(flank_from, idle), wake_yards)
+        self.assertLess(math.dist(flank_end, idle), wake_yards)
+
+    def test_rear_flank_opens_the_existing_check_only_for_grounded_player_melee(self):
+        flank = body(MOVEMENT, "bool RearFlankAction::Execute(")
+        self.assertIn("idleSteps = runIdleSteps || ai::PlayerMeleeIdleGuardOn(ai, bot, target)", flank)
+        self.assertLess(flank.index("PlayerMeleeIdleGuardOn("), flank.index("CollisionIdlePacksRead("))
+        self.assertEqual(flank.count("WalkWakesIdlePack("), 2)
+        scope = body(REACH, "bool ai::PlayerMeleeIdleGuardOn(")
+        # The rogue was in the combat engine while its combat flag was clear.
+        self.assertIn("bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT)", scope)
+        for condition in ("playerKeepClearOfIdle", "IsNonRaidDungeon()", "!group->isRaidGroup()",
+                          "group->GetMembersCount() <= 5", "!PlayerbotAI::IsTank(bot)", "!ai->IsRanged(bot)",
+                          "!PlayerbotAI::IsHeal(bot)", "!InWaterForApproach(bot)", "!InWaterForApproach(target)",
+                          "GroundDropLeader(ai, bot)", "BotLedRunLeadOfParty(bot).IsEmpty()"):
+            self.assertIn(condition, scope)
+        leader = body(MOVEMENT, "static Player* GroundWalkLeader(")
+        self.assertIn("group->GetLeaderGUID()", leader)
+        self.assertIn("ai->IsRealPlayer(player)", leader)
+        self.assertIn("RunRoleOf(bot) != ai::OwnerRunRole::BotLed", leader)
+
+    def test_melee_reach_holds_without_entering_movement_or_recording_a_failure(self):
+        source = read(REACH_H).split("class ReachMeleeAction", 1)[1].split("class ReachSpellAction", 1)[0]
+        self.assertIn("return ReachTargetAction::isUseful() && !PlayerMeleeReachHeld(ai, bot, target);", source)
+        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
+        walk = "return PlayerChaseWalkWakes(ai, bot, target, ChasePoint(bot), ChasePoint(target), nullptr);"
+        for condition in ("PlayerMeleeIdleGuardOn(ai, bot, target)", "target->GetVictim() == bot",
+                          "RecentPlayerChaseVictim(target) == bot", "PlayerbotAI::IsTank(member)",
+                          "member->GetExactDist(target)"):
+            self.assertLess(reach.index(condition), reach.index(walk))
+        for move in ("WaitNearPlayer(", "MoveTo(", "StopMoving(", "NoteGroundReachRefused("):
+            self.assertNotIn(move, reach)
+        self.assertIn("PlayerChaseLegWakes(bot, start, end, pack)", body(REACH, "bool PlayerChaseWalkWakes("))
 
 
 class PlayerChase(unittest.TestCase):

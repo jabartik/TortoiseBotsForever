@@ -13182,12 +13182,15 @@ bool RearFlankAction::isPossible()
 bool RearFlankAction::Execute(Event& event)
 {
     (void)event;
-    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
+    bool const runIdleSteps = ai::ClearOfIdleStepsOn(bot);
     uint32 const nowMs = WorldTimer::getMSTime();
-    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
+    if (runIdleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
         return false;
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!target || !sServerFacade.IsAlive(target))
+        return false;
+    bool const idleSteps = runIdleSteps || ai::PlayerMeleeIdleGuardOn(ai, bot, target);
+    if (!runIdleSteps && idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
         return false;
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (idleSteps)

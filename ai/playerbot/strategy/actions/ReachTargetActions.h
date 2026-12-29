@@ -54,6 +54,7 @@ namespace ai
 
     bool PatchwerkDpsOpeningHold(PlayerbotAI* ai);
     bool RunHealerReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool PlayerMeleeReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
     // #945: the stand-pull leash (StandPullLeashPolicy.h) on this member's reach toward a hostile, in the fight a
     // stand-pull row's pullback from the stand opened (the tank is never leashed). 0: the reach moves as before; 1: it
     // issues no walk this tick (only its own chase of this target is ended); 2: a point move to (wx, wy, wz) on the
@@ -2049,7 +2050,7 @@ namespace ai
             if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
-            return ReachTargetAction::isUseful();
+            return ReachTargetAction::isUseful() && !PlayerMeleeReachHeld(ai, bot, target);
         }
 
     private:
