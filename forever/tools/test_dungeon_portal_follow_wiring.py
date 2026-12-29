@@ -146,7 +146,7 @@ class PortalFollow(unittest.TestCase):
         self.assertIn("else if (e.portalRangeBypassed)", update)
         self.assertIn('GetBoolDefault("TortoiseBots.Player.ReturnThroughPortal", false, true)', MGR)
         conf = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
-        self.assertRegex(conf, r"(?m)^TortoiseBots.Player.ReturnBotsMinutes = 10\n(?:\n|#[^\n]*\n)*"
+        self.assertRegex(conf, r"(?m)^TortoiseBots.Player.ReturnBotsMinutes = 0\n(?:\n|#[^\n]*\n)*"
                                r"TortoiseBots.Player.ReturnThroughPortal = 0$")
 
     def test_the_entry_is_the_core_checked_one(self):

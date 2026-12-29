@@ -1,6 +1,7 @@
-// A player's own bots log out with him, as ever. After a lost connection (TortoiseBots.Player.ReturnBotsMinutes, default 10; 0: off) the
-// server remembers, in memory only, which of them were in his party; when the same character is back in time they are added again by
-// `.bot add` itself, and he is told once they are in. Nothing about a run is remembered or started. World thread.
+// A player's own bots log out with him, as ever. After a lost connection the server can remember, in memory only, which
+// bots were in his party (TortoiseBots.Player.ReturnBotsMinutes, default 0: off). If the same character returns in time,
+// `.bot add` brings the bots back and the player is told once they are in. Nothing about a run is remembered or started.
+// World thread.
 #pragma once
 
 #include "ObjectGuid.h"

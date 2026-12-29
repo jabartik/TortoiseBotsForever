@@ -262,7 +262,7 @@ There was no live run in this round.
 
 ## R5: real players first in running battlegrounds (issue #17)
 
-When `TortoiseBots.Bg.MakeRoomForPlayers` (default `1`) is on and an uninvited real player or human-led group queues for a map and
+When `TortoiseBots.Bg.MakeRoomForPlayers` (default `0`) is on and an uninvited real player or human-led group queues for a map and
 bracket whose running or waiting instances have no physical room left on their faction, `MakeRoomForPlayers` (`TbBgQueue.cpp`)
 checks the pure rules in `ai/playerbot/policy/bg/BgMakeRoomPolicy.h`:
 

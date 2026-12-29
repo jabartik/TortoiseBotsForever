@@ -81,7 +81,7 @@ void LoadConfig()
     k.scatterMinLevel = TortoiseBots::NormalizeScatterMinLevel(
         number("TortoiseBots.Pool.ScatterMinLevel", std::int32_t(TortoiseBots::kScatterMinLevel)));
     k.testAccounts = sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "", true);
-    k.returnBotsMinutes = std::clamp(number("TortoiseBots.Player.ReturnBotsMinutes", 10), 0, 1440);
+    k.returnBotsMinutes = std::clamp(number("TortoiseBots.Player.ReturnBotsMinutes", 0), 0, 1440);
     k.dashboardEnable = flag("TortoiseBots.Dashboard.Enable", true);
     k.dashboardLiveHits = flag("TortoiseBots.Dashboard.LiveHits", true);
     k.dashboardHttpPort = number("TortoiseBots.Dashboard.HttpPort", 0);

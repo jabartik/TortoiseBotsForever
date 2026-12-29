@@ -25,8 +25,7 @@ relates_to:
 - **Play with your own party.** Bots avoid extra fights and recover better after a wipe.
   See the [dungeon guides](../play/dungeons-and-raids.md#dungeon-guides).
 - **Classes.** Tanks pick up enemies sooner. Healers save mana and use tools such as Prayer of Mending and Mana Tide.
-- **Commands and addon.** `.bot dungeon` brings an eligible party to an entrance. `.bot tactics` sets boss tactics.
-  The addon shows more about bags and crafting. See the [command guide](../play/commands/README.md).
+- **Addon.** The addon shows more about bags and crafting. See the [command guide](../play/commands/README.md).
 
 ## Before you update
 
@@ -54,6 +53,11 @@ relates_to:
 
 These settings ship as `0`. See the [settings guide](switches.md) for where to set them and for more options.
 
+- `TortoiseBots.Player.DungeonTeleport` lets eligible players use `.bot dungeon` to travel to a dungeon entrance with their bots.
+- `TortoiseBots.Player.BossPlans` lets players set boss plans with `.bot tactics` or the addon.
+- `TortoiseBots.Player.ReturnBotsMinutes` lets your own party bots rejoin after a disconnect within a positive number of minutes.
+- `AiPlayerbot.PartyHealthstones` lets warlock bots give Healthstones to other party bots.
+- `TortoiseBots.Bg.MakeRoomForPlayers` lets free bots give up seats in full battlegrounds for waiting players.
 - `TortoiseBots.Run.PlayerTankGuide` gives directions while you tank and pull for your party.
 - `AiPlayerbot.DungeonRunBotKeysForPlayers` lets bots open supported locked doors in runs with a player.
 - `TortoiseBots.PartyChat.Enable` adds party messages about drinking, readiness and resurrection.

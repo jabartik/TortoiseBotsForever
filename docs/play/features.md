@@ -44,8 +44,9 @@ New here? Read [Getting Started](getting-started.md) first.
 | A meeting stone or innkeeper you use moves your bot to you, or you to a bot at one | Yes | `AiPlayerbot.SummonAtInnkeepersEnabled = 1`; `AiPlayerbot.NonGmFreeSummon = 0` for the stoneless instant summon | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (revive has its own per-bot wait, set by `AiPlayerbot.OwnedBotSummonCooldown`) | [Revive](commands/roster-and-hiring.md#revive) |
 | `.bot goto <bot>` takes you to one of your own bots | No | `AiPlayerbot.PlayerGotoOwnBot = 0`, `PlayerGotoOwnBotCooldown = 0`, `PlayerGotoOwnBotCostCopper = 0` | [Go to](commands/roster-and-hiring.md#go-to) |
-| `.bot dungeon list\|<dungeon>` lists destinations or takes you to a dungeon's meeting stone and summons eligible party bots | Yes | `TortoiseBots.Player.DungeonTeleport = 1`, `DungeonTeleportCooldown = 60`, `DungeonTeleportMinGroup = 5`, `DungeonTeleportRequireRoles = 1` | [Dungeon](commands/roster-and-hiring.md#dungeon) |
-| You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | Yes | `TortoiseBots.Player.BossPlans = 1` | [Boss plans](boss-tactics.md#boss-plans) |
+| `.bot dungeon list\|<dungeon>` lists destinations or takes you to a dungeon's meeting stone and summons eligible party bots | No for player travel; list available | `TortoiseBots.Player.DungeonTeleport = 0`, `DungeonTeleportCooldown = 60`, `DungeonTeleportMinGroup = 5`, `DungeonTeleportRequireRoles = 1` | [Dungeon](commands/roster-and-hiring.md#dungeon) |
+| You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | No | `TortoiseBots.Player.BossPlans = 0` | [Boss plans](boss-tactics.md#boss-plans) |
+| Your own party bots rejoin after a disconnect | No | `TortoiseBots.Player.ReturnBotsMinutes = 0` | [First questions](first-questions.md#how-do-i-get-my-bots-back-afterwards) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
 | An own bot low on arrows or bullets says `I am low on arrows` (bow, crossbow) or `I am low on bullets` (gun) in party chat once per 10 minutes, nothing for a thrown weapon; this refill never gives it free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
@@ -113,7 +114,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | Paladin: keeps Judgements up | Yes | `AiPlayerbot.PaladinJudgementUpkeep` | [Paladin](../classes/paladin.md) |
 | Rogue: Feint and Vanish to drop threat in dungeons | Yes | `AiPlayerbot.RogueDungeonThreatDrops` | [Rogue](../classes/rogue.md) |
 | Warlock: demon picked by spec | Yes | `AiPlayerbot.WarlockPetBySpec` | [Warlock](../classes/warlock.md) |
-| Warlock: hands out Healthstones to party bots out of combat | Yes | `AiPlayerbot.PartyHealthstones = 1` | [Warlock](../classes/warlock.md) |
+| Warlock: hands out Healthstones to party bots out of combat | No | `AiPlayerbot.PartyHealthstones = 0` | [Warlock](../classes/warlock.md) |
 | Named combat items: a rogue's Thistle Tea, an engineer's Sapper Charge, a tank's Stoneshield Potion, and a Free Action Potion | Always (the field kit stocks small counts) | — | [Field kits](../world/living-world.md#field-kits--equipment-upkeep) |
 
 ## Dungeons & Raids
@@ -222,6 +223,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | Bots keep the role they have; no borrowing a role | Yes | `AiPlayerbot.RandomBotLftAllowRoleBorrow = 0` | [Group Finder](../world/queues.md) |
 | Battleground fill for human WSG, AB and (opt-in) AV queues | Yes | `TortoiseBots.Bg.Enable = 1`; turn it off with `0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |
+| Free bots give up seats in full battlegrounds for waiting players | No | `TortoiseBots.Bg.MakeRoomForPlayers = 0` | [Battlegrounds](../world/queues.md) |
 | Alterac Valley fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `av`) | [Battlegrounds](../world/queues.md) |
 | Warsong Gulch objectives: carriers run the flag home, defenders return a dropped flag, midfield escorts its carrier | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |
 | Arathi Basin objectives: bots assault their side's nodes in order, defend assaulted ones and use the banners | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |

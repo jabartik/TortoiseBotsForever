@@ -1619,7 +1619,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     petAutoTrainAlts = config.GetBoolDefault("AiPlayerbot.PetAutoTrainAlts", false);
     autoDoQuests = config.GetBoolDefault("AiPlayerbot.AutoDoQuests", true);
     autoShareConjuredOnTrade = config.GetBoolDefault("AiPlayerbot.AutoShareConjuredOnTrade", true);
-    partyHealthstones = config.GetBoolDefault("AiPlayerbot.PartyHealthstones", true);
+    partyHealthstones = config.GetBoolDefault("AiPlayerbot.PartyHealthstones", false);
     generateTravelNodes = config.GetBoolDefault("AiPlayerbot.GenerateTravelNodes", true);
     upgradeStoredShipRoutes = config.GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false);
     travelGraphBuildPause = static_cast<uint32>(std::min(1000, std::max(0, config.GetIntDefault("AiPlayerbot.TravelGraphBuildPause", 5))));

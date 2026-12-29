@@ -68,7 +68,7 @@ struct Keys
     bool surnames = true;                   // TortoiseBots.Names.Surnames
     std::uint32_t scatterMinLevel = 10;     // TortoiseBots.Pool.ScatterMinLevel, normalised
     std::string testAccounts;               // TortoiseBots.Create.TestAccounts
-    std::int32_t returnBotsMinutes = 10;    // TortoiseBots.Player.ReturnBotsMinutes, 0..1440
+    std::int32_t returnBotsMinutes = 0;    // TortoiseBots.Player.ReturnBotsMinutes, 0..1440
     bool dashboardEnable = true;            // TortoiseBots.Dashboard.Enable
     bool dashboardLiveHits = true;          // TortoiseBots.Dashboard.LiveHits
     std::int32_t dashboardHttpPort = 0;     // TortoiseBots.Dashboard.HttpPort; 0: not set (the launcher's default)

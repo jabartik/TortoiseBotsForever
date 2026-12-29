@@ -15,7 +15,7 @@ namespace TortoiseBots
 {
 namespace bossplan
 {
-// TortoiseBots.Player.BossPlans, on by default. Off: no plan is applied, the stored ones are kept. A flip bumps Version.
+// TortoiseBots.Player.BossPlans, off by default. Off: no plan is applied, the stored ones are kept. A flip bumps Version.
 void LoadConfig();
 bool Enabled();
 // Creates the table when the migration did not, then reads every row. World-initialised block; replaces what was in memory.

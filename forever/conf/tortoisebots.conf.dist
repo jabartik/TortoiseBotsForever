@@ -2814,10 +2814,10 @@ TortoiseBots.Bg.MaxMinutes = 45
 #                     then the most recent joiner; flag carriers, bots in combat and bots bound to or grouped with a
 #                     player are never removed. A group frees all of its seats or none. 0 = never evict a bot for a
 #                     waiting player. Apply with .reload config.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Bg.MakeRoomForPlayers = 1
+TortoiseBots.Bg.MakeRoomForPlayers = 0
 
 #    --- Player commands: `.bot` ---
 #
@@ -2886,10 +2886,10 @@ TortoiseBots.Player.ReviveTestMode = 0
 #                     character within this many minutes to bring those bots back automatically. A deliberate logout or
 #                     server restart clears the record. Set 0 to 1440 minutes. 0 disables restoration. Apply with
 #                     .reload config.
-#        Default:     10
+#        Default:     0
 #
 
-TortoiseBots.Player.ReturnBotsMinutes = 10
+TortoiseBots.Player.ReturnBotsMinutes = 0
 
 #
 #    TortoiseBots.Player.ReturnThroughPortal
@@ -2909,10 +2909,10 @@ TortoiseBots.Player.ReturnThroughPortal = 0
 #                     It needs at least DungeonTeleportMinGroup online group members and, when
 #                     DungeonTeleportRequireRoles = 1, at least 1 tank, 1 healer and 3 damage dealers. Only the engine
 #                     build has it. Apply with .reload config.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Player.DungeonTeleport = 1
+TortoiseBots.Player.DungeonTeleport = 0
 
 #
 #    TortoiseBots.Player.DungeonTeleportCooldown
@@ -2948,10 +2948,10 @@ TortoiseBots.Player.DungeonTeleportRequireRoles = 1
 #                     tank's position), in the addon's Boss plans view or with `.bot tactics`. The leader's plan counts
 #                     for the whole group. 1 = plans are applied; 0 = no plan is applied and the Boss plans entry is
 #                     hidden, the stored plans are kept. Apply with .reload config, including during combat.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Player.BossPlans = 1
+TortoiseBots.Player.BossPlans = 0
 
 #    --- Objects that need several players ---
 #

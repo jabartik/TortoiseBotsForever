@@ -6,7 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- `.bot dungeon <name>` brings your party bots to a dungeon entrance. By default you need at least five online members, including a tank, a healer and three damage dealers.
+- Dungeon entrance travel for players is off by default. Set `TortoiseBots.Player.DungeonTeleport = 1` to let eligible groups use `.bot dungeon <name>`.
 - `.bot summon` tells you why a bot could not come.
 - `.bot uninvite` or Kick from group removes a bot you control and leaves it online.
 - Refused orders can tell you why they failed and what to try next.
@@ -14,7 +14,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Where raid hiring is allowed, get a price quote before hiring a whole raid in chat or in the addon.
 - Hired bots come with bags and get the raid entry keys and attunements you have. They keep their own gold, and dismissing one keeps your other hires.
 - Bots remember who told them to wait, and keep that player as their leader during a map change.
-- Your own bots can rejoin within ten minutes of a disconnect, including all four saved party bots. Bots told to stay outside still wait there.
+- Automatic return of your own party bots after a disconnect is off by default. Set `TortoiseBots.Player.ReturnBotsMinutes = 10` for a ten-minute window.
 - Bots help with supported altars, including the ones in Uldaman, until the ritual finishes, combat starts or you give them another order.
 - Summoning portals get only the extra clicks they need, once per helper in reach. The bot being summoned cannot help. Automatic helpers wait for you to be on the portal's map, in the same copy if it is a dungeon.
 - With party chat enabled, bots tell you when they drink, are ready or need a resurrection.
@@ -24,10 +24,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Mages, hunters and warlocks use area spells on packs the tank holds, while avoiding crowd-controlled and idle enemies.
 - Bots use the highest spell ranks they know and keep spells taught by their trainers.
 - Hunters leave Summon Hawk unused by default.
+- Automatic Healthstones for party bots are off by default. Set `AiPlayerbot.PartyHealthstones = 1` to let warlock bots give them out.
 - Bots board boats and zeppelins and get off at the right stop.
 - Free bots can travel to gather herbs and ore, and can flee or use crowd control when a pack is too much for them.
 - Free bots join campfires more often and take shorter rests there.
-- Free bots can make room for players in battlegrounds.
+- Free bots giving up battleground seats for players is off by default. Set `TortoiseBots.Bg.MakeRoomForPlayers = 1` to enable it.
 - Bots shop more often at the auction house. The offline seller can pick up where it left off after a restart.
 - New free bots start with gold based on their level. Free bot supplies cannot be sold or traded.
 - `.bot version` shows the module version and which core it was built for.
@@ -36,7 +37,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bots can lead a party through the [shipped dungeon routes](docs/play/dungeon-reference.md#shipped-plans).
 - Where a route is available, an optional guide can give directions while you tank and pull for the bots.
-- Set the kill order, area spells, fear, crowd control and tank position from chat or the addon.
+- Player boss plans are off by default. Set `TortoiseBots.Player.BossPlans = 1` to set the kill order, area spells, fear, crowd control and tank position from chat or the addon.
 - Bot-only parties can borrow potions, and eligible party bots can refill ammunition.
 - After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
 - Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
@@ -92,7 +93,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - The new Drowned City and Uldaman route files also check the rows and skip their update if you changed them. The server logs these skips.
 - Chase and movement safety around idle enemies is on in five-player dungeons you lead. Set `TortoiseBots.Player.KeepClearOfIdle = 0` to turn it off.
 - Automatic altar and summoning help is on when no value is set. Set `TortoiseBots.RitualFill.Enable = 0` to turn it off.
-- Dungeon entrance travel is on for players. Set `TortoiseBots.Player.DungeonTeleport = 0` to limit it to game masters.
 - In a partly cleared dungeon, a run can start at the first unfinished step. Set `TortoiseBots.Run.MidBindResume = 0` to turn that off.
 - Free bots can make gathering trips by default. Set `TortoiseBots.World.GatherTrips = 0` to turn them off.
 - Dungeon bots share interrupts by default. Set `AiPlayerbot.DungeonRunInterruptOrder = 0` to turn this off.

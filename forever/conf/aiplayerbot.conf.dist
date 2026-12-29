@@ -2237,7 +2237,7 @@ AiPlayerbot.AutoDoQuests = 1
 AiPlayerbot.AutoShareConjuredOnTrade = 1
 
 # AiPlayerbot.PartyHealthstones  (bool, PlayerbotAIConfig.cpp:1622)
-AiPlayerbot.PartyHealthstones = 1
+AiPlayerbot.PartyHealthstones = 0
 
 # AiPlayerbot.GenerateTravelNodes  (bool, PlayerbotAIConfig.cpp:1623)
 AiPlayerbot.GenerateTravelNodes = 1

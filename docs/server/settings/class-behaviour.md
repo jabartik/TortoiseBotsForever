@@ -28,7 +28,7 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | [`AiPlayerbot.HunterSummonHawk`](#aiplayerbothuntersummonhawk) | `0` | Lets hunters cast Summon Hawk. Off for now: a fault in the server core could stop the server. |
 | [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana; on ForeverCore only a hunter granted spell 415423 can switch. |
 | [`AiPlayerbot.PaladinJudgementUpkeep`](#aiplayerbotpaladinjudgementupkeep) | `1` | Assigns paladins to maintain Judgements of Wisdom and Light on bosses. |
-| [`AiPlayerbot.PartyHealthstones`](#aiplayerbotpartyhealthstones) | `1` | A party warlock hands its own Healthstone to party bots that have none and keeps extra Soul Shards for them. |
+| [`AiPlayerbot.PartyHealthstones`](#aiplayerbotpartyhealthstones) | `0` | A party warlock hands its own Healthstone to party bots that have none and keeps extra Soul Shards for them. |
 | [`AiPlayerbot.ProtPaladinDungeonWisdom`](#aiplayerbotprotpaladindungeonwisdom) | `1` | Keeps Seal of Wisdom on Protection paladin tanks for 5-man trash and backfills Judgement of Wisdom. |
 | [`AiPlayerbot.RogueDungeonThreatDrops`](#aiplayerbotroguedungeonthreatdrops) | `1` | Causes dungeon rogues to cast Feint and Vanish when pulling high threat. |
 | [`AiPlayerbot.SapApproachAvoidPack`](#aiplayerbotsapapproachavoidpack) | `0` | Makes rogues sneak round a pack to Sap the marked mob, or skip the Sap when there is no safe way in. |
@@ -134,8 +134,8 @@ When set to `0`, paladins use their default individual rotations without group c
 </details>
 
 ### `AiPlayerbot.PartyHealthstones`
-A warlock in a party gives its Healthstone to each party bot that has none, then makes its own again, so the bots can use one at low health in a fight.
-**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+When enabled, a warlock in a party gives its Healthstone to each party bot that has none, then makes its own again, so the bots can use one at low health in a fight.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>

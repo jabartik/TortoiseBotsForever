@@ -67,6 +67,24 @@ class FeaturesDocsTest(unittest.TestCase):
         self.assertEqual(len({feature["id"] for feature in self.features}), 41)
         self.assertEqual(len({feature["key"] for feature in self.features}), 41)
 
+    def test_five_release_features_default_off_in_code_and_settings(self):
+        for key, source, fallback in (
+            ("TortoiseBots.Player.DungeonTeleport", "forever/src/host/player/TbPlayerDungeonTele.cpp",
+             'GetBoolDefault("{key}", false, true)'),
+            ("TortoiseBots.Player.BossPlans", "forever/src/host/TbBossPlanStore.cpp",
+             'GetBoolDefault("{key}", false, true)'),
+            ("TortoiseBots.Player.ReturnBotsMinutes", "forever/src/host/TbLiveKeys.cpp", 'number("{key}", 0)'),
+            ("AiPlayerbot.PartyHealthstones", "ai/playerbot/PlayerbotAIConfig.cpp", 'GetBoolDefault("{key}", false)'),
+            ("TortoiseBots.Bg.MakeRoomForPlayers", "forever/src/host/bg/TbBgQueue.cpp",
+             'GetIntDefault("{key}", 0, true)'),
+        ):
+            name = "aiplayerbot" if key.startswith("AiPlayerbot.") else "tortoisebots"
+            conf = ROOT / "forever" / "conf" / f"{name}.conf.dist"
+            with self.subTest(key=key, location="code"):
+                self.assertIn(fallback.format(key=key), strip_comments((ROOT / source).read_text()))
+            with self.subTest(key=key, location="settings"):
+                self.assertRegex(conf.read_text(), rf"(?m)^{re.escape(key)} = 0$")
+
     def test_features_command_names_every_kfeatures_key(self):
         self.assertTrue(
             self.format_line.startswith("Prints one `TortoiseBots: feature "),

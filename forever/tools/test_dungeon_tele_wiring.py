@@ -83,7 +83,7 @@ class Wiring(unittest.TestCase):
 
     def test_load_config_reads_the_four_keys_with_their_fallbacks(self):
         load = function_body(self.dungeon_cpp, r"void LoadConfig\(\)\s*\{")
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true, true)', load)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleport", false, true)', load)
         self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60, true)', load)
         self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5, true)', load)
         self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true, true)', load)
@@ -122,11 +122,11 @@ class Wiring(unittest.TestCase):
         self.assertRegex(caps, r'if \(player::dungeontele::Enabled\(\)\)\s*caps\.push_back\("dungeon-teleport"\);')
 
     def test_feature_row_present(self):
-        self.assertIn('{ "dungeon-teleport", "TortoiseBots.Player.DungeonTeleport", true, 1, "Dungeon teleport" }',
+        self.assertIn('{ "dungeon-teleport", "TortoiseBots.Player.DungeonTeleport", true, 0, "Dungeon teleport" }',
                       self.info_cpp)
 
     def test_conf_dist_lists_the_keys_with_the_same_defaults(self):
-        for line in ("TortoiseBots.Player.DungeonTeleport = 1",
+        for line in ("TortoiseBots.Player.DungeonTeleport = 0",
                      "TortoiseBots.Player.DungeonTeleportCooldown = 60",
                      "TortoiseBots.Player.DungeonTeleportMinGroup = 5",
                      "TortoiseBots.Player.DungeonTeleportRequireRoles = 1"):

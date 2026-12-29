@@ -782,7 +782,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.PetAutoTrainAlts` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.AutoDoQuests` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbEngineBrain.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.AutoShareConjuredOnTrade` | `1` | bool | yes | `forever/src/host/TbAddonTrade.cpp` |
-| `AiPlayerbot.PartyHealthstones` | `1` | bool | yes | `ai/playerbot/strategy/warlock/WarlockActions.h`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
+| `AiPlayerbot.PartyHealthstones` | `0` | bool | yes | `ai/playerbot/strategy/warlock/WarlockActions.h`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
 | `AiPlayerbot.GenerateTravelNodes` | `1` | bool | yes | `ai/playerbot/TravelNode.cpp`, `forever/src/host/TbTravelHelpers.cpp`, `forever/src/host/travel/TbTravelCore.cpp` |
 | `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | bool | yes | `ai/playerbot/TravelNode.cpp` |
 | `AiPlayerbot.TravelGraphBuildPause` | `5` | int | yes | `ai/playerbot/TravelNode.cpp` |
