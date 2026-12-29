@@ -1954,7 +1954,6 @@ bool FormationStationAction::Execute(Event& event)
         ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
         return false;
 
-    bool const runStation = ai::RunFormationStationApplies(bot, leader);
     Player* const floorLeader = ai::DungeonFormationLeader(ai, bot, leader);
     std::optional<bool> floorReaches;
     std::optional<G3D::Vector3> checkedLanding;
@@ -1964,8 +1963,7 @@ bool FormationStationAction::Execute(Event& event)
         uint32 doorRevision = 0;
         ai::PlayerDungeonHasShutDoor(ai, bot, &doorRevision, floorLeader);
         memory.floorChecks.Refresh({floorLeader->GetPositionX(), floorLeader->GetPositionY(), floorLeader->GetPositionZ(),
-            bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter(), doorRevision,
-            runStation ? ai::RunFormationStationShutDoors(bot) : ai::FormationStationShutDoors{}},
+            bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter(), doorRevision},
             memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot, bot->GetPositionZ());
     }
     auto const checkFloor = [&](G3D::Vector3 const& end, bool atFeet = false) {
@@ -1976,13 +1974,9 @@ bool FormationStationAction::Execute(Event& event)
         }, atFeet);
         return floorReaches.value_or(false);
     };
-    if (runStation || floorLeader)
+    if (ai::RunFormationStationApplies(bot, leader))
     {
         launchGuard = [&](std::vector<G3D::Vector3> const& points) {
-            if (points.empty() || (floorLeader && !checkFloor(points.back())))
-                return false;
-            if (!runStation)
-                return true;
             WorldPosition const goal(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ);
             bool const toLeader = goal.distance(WorldPosition(leader)) == 0.0f;
             std::vector<WorldPosition> route{WorldPosition(bot)};
@@ -2000,6 +1994,8 @@ bool FormationStationAction::Execute(Event& event)
             return clear;
         };
     }
+    else if (floorLeader)
+        launchGuard = [&](std::vector<G3D::Vector3> const& points) { return !points.empty() && checkFloor(points.back()); };
     bool const moved = swim ? *swim : MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
     launchGuard = {};
@@ -2008,8 +2004,7 @@ bool FormationStationAction::Execute(Event& event)
             lastMove.moveFailReason == MOVE_FAIL_DISPATCH_SHORT || lastMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY);
     if (noRoute)
         checkFloor(WorldPosition(bot).getVector3(), true);
-    bool const leaderFallback = memory.checkedSlot && memory.checkedSlot->read == FormationSlotRead::NoSpot;
-    if (noRoute || (leaderFallback && floorReaches.has_value()) || moved || !checkedLanding || floorReaches == true)
+    if (noRoute || moved || !checkedLanding || floorReaches == true)
         FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
     if (!moved && checkedLanding && !floorReaches.value_or(false))
@@ -2018,16 +2013,12 @@ bool FormationStationAction::Execute(Event& event)
             return false;
         auto const& end = *checkedLanding;
         ai::NoteFollowPlace(bot, floorLeader, end.x, end.y, end.z, "station-floor-refused");
-        if (!noRoute && !leaderFallback)
+        if (!noRoute)
         {
-            memory.checkedSlot.reset();
-            memory.sightWait.reset();
             memory.slotRead = FormationSlotRead::NoSpot;
             memory.walking = memory.settled = false;
         }
         lastMove.moveFailReason = MOVE_FAIL_DISCONNECTED_LANDING;
-        if (runStation)
-            return false;
         lastMove.BlockFollow(floorLeader->GetGUID(), true);
         return RecoverPlayerFollow(leader).value_or(false);
     }

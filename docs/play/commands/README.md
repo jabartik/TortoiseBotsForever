@@ -165,12 +165,12 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - A bot-led run can pull its next pack while a water creature it left behind still keeps the party in combat.
 - The tank steps closer for a second attempt when a nearby pull starts no fight.
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
-- In a five-player dungeon, a step onto the walking map needs a complete path from the landing to the leader.
+- In a five-player dungeon you lead, a step onto the walking map needs a complete path from the landing to you.
 - Followers can cross gaps in the walking map over solid ground. Landings on the map need a route to the leader.
 - Out of combat in a dungeon you lead, a stalled follower on isolated ground can step or hop down up to eight yards
   to safe floor with a route to you.
-- A dungeon formation walk needs a complete route back to the leader. If all spots fail, bot-led groups try a checked
-  walk to the leader's position and player-led groups return to ordinary follow.
+- In a dungeon you lead, a formation walk needs a complete route back to you. If all spots fail, followers return to ordinary follow.
+- An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground checks for a safe drop and a path onward to you.
 - A formation walk with no route spends one of three attempts and checks for a way back from where the follower stands.
 - A follower on isolated floor within a yard and a half of its formation spot can start recovery while its player leader waits.
 - A route back from a perch only counts if the walking map has floor at the follower's height.

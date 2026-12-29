@@ -3466,13 +3466,11 @@ bool ai::RunFormationStationRouteClear(Player* bot, LastMovement const& memory, 
 Player* ai::DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed)
 {
     auto const* group = bot->GetGroup();
-    if (!group || group->isRaidGroup() || group->GetMembersCount() > 5 || !bot->GetMap()->IsNonRaidDungeon() ||
-        !GroundFollowOnFoot(bot) || bot->IsFalling() || ai->IsJumping())
+    auto const* map = bot->FindMap();
+    if (!group || group->isRaidGroup() || group->GetMembersCount() > 5 || !map || !map->IsNonRaidDungeon())
         return nullptr;
-    Player* const leader = RunFormationStationApplies(bot, followed) ?
-        ObjectAccessor::FindPlayer(TortoiseBots::BotCommands::BotLedRunLead(bot)) : GroundFollowLeader(ai, bot, followed);
-    return leader && leader != bot && leader->FindMap() == bot->FindMap() && leader->IsAlive() &&
-        GroundFollowOnFoot(leader) && !leader->IsFalling() ? leader : nullptr;
+    Player* const leader = GroundFollowLeader(ai, bot, followed);
+    return leader && GroundFollowOnFoot(leader) && !leader->IsFalling() ? leader : nullptr;
 }
 
 ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,
@@ -4104,7 +4102,7 @@ bool ai::PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision
     if (!leader)
         return false;
     auto& doors = FollowDoorMemoryOf(ai)->playerDungeonDoors;
-    if (HasNearbyShutDoor(bot, PlayerDungeonGates(ai, bot, leader, doors, WorldTimer::getMSTime(), revision != nullptr)))
+    if (HasNearbyShutDoor(bot, PlayerDungeonGates(ai, bot, leader, doors, WorldTimer::getMSTime(), revision && followed)))
     {
         if (revision)
             *revision = doors.revision;

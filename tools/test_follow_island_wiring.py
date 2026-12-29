@@ -31,14 +31,18 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_only_player_island_recovery_uses_the_relaxed_drop_checks(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
-        self.assertIn("bool const island = stalled && !botLed;", recovery)
-        self.assertIn("GroundDropLine(bot, leader, end, island)", recovery)
-        self.assertIn("followIsland = island;", recovery)
+        self.assertIn("GroundDropLine(bot, leader, end, stalled)", recovery)
+        self.assertIn("followIsland = stalled;", recovery)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
-        self.assertIn("GroundDropRoute(bot, dropTarget, pointPath, followLanding, followIsland)", dispatch)
         self.assertIn("GroundDropLine(bot, dropTarget, pointPath.back(), followIsland)", dispatch)
         recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
         self.assertIn("FollowRouteClear(ai, bot, line, leader, {}, followIsland)", recover)
+
+    def test_ordinary_drop_keeps_both_path_to_landing_checks(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("bool const reaches = followIsland ||", dispatch)
+        calls = re.findall(r"GroundDropRoute\(bot, dropTarget, (?:line|pointPath), ([^)]+)\)", dispatch)
+        self.assertEqual(calls, ["followIsland, followIsland"] * 2)
 
     def test_disconnected_partial_station_walk_arms_recovery_before_the_standing_hold(self):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
@@ -60,10 +64,19 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertRegex(nearby, r"if \(!move.gapFloorBlocked \|\| move.gapBlocked != owner->GetGUID\(\)\)"
                                  r"\s+move.ClearFollowRefusal\(\);")
 
-    def test_bot_led_station_refusal_does_not_block_recovery(self):
-        station = body(FOLLOW, "bool FormationStationAction::Execute(")
-        refused = station[station.index("if (!moved && checkedLanding"):]
-        self.assertRegex(refused, r"if \(runStation\)\s+return false;\s+lastMove.BlockFollow\(")
+    def test_bot_led_runs_keep_their_station_search_and_ledge_recovery(self):
+        for source, signature, target in (
+            (MOVE, "bool MovementAction::TryFollowFromOffMesh(", "target"),
+            (REACH, "Player* ai::DungeonFormationLeader(", "followed"),
+        ):
+            with self.subTest(signature=signature):
+                scope = body(source, signature)
+                self.assertNotIn("botLed", scope)
+                self.assertNotIn("RunFormationStationApplies(", scope)
+                self.assertIn(f"leader = {'ai::' if source == MOVE else ''}GroundFollowLeader(ai, bot, {target});", scope)
+        checked = STATION[STATION.index("auto const read = FormationStationCheckedSlot("):
+                          STATION.index("bool const allowed = onFloor(")]
+        self.assertNotIn("onFloor(", checked)
 
     def test_intermediate_floor_crossing_does_not_need_a_mesh_landing(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
@@ -81,7 +94,7 @@ class FollowIslandWiring(unittest.TestCase):
     def test_missing_station_route_spends_an_attempt_before_yielding(self):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
         self.assertRegex(station, r"if \(noRoute \|\| [^\n]+\)\s+FormationStationAimed\(")
-        self.assertRegex(station, r"if \(!noRoute && !leaderFallback\)\s*\{[^}]+memory.walking = memory.settled = false;")
+        self.assertRegex(station, r"if \(!noRoute\)\s*\{[^}]+memory.walking = memory.settled = false;")
 
     def test_finalized_native_follow_cannot_interrupt_landing(self):
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
@@ -107,7 +120,7 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_definite_feet_refusal_arms_player_recovery(self):
         tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd);", 1)[0]
-        self.assertIn("bool const proveAtFeet = !checkedStation && floorLeader", STATION)
+        self.assertIn("bool const proveAtFeet = floorLeader", STATION)
         self.assertRegex(tick, r"if \(reaches == false\)\s+"
                                r"lastMove.BlockFollow\(floorLeader->GetGUID\(\), true\);")
         self.assertIn("}, true);", tick)
@@ -140,7 +153,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("doorRevision, RunFormationStationShutDoors(bot)", direct)
         gates = body(REACH, "std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(")
         self.assertRegex(gates, r"else if \(readState\)\s+for \(auto const& spot : doors.nearby\)")
-        self.assertIn("revision != nullptr", body(REACH, "bool ai::PlayerDungeonHasShutDoor("))
+        self.assertIn("revision && followed", body(REACH, "bool ai::PlayerDungeonHasShutDoor("))
 
     def test_zero_distance_uses_the_native_near_point_before_follow(self):
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
@@ -160,7 +173,6 @@ class FollowIslandWiring(unittest.TestCase):
             self.assertIn(check, complete)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertIn("if (groundLeader && !followLanding)\n            ai::RestorePlayerGroundWalk(ai);", dispatch)
-        self.assertIn("GroundDropRoute(bot, dropTarget, pointPath, followLanding, followIsland)", dispatch)
         self.assertLess(dispatch.index("launchGuard && !launchGuard(pointPath)"), dispatch.rindex("init.Launch()"))
 
     def test_return_checks_real_start_height_before_using_the_path(self):
@@ -178,7 +190,7 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_island_probe_is_paced_and_only_used_in_recovery(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
-        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "BotLedRunLead(bot)", "followIslandStep.Due",
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GroundFollowLeader(ai, bot, target)", "followIslandStep.Due",
                       "GroundDropLine", "FollowGroundLineClear", "PathCrossesExit", "WalkWakesIdlePack",
                       "TryFollowIslandLanding", '"follow-island-step"', '"follow-island-no-floor"'):
             self.assertIn(check, recovery)

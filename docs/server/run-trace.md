@@ -82,8 +82,8 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
-`follow-from-off-mesh` records a landing back on the walking map. In five-player dungeons it must lead to the leader.
-`follow-island-step` records a launched step or hop from isolated floor.
+`follow-from-off-mesh` records a landing back on the walking map. In five-player dungeons led by a player, it must lead to that player.
+`follow-island-step` records a stalled follower's launched step or hop from isolated floor in a dungeon led by a player.
 `follow-island-no-floor` records a probe that found no safe, connected landing. The `to` fields give the bot's position.
 `station-floor-refused` records a formation walk refused because its landing had no complete route back to the leader.
 `follow-unstick` records a short recovery attempt, including a point-generator retry. `follow-stall` gives the reason a

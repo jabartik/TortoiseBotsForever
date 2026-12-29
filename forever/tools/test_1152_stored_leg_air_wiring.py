@@ -54,7 +54,7 @@ class StoredLegAirGuard(unittest.TestCase):
         self.assertIn("if (!drop && dropTarget", after_replay[:air_scan])
         self.assertEqual(after_replay[:air_scan].count("drop ="), 2)
         self.assertRegex(after_replay[:air_scan], r"auto line = botPos\.toPointsArray\(path\);\s*"
-                         r"if \(\(drop = ai::GroundDropRoute\(bot, dropTarget, line, followLanding, followIsland\)\)\)\s*"
+                         r"if \(\(drop = ai::GroundDropRoute\(bot, dropTarget, line, followIsland, followIsland\)\)\)\s*"
                          r"path = botPos\.fromPointsArray\(line\);")
         air_trim = after_replay.index("\n    if (airAt < path.size())", air_scan)
         scan = after_replay[air_scan:air_trim]
