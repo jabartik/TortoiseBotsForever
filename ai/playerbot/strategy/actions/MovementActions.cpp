@@ -1424,7 +1424,7 @@ static bool FollowRouteClear(PlayerbotAI* ai, Player* bot, Movement::PointsArray
     WorldPosition const spot(bot->GetMapId(), end.x, end.y, end.z);
     return !ai::PathCrossesExit(bot, line) && !ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot) &&
         !ai::RunWalkDoorVetoed(ai, bot, line, "follow", false) && !ai::SideRoomRouteRefused(ai, bot, line) &&
-        !ai::LedgeHoldRouteRefused(ai, bot, line) && !ai::HealSightWalkWakes(ai, bot, spot, &line) &&
+        !ai::LedgeHoldRouteRefused(ai, bot, line) && !ai::HealSightWalkWakes(ai, bot, spot, &line, true) &&
         !WalkCloudLandingRefused(ai, bot, end);
 }
 
@@ -1689,7 +1689,7 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
 
     auto const& end = points.back();
     WorldPosition const goal(mapId, end.x, end.y, end.z);
-    if (ai::HealSightWalkWakes(ai, bot, goal, &points))
+    if (ai::HealSightWalkWakes(ai, bot, goal, &points, true))
     {
         ai::NoteFollowPlace(bot, leader, end.x, end.y, end.z, "follow-detour-pack");
         return Movement::PointsArray{};
@@ -7917,6 +7917,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             ai::GroundCrossingLineClear(bot, a, b, [&](auto const& p) { return unsafe(p, drop); }, drop);
     };
     unsigned int searchesLeft = 24;
+    bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     auto const safeRoute = [&](Movement::PointsArray const& line) {
         WorldPosition const spot(bot->GetMapId(), line.back().x, line.back().y, line.back().z);
         if (checkLanding && !packs)
@@ -7925,8 +7926,11 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
         if (packs && !packs->empty())
             for (auto const& p : line)
                 points.push_back({p.x, p.y, p.z});
-        return !ai::PathCrossesExit(bot, line) && !ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot) &&
-            (!packs || !ai::WalkWakesIdlePack(bot, points, *packs)) && !ai::HealSightWalkWakes(ai, bot, spot, &line);
+        if (ai::PathCrossesExit(bot, line) || ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot))
+            return false;
+        if (playerLedDungeon && packs)
+            return !ai::WalkWakesPlayerDungeonIdlePack(bot, points, *packs);
+        return (!packs || !ai::WalkWakesIdlePack(bot, points, *packs)) && !ai::HealSightWalkWakes(ai, bot, spot, &line);
     };
     float const maxDrop = stalled ? ai::kGroundDropMaxHeightYd : ai::kFollowIslandDropYd;
     auto const safe = [&](G3D::Vector3 const& end, bool& blocked) {
@@ -8132,7 +8136,7 @@ bool MovementAction::TryGroundGapHop(Player* leader, Unit* target)
         target->GetGUID() : ObjectGuid());
     uint32 const before = bot->movespline->GetId();
     return (follows || ai::FightTetherAllowsPointForTarget(ai, bot, target, end.x, end.y, end.z)) &&
-        !IsHazardNearPosition(end) && !ai::HealSightWalkWakes(ai, bot, end, &points) &&
+        !IsHazardNearPosition(end) && !ai::HealSightWalkWakes(ai, bot, end, &points, follows) &&
         MoveTo2(end, false, false, false, false, nullptr, follows ? "move_follow" : "move_reach",
             &leg, false, false, follows ? leader : nullptr, true) &&
         bot->movespline->GetId() != before && !bot->movespline->Finalized();

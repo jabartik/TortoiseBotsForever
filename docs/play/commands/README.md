@@ -87,6 +87,7 @@ An underwater follower whose dry party member is up to 60 yards away straight, b
 Formation, loot and moving into range wait while a swimming party bot climbs out where you just did. A follow order given during the climb takes effect when it ends. The `free` order still changes its movement mode, which takes effect ashore.
 
 When you lead a dungeon on foot, bots use formation spots more than two yards above or below you only if there is a short, complete walk back to you. Otherwise they aim for your position.
+In five-player dungeons you lead, an idle enemy can block a follow or formation walk if it can see the bot within waking range, including across stairs or an open gallery.
 
 ## Player commands (`.bot`)
 

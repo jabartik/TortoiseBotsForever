@@ -927,11 +927,12 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         helper = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
         self.assertLess(helper.index("straightClear(points.back())"), helper.index("SameLevelFloorHeight("))
         self.assertLess(helper.index("SameLevelFloorHeight("), helper.index("FollowDetourHoldNear("))
-        self.assertLess(helper.index("FollowDetourHoldNear("), helper.index("HealSightWalkWakes(ai, bot, goal, &points)"))
+        self.assertLess(helper.index("FollowDetourHoldNear("),
+                        helper.index("HealSightWalkWakes(ai, bot, goal, &points, true)"))
         self.assertIn("bot->IsWithinLOSInMap(leader)", helper)
         self.assertIn("GroundFollowFloor(", helper)
         self.assertIn("FollowGroundLineClear(", helper)
-        self.assertIn("HealSightWalkWakes(ai, bot, spot, &line)", body(MOVE, "static bool FollowRouteClear("))
+        self.assertIn("HealSightWalkWakes(ai, bot, spot, &line, true)", body(MOVE, "static bool FollowRouteClear("))
         gate = body(MOVE, "static bool CanJudgeFollowDetour(")
         for check in ("bot->IsInCombat()", "InWaterForApproach(bot)", "InWaterForApproach(leader)", "OwnerShoreReady()"):
             self.assertIn(check, gate)

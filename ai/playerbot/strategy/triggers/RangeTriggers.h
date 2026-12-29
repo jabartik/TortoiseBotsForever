@@ -39,7 +39,7 @@ namespace ai
     void NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why);
     // Defined in ReachTargetActions.cpp: whether a walk to `spot` wakes an idle pack (the leash's own route scan).
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
-        std::vector<G3D::Vector3> const* launched);
+        std::vector<G3D::Vector3> const* launched, bool followWalk);
 }
 
 namespace ai
@@ -785,7 +785,7 @@ namespace ai
                         return false;
                     if (!onFloor(fx, fy, fz) || ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz))
                         return false;
-                    if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr))
+                    if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr, true))
                         return false;
                     px = fx;
                     py = fy;

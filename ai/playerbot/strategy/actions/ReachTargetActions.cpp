@@ -7,6 +7,7 @@
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "playerbot/policy/combat/PackSafeKillPolicy.h"
+#include "host/TbAoeKeepLanding.h"
 #include "playerbot/policy/combat/RunnerGuardPolicy.h"
 #include "playerbot/policy/combat/WaitStepPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
@@ -1636,13 +1637,61 @@ bool ai::HoldRefusedDungeonFormation(PlayerbotAI* ai, Player* bot, Unit* target)
     return true;
 }
 
+static bool IdlePackLegWakes(Player* bot, ai::StandPullWalkPoint const& start, ai::StandPullWalkPoint const& end,
+    ai::StandPullIdlePack const& pack)
+{
+    ai::StandPullWalkPoint from, to;
+    if (!ai::StandPullLegOnFloor(start, end, pack.z, pack.floorYd, from, to))
+        return false;
+    float x, y, z;
+    float const distance = ai::PackSafeSegmentClosest(from.x, from.y, from.z, to.x, to.y, to.z,
+        pack.x, pack.y, pack.z, x, y, z);
+    if (distance > pack.radius)
+        return false;
+    if (ai::FormationPackSeen(bot, x, y, z, pack))
+        return true;
+
+    // A wall can hide the closest point while a doorway exposes another point in the same notice range.
+    float const length = ai::StandPullLeashDistance(from.x, from.y, from.z, to.x, to.y, to.z);
+    int const steps = static_cast<int>(std::ceil(length / ai::kPackSafeSampleYd));
+    for (int i = 1; i < steps; ++i)
+    {
+        float const t = static_cast<float>(i) / steps;
+        x = from.x + (to.x - from.x) * t;
+        y = from.y + (to.y - from.y) * t;
+        z = from.z + (to.z - from.z) * t;
+        if (ai::StandPullLeashDistance(x, y, z, pack.x, pack.y, pack.z) <= pack.radius &&
+            ai::FormationPackSeen(bot, x, y, z, pack))
+            return true;
+    }
+    return false;
+}
+
+bool ai::WalkWakesPlayerDungeonIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
+    std::vector<StandPullIdlePack> const& packs)
+{
+    return std::any_of(packs.begin(), packs.end(), [&](auto const& pack) {
+        if (!StandPullSupportWalkPassesIdlePack(route.data(), route.size(), pack))
+            return false;
+        if (std::any_of(route.begin(), route.end(), [&](auto const& point) {
+            return IdlePackLegWakes(bot, point, point, pack);
+        }))
+            return true;
+        return std::adjacent_find(route.begin(), route.end(), [&](auto const& from, auto const& to) {
+            return IdlePackLegWakes(bot, from, to, pack);
+        }) != route.end();
+    });
+}
+
 bool ai::DungeonFollowPointRefused(Player* leader, WorldPosition const& point, bool standing,
     std::vector<StandPullIdlePack> const& packs)
 {
+    StandPullWalkPoint const spot{point.x, point.y, point.z};
     return (standing && leader->GetExactDist(point.x, point.y, point.z) > 5.0f) ||
         std::any_of(packs.begin(), packs.end(), [&](auto const& pack) {
             float const gap = leader->GetExactDist(pack.x, pack.y, pack.z);
-            return gap <= 30.0f && ai::StandPullLeashDistance(point.x, point.y, point.z, pack.x, pack.y, pack.z) < gap;
+            return gap <= 30.0f && ai::StandPullLeashDistance(point.x, point.y, point.z, pack.x, pack.y, pack.z) < gap &&
+                IdlePackLegWakes(leader, spot, spot, pack);
         });
 }
 
@@ -2142,11 +2191,17 @@ static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std
 // HealSightWalkPolicy.h: whether a healer's walk into sight to `spot` passes a sleeper or ends by one, asked with or without a
 // stand leash, by the leash's own scan. `launched`: the vertices the core is about to walk, else the path to the spot is read
 // (only with a sleeper in the read).
-bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched)
+bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
+    std::vector<G3D::Vector3> const* launched, bool followWalk)
 {
+    bool const checkSight = followWalk && TortoiseBots::aoe::PlayerLedDungeon(bot);
+    std::vector<StandPullIdlePack> packs;
     bool anyIdle = false, crosses = false;
-    StandLeashScanIdlePacks(ai, bot, nullptr, anyIdle, crosses);
-    if (!anyIdle)
+    if (checkSight)
+        CollisionIdlePacksRead(ai, bot, packs);
+    else
+        StandLeashScanIdlePacks(ai, bot, nullptr, anyIdle, crosses);
+    if (!anyIdle && packs.empty())
         return false;
     WorldPosition const from(bot);
     std::vector<WorldPosition> route;
@@ -2162,6 +2217,14 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
         if (route.empty())
             route.push_back(from);
         route.push_back(spot); // a path that stops short still has its end judged
+    }
+    if (checkSight)
+    {
+        std::vector<StandPullWalkPoint> points{{from.x, from.y, from.z}};
+        points.reserve(route.size() + 1);
+        for (auto const& point : route)
+            points.push_back({point.x, point.y, point.z});
+        return WalkWakesPlayerDungeonIdlePack(bot, points, packs);
     }
     StandLeashScanIdlePacks(ai, bot, &route, anyIdle, crosses);
     return crosses;
@@ -3756,31 +3819,7 @@ bool PlayerChaseLegWakes(Player* bot, ai::StandPullWalkPoint const& start, ai::S
         ai::FormationPackSeen(bot, end.x, end.y, end.z, pack))
         return true;
 
-    ai::StandPullWalkPoint from, to;
-    if (!ai::StandPullLegOnFloor(start, end, pack.z, pack.floorYd, from, to))
-        return false;
-    float x, y, z;
-    float const distance = ai::PackSafeSegmentClosest(from.x, from.y, from.z, to.x, to.y, to.z,
-        pack.x, pack.y, pack.z, x, y, z);
-    if (distance > pack.radius)
-        return false;
-    if (ai::FormationPackSeen(bot, x, y, z, pack))
-        return true;
-
-    // A wall can hide the closest point while a doorway exposes another point in the same notice range.
-    float const length = ai::StandPullLeashDistance(from.x, from.y, from.z, to.x, to.y, to.z);
-    int const steps = static_cast<int>(std::ceil(length / ai::kPackSafeSampleYd));
-    for (int i = 1; i < steps; ++i)
-    {
-        float const t = static_cast<float>(i) / steps;
-        x = from.x + (to.x - from.x) * t;
-        y = from.y + (to.y - from.y) * t;
-        z = from.z + (to.z - from.z) * t;
-        if (ai::StandPullLeashDistance(x, y, z, pack.x, pack.y, pack.z) <= pack.radius &&
-            ai::FormationPackSeen(bot, x, y, z, pack))
-            return true;
-    }
-    return false;
+    return IdlePackLegWakes(bot, start, end, pack);
 }
 
 bool PlayerChaseWalkWakes(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPullWalkPoint const& start,

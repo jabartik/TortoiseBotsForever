@@ -85,7 +85,7 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
         hold = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
         guard = hold[hold.index("launchGuard ="):hold.index('"follow-hold"')]
         self.assertIn("standing && startGap <= 10.0f", guard)
-        self.assertIn("WalkWakesIdlePack(", guard)
+        self.assertIn("WalkWakesPlayerDungeonIdlePack(", guard)
         start, player = (0, 0), (30, 0)
         legs = ((0, 20), (0, 45), (30, 45), (30, 20), (30, 8), player)
         self.assertEqual(math.dist(start, player), 30)
@@ -123,6 +123,45 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
         sidestep = body(MOVE, "bool MoveOutOfCollisionAction::Execute(")
         self.assertIn("DungeonFollowPointRefused(", sidestep)
         self.assertIn('std::min(ai->GetRange("follow"), 2.0f)', sidestep)
+
+    def deck_walk_refused(self, height, sees, wake_range=12):
+        start, end = (-98, -789.7, 17.1), (-77.8, -782.7, 17.4)
+        enemy = (-79.5, -782.7, end[2] + height)
+        self.assertGreater(math.dist(start, enemy), wake_range)
+        guard = body(REACH, "bool ai::DungeonFollowPointRefused(")
+        walk = body(REACH, "bool ai::HealSightWalkWakes(")
+        point_uses_sight = "IdlePackLegWakes(" in guard
+        walk_uses_sight = "WalkWakesPlayerDungeonIdlePack(" in walk
+        if point_uses_sight and walk_uses_sight:
+            self.assertIn("followWalk && TortoiseBots::aoe::PlayerLedDungeon(bot)", walk)
+            station = body(FOLLOW, "bool FormationStationAction::Execute(")
+            self.assertIn("HealSightWalkWakes(ai, bot, slot, &points, true)", station)
+            recovery = body(MOVE, "static bool FollowRouteClear(")
+            self.assertIn("HealSightWalkWakes(ai, bot, spot, &line, true)", recovery)
+            self.assertIn("StandPullSupportWalkPassesIdlePack(",
+                          body(REACH, "bool ai::WalkWakesPlayerDungeonIdlePack("))
+            wake = body(REACH, "static bool IdlePackLegWakes(")
+            self.assertIn("PackSafeSegmentClosest(", wake)
+            self.assertIn("distance > pack.radius", wake)
+            self.assertIn("FormationPackSeen(", wake)
+        leader = (-71.9, -780.6, 17.9)
+        near_enemy = math.dist(end, enemy) < math.dist(leader, enemy) <= 30
+        in_range = math.dist(end, enemy) <= wake_range
+        point_refused = near_enemy and (not point_uses_sight or (in_range and sees))
+        route_refused = in_range and (not walk_uses_sight or sees)
+        return point_refused, route_refused
+
+    def test_closed_deck_allows_follow_and_formation_walks(self):
+        self.assertEqual(self.deck_walk_refused(9, False), (False, False))
+
+    def test_open_gallery_refuses_follow_and_formation_walks(self):
+        self.assertEqual(self.deck_walk_refused(9, True), (True, True))
+
+    def test_same_floor_pack_refuses_follow_and_formation_walks(self):
+        self.assertEqual(self.deck_walk_refused(0, True), (True, True))
+
+    def test_visible_but_out_of_wake_range_allows_the_walks(self):
+        self.assertEqual(self.deck_walk_refused(9, True, wake_range=8), (False, False))
 
     def test_refusal_stops_follow_before_recovery_on_connected_floor(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")

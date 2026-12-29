@@ -17,6 +17,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Healers check for clouds around the ally before choosing whom to walk to.
 - In five-player dungeons you lead, a checked shortcut can replace a long walk from up to 40 yards away.
 - Distant followers can take a safe route around a bend even if the first leg leads away from you.
+- In five-player dungeons you lead, a floor that blocks an idle enemy's sight lets bots follow and move into formation.
 - Creature aura escape checks and cloud height based on the effect radius apply only in player-led five-player dungeons.
 - Formation floor checks start fresh after a map transition.
 - A follower already on a checked route clears its previous formation move request.

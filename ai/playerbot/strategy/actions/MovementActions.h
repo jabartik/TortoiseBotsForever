@@ -118,7 +118,8 @@ namespace ai
         ObjectGuid const& servedTarget = ObjectGuid());
     // HealSightWalkPolicy.h: whether a healer's walk into sight (or ledge step) to `spot` wakes an idle pack; `launched`: the
     // vertices to be walked, else the path to the spot is read.
-    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
+        std::vector<G3D::Vector3> const* launched, bool followWalk = false);
     // MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward (ReachTargetActions.cpp), the leash's own
     // read, once per action tick.
     void CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
@@ -131,6 +132,8 @@ namespace ai
     bool WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
         std::vector<StandPullIdlePack> const& packs);
     bool WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
+        std::vector<StandPullIdlePack> const& packs);
+    bool WalkWakesPlayerDungeonIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
         std::vector<StandPullIdlePack> const& packs);
     // The hold-clear-of-idle refusal line: one per bot per 5 s.
     void IdleStepRefusedLog(Player* bot, char const* action);
