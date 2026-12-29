@@ -218,7 +218,9 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Between fights in a five-player dungeon, followers check the floor to join your trail, then use your recorded heights
   to cross gaps in the walking map.
 - Followers stay where a recorded trail section ends, even when the walking map has no floor there.
+- When followers start walking the last stretch of your trail, they save your position so they can follow your next turn.
 - Followers try your trail after two seconds of refusals for missing floor support, even when the map shows a route.
+- A shorter crossing refused for missing floor starts the same two-second wait before followers try your trail.
 - Followers join the nearest reachable part of your trail and can follow it around a corner to where you jumped.
 - Followers already past where you jumped can rejoin beyond the gap if they have a clear walk within 15 yards.
 - Followers check where each trail section ends and refuse sections that end over four yards below both of you.

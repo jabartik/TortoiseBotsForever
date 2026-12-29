@@ -21,6 +21,29 @@ def body(source, signature):
 
 
 class FollowIslandWiring(unittest.TestCase):
+    def test_unmapped_crossing_keeps_the_live_sample_and_retries_a_floor_only_detour_hold(self):
+        with self.subTest("turn after launch"):
+            policy = body(POLICY, "bool FollowGroundTrailWalk(")
+            trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+            self.assertIn("append(to, i == trail.steps.size());", policy)
+            self.assertIn("usesLiveStep = liveStep;", trail)
+            self.assertRegex(trail, r"if \(init\.Launch\(\) <= 0\)\s*return false;\s*if \(usesLiveStep\)\s*"
+                                    r"ai::TrailPush\(\*trail, goal\.x, goal\.y, goal\.z, "
+                                    r"WorldTimer::getMSTime\(\), false, 0\);")
+
+        with self.subTest("missing floor on a shorter crossing"):
+            detour = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+            hold = detour[detour.index("if (ai::FollowDetourHoldNear("):detour.index('"follow-detour-hold"')]
+            self.assertLess(detour.index("if (straightClear(points.back()))"), detour.index("if (ai::FollowDetourHoldNear("))
+            self.assertRegex(hold, r"CanTryPlayerGroundTrail\(ai, bot, leader\) && straightClear\(end, false\)\)\s*"
+                                   r"ai->GetAiObjectContext\(\)->GetValue<LastMovement&>\(\"last movement\"\)->Get\(\)\s*"
+                                   r"\.BlockFollow\(leader->GetGUID\(\), WorldTimer::getMSTime\(\)\);")
+            self.assertIn("bool checkFloor = true", detour)
+            self.assertIn("FollowGroundLineClear(ai, bot, start, end, 0.5f, checkFloor)", detour)
+            self.assertIn("return routeClear(line, checkFloor);", detour)
+            self.assertIn("FollowRouteClear(ai, bot, line, nullptr, {}, !checkFloor) && (!guard || (*guard)(line))", detour)
+            self.assertEqual(detour.count(".BlockFollow("), 1)
+
     def test_complete_path_allows_trail_after_two_seconds_of_missing_support(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertRegex(trail, r"supportRefused = move\.gapBlocked == leader->GetGUID\(\) &&\s*"

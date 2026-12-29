@@ -162,7 +162,7 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         // A clipped endpoint on a recorded walk inherits the height of that segment.
         if (!clear(from, to, i != first))
             return false;
-        append(to);
+        append(to, i == trail.steps.size());
         from = to;
         remaining -= std::min(remaining, length);
     }
