@@ -7005,7 +7005,7 @@ ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot)
     return &rec->stalledFollowTrail;
 }
 
-std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead)
+std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead, bool& waiting, char const*& block)
 {
     Map const* const map = bot ? bot->FindMap() : nullptr;
     if (!map || !lead)
@@ -7016,14 +7016,17 @@ std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead)
     auto const* rec = Find(lead->GetGUID());
     if (!rec || IsPlayerLed(*rec) || rec->raid || rec->pl.guide || rec->run.state != State::Running || !rec->run.plan ||
         !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) ||
-        rec->run.phase == Phase::Rest || rec->run.phase == Phase::Wait || rec->run.phase == Phase::Hold ||
         rec->run.fighting || PartyHasPlayer(group) || PartyGroupInCombat(lead->ToPlayer()))
         return std::nullopt;
     auto const* step = DungeonRun::Current(rec->run);
-    if (!step || step->kind == ai::PlanStepKind::Sneak || step->kind == ai::PlanStepKind::Rest ||
-        DungeonRun::StealthBaitRow(step))
+    if (!step)
         return std::nullopt;
-    return rec->startedMs;
+    waiting = rec->run.phase == Phase::Rest || rec->run.phase == Phase::Wait || step->kind == ai::PlanStepKind::Rest;
+    if (rec->run.phase == Phase::Hold)
+        block = "run-hold";
+    else if (step->kind == ai::PlanStepKind::Sneak || DungeonRun::StealthBaitRow(step))
+        block = "stealth-wait";
+    return rec->runId;
 }
 
 ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch)

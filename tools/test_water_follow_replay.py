@@ -386,7 +386,6 @@ struct FollowAction : MovementAction
 {
     using MovementAction::MovementAction;
     DungeonFollowStallWatch followStallWatch;
-    RunFollowUnstickWatch runFollowUnstick;
     DungeonRescueSwimWatch rescueSwim;
     bool holdGateOpen = false;
     unsigned steps = 0, rescueCalls = 0, followCalls = 0;

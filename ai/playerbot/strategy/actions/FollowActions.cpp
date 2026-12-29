@@ -29,6 +29,7 @@
 #include "host/TbGroundFollowWalk.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTuning.h"
+#include "../../../../runtime/RunTrace.h"
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "MoveSplineInit.h"
@@ -104,8 +105,6 @@ bool FollowAction::Execute(Event&)
     PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
     bool const swimWater = trail && InSwimmableWater(bot, true);
     bool const wet = InWaterForApproach(bot);
-    if (wet || trail)
-        runFollowUnstick.ResetWindow();
     if (!wet && !swimWater)
     {
         if (!trail)
@@ -142,37 +141,65 @@ bool FollowAction::Execute(Event&)
     return WaterMovementResult(moved, splineBefore, followTarget, true);
 }
 
-bool FollowAction::ExecuteDryFollow(Unit* target)
+bool FollowAction::ExecuteDryFollow(Unit* target, bool observeOnly)
 {
-    bool const candidate = getName() == "follow" && target && target != bot && target->IsPlayer() &&
-        ai->IsSafe(target) && target->IsAlive() &&
-        target->FindMap() == bot->FindMap() && bot->GetExactDist(target) > 15.0f &&
-        !bot->IsInCombat() && !target->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
-        ai::GroundFollowOnFoot(bot) && !bot->IsMounted() && !bot->HasUnitMovementFlag(MOVEMENTFLAG_ROOT) &&
-        !bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) && !bot->HasAuraType(SPELL_AURA_MOD_STEALTH) &&
-        !bot->IsNonMeleeSpellCast(true, false, true);
-    auto const runId = candidate ? TortoiseBots::run::BotRunFollowUnstickId(bot, target) : std::nullopt;
-    if (!runId || !ai->CanMove() || ai->HasStrategy("stay", ai->GetState()) || ai->RunHoldActive() || holdStanding ||
-        ai->SightHoldActive() || ai::StandLeashHoldsMember(ai, bot) || ai::ExitLatchBlocks(ai, bot) ||
-        ai::FollowShutDoorRoundHasPriority(ai, bot) || ai->PartyHoldFollow(target) || ai->KeepTrackedShore() ||
-        (bot->IsSitState() && (ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false))))
+    if (getName() != "follow")
+        return !observeOnly && ExecuteFollow(target);
+    auto& watch = ai->RunFollowUnstick();
+    bool waiting = false;
+    char const* block = nullptr;
+    bool const candidate = target && target != bot && target->IsPlayer() &&
+        ai->IsSafe(target) && bot->IsAlive() && target->IsAlive() && target->FindMap() == bot->FindMap() &&
+        !bot->IsInCombat() && !target->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    auto const runId = candidate ? TortoiseBots::run::BotRunFollowUnstickId(bot, target, waiting, block) : std::nullopt;
+    if (!runId)
     {
-        runFollowUnstick.ResetWindow();
+        watch.ResetWindow();
+        if (observeOnly)
+            return false;
         return ExecuteFollow(target);
     }
-    if (unstickRunId != runId)
-    {
-        unstickRunId = runId;
-        runFollowUnstick = {};
-    }
+    bool const newRun = watch.Bind(*runId, bot->GetMapId(), bot->GetInstanceId());
     uint32 const now = WorldTimer::getMSTime();
-    runFollowUnstick.Observe(now, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-    if (runFollowUnstick.TakeAttempt(now))
-        return WalkRunFollowUnstick(target);
+    float const distance = bot->GetExactDist(target);
+    bool const behind = distance > 15.0f;
+    if (watch.Observe(now, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), behind) || newRun)
+        runFollowLaunch = {};
+    if (!block)
+        block = ai::RunFollowUnstickPause(distance, waiting, target->isMoving() || !target->movespline->Finalized(),
+            bot->IsSitState() && (ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false)));
+    if (!block && (bot->HasUnitMovementFlag(MOVEMENTFLAG_ROOT) || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE)))
+        block = "movement-control";
+    if (!block && (ai->HasStrategy("stay", ai->GetState()) || ai->RunHoldActive() || holdStanding ||
+        ai->SightHoldActive() || ai::StandLeashHoldsMember(ai, bot) || ai::ExitLatchBlocks(ai, bot) ||
+        ai::FollowShutDoorRoundHasPriority(ai, bot) || ai->PartyHoldFollow(target) || ai->KeepTrackedShore()))
+        block = "hold";
+    if (!block && (observeOnly || !ai->CanMove() || !ai::GroundFollowOnFoot(bot) || bot->IsMounted() ||
+        bot->HasAuraType(SPELL_AURA_MOD_STEALTH) || bot->IsNonMeleeSpellCast(true, false, true)))
+        block = "not-free-on-foot";
+
+    bool const trace = TortoiseBots::RunTraceService::Instance().Active();
+    recordRunFollowLaunch = trace && behind;
+    if (!block && !observeOnly && watch.TakeAttempt(now))
+    {
+        bool const moved = WalkRunFollowUnstick(target, watch.retryPoint);
+        recordRunFollowLaunch = false;
+        return moved;
+    }
+    if (recordRunFollowLaunch && watch.TakeStallReport(now, block != nullptr))
+    {
+        char const* const reason = watch.AttemptLimit() ? "attempt-limit" : "too-few-follow-ok";
+        NoteRunFollowStall(target, WorldPosition(bot), "follow-stall", block ? block : reason);
+    }
+    if (observeOnly)
+    {
+        recordRunFollowLaunch = false;
+        return false;
+    }
     bool const moved = ExecuteFollow(target);
-    // Follow can report success without launching a spline. Position is the progress check.
-    if (moved)
-        runFollowUnstick.NoteSuccess();
+    recordRunFollowLaunch = false;
+    if (moved && behind)
+        watch.NoteSuccess(now);
     return moved;
 }
 
@@ -978,21 +1005,17 @@ bool FollowAction::ArmFarDungeonFollowRescue(Unit* followTarget)
 
 bool FollowAction::isUseful()
 {
-    // A stay order always wins: the follow must never walk a staying bot away.
-    if (ai->HasStrategy("stay", ai->GetState()))
+    // Even a follow that stays in place can break a gathering cast.
+    if (ai->HasStrategy("stay", ai->GetState()) || ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)) ||
+        !ai->CanMove())
+    {
+        if (TortoiseBots::RunTraceService::Instance().Active())
+            ExecuteDryFollow(AI_VALUE(Unit*, "follow target"), true);
         return false;
+    }
     // Player-led drink hold: a drinking healer/other mana user finishes its
     // drink while the real player stays near (FollowDrinkHoldPolicy.h).
     if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
-        return false;
-    // A follow step breaks the Mining / Herb Gathering cast, and even a no-op
-    // Follow() stops the cast before checking whether the bot needs to move.
-    // Station-keeping ("update follow") fired every idle tick beside a node
-    // and broke the 3.2 s cast it just started, so the node animated but never
-    // opened (#1062). Finish the cast first; the next tick follows.
-    if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
-        return false;
-    if (!ai->CanMove())
         return false;
     if (Player* const healer = ai->PartyRaiseCompanyHealer(); healer && healer != bot)
         return ai->PartyRaiseCompanyFollowNeeded(healer);

@@ -18,30 +18,49 @@ def body(source, signature):
 
 
 class RunFollowUnstickWiring(unittest.TestCase):
-    def test_only_free_followers_in_bot_dungeon_runs_count_successes(self):
+    def test_blocked_followers_are_observed_without_running_a_recovery(self):
         follow = body(FOLLOW, "bool FollowAction::ExecuteDryFollow(")
-        for check in ('getName() == "follow"', "GroundFollowOnFoot(bot)", "ai->CanMove()", "MOVEMENTFLAG_ROOT",
+        for check in ('getName() != "follow"', "GroundFollowOnFoot(bot)", "ai->CanMove(", "MOVEMENTFLAG_ROOT",
                       'HasStrategy("stay"', "RunHoldActive()", "StandLeashHoldsMember(", "HasSeatedMeal(",
                       "FollowShutDoorRoundHasPriority(", "PartyHoldFollow(", "SPELL_AURA_MOD_STEALTH"):
             self.assertIn(check, follow)
-        self.assertLess(follow.index("ExecuteFollow(target)"), follow.index("NoteSuccess()"))
+        self.assertIn('TakeStallReport(now, block != nullptr)', follow)
+        self.assertIn('"follow-stall"', follow)
+        self.assertIn('if (observeOnly)', follow)
+        self.assertLess(follow.rindex("ExecuteFollow(target)"), follow.index("NoteSuccess(now)"))
         self.assertIn("return ExecuteDryFollow(followTarget);", body(FOLLOW, "bool FollowAction::Execute(Event&)"))
 
-    def test_run_scope_respects_players_raids_and_waits(self):
+    def test_run_scope_keeps_rest_wait_and_hold_in_the_same_watch(self):
         scope = body(HOST, "std::optional<uint32> BotRunFollowUnstickId(")
         for check in ("PartyHasPlayer(", "isRaidGroup()", "rec->raid", "IsNonRaidDungeon()", "IsPlayerLed(",
                       "State::Running", "InRunInstance(", "Phase::Rest", "Phase::Wait", "Phase::Hold",
                       "StealthBaitRow(", "PlanStepKind::Sneak", "PartyGroupInCombat("):
             self.assertIn(check, scope)
+        follow = body(FOLLOW, "bool FollowAction::ExecuteDryFollow(")
+        self.assertIn("waiting = rec->run.phase == Phase::Rest || rec->run.phase == Phase::Wait", scope)
+        self.assertIn("return rec->runId;", scope)
+        self.assertIn("RunFollowUnstickPause(distance, waiting, target->isMoving()", follow)
 
     def test_recovery_clears_movement_and_requests_a_guarded_floor_walk(self):
         walk = body(MOVE, "bool MovementAction::WalkRunFollowUnstick(")
         for check in ("ClearRoute()", "splineId = 0", "StopMoving(false)", "UNIT_STAND_STATE_STAND",
-                      "getPathStepFrom(", "SameLevelFloorHeight(", "FollowGroundLineClear(", '"follow-unstick"',
-                      "flags", "stand", "finalized", "root", "reach < 3.0f || reach > 6.0f"):
+                      "getPathStepFrom(", "SameLevelFloorHeight(", "FollowGroundLineClear(",
+                      "reach < 3.0f || reach > 6.0f", "retryPoint", "MoveTo2(goal"):
             self.assertIn(check, walk)
-        self.assertIn("WalkChecked(goal, false, true, false, nullptr, false, true) && dispatchLaunched", walk)
+        self.assertIn("!dispatchLaunched", walk)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("RunDoorPoint(", dispatch[dispatch.index("if (runUnstickPointWalk)"):])
         self.assertNotIn("Teleport", walk)
+
+    def test_trace_records_the_path_handed_to_the_core(self):
+        trace = body(MOVE, "std::string MovementAction::RunFollowStallState(")
+        for field in ("flags", "stand", "finalized", "rooted", "stunned", "confused", "noFreeMove",
+                      "runSpeed"):
+            self.assertIn(field, trace)
+        trace = body(MOVE, "void MovementAction::NoteRunFollowStall(")
+        for field in ("points", "length", "launchMs", "priorFollow"):
+            self.assertIn(field, trace)
+        self.assertIn("runFollowLaunch.Record(pointPath, launchMs)", MOVE)
 
 
 if __name__ == "__main__":

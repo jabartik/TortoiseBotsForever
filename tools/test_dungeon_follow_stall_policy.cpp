@@ -38,9 +38,9 @@ int main()
         ai::RunFollowUnstickWatch watch;
         watch.Observe(1000, 0, 0, 0);
         for (int i = 0; i < 4; ++i)
-            watch.NoteSuccess();
+            watch.NoteSuccess(1000);
         CHECK(!watch.TakeAttempt(9000));
-        watch.NoteSuccess();
+        watch.NoteSuccess(9000);
         watch.Observe(9000, 0, 0, 0.99f);
         CHECK(watch.TakeAttempt(9000));
         CHECK(!watch.TakeAttempt(9000));
@@ -48,7 +48,7 @@ int main()
         {
             watch.Observe(t, 0, 0, 0);
             for (int i = 0; i < 5; ++i)
-                watch.NoteSuccess();
+                watch.NoteSuccess(t);
             CHECK(!watch.TakeAttempt(t + 7999));
             CHECK(watch.TakeAttempt(t + 8000) == (t != 30000u));
         }
@@ -58,13 +58,48 @@ int main()
         ai::RunFollowUnstickWatch watch;
         watch.Observe(1000, 0, 0, 0);
         for (int i = 0; i < 5; ++i)
-            watch.NoteSuccess();
+            watch.NoteSuccess(1000);
         watch.Observe(9000, 1, 0, 0);
         CHECK(!watch.TakeAttempt(9000));
         for (int i = 0; i < 5; ++i)
-            watch.NoteSuccess();
+            watch.NoteSuccess(9000);
         watch.ResetWindow();
         CHECK(!watch.TakeAttempt(17000));
+    }
+
+    for (float gap : {55.0f, 41.0f})
+    {
+        ai::RunFollowUnstickWatch watch;
+        watch.Observe(1000, 0, 0, 0);
+        for (uint32_t t : {1000u, 2500u, 4000u, 5500u, 7000u})
+        {
+            CHECK(!ai::RunFollowUnstickPause(gap, t >= 4000, false, false));
+            watch.NoteSuccess(t);
+        }
+        auto const recover = [&](bool leadMoving, bool seatedMeal)
+        {
+            return !ai::RunFollowUnstickPause(gap, true, leadMoving, seatedMeal) && watch.TakeAttempt(9000);
+        };
+        CHECK(!recover(true, false));
+        CHECK(!recover(false, true));
+        CHECK(watch.TakeStallReport(9000, true));
+        CHECK(!watch.TakeStallReport(10000, true));
+        CHECK(recover(false, false));
+        CHECK(ai::RunFollowUnstickPause(15.0f, true, false, false));
+    }
+
+    {
+        ai::RunFollowUnstickWatch watch;
+        CHECK(watch.Bind(1, 2, 3));
+        for (uint32_t t : {1000u, 11000u, 21000u, 31000u})
+        {
+            watch.Observe(t, static_cast<float>(t), 0, 0);
+            CHECK(watch.TakeStallReport(t + 8000, false) == (t != 31000u));
+        }
+        CHECK(!watch.Bind(1, 2, 3));
+        CHECK(watch.Bind(2, 2, 3));
+        watch.Observe(41000, 0, 0, 0);
+        CHECK(watch.TakeStallReport(49000, false));
     }
 
     // Gate: dungeon and out of combat only.

@@ -347,12 +347,19 @@ namespace ai
         // reads and resets both when it writes the BOTPERF line.
         // Asked with the vertices about to be launched (the mover's first), right before the launch; false: no launch.
         using LaunchGuard = std::function<bool(std::vector<G3D::Vector3> const&)>;
+        struct RunFollowLaunch
+        {
+            void Record(std::vector<G3D::Vector3> const& path, int32 ms);
+            std::size_t points = 0;
+            float length = 0;
+            int32 launchMs = -1;
+        };
         // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
             char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
             bool meshHoleChecked = false, Player* followLeader = nullptr, Unit* fightTarget = nullptr,
             bool allowShortDetour = true, LedgeHoldGate ledgeGate = LedgeHoldGate::Route, bool checkCloud = true,
-            WorldObject* dropTarget = nullptr);
+            WorldObject* dropTarget = nullptr, RunFollowLaunch* followLaunch = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -439,6 +446,9 @@ namespace ai
         bool ledgeStepRefused = false;
         // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
         bool dispatchLaunched = false;
+        bool recordRunFollowLaunch = false;
+        bool runUnstickPointWalk = false;
+        RunFollowLaunch runFollowLaunch;
         ObjectGuid waterMovementTarget;
         uint32 waterMovementSplineId = 0;
         bool WaterMovementLive(Unit* target, bool following = false);
@@ -489,7 +499,10 @@ namespace ai
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
             bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
             bool meshHoleChecked = false, bool recordedRunFollow = false);
-        bool WalkRunFollowUnstick(Unit* target);
+        bool WalkRunFollowUnstick(Unit* target, std::optional<RunFollowUnstickWatch::Point>& retryPoint);
+        std::string RunFollowStallState() const;
+        void NoteRunFollowStall(Unit* target, WorldPosition const& point, char const* event, char const* reason,
+            std::string state = {}, RunFollowLaunch const* prior = nullptr);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers = nullptr,
