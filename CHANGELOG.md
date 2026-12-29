@@ -81,7 +81,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
 - A follower stepping back onto the walking map in a five-player dungeon you lead checks that the landing leads to you.
 - In dungeons you lead, stalled followers can step or hop down up to eight yards to safe floor with a route to you.
-- When a formation spot fails while you stand still in a five-player dungeon, followers on your floor within 10 yards and in sight stay where they are.
+- In five-player dungeons you lead, nearby followers recheck their current and replacement places when you stop. They move once to a nearby place that keeps them as far as you from idle enemies on your floor within 30 yards.
+- If no formation place is free, followers stay where they are if it passes the check or move beside you.
 - While you stand, distant followers can catch up in legs that get closer. The five-yard formation limit applies when they start within ten yards, and every leg checks for idle enemies.
 - Steps to make room in the same party use those destination limits and are at most two yards while you stand.
 - A follow destination on a different floor needs a route back to the dungeon leader, even beyond six yards.

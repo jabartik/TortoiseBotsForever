@@ -820,7 +820,8 @@ namespace ai
     inline void FormationStationTick(FormationStationMemory& memory, unsigned int formation,
         float botX, float botY, float leaderX, float leaderY, float leaderFacing,
         float slotX, float slotY, float slotZ, unsigned int slotMap,
-        bool botMoving, std::uint32_t nowMs, bool leaderMoving, Refuse&& refuse, float apartYd = 0.0f)
+        bool botMoving, std::uint32_t nowMs, bool leaderMoving, Refuse&& refuse, float apartYd = 0.0f,
+        bool correcting = false)
     {
         if (memory.formation != formation)
         {
@@ -899,7 +900,7 @@ namespace ai
             return;
         }
 
-        if (distance <= kFormationStationExitYd)
+        if (!correcting && distance <= kFormationStationExitYd)
         {
             memory.walking = false;
             memory.aims = 0;
@@ -934,7 +935,7 @@ namespace ai
             FormationStationDistance(botX, botY, memory.settleBotX, memory.settleBotY) > kFormationStationExitYd;
         if (memory.gaveUp && leaderReArmed)
             memory.gaveUp = false;
-        bool const armed = !memory.settled || leaderReArmed ||
+        bool const armed = !memory.settled || leaderReArmed || (correcting && !memory.gaveUp) ||
             (!memory.gaveUp && (botMovedSinceSettle || apartYd > 0.0f));
 
         if (!memory.walking)
@@ -945,7 +946,7 @@ namespace ai
             // slots. Otherwise the still-leader gate keeps a re-rolled slot
             // (chaos) from walking the bot to a new random spot every few
             // seconds.
-            if (!(distance > kFormationStationEnterYd || (stopWalk && distance > kFormationStationExitYd)))
+            if (!(correcting || distance > kFormationStationEnterYd || (stopWalk && distance > kFormationStationExitYd)))
                 return;
             if (!armed && !stopWalk)
                 return;
@@ -967,7 +968,7 @@ namespace ai
 
         bool const slotMoved =
             FormationStationDistance(slotX, slotY, memory.aimX, memory.aimY) > kFormationStationReaimYd;
-        bool const stoppedShort = !botMoving && distance > kFormationStationEnterYd;
+        bool const stoppedShort = !botMoving && (correcting || distance > kFormationStationEnterYd);
         // A walk MoveTo accepted but the bot never landed: the same failure as
         // a refusal, and it spends the same budget. A re-aim at a moving slot
         // is normal travel and is never counted.
