@@ -218,7 +218,10 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertLess(execute.index("BossOwnerHoldsHealReach(ai, bot, GetTarget())"),
                         execute.index("ReachTargetAction::ExecuteReach(event)"))
         useful = heal[heal.index("virtual bool isUseful() override"):]
-        self.assertLess(useful.index("BossOwnerHoldsHealReach(ai, bot, GetTarget())"), useful.index("ReachTargetAction::isUseful()"))
+        self.assertLess(useful.index("Unit* const target = GetTarget();"),
+                        useful.index("BossOwnerHoldsHealReach(ai, bot, target)"))
+        self.assertLess(useful.index("BossOwnerHoldsHealReach(ai, bot, target)"),
+                        useful.index("ReachTargetAction::isUseful()"))
         hold = body(SLICE, "bool BossOwnerHoldsHealReach(")
         self.assertIn("if (!ai || !bot || !OwnershipOn(bot)) return false;", hold)
         self.assertIn("target==duty.holder || (duty.unit && target==duty.unit)", hold)

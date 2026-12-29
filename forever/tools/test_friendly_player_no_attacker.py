@@ -41,6 +41,8 @@ struct Unit
     ObjectGuid guid;
     float x = 0.0f;
     bool friendly = false;
+    bool inCombat = true;
+    bool escortAttacker = false;
     Unit* victim = nullptr;
     std::list<Unit*> attackers;
     ObjectGuid GetGUID() const { return guid; }
@@ -110,9 +112,12 @@ struct AttackersValue
     static bool FriendlyQuestGiverBlocked(Unit*, Player*) { return false; }
     static bool CharmedAllyOffLimits(Unit*, Player*) { return false; }
     static bool CharmedAllyDamageBreakOpen(Unit*, Player*) { return false; }
-    static bool InCombat(Unit*, Player*, bool) { return true; }
+    static bool InCombat(Unit* target, Player*, bool) { return target->inCombat; }
     static bool IgnoreTarget(Unit*, Player*) { return false; }
 };
+
+static bool SideRoomPlayerGuardian(PlayerbotAI*, Player*, Unit*) { return false; }
+static bool AttacksPartyEscort(Unit* target, Player*) { return target->escortAttacker; }
 
 @MACRO@
 @DUEL@
@@ -192,6 +197,13 @@ int main()
     mob.guid.pet = false;
     mob.friendly = true;
     Expect("friendly creature on the bot", AttackersValue::IsValid(&mob, &tank, &tank), false);
+    // A creature attacking the party's escort is a valid target even when it does not fight the bot.
+    mob.friendly = false;
+    mob.victim = nullptr;
+    mob.inCombat = false;
+    Expect("creature out of combat", AttackersValue::IsValid(&mob, &tank, &tank), false);
+    mob.escortAttacker = true;
+    Expect("escort attacker", AttackersValue::IsValid(&mob, &tank, &tank), true);
     return failures ? 1 : 0;
 }
 """

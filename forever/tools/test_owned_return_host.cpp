@@ -13,10 +13,10 @@ namespace ret = TortoiseBots::ownedreturn;
 
 static ObjectGuid const kA{ 1 }, kB{ 2 }, kX{ 10 }, kY{ 11 };
 
-// The settings the server reads at config load: the host file asks them for the return minutes. The defaults here.
+// The settings the server reads at config load: the host file asks them for the return minutes.
 tbhost::livekeys::Keys const& tbhost::livekeys::Get()
 {
-    static Keys const keys;
+    static Keys const keys = [] { Keys k; k.returnBotsMinutes = 1; return k; }();
     return keys;
 }
 
