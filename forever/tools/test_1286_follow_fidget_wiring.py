@@ -54,7 +54,10 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("return allowed ? FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees)", station)
         # The third one ends a walk to a slot when the bot swims behind his player.
         self.assertEqual(station.count("FormationEndSlotMove(bot, followTarget, memory);"), 3)
-        self.assertRegex(station, r"if \(wetTrail && memory\.walking\)\s*FormationEndSlotMove\(bot, followTarget, memory\);")
+        self.assertRegex(
+            station,
+            r"if \(wetTrail && memory\.walking && wetTrail->swimSpline != bot->movespline->GetId\(\)\)"
+            r"\s*FormationEndSlotMove\(bot, followTarget, memory\);")
         self.assertIn("return FormationPackSeen(bot, px, py, pz, pack);", station)
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]

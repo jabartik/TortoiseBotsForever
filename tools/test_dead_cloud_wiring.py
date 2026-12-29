@@ -20,7 +20,9 @@ class DeadCloudWiringTest(unittest.TestCase):
         read = body(NEAR, "static void ReadDamagingDynObjHazards(")
         self.assertIn("bot->GetAppliedAuras()", read)
         self.assertIn("aura->GetDynobjOwner()", read)
-        self.assertIn("PushDynObjHazard(ai, bot, dyn, out, creatureCastersOnly, true)", read)
+        self.assertIn(
+            "PushDynObjHazard(ai, bot, dyn, out, creatureCastersOnly, playerLedDungeon, keepLanding, true)",
+            read)
         cloud = body(NEAR, "void PushDynObjHazard(")
         self.assertLess(cloud.index("IsSoughtCloudFor("), cloud.index("hazard.corpseCloud"))
         self.assertIn("SPELL_EFFECT_PERSISTENT_AREA_AURA", cloud)
