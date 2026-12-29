@@ -424,7 +424,7 @@ int main(int argc, char** argv)
             recovery.lastMove.moveFailReason = MOVE_FAIL_EMPTY_ROUTE;
             assert(!recovery.Finish(&brain, &leader, slot, {}));
             assert(recovery.memory.aims == attempt);
-            assert(recovery.lastMove.gapFloorBlocked == (attempt > 1));
+            assert(recovery.lastMove.gapFloorBlocked); // a new slot is probed at once
             assert(!recovery.memory.floorChecks.Refused({slot.x, slot.y, slot.z}));
             recovery.now += kFormationStationReaimMs;
         }
