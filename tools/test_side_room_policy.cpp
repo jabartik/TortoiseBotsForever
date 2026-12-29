@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/combat/SideRoomPolicy.h"
+#include "../ai/playerbot/WandPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -136,6 +137,25 @@ int main()
             CHECK(!SideRoomPlayerGuardianAllowed(true, shut, true, false));
             CHECK(!SideRoomPlayerGuardianAllowed(false, shut, true, true));
         }
+
+        HealerWandGate wand;
+        wand.groupedHealer = true;
+        wand.aloneNear = false;
+        wand.noMana = WandLowMana(true, 0, true, 15, 15);
+        CHECK(WandShouldStartShoot(wand.noMana, true, false));
+        bool const seen = !SideRoomRouteCrosses({healer, guardians.front()}, door);
+        bool const shut = SideRoomRouteCrosses({healer, kSideRoomChamber}, door);
+        wand.targetEngaged = SideRoomPlayerGuardianAllowed(true, shut, true, seen);
+        CHECK(HealerMayWand(wand));
+        wand.noMana = false;
+        wand.memberNeedsHeal = true;
+        CHECK(!HealerMayWand(wand));
+        wand.noMana = true;
+        wand.memberNeedsHeal = false;
+        bool const cutOffWithDoorOpen =
+            SideRoomRouteCrosses({healer, kSideRoomChamber}, [](auto const&, auto const&) { return false; });
+        wand.targetEngaged = SideRoomPlayerGuardianAllowed(true, cutOffWithDoorOpen, true, seen);
+        CHECK(!HealerMayWand(wand));
     }
 
     std::cout << "RESULT: PASS\n";

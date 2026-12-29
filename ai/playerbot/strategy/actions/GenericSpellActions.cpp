@@ -1577,10 +1577,7 @@ bool CastShootAction::isUseful()
     if (wandBlocksCc && wandBlocksCc->CcCastWaiting())
         return false;
 
-    // A grouped healer never starts a wand while somebody needs a heal, nor
-    // on a mob the party is not fighting yet (HealerMayWand, WandPolicy.h).
-    // Asked here and not only by the "healer should wand" row: a queued
-    // "shoot" outlives that row by up to ExpireActionTime.
+    // A queued "shoot" can outlive the trigger that picked it by up to ExpireActionTime.
     return HealerWandAllowed(ai, GetTarget());
 }
 bool CastAirborneShootAction::isUseful()

@@ -185,6 +185,17 @@ class CallSites(unittest.TestCase):
         chase = function_body(self.impl, "bool ai::PlayerChaseHeld(")
         self.assertIn("SideRoomPlayerGuardian(ai, bot, target)", chase)
 
+    def test_grouped_healer_can_wand_an_idle_guardian_behind_a_shut_gate(self):
+        triggers = text("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
+        gate = function_body(triggers, "bool ai::HealerWandAllowed(")
+        engaged = "TargetFightsGroup(bot, target) || SideRoomPlayerGuardian(ai, bot, target)"
+        self.assertIn(f"gate.targetEngaged = {engaged};", gate)
+        self.assertIn("return HealerMayWand(gate);", gate)
+        self.assertIn("HasWandEquipped(bot)", function_body(triggers, "bool WandLowManaTrigger::IsActive()"))
+        spells = text("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
+        shoot = function_body(spells, "bool CastShootAction::isUseful()")
+        self.assertIn("return HealerWandAllowed(ai, GetTarget());", shoot)
+
     def test_movement_refusals_sit_beside_the_ledge_ones(self):
         dispatch = function_body(self.moves, "bool MovementAction::DispatchMovement(")
         self.assertIn("ai::SideRoomWalkRefused(ai, bot, movePosition.getX()", dispatch)

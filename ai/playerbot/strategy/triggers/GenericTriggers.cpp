@@ -299,7 +299,7 @@ bool ai::HealerWandAllowed(PlayerbotAI* ai, Unit* target)
         return true;
 
     AiObjectContext* const context = ai->GetAiObjectContext();
-    gate.targetEngaged = TargetFightsGroup(bot, target);
+    gate.targetEngaged = TargetFightsGroup(bot, target) || SideRoomPlayerGuardian(ai, bot, target);
     gate.aloneNear = NoGroupMemberNear(bot);
     ObjectGuid const ordered = context->GetValue<ObjectGuid>("explicit attack target")->Get();
     gate.explicitOrder = target && !ordered.IsEmpty() && ordered == target->GetGUID();

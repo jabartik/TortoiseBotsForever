@@ -129,6 +129,7 @@ Guardian, and put a guardian on the healer first; if nobody is on the healer, th
 
 A party member cut off by a side-room gate fights only what it can see and walks back when the gate opens.
 In a party you lead, a trapped bot of any role uses its usual attacks on idle guardians it can see, even if you are trapped with it. It uses available self-heals first below half health.
+A healer who runs out of mana can use a wand on an idle guardian it can see while the gate is shut. The usual wand rules apply once it opens.
 
 ## Hard spots
 
