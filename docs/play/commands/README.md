@@ -146,8 +146,10 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 With idle enemy avoidance enabled in a five-player dungeon you lead, melee damage dealers check both flanks and every spot they try behind a target during combat.
-They check the walk to striking distance and stop an approach already under way if the remaining walk would wake idle enemies.
+They use the clear near side when the way behind would wake idle enemies. If a walk becomes unsafe, they stop and can act again right away.
 Your tank also waits after your opening hit if the walk would wake idle enemies, until the way clears, the enemy comes within 8 yards of you or the tank, a party member comes under melee attack, or six seconds pass.
+The tank checks charges and walks into spell range during this wait and can still cast from where it stands.
+Bots check the landing before stepping down and finish a drop already under way.
 An attack order ends fishing and puts the bot's weapons back before it engages.
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.

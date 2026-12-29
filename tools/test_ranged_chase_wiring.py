@@ -140,7 +140,7 @@ class RangedChaseWiring(unittest.TestCase):
         signature = "bool MovementAction::ChaseNearTarget("
         self.assertIn(signature, CHASE)
         entry, attempt = CHASE.split(signature, 1)
-        self.assertRegex(entry, r"if \(ChaseNearTarget\(chased, kBehindMeleeChaseDistance, angle,[^\n]+\)\)\s+return true;")
+        self.assertRegex(entry, r"ChaseNearTarget\(chased, kBehindMeleeChaseDistance, angle,[^\n]+\)\)\s+return true;")
         self.assertRegex(entry, r"distance = 0\.0f;\s+angle = 0\.0f;\s+behind = false;")
         self.assertIn("return ChaseNearTarget(chased, distance, angle,", entry)
         self.assertNotIn("ChaseNearTarget(", attempt)

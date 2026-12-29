@@ -15,6 +15,7 @@ AI = "ai/playerbot/PlayerbotAI.cpp"
 POLICY = "runtime/IdleClearPolicy.h"
 MOVEMENT = "ai/playerbot/strategy/actions/MovementActions.cpp"
 MELEE_STRATEGY = "ai/playerbot/strategy/generic/MeleeCombatStrategy.cpp"
+STRATEGY = "ai/playerbot/strategy/"
 
 
 def read(file):
@@ -95,7 +96,8 @@ class PlayerMeleeIdle(unittest.TestCase):
         self.assertLess(math.dist(stop, idle), wake)
 
         supervise = body(REACH, "void ai::PlayerChaseSupervise(")
-        self.assertRegex(supervise, r"PlayerMeleeReachHeld\(ai, bot, target, &route\)\)\s+return ai->StopMoving\(false\);")
+        self.assertRegex(supervise, r"PlayerMeleeReachHeld\(ai, bot, target, route\)\)\s+"
+                                    r"return ai->StopMoving\(false, target->GetGUID\(\)\);")
         self.assertIn("meleeChase == bot->GetMotionMaster()->GetCurrentMovementGenerator()", supervise)
         self.assertIn("meleeReachSplineId == bot->movespline->GetId()", supervise)
         self.assertIn("FightTetherRemainingRoute(bot)", supervise)
@@ -137,8 +139,79 @@ class PlayerMeleeIdle(unittest.TestCase):
         self.assertIn("GetPathStepFrom(WorldPosition(bot), bot)", reach)
         self.assertIn("PlayerChaseWalkWakes(ai, bot, target, start, end,", reach)
 
+    def test_stationary_caster_dispatches_near_side_through_repeated_supervision(self):
+        caster, pack, wake = 12.0, 18.0, 8.0
+        rear, near = caster + 4.0, caster - 5.0
+        chase = body(MOVEMENT, "bool MovementAction::ChaseNearTarget(")
+        before_dispatch = chase.split("if (!GuardedChase(", 1)[0]
+        checks_route = "launchGuard(botPosition.toPointsArray(path))" in before_dispatch
+        position = 0.0
+        destination = None
+        dispatched = []
+        for _ in range(5):
+            if destination is None:
+                destination = near if checks_route and pack - rear <= wake else rear
+                dispatched.append(destination)
+            if pack - destination <= wake:
+                destination = None
+            else:
+                position = min(destination, position + 2.0)
+        self.assertEqual(dispatched, [near])
+        self.assertEqual(position, near)
+        entry = body(MOVEMENT, "bool MovementAction::ChaseTo(")
+        self.assertRegex(entry, r"sServerFacade.GetChaseTarget\(bot\) != chased\) &&\s+"
+                                r"ChaseNearTarget\(chased, kBehindMeleeChaseDistance")
+        self.assertRegex(entry, r"stopRearChase\(\);\s+distance = 0\.0f;\s+angle = 0\.0f;\s+behind = false;")
+        self.assertIn("FightTetherRemainingRoute(bot)", body(REACH, "void ai::PlayerChaseSupervise("))
+        self.assertIn("mm.MoveChase(target);", body("forever/src/host/TbActionHelpers.h", "inline void MoveChaseCompat("))
+
 
 class PlayerTankOpeningIdle(unittest.TestCase):
+    def test_opening_tank_checks_taunt_walks_and_charge_at_fifteen_yards(self):
+        tank, target, sleeper = 0, 15, 16
+        self.assertLess(target - tank, 20)
+        self.assertLess(sleeper - (target - 5), 7)
+        cast = body(STRATEGY + "actions/GenericSpellActions.cpp", "NextAction** CastSpellAction::getPrerequisites(")
+        self.assertIn("reachAction + \"::\" + qualifiersStr", cast)
+        self.assertIn('class CastGrowlAction : public CastSpellAction', read(STRATEGY + "druid/DruidActions.h"))
+        self.assertIn('class CastTauntOnAttackerAction : public CastSnareSpellAction',
+                      read(STRATEGY + "warrior/WarriorActions.h"))
+        reach = body(REACH_H, "bool Execute(Event& event) final")
+        self.assertIn("PlayerMeleeIdleGuardOn(ai, bot, target, true)", reach)
+        self.assertLess(reach.index("launchGuard ="), reach.index("ExecuteReach(event)"))
+        self.assertIn("PlayerMeleeReachHeld(ai, bot, target, WorldPosition(bot).fromPointsArray(path))", reach)
+        self.assertIn("ai->PlayerChaseIdlePacks().empty()", reach)
+        self.assertNotIn("PlayerMeleeReachHeld", cast)
+        held = body(REACH, "bool ai::PlayerChaseHeld(")
+        gap_hold = "PlayerMeleeReachHeld(ai, bot, target, {}, true)"
+        self.assertIn(gap_hold, held)
+        self.assertLess(held.index(gap_hold), held.index("PlayerChasePartyHit("))
+        self.assertIn("target->GetNearPoint(bot, end.x, end.y, end.z, CONTACT_DISTANCE",
+                      body(REACH, "bool ai::PlayerMeleeReachHeld("))
+        for file, name in ((REACH_H, "class CastReachTargetSpellAction"),
+                           (STRATEGY + "warrior/WarriorActions.h", "class CastWarriorGapCloserAction")):
+            self.assertRegex(body(file, name), r"PlayerChaseHeld\(ai, bot, (?:target|GetTarget\(\)), 0\.0f\)")
+
+    def test_interrupted_reach_releases_only_its_own_clock_at_opening_cutoff(self):
+        stopped_at, cutoff, travel_remaining = 5900, 6000, 2100
+        self.assertGreater(stopped_at + travel_remaining, cutoff)
+        supervise = body(REACH, "void ai::PlayerChaseSupervise(")
+        self.assertIn("StopMoving(false, target->GetGUID())", supervise)
+        clock = body(AI, "void PlayerbotAI::StopMoving(")
+        self.assertIn("arrivalTarget_ == reachTarget && arrivalSleepSerial_ == sleepSerial && !isWaiting", clock)
+        self.assertIn("ClearActionClock()", clock)
+
+    def test_partial_balcony_path_checks_landing_and_leaves_airborne_drop_running(self):
+        balcony, edge, landing, sleeper = (228, 11, 89), (228, 8, 89), (228, 3, 85), (228, 0, 85)
+        self.assertGreater(math.dist(balcony, sleeper), 7)
+        self.assertGreater(math.dist(edge, sleeper), 7)
+        self.assertLess(math.dist(landing, sleeper), 7)
+        drop = body(MOVEMENT, "bool MovementAction::StepDownOffLedge(")
+        self.assertIn("!launchGuard(legs)", drop)
+        self.assertLess(drop.index("!launchGuard(legs)"), drop.index("init.MovebyPath(legs)"))
+        supervise = body(REACH, "void ai::PlayerChaseSupervise(")
+        self.assertLess(supervise.index("gapDropSpline == bot->movespline->GetId()"), supervise.index("StopMoving(false,"))
+
     def test_scholomance_balcony_pull_holds_the_tank_on_an_unsafe_walk(self):
         # Use the balcony height and the reported point below it. The other positions are a test layout.
         leader, tank, target = (228, 12, 89), (228, 11, 89), (228, -4, 85)
@@ -154,7 +227,7 @@ class PlayerTankOpeningIdle(unittest.TestCase):
         self.assertIn("member == bot || bot->GetGroup()->IsLeader(member->GetGUID())", reach)
         self.assertRegex(reach, r"IsTank\(member\)\) &&\s+member->GetExactDist\(target\) <= 8\.0f")
         self.assertIn("return PlayerChaseWalkWakes(", reach)
-        self.assertIn("PlayerMeleeReachHeld(ai, bot, target, &route)", body(REACH, "void ai::PlayerChaseSupervise("))
+        self.assertIn("PlayerMeleeReachHeld(ai, bot, target, route)", body(REACH, "void ai::PlayerChaseSupervise("))
         self.assertIn("bool includeTank = false", read(MOVEMENT.replace(".cpp", ".h")))
 
     def test_a_melee_attack_on_any_party_member_releases_the_tank(self):
@@ -165,9 +238,9 @@ class PlayerTankOpeningIdle(unittest.TestCase):
                                       r"attacker->IsWithinMeleeRange\(member\)\)\s+return false;")
 
     def test_standing_caster_releases_the_tank_six_seconds_after_the_opening_hit(self):
-        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
-        self.assertIn("ai->PlayerPullTarget() != target", reach)
-        cutoff = int(re.search(r"ai->PlayerPullAgeMs\(\) >= (\d+)", reach)[1])
+        scope = body(REACH, "bool ai::PlayerMeleeIdleGuardOn(")
+        self.assertIn("ai->PlayerPullTarget() == target", scope)
+        cutoff = int(re.search(r"ai->PlayerPullAgeMs\(\) < (\d+)", scope)[1])
         self.assertEqual(cutoff, 6000)
         self.assertIn("WorldTimer::getMSTime() - playerPullStartedMs_", body(AI.replace(".cpp", ".h"),
                                                                               "uint32 PlayerPullAgeMs() const"))
