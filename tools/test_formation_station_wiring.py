@@ -113,7 +113,8 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertNotIn("fixedSpline = true;", walk)
         dispatch = walk[walk.index("if (!DispatchMovement("):]
         self.assertRegex(dispatch, r"fixedSpline \|\| playerDungeonDoor, swimLeg,\s*"
-                                   r"readDetour \? followLeader : nullptr, followTarget, allowShortDetour\)\)\s*\{")
+                                   r"readDetour \? followLeader : nullptr, followTarget, "
+                                   r"allowShortDetour, partLeader\)\)\s*\{")
         self.assertIn("if (!fixedSpline && !(followWalk && ai::GroundFollowLeader(ai, bot, followTarget)))\n"
                       "            TryPlaceUnstick(lastMove);", dispatch)
 

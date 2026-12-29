@@ -527,6 +527,38 @@ static void TestStratholmeRefusedFollow()
     CHECK(retry.CanTell(start + 10000));
 }
 
+static void TestSupportedFollowPart()
+{
+    // Recorded starts and goals. Intermediate points and support verdicts model gaps, not a mesh replay.
+    std::vector<GroundPoint> const stairA{
+        {-317.0f, 157.0f, -164.0f}, {-317.0f, 153.0f, -164.0f}, {-334.0f, 112.0f, -170.0f},
+        {-356.0f, 91.0f, -172.8f}, {-372.7f, 90.4f, -172.8f}};
+    std::vector<GroundPoint> const stairB{
+        {-575.0f, 122.0f, -89.0f}, {-577.0f, 113.6f, -88.3f}, {-546.0f, 70.0f, -90.8f},
+        {-507.4f, 15.2f, -90.8f}};
+    auto const safe = [](GroundPoint const&) { return true; };
+    auto const part = SupportedFollowPart(stairA, 4, stairA.back().z, safe);
+    CHECK(part.end == 3);
+    CHECK(SupportedFollowPart(stairA, 1, stairA.back().z, safe).end == 0);
+    CHECK(SupportedFollowPart(stairA, 2, stairA.back().z, safe).end == 0);
+
+    auto const beforeEdge = [&](GroundPoint const& p) { return p.x != stairB[2].x; };
+    CHECK(SupportedFollowPart(stairB, 3, stairB.back().z, beforeEdge).end == 1);
+    CHECK(SupportedFollowPart(stairB, 1, stairB.back().z, safe).end == 0);
+    auto const folded = SupportedFollowPart(stairB, 3, stairB.back().z, safe);
+    auto const plain = SupportedFollowPart(stairB, 4, stairB.back().z, safe);
+    CHECK(plain.end == 3 && plain.Extends(folded));
+    CHECK(FollowPartRepeats(stairB[0], stairB[2], stairB[0], stairB[2]));
+    CHECK(!FollowPartRepeats(stairB[1], stairB[2], stairB[0], stairB[2]));
+    CHECK(FollowPartRepeats(stairB[2], stairB[2], stairB[0], stairB[2]));
+
+    auto otherFloor = stairB;
+    otherFloor[2].z = -76.0f;
+    CHECK(SupportedFollowPart(otherFloor, 4, stairB.back().z, safe).end == 1);
+    std::vector<GroundPoint> const turn{{0, 0, 0}, {4, 0, 0}, {4, 2, 0}, {2, 1, 0}};
+    CHECK(SupportedFollowPart(turn, 3, 0.0f, safe).end == 2);
+}
+
 int main()
 {
     TestRazorfenKraulFollowDetour();
@@ -580,6 +612,7 @@ int main()
     TestGroundReachRefusalRetry();
     TestShortRefusedStopsKeepTheDeckHeight();
     TestGroundStopMeshFallback();
+    TestSupportedFollowPart();
 
     {
         // The Undercity hub slide: ground, then a vertical stored stretch, then the floor below.

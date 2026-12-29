@@ -91,12 +91,13 @@ class ExitFollowWiring(unittest.TestCase):
         self.assertRegex(off_mesh, r"MoveTo2\(end, [^\n]+\n\s*&leg,")
 
     def test_a_detour_after_a_ground_brake_waits_for_a_new_path(self):
-        for name, owner, start in (("static bool SwapFollowDetour(", "ai", "start"),
-                                   ("bool MovementAction::LaunchLandWalk(", "botAi", "botPos.getVector3()")):
+        for name, stop, start in (("static bool SwapFollowDetour(", "ai->StopMoving();", "start"),
+                                  ("bool MovementAction::LaunchLandWalk(", "botAi->StopMoving(!part);",
+                                   "botPos.getVector3()")):
             move = function(MOVES, name)
             self.assertNotIn("BrakePlayerGroundWalk(", move)
-            self.assertNotRegex(move, r"StopMoving\([^)]+\)")
-            stopped = move.rindex(f"{owner}->StopMoving();")
+            self.assertNotRegex(move, r"StopMoving\((?!\!part\))[^)]+\)")
+            stopped = move.rindex(stop)
             launch = move.index("init.MovebyPath(", stopped)
             self.assertRegex(move[stopped:launch],
                              re.escape(f"WalkStartLeft(bot, {start}))")

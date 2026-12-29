@@ -160,6 +160,40 @@ namespace ai
         return dx * dx + dy * dy + dz * dz;
     }
 
+    inline constexpr float kFollowPartMinYd = 5.0f;
+    inline constexpr float kFollowPartLeaderLevelYd = 3.0f;
+
+    struct FollowPart
+    {
+        std::size_t end = 0;
+        float yards = 0.0f;
+        bool Extends(FollowPart other) const { return end && yards > other.yards; }
+    };
+
+    template <typename Point, typename SafeStop>
+    FollowPart SupportedFollowPart(std::vector<Point> const& route, std::size_t blocked, float leaderZ, SafeStop safeStop)
+    {
+        float const startZ = route.front().z;
+        float const lowest = std::min(startZ, leaderZ - kFollowPartLeaderLevelYd);
+        float const highest = std::max(startZ, leaderZ + kFollowPartLeaderLevelYd);
+        std::vector<float> walked{0.0f};
+        for (std::size_t i = 1; i < blocked && route[i].z >= lowest && route[i].z <= highest; ++i)
+            walked.push_back(walked.back() + std::sqrt(GroundDistanceSquared(route[i - 1], route[i])));
+        for (std::size_t i = walked.size() - 1; i > 0 && walked[i] >= kFollowPartMinYd; --i)
+            if (safeStop(route[i]))
+                return {i, walked[i]};
+        return {};
+    }
+
+    template <typename Point>
+    bool FollowPartRepeats(Point const& from, Point const& to, Point const& lastFrom, Point const& lastTo)
+    {
+        return GroundDistanceSquared(to, lastTo) < 1.0f &&
+            (GroundDistanceSquared(from, lastTo) < 1.0f ||
+                std::sqrt(GroundDistanceSquared(lastFrom, lastTo)) - std::sqrt(GroundDistanceSquared(from, lastTo)) <
+                    kFollowPartMinYd);
+    }
+
     template <typename Point>
     struct GroundReachRetry
     {

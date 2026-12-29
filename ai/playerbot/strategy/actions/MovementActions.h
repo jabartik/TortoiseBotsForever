@@ -352,7 +352,7 @@ namespace ai
             char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
             bool meshHoleChecked = false, Player* followLeader = nullptr, Unit* fightTarget = nullptr,
             bool allowShortDetour = true, LedgeHoldGate ledgeGate = LedgeHoldGate::Route, bool checkCloud = true,
-            WorldObject* dropTarget = nullptr);
+            WorldObject* dropTarget = nullptr, Player* partLeader = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -426,7 +426,7 @@ namespace ai
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
             std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
             bool swimLeg = false, Player* followLeader = nullptr, Unit* followTarget = nullptr,
-            bool allowShortDetour = true);
+            bool allowShortDetour = true, Player* partLeader = nullptr);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -531,7 +531,7 @@ namespace ai
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
             bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true,
-            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr);
+            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr, Player* partLeader = nullptr);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);

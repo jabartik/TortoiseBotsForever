@@ -71,6 +71,21 @@ self-driven run finished all 4357 steps and all 101 pull groups, with every boss
 
 See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
+### Stair follow checks
+
+In an earlier player-led trace, followers stalled on two routes. At 72–110 seconds, two stopped near
+(-317, 157, -164) and (-300, 149, -169) while the player waited at (-372.7, 90.4, -172.8). At 292–335 seconds,
+all four stopped near (-575, 122, -89) while the player waited at (-507.4, 15.2, -90.8).
+
+The walk refusal only records the destination. The second route also logged an active walk blocked on the leg
+ending at (-577.0, 113.6, -88.3). The trace lacks the sampled floor heights and the original and height-adjusted
+mesh points. Dungeon walks skip corner smoothing in the current code. A map replay was unavailable, so the failing
+floor samples and the effect of height adjustment are unresolved.
+
+A live check needs all four followers to reach the player on both stairs. Where a walk takes a supported part
+first, check that it advances at least five yards along the route, stops clear of the edge and retries from that spot.
+Check that a repeat without progress returns to the blocked follow and that followers stay on safe ground at ledges.
+
 ## Before you start
 
 Bring the party into the instance near the first step (-398.033 93.817 -172.932). A player who leads the party can start the run too: bring the party into the instance and type `.bot run start sunken_temple`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
