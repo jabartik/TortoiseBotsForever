@@ -62,6 +62,19 @@ int main()
     CHECK(!ai::TryFollowIslandLanding(bot, leader, true, floor, trailDistance, tryLanding));
     CHECK(floorReads == 0 && pathReads == 0);
 
+    ai::LedgeStepDownClock stalled;
+    pathReads = 0;
+    for (uint32_t now = 1000; now <= 6000; now += 250)
+    {
+        if (stalled.Due(now, bot.x, bot.y, 1))
+        {
+            stalled.Probed(now, ai::LedgeProbeResult::NotStuck);
+            ++pathReads;
+            stalled.Probed(now, ai::LedgeProbeResult::NoFloor);
+        }
+        CHECK(pathReads == (now >= 3000) + (now >= 6000));
+    }
+
     ai::OwnerTrail bridge;
     bridge.steps = {{2048, 1541, 78}, {2051.5f, 1541.3f, 78.1f}, {2054, 1541.5f, 78.1f},
         {2056.5f, 1542.5f, 78.2f}, {2060.3f, 1547, 78.7f}, {2061.8f, 1552.5f, 79}, {2070.4f, 1565.6f, 80}};

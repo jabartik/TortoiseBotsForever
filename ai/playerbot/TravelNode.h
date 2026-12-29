@@ -435,7 +435,7 @@ namespace ai
         // first unpulled hostile creature on it, and report that creature there.
         void ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult* packHold = nullptr);
         void ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold,
-            bool alongRoute = false, bool extraMargin = true, bool freshTargets = false);
+            bool alongRoute = false);
         std::ostringstream print();
     private:
         std::vector<PathNodePoint>::iterator getNextPoint(WorldPosition startPos, float maxDist, bool onTransport);

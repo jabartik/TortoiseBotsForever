@@ -65,7 +65,7 @@ class DeadCloudWiringTest(unittest.TestCase):
         self.assertIn("dx * dx + dy * dy", flat)
 
     def test_off_mesh_follow_checks_the_landing_for_clouds(self):
-        recovery = body(MOVE, "MovementAction::TryFollowFromOffMesh(")
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         self.assertIn("auto const* clouds = CloudsForWalk();", recovery)
         self.assertIn("CloudWalkVerdict(clouds, end.x, end.y, end.z) != CloudWalk::Allow", recovery)
         guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved =")]
