@@ -96,25 +96,26 @@ namespace ai
     }
 
     inline constexpr float kFollowIslandDropYd = 6.0f;
+    inline constexpr float kFollowIslandRimDropYd = 5.0f;
     inline constexpr float kFollowIslandRiseYd = 1.5f;
 
     template <typename Point, typename Clear>
-    bool FollowIslandRimClear(Point from, Point landing, Clear clear)
+    bool FollowIslandRimClear(Point from, Point landing, Clear clear, float maxDrop = kFollowIslandRimDropYd)
     {
         Point const up{from.x, from.y, from.z + 1.6f}, across{landing.x, landing.y, up.z};
-        return landing.z < from.z && from.z - landing.z <= 5.0f &&
+        return landing.z < from.z && from.z - landing.z <= maxDrop &&
             std::hypot(landing.x - from.x, landing.y - from.y) <= 4.0f &&
             clear(from, up) && clear(up, across) && clear(across, landing);
     }
 
-    inline bool FollowIslandLandingHeight(float fromZ, float landingZ)
+    inline bool FollowIslandLandingHeight(float fromZ, float landingZ, float maxDrop)
     {
-        return landingZ >= fromZ - kFollowIslandDropYd && landingZ <= fromZ + kFollowIslandRiseYd;
+        return landingZ >= fromZ - maxDrop && landingZ <= fromZ + kFollowIslandRiseYd;
     }
 
     template <typename Floor, typename Score, typename Walk>
     bool TryFollowIslandLanding(LedgePoint const& bot, LedgePoint const& leader, bool connected,
-        Floor floor, Score score, Walk walk)
+        Floor floor, Score score, Walk walk, float maxDrop = kFollowIslandDropYd)
     {
         if (connected)
             return false;
@@ -131,7 +132,7 @@ namespace ai
             {
                 float const angle = bearing + direction * (3.14159265f / 4.0f);
                 LedgePoint point{bot.x + radius * std::cos(angle), bot.y + radius * std::sin(angle), bot.z};
-                if (floor(point) && FollowIslandLandingHeight(bot.z, point.z))
+                if (floor(point) && FollowIslandLandingHeight(bot.z, point.z, maxDrop))
                     candidates[count++] = {point, score(point)};
             }
         auto const end = candidates.begin() + count;

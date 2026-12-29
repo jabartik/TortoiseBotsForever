@@ -366,7 +366,7 @@ inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep cons
     return to[1];
 }
 
-inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 const& end)
+inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 const& end, bool island = false)
 {
     if (!target || !target->IsInWorld() || target->FindMap() != bot->FindMap() || !bot->InSamePhase(target) ||
         !GroundFollowOnFoot(bot) || bot->IsFalling())
@@ -376,7 +376,7 @@ inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 
     auto const start = GroundFollowPoint(bot);
     auto const goal = GroundFollowPoint(target);
     TrailStep const landing{end.x, end.y, end.z};
-    if (!GroundDropAllowed(start, landing, goal, 0.0f, 0.0f, true, true))
+    if (!GroundDropAllowed(start, landing, goal, 0.0f, 0.0f, true, true, island))
         return false;
 
     Map* const map = bot->GetMap();
@@ -426,12 +426,13 @@ inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 
         }
     }
     float const unsupported = horizontal * std::max(0.0f, lastUnsupported - firstUnsupported + 1.0f / samples);
-    return GroundDropAllowed(start, landing, goal, unsupported, 0.0f, true, true);
+    return GroundDropAllowed(start, landing, goal, unsupported, 0.0f, true, true, island);
 }
 
-inline bool GroundDropRoute(Player* bot, WorldObject const* target, Movement::PointsArray& points, bool pathReaches = false)
+inline bool GroundDropRoute(Player* bot, WorldObject const* target, Movement::PointsArray& points,
+    bool pathReaches = false, bool island = false)
 {
-    if (points.size() < 2 || !GroundDropLine(bot, target, points.back()))
+    if (points.size() < 2 || !GroundDropLine(bot, target, points.back(), island))
         return false;
     auto const end = points.back();
     if (!pathReaches)

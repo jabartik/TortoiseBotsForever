@@ -256,7 +256,10 @@ namespace ai
     }
     bool PlayerDungeonHasShutDoor(PlayerbotAI*, Unit*) { return false; }
     // Bot and player on one floor: the place in the formation stays as it is.
-    bool PlayerDungeonFormationSpot(PlayerbotAI*, Player*, Unit*, WorldPosition&, bool = false) { return false; }
+    FormationSlotRead PlayerDungeonFormationSpot(PlayerbotAI*, Player*, Unit*, WorldPosition&, bool = false)
+    {
+        return FormationSlotRead::Clear;
+    }
     void NoteFollowPlace(Unit*, Unit*, float, float, float, char const*) {}
     // A player's dungeon: what the door rules say about the follow spot (played by test_player_door_walk_play.py).
     FormationSlotRead doorSays = FormationSlotRead::Clear;

@@ -89,7 +89,7 @@ class ExitFollowWiring(unittest.TestCase):
         off_mesh = function(MOVES, "bool MovementAction::TryFollowFromOffMesh(")
         self.assertIn("return !ai::PathCrossesExit(bot, line)", off_mesh)
         self.assertRegex(off_mesh, r"MoveTo2\(end,[^;]+&leg,")
-        self.assertIn("}) && safeRoute(line);", off_mesh)
+        self.assertIn(") && safeRoute(line);", off_mesh[off_mesh.index("return ai::FollowIslandRimClear("):])
 
     def test_a_detour_after_a_ground_brake_waits_for_a_new_path(self):
         for name, owner, start in (("static bool SwapFollowDetour(", "ai", "start"),

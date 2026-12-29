@@ -49,13 +49,15 @@ All notable changes to TortoiseBotsForever are documented here.
 - After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
 - Between fights in a five-player dungeon you lead, bots walk long routes in checked legs and tell you if a pack blocks them.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
-- A follower stepping back onto the walking map in a five-player dungeon checks that the landing leads to the party leader.
-- A stalled follower on isolated floor can step or hop over a low rim onto nearby floor that leads to the party leader.
-- When no formation spot works, bot-led parties try a checked walk to the leader and player-led parties return to ordinary follow.
+- A follower stepping back onto the walking map in a five-player dungeon you lead checks that the landing leads to you.
+- In dungeons you lead, stalled followers can step or hop down up to eight yards to safe floor with a route to you.
+- When no formation spot works in a dungeon you lead, a follower can wait beside you. When you move on, the usual follow distance and height thresholds determine when recovery starts.
 - A follow destination on a different floor needs a route back to the dungeon leader, even beyond six yards.
-- A leader moving during a checked step off isolated ground no longer interrupts that step.
+- A leader moving or a formation spot changing during a checked step off isolated ground no longer interrupts that step.
 - A follower keeps retrying from isolated floor while its player leader waits nearby.
-- A refused formation spot leaves the usual stuck-follower recovery available in bot-led runs.
+- Bot-led parties use their usual formation walks and ledge recovery.
+- An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground can step to safe floor with a path onward to you.
+- Followers reject footing and landings if the way onward would take them into lava.
 - Followers can cross solid ground where the walking map has a gap and check the way back from each landing on the map.
 - A formation walk with no route uses one of three attempts and checks the floor under the follower.
 - A follower on isolated floor within a yard and a half of its spot can start recovery while its player leader waits.
@@ -63,6 +65,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Formation spots more than two yards above or below the leader need a short way back.
 - A shut gate blocks a return route even around a corner, and followers reconsider the route when the gate changes.
 - Following close to the leader still checks the actual place where the bot would walk.
+- Followers can try stepping off a perch when the walking map has floor only below their feet.
+- A pending landing check no longer sends a follower to the leader's feet.
 - Followers can cross short, clear connections marked on the walking map between two supported points.
 - Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
 - Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.

@@ -140,14 +140,14 @@ namespace ai
 
     template <typename Point>
     bool GroundDropAllowed(Point from, Point to, Point target, float unsupportedYd, float floorOffset,
-        bool landingOnMesh, bool lineClear)
+        bool landingOnMesh, bool lineClear, bool island = false)
     {
         auto const distance = [&](Point p) { return std::hypot(p.x - target.x, p.y - target.y, p.z - target.z); };
         float const drop = from.z - to.z;
         return drop > 0.0f && drop <= kGroundDropMaxHeightYd &&
             unsupportedYd >= 0.0f && unsupportedYd <= kGroundDropMaxUnsupportedYd &&
             std::fabs(floorOffset) <= kGroundDropLandingFloorYd &&
-            std::fabs(to.z - target.z) <= kGroundDropTargetLevelYd && distance(to) < distance(from) &&
+            (island || (std::fabs(to.z - target.z) <= kGroundDropTargetLevelYd && distance(to) < distance(from))) &&
             landingOnMesh && lineClear;
     }
 
