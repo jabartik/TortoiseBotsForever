@@ -542,7 +542,8 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
     G3D::Vector3 door;
     if (!checkedDrop && map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
         return blocked("door", door);
-    if (!checkedDrop && (((!recorded || !trail) && !sees(0.5f)) || !sees(bot->GetCollisionHeight())))
+    // The player walked from one recorded step to the next: thorns or a low arch over them do not close his way.
+    if (!checkedDrop && (!recorded || !trail) && (!sees(0.5f) || !sees(bot->GetCollisionHeight())))
         return blocked(recorded ? "sight" : "join sight", to);
     int const samples = std::max(1, static_cast<int>(std::ceil((to - from).length())));
     for (int i = 0; i <= samples; ++i)

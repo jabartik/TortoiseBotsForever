@@ -496,6 +496,7 @@ namespace ai
             uint32 mapId = 0, instanceId = 0;
             GroundStopAnchor<TrailStep> anchor;
             std::optional<uint32> checkedStop;
+            bool trailEnd = false;
         } groundFooting;
 
         void ClearFollowRefusal()
@@ -522,6 +523,7 @@ namespace ai
         ai::DungeonFollowStallWatch groundFollowStall;
         ObjectGuid groundFollowTarget;
         uint32 groundFollowInstance = 0;
+        uint64_t groundFollowTransition = 0;
         struct GroundFight
         {
             ObjectGuid target;

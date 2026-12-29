@@ -361,14 +361,14 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("!bot->IsMounted()", body(MOVE, "static bool CanJudgeFollowDetour("))
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         ground = rescue[rescue.index("    if (ground)\n"):]
-        self.assertRegex(ground, r"if \(auto const recovered = RecoverPlayerFollow\(followTarget, &destination\)\)\s*\{"
+        self.assertRegex(ground, r"RecoverPlayerFollow\(followTarget, &destination\);\s*if \(recovered\)\s*\{"
                                  r"[^{}]*return true;\s*\}\s*\}\s*auto const doorRead")
         self.assertLess(ground.index("MoveTo2(destination"), ground.index("if (ground && moved)"))
 
     def test_a_leader_who_runs_ahead_does_not_make_the_follow_stalled(self):
         needed = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
         self.assertIn("watch.goalAway - bot->GetExactDist(watch.goalX, watch.goalY, watch.goalZ)", needed)
-        self.assertIn("ObserveGround(now, distance, dz, held, advanced)", needed)
+        self.assertIn("ObserveGround(now, distance, dz, held, advanced, playerLed)", needed)
 
     def test_deck_walks_check_the_launch_start(self):
         for name, check, launch in (
@@ -661,7 +661,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         plank = (0, 0, 71.3)
         feet = ((0, 0, 71.3), (2, 0, 70.8), (2.4, 0, 69.6), (2.8, 0, 67.1))
         remember = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
-        saves_feet = "footing.anchor = {feet, false}" in remember
+        self.assertRegex(remember, r"if \(GroundTrailWalkArrived\(bot, move\)\)\s*\{\s*footing.anchor = \{feet, false\}")
         anchor = plank
         returns = []
         for tick, point in enumerate(feet):
@@ -671,7 +671,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
             if drop > limit(TRAIL, "kGroundTrailHeightYd"):
                 returns.append((tick, anchor))
             elif math.dist(point[:2], plank[:2]) <= 3 and abs(point[2] - plank[2]) <= 1.5:
-                anchor = point if saves_feet else plank
+                anchor = plank
         self.assertEqual(returns, [(2, plank)])
         self.assertIn("footing.anchor = {*step, false}", remember)
 

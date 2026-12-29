@@ -252,27 +252,10 @@ namespace ai
     template <typename Point>
     struct RefusedFollowWalk
     {
-        std::optional<Point> stoppedAt;
+        bool pending = false;
         std::optional<Point> prefixEnd;
         std::optional<Point> refusedAt;
         std::optional<uint32_t> prefixSpline;
-        std::optional<uint32_t> trailCheckedMs;
-        uint32_t sinceMs = 0;
-        bool rescued = false;
-
-        void Observe(Point const& feet, uint32_t now)
-        {
-            if (!stoppedAt || GroundWalkDistance(*stoppedAt, feet) >= 1.0f)
-            {
-                stoppedAt = feet;
-                sinceMs = now;
-                rescued = false;
-                trailCheckedMs.reset();
-            }
-        }
-
-        bool TrailDue(uint32_t now) const { return !trailCheckedMs || now - *trailCheckedMs >= kFollowRefusalRetryMs; }
-        bool RescueDue(uint32_t now) const { return stoppedAt && !rescued && now - sinceMs >= 10000u; }
     };
 
     template <typename Route>

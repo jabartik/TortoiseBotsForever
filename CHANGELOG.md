@@ -53,6 +53,13 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
+- A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.
+- A refused walk can try another checked route after ten seconds without getting two yards nearer.
+- Followers rest within ten yards on your floor when they can see you or have a formation place.
+- Followers keep their recorded landing as a recovery point within one yard in the same instance.
+- Shortcuts beside you require a checked route back to you. Followers keep the original route if no shortcut passes.
+
 - In five-player dungeons you lead, bots take a formation place only when they can walk back to you from it.
 - A bot whose route is blocked checks its next step before moving again.
 - Nearby bots take at most one formation place after you stop and can step aside once by up to two yards.

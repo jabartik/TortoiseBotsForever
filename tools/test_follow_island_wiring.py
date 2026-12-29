@@ -193,8 +193,8 @@ class FollowIslandWiring(unittest.TestCase):
 
         with self.subTest("missing floor on a shorter crossing"):
             detour = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
-            hold = detour[detour.index("if (ai::FollowDetourHoldNear("):detour.index('"follow-detour-hold"')]
-            self.assertLess(detour.index("if (straightClear(points.back()))"), detour.index("if (ai::FollowDetourHoldNear("))
+            hold = detour[detour.index("ai::FollowDetourHoldNear("):detour.index('"follow-detour-hold"')]
+            self.assertLess(detour.index("if (straightClear(points.back()))"), detour.index("ai::FollowDetourHoldNear("))
             self.assertRegex(hold, r"CanTryPlayerGroundTrail\(ai, bot, leader\) && straightClear\(end, false\)\)\s*"
                                    r"ai->GetAiObjectContext\(\)->GetValue<LastMovement&>\(\"last movement\"\)->Get\(\)\s*"
                                    r"\.BlockFollow\(leader->GetGUID\(\), false, WorldTimer::getMSTime\(\)\);")
@@ -239,8 +239,8 @@ class FollowIslandWiring(unittest.TestCase):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
         self.assertIn("i = trail.steps.size(); i > 0; --i", policy)
         self.assertRegex(policy, r"bool const (\w+) = !joinRecordedStep && b\.jump && dot > 0\.0f;[\s\S]*?"
-                                 r"if \(\(joinRecordedStep \|\| \(!\1 && gap > 0\.001f\)\) && "
-                                 r"!clear\(from, point, resume\)\)")
+                                 r"if \(\(joinRecordedStep \|\| \(!\1 && gap > 0\.001f\)\) &&"
+                                 r"\s*!clearJoin\(point, resume, afterJump\)\)")
         self.assertIn("std::fabs(from.z - point.z) > kGroundTrailHeightYd", policy)
         self.assertRegex(policy, r"if \(nearestIsJump\)\s*continue;\s*join = point;")
 
@@ -268,10 +268,11 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_only_the_join_checks_map_height_when_replaying_the_bridge(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
-        self.assertIn("clear(from, point, resume)", policy)
+        self.assertIn("clear(from, to, resume, afterJump)", policy)
         self.assertIn("clear(from, to, i != first || recordedJoin)", policy)
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
-        self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\},\s*false, recorded, trailSupport, &failure\)")
+        self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\},\s*false, recorded, "
+                                r"afterJump \? nullptr : trailSupport, &failure\)")
         crossing = body(GROUND, "bool GroundCrossingLineClear(")
         self.assertIn("recorded ? p.z : GroundCrossingFloor(", crossing)
         self.assertLess(crossing.index("FindClosedDoorOnSegment("), crossing.index("recorded ? p.z"))

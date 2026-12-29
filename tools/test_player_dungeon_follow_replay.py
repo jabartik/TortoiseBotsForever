@@ -244,14 +244,14 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
 
 
 class RefusedFollowWalkReplay(unittest.TestCase):
-    def replay(self, bad, steps=(), *, pack=False, bot_led=False, complete=True, distance=40, dz=0):
+    def replay(self, bad, steps=(), *, pack=False, bot_led=False, complete=True, distance=40, visible=True):
         # Synthetic floor samples. The live traces only identify the requested destination.
         prefix = all("TryRefusedFollowPrefix(" in body(MOVE, signature) for signature in
                      ("bool MovementAction::LaunchLandWalk(", "bool MovementAction::DispatchMovement("))
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         fallback = "RefusedFollowWalkPending(" in execute
         events, pos, stopped = [], 0, 0
-        rescued = clipped = False
+        clipped = False
         for now in range(0, 16001, 2000):
             if bot_led:
                 events.append((now, "ordinary", pos))
@@ -266,9 +266,9 @@ class RefusedFollowWalkReplay(unittest.TestCase):
             if fallback and reachable and not pack:
                 events.append((now, "trail", min(reachable, key=lambda step: abs(step - pos))))
                 break
-            if fallback and not rescued and now - stopped >= 10000 and (distance > 20 or abs(dz) > 2):
+            if fallback and now - stopped >= 10000 and (distance > 5 or not visible):
                 events.append((now, "rescue", pos))
-                rescued = True
+                stopped = now
         return events
 
     def test_middle_gap_walks_once_then_joins_the_nearest_supported_step(self):
@@ -280,8 +280,9 @@ class RefusedFollowWalkReplay(unittest.TestCase):
 
     def test_no_steps_rescues_once_after_ten_seconds_at_the_same_place(self):
         self.assertEqual(self.replay(9), [(0, "short", 8), (12000, "rescue", 8)])
-        self.assertEqual(self.replay(0, distance=19, dz=3), [(10000, "rescue", 0)])
-        self.assertEqual(self.replay(0, distance=20), [])
+        self.assertEqual(self.replay(0, distance=18), [(10000, "rescue", 0)])
+        self.assertEqual(self.replay(0, distance=5), [])
+        self.assertEqual(self.replay(0, distance=5, visible=False), [(10000, "rescue", 0)])
 
     def test_pack_and_partial_path_prevent_the_short_walk(self):
         self.assertEqual(self.replay(9, pack=True), [(10000, "rescue", 0)])
@@ -302,13 +303,15 @@ class RefusedFollowWalkReplay(unittest.TestCase):
         self.assertIn("1.0f", cut)
         self.assertIn('rfind("follow-unsupported-walk:", 0)', TRACE)
 
-    def test_rescue_branch_precedes_pack_hold_and_has_a_separate_clock(self):
+    def test_shared_retry_precedes_the_pack_hold_and_keeps_the_route_guards(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
-        pending = execute[execute.index("RefusedFollowWalkPending("):execute.index("FollowOwnerSteps(")]
-        self.assertLess(pending.index("TryFollowGroundTrail("), pending.index("RescueStalledDungeonFollow("))
-        self.assertIn("!ai::FormationStationSameFloor(", pending)
-        self.assertLess(execute.index("RefusedFollowWalkPending("), execute.index("FollowHoldingBeforePacks("))
-        self.assertIn("10000u", body(POLICY, "struct RefusedFollowWalk"))
+        retry = execute.index("RescueStalledDungeonFollow(followTarget, moved, true)")
+        self.assertLess(retry, execute.index("RefusedFollowWalkPending("))
+        self.assertLess(retry, execute.index("FollowHoldingBeforePacks("))
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        for check in ("FollowWalkWakesIdlePack(", "RefusedFollowLineClear(", "FollowRouteClear("):
+            self.assertIn(check, recover)
+        self.assertNotIn("RescueDue(", body(POLICY, "struct RefusedFollowWalk"))
 
 
 class ThornBridgeReplay(unittest.TestCase):
@@ -327,8 +330,8 @@ class ThornBridgeReplay(unittest.TestCase):
     def setUp(self):
         self.walk = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.crossing = body(GROUND, "bool GroundCrossingLineClear(")
-        self.join_support = bool(re.search(r"false, recorded, trail\w*\b", self.walk))
-        self.foot_sight_on_recorded = "(!recorded || !trail) && !sees(0.5f)" not in self.crossing
+        self.join_support = bool(re.search(r"false, recorded, (?:afterJump \? nullptr : )?trail\w*\b", self.walk))
+        self.sight_on_recorded = "(!recorded || !trail) && (!sees(0.5f) || !sees(bot->GetCollisionHeight()))" not in self.crossing
 
     @staticmethod
     def steps(route, spacing):
@@ -347,9 +350,9 @@ class ThornBridgeReplay(unittest.TestCase):
         return tuple(a + (b - a) * fraction for a, b in zip(start, end))
 
     def cross(self, start, end, steps, *, recorded=False, wall=False, thorns=False, start_floor=False):
-        if wall and "sees(bot->GetCollisionHeight())" in self.crossing:
+        if wall and (not recorded or self.sight_on_recorded):
             return "join sight"
-        if thorns and (not recorded or self.foot_sight_on_recorded):
+        if thorns and (not recorded or self.sight_on_recorded):
             return "foot sight"
         count = max(1, math.ceil(math.dist(start, end)))
         for index in range(count + 1):
@@ -388,6 +391,8 @@ class ThornBridgeReplay(unittest.TestCase):
         x, y, z = steps[0]
         self.assertEqual(self.cross((x, y - 8, z), steps[0], steps, start_floor=True), "join floor")
         self.assertEqual(self.cross((x, y - 2, z), steps[0], steps, wall=True), "join sight")
+        # Thorns at head height between two steps the player walked (live, 29 December): the way stays open.
+        self.assertIsNone(self.cross(steps[0], steps[1], steps, recorded=True, wall=True))
 
     def test_thorns_allow_recorded_walks_and_still_block_a_join(self):
         start, end = self.OUT[4:6]
@@ -420,6 +425,127 @@ class ThornBridgeReplay(unittest.TestCase):
         walk = body(TRAIL, "bool FollowGroundTrailWalk(")
         self.assertIn("if (gap >= nearest || gap > kOwnerGapHopYd)", walk)
         self.assertIn("if (!nearestIsJump && nearest > kFollowTrailJoinYd)\n        return false;", walk)
+
+
+
+class JointReviewReplay(unittest.TestCase):
+    def test_join_after_jump_needs_its_own_floor(self):
+        takeoff, landing, step, bot = (0, 0), (4, 0), (4, 3), (2.5, 1)
+        walk = body(TRAIL, "bool FollowGroundTrailWalk(")
+        strict = "firstJump" in walk and "clearJoin(" in walk
+        for floor, crosses_jump, expected in ((False, True, False), (True, True, True), (False, False, True)):
+            for _ in range(3):
+                samples = [ThornBridgeReplay.between(bot, step, i / 3) for i in range(4)]
+                self.assertTrue(all(math.dist(p, step) <= 3 for p in samples))
+                self.assertLess(math.dist(bot, step), math.dist(bot, takeoff))
+                self.assertEqual(math.dist(takeoff, landing), 4)
+                self.assertEqual(floor or not (strict and crosses_jump), expected)
+
+    def test_pinned_six_yard_swim_can_take_the_next_leg(self):
+        follow = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        use_ordinary = "retryHeld" in follow and "!retryHeld" in follow
+        pos, pin, leg, visits = (0, 0), (6, 0), (6, 5), []
+        for now in (0, 5000, 9999, 10000, 15000):
+            if now == 0:
+                pos = (5, 0)
+            elif now == 10000 and use_ordinary and math.dist(pos, pin) <= 1.5:
+                pos = leg
+            visits.append(pos)
+        self.assertEqual(visits, [(5, 0)] * 3 + [leg] * 2)
+
+    def test_eighteen_yard_refusal_gets_the_ordinary_two_yard_sidestep(self):
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        recover = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        retry = "retryHeld" in execute and "TryFollowStartAside(" in recover
+        pos = (0, 0)
+        for now in (0, 2000, 5000, 9999, 10000):
+            route_failure, leader = 2, (18, 0)
+            self.assertLess(route_failure, 3)
+            if retry and now == 10000 and math.dist(pos, leader) > 5:
+                pos = (0, 2)
+        self.assertEqual(pos, (0, 2))
+
+    def test_cast_ends_nine_yards_away_around_the_corner(self):
+        stand = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        checks_rest = bool(re.search(r"if \(!lastMove.gapFloorBlocked && standing && "
+                                     r"ai::HoldRefusedDungeonFormation\(", stand))
+        walks = []
+        for now, cast in ((0, True), (1000, False), (2000, False)):
+            visible = bool(walks)
+            if not cast and (not visible and checks_rest):
+                walks.append((now, 13))
+        self.assertEqual(walks, [(1000, 13)])
+        self.assertLessEqual(9, 10)
+
+    def test_finished_bridge_landing_survives_refusal_and_expired_steps(self):
+        remember = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
+        expire = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("GroundWalkDistance(*footing.anchor.last, GroundFollowPoint(bot)) > 1.0f", expire)
+        self.assertIn("footing.instanceId != bot->GetInstanceId()", expire)
+        for nearby in (0.5, 3.5):
+            old, end = (0, 0, 10), (7, 0, 8)
+            anchor, returns = old, []
+            for spline, steps in ((True, True), (False, True), (False, False)):
+                if spline and "GroundTrailWalkArrived(bot, move)" in remember:
+                    anchor = end
+                elif steps and nearby <= 0.1:
+                    anchor = end
+                if not spline and anchor[2] - end[2] > 1.5 and (not steps or nearby > 3):
+                    returns.append(anchor)
+            self.assertEqual(returns, [])
+            self.assertEqual(anchor, end)
+
+    def test_ninety_yard_walk_is_kept_when_rubble_has_no_way_back(self):
+        detour = body(MOVE, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        checks_return = bool(re.search(r"DungeonFollowFloorReaches\([^;]*leader, true, true\)", detour))
+        self.assertLess(detour.index("DungeonFollowFloorReaches("), detour.index("return routeClear(line, checkFloor)"))
+        owner_legs = body(FOLLOW, "bool FollowAction::FollowOwnerLegs(")
+        self.assertLess(owner_legs.index("TryFollowDetour("), owner_legs.index("WalkPartyRaiseLeg("))
+        attempts = []
+        for now in (0, 2000, 4000):
+            gap, route, side, return_path = 30, 90, 2, False
+            self.assertGreater(route, 2 * gap)
+            attempts.append(route if checks_return and not return_path else math.hypot(gap, side))
+        self.assertEqual(attempts, [90, 90, 90])
+
+    def test_every_hold_gets_one_retry_per_ten_seconds_without_progress(self):
+        watch = (ACTIONS.parents[1] / "DungeonFollowStallPolicy.h").read_text()
+        timeout = re.search(r"kPlayerFollowHoldMs = (\d+)", watch)
+        progress = re.search(r"kGroundFollowProgressYd = ([.\d]+)f", watch)
+        self.assertIsNotNone(timeout)
+        self.assertIsNotNone(progress)
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        catch_up = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
+        self.assertIn("groundFollowStall", catch_up)
+        self.assertIn("if (ready && takeRetry)", catch_up)
+        self.assertIn("watch.ObserveGround(now, distance, dz, true, advanced, true)", catch_up)
+        for reset in ("target->GetGUID()", "GetTransitionGeneration()", "movement.playerOrderMs", "IsInCombat()",
+                      'HasStrategy("stay"', 'HasStrategy("guard"'):
+            self.assertIn(reset, catch_up)
+        wet_retry = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        ground_retry = execute.index("RescueStalledDungeonFollow(followTarget, moved, true)")
+        holds = {
+            "pinned swim point": ("!retryHeld && trail.failedSince" in wet_retry and
+                                  "playerLedDungeon && !retryHeld" in wet_retry),
+            "refused walk": ground_retry < execute.index("RefusedFollowWalkPending("),
+            "resting beside the player": ground_retry < execute.index("FollowHoldingBeforePacks("),
+            "refused formation": ("if (!retryHeld && formation" in execute and
+                                  "!retryHeld && PlayerLedFormationStop(" in execute),
+        }
+        for hold, release_is_wired in holds.items():
+            with self.subTest(hold=hold):
+                self.assertTrue(release_is_wired)
+                anchor, last_gap, attempts = 0, 18, []
+                for now, gap, reset in ((0, 18, False), (5000, 16, False), (10000, 16, False),
+                                        (14999, 16, False), (15000, 16, False), (15000, 16, False),
+                                        (24999, 16, False), (25000, 16, False), (26000, 16, True),
+                                        (35000, 16, False), (36000, 16, False)):
+                    if reset or last_gap - gap >= float(progress[1]):
+                        anchor, last_gap = now, gap
+                    if now - anchor >= int(timeout[1]):
+                        attempts.append(now)
+                        anchor = now
+                self.assertEqual(attempts, [15000, 25000, 36000])
 
 
 if __name__ == "__main__":

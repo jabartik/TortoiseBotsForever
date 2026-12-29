@@ -159,6 +159,7 @@ namespace ai
     constexpr float kGroundFollowHeightYd = 6.0f;
     constexpr float kGroundFollowProgressYd = 2.0f;
     constexpr uint32_t kGroundFollowStallMs = 3000;
+    constexpr uint32_t kPlayerFollowHoldMs = 10000;
 
     inline bool GroundFollowSeparated(float distance, float dz)
     {
@@ -262,9 +263,10 @@ namespace ai
         }
 
         // `advancedYd`: how much nearer the bot came to the place where the leader stood when the clock was last set.
-        bool ObserveGround(uint32_t nowMs, float distance, float dz, bool held, float advancedYd = 0.0f)
+        bool ObserveGround(uint32_t nowMs, float distance, float dz, bool held, float advancedYd = 0.0f,
+            bool playerLed = false)
         {
-            if (!GroundFollowSeparated(distance, dz))
+            if (!playerLed && !GroundFollowSeparated(distance, dz))
             {
                 Reset();
                 return false;
@@ -276,9 +278,9 @@ namespace ai
                 groundDistance = distance;
                 anchorMs = nowMs;
             }
-            else if (distance > groundDistance)
+            else if (!playerLed && distance > groundDistance)
                 groundDistance = distance;
-            rescuing = !held && nowMs - anchorMs >= kGroundFollowStallMs;
+            rescuing = !held && nowMs - anchorMs >= (playerLed ? kPlayerFollowHoldMs : kGroundFollowStallMs);
             return rescuing;
         }
 
