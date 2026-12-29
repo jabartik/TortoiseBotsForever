@@ -206,6 +206,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Repairs
 
+- A stalled swimmer first checks a straight swim to you, then a reachable point past the blocked leg, then a water entry.
+- A follower outside combat keeps counting toward a swim retry while you fight and it has an active swim track.
+- A follower in sight and within follow range stops beside you unless you are in deep water and it needs to enter.
 - In player-led five-player dungeons, bots defend nearby active escorts even when a player is the tank.
 - Party bots continue playing in battlegrounds and arenas without trying to catch up with the party by entering a dungeon.
 - A dungeon follower already in the air can finish a knockback even if another fight starts during the return after a wipe.

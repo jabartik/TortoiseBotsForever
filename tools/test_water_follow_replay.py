@@ -842,7 +842,7 @@ static void TestW1WetLedge()
 static void TestSwimRetryInWater()
 {
     Map map;
-    Unit bot{&map, 0, 1, -55}, player{&map, 20, 0, -55};
+    Unit bot{&map, 0, 0, -55}, player{&map, 20, 0, -55};
     map.clear = false;
     PlayerbotAI brain;
     brain.target = &player;
@@ -866,9 +866,84 @@ static void TestSwimRetryInWater()
     map.clear = true;
     WorldTimer::now = 16000;
     assert(follow.FollowPlayerSwim(&player, trail, false, true));
-    assert(follow.swimEnd.distance({1, 0, 0, -55}) < 0.01f && !trail.failedSince);
+    assert(follow.swimEnd.distance({1, 15, 0, -55}) < 0.01f && !trail.failedSince);
     assert(!follow.holdStanding && !follow.holdFollowActive && !brain.lastMove.refusedFollowWalk.pending);
     assert(!GroundFollowCatchUpNeeded(&brain, &bot, &player, true));
+}
+
+static void TestRetryPrefersClearSwim()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -55}, player{&map, 20, 0, -55};
+    map.sight = [](float, float, float, float y) { return y == 0; };
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({0, 0, -55});
+    trail.Record({0, 10, -55});
+    trail.Record({20, 0, -55});
+    FollowAction follow(&brain, &bot, &player);
+    WorldTimer::now = 1000;
+    assert(!follow.FollowPlayerSwim(&player, trail, false, true));
+    for (uint32 retry : {11000u, 21000u})
+    {
+        for (uint32 before : {9999u, 5000u, 1u})
+        {
+            WorldTimer::now = retry - before;
+            assert(!follow.FollowPlayerSwim(&player, trail, false, true));
+        }
+        WorldTimer::now = retry;
+        assert(follow.FollowPlayerSwim(&player, trail, false, true));
+        assert(follow.swimEnd.distance({1, 12, 0, -55}) < 0.01f);
+        bot.spline.finalized = true;
+    }
+}
+
+static void TestRetryWhilePlayerFights()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -55}, player{&map, 20, 0, -55};
+    map.sight = [&](float, float, float x, float y) { return player.fighting && x >= 5 && y == 5; };
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    for (FollowTrailPoint const point : {FollowTrailPoint{0, 0, -55}, {0, 10, -55}, {10, 5, -55}, {5, 5, -55}})
+        trail.Record(point);
+    FollowAction follow(&brain, &bot, &player);
+    for (uint32 now : {1000u, 6000u, 10999u})
+    {
+        WorldTimer::now = now;
+        player.fighting = now >= 6000;
+        assert(!follow.FollowPlayerSwim(&player, trail, false, true));
+    }
+    WorldTimer::now = 11000;
+    assert(follow.FollowPlayerSwim(&player, trail, false, true));
+    assert(follow.swimEnd.distance({1, 5, 5, -55}) < 0.01f && trail.swimWaypoint == 3);
+    bot.fighting = true;
+    assert(!GroundFollowCatchUpNeeded(&brain, &bot, &player, true));
+    assert(!brain.lastMove.groundFollowStall.ground);
+}
+
+static void TestStopBesideWadingPlayer()
+{
+    Map map;
+    map.terrain.surface = -55.0f;
+    map.terrain.floor = [](float, float) { return -55.2f; };
+    Unit bot{&map, 3, 0, -55.2f}, player{&map, 3, 0, -55.2f};
+    bot.wading = player.wading = true;
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    brain.swimTrail.Record({0, 0, -55.2f});
+    FollowAction follow(&brain, &bot, &player);
+    for (float x : {3.0f, 0.0f})
+    {
+        bot.x = x;
+        assert(!follow.FollowPlayerSwim(&player, brain.swimTrail, false, true));
+        assert(!follow.walks && !bot.spline.GetId());
+    }
 }
 
 static void TestSwimmerReturnsPastBot()
@@ -1451,6 +1526,12 @@ int main(int argc, char** argv)
             TestW1WetLedge();
         else if (replay == "water-retry")
             TestSwimRetryInWater();
+        else if (replay == "retry-direct")
+            TestRetryPrefersClearSwim();
+        else if (replay == "retry-fighting")
+            TestRetryWhilePlayerFights();
+        else if (replay == "wading-stop")
+            TestStopBesideWadingPlayer();
         else if (replay == "swim-return")
             TestSwimmerReturnsPastBot();
         else if (replay == "shallows")
@@ -1554,7 +1635,7 @@ class WaterFollowReplay(unittest.TestCase):
     def test_w1_joins_the_recorded_point_before_trying_a_shortcut(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertIn("kPlayerSwimJoinYd", swim)
-        self.assertLess(swim.index("trail.Waypoint("), swim.index("&& swim(end)"))
+        self.assertLess(swim.index("trail.Waypoint("), swim.index("!retryHeld && !pending && clear(goal)"))
         leg = body(MOVE, "bool MovementAction::SwimLegClear(")
         self.assertIn("sees(bodyHeight * 0.5f)", leg)
 
@@ -1566,6 +1647,22 @@ class WaterFollowReplay(unittest.TestCase):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         retry = swim[swim.index("bool const retryHeld"):swim.index("trail.FailureReady(now)")]
         self.assertIn("trail.ResetProgress()", retry)
+
+    def test_timed_retry_checks_full_line_before_rejoining(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        self.assertRegex(swim, r"if \(retryHeld && clear\(goal\) && swim\(end\)\)\s+return true;")
+        self.assertLess(swim.index("retryHeld && clear(goal)"), swim.index("trail.Waypoint("))
+
+    def test_fighting_player_keeps_an_active_swim_retry(self):
+        retry = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
+        self.assertNotIn("target->IsInCombat()", retry[:retry.index("bool const playerLed")])
+        self.assertRegex(retry, r"target->IsInCombat\(\) &&\s+\(!swim \|\| !swim->Last\(\)")
+
+    def test_close_entry_requires_deep_water_at_the_player(self):
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        guard = entry[:entry.index("auto const enter")]
+        self.assertIn("BotSwimPolicy::IsDeep(targetLevel, targetFloor, target->GetCollisionHeight())", guard)
+        self.assertIn("bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", guard)
 
     def test_combined_shallow_status_rejoins_a_waiting_swimmer(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
@@ -1628,7 +1725,7 @@ class WaterFollowReplay(unittest.TestCase):
     def test_first_swim_checks_the_full_line_after_breath(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertIn("end = start + (goal - start) * fraction;", swim)
-        self.assertIn("if (!pending && clear(goal) && swim(end))", swim)
+        self.assertIn("if (!retryHeld && !pending && clear(goal) && swim(end))", swim)
         clear = body(MOVE, "bool MovementAction::SwimLegClear(")
         self.assertIn("ShoreSwimLine(start, end, shoreAt, phased ? kSwimMaxLineYd : kShoreSwimMaxLineYd)", clear)
         policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
@@ -1822,7 +1919,7 @@ class WaterFollowReplay(unittest.TestCase):
                 check=True,
             )
             for replay in (None, "shallows", "wall", "w1-swimmer", "w1-half-height", "w1-ledge", "w1-rock",
-                           "water-retry", "swim-return"):
+                           "water-retry", "retry-direct", "retry-fighting", "wading-stop", "swim-return"):
                 with self.subTest(replay=replay):
                     subprocess.run([str(executable)] + ([replay] if replay else []), check=True)
 

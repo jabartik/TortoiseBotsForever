@@ -94,7 +94,11 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - One clear sight line is enough for the short entry. The follower checks each recorded leg in order or checks the
   whole line before a direct swim of up to 12 yards.
 - Walls, shut doors, exits, hazards and idle enemies can block a leg. After 10 seconds without 2 yards of progress,
-  the follower clears the wait and looks for its entry point again.
+  the follower checks a straight swim to you first, then the nearest reachable point past the blocked leg,
+  then a water entry.
+- The retry timer keeps counting while you fight if the follower is out of combat and has an active swim track.
+- A follower within follow range and in sight stops beside you. It tries an entry there only if you are in water deep enough
+  to swim and the follower still needs to enter it.
 - A swimming follower stays at your depth on a dive and can resume your route after coming up for air.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A bot standing in shallow water can use a checked entry into deeper water or take a step up or down to rejoin the group.
