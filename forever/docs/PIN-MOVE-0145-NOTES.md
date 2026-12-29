@@ -43,3 +43,7 @@ position, and statements that select creatures by entry are not counted. The pro
 
 `forever/tools/check_core_cites.py --old a7675fb9b7 --new d4a7d78362 --apply` moved the cite lines into changed core
 files. The edited ranges and the `Main.cpp` cites were set by hand; cites marked `Turtle` were left alone.
+
+`data/boss/boss_abilities.csv`: the Shaper's Terrace cites moved by five lines, the timers are the same. The core also
+gave the Krol'dok Stronghold bosses new timers from live pulls (Knockdown, Strike, Rending Whirl, Shadow Bolt Volley,
+Convert, Demoralizing Shout, Thunderclap) and Overlord Mugg a new fight order; those rows still hold the older values.
