@@ -10,9 +10,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers on shore look for a way into the water near the closest point on your recorded swim.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
-- Followers keep walking across a recorded bridge when they finish a section where the map has no floor.
-- In five-player dungeons you lead, followers can join your nearby steps on a bridge the map misses.
-- Thorns at foot height no longer stop followers between your recorded walk steps. Recorded jumps still end the walk.
+- Followers remember how far they walked along your recorded route when they have to join it again.
+- In five-player dungeons you lead, followers can step down a short distance onto your recorded route and use nearby floor to join it.
+- Solid walls stop followers between recorded steps, and thorns let them pass. Followers can rejoin beyond a blocked section if they can reach it.
 - Stuck followers beside your steps try the checked trail before retrying the formation walk.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
 - Swimming followers check the whole direct line before taking a shortcut and swim forward along your recorded route if blocked.

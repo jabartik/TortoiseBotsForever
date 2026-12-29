@@ -115,10 +115,11 @@ Native follow and chase check for mesh near the floor before starting and during
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 If repair fails on a complete route, a follower can walk the supported part once,
 stopping one yard before the first failed sample.
-The next fallback joins the nearest recorded step on the follower's floor.
+The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
 Ten seconds at the same spot can hand control to the existing stall rescue.
 A trail walk accepts nearby recorded steps as join support, samples every yard or less, and limits the join to ten yards.
-Recorded walk segments use the player's heights and keep door, body sight, cloud, hazard and liquid checks.
+Recorded walk segments use the player's heights and check for solid walls at three heights, ignoring thorns.
+The walk to the live player uses ordinary clearance when it is longer than one recording step.
 The jump projection only measures progress along the trail. Floor clearance applies to the walking join.
 A walk following the player can use the player's latest recorded drop after the player walks on from the landing.
 In a player-led group, follow, fight, heal and raise walks can take a short drop to a checked landing.

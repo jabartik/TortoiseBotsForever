@@ -297,8 +297,17 @@ int main()
         CHECK(ai::FollowGroundTrailWalk(onLine, here, onLine.steps.back(),
             [](ai::TrailStep const&, ai::TrailStep const& to, bool recorded) { return recorded || to.x < 2053; }, // thorns ahead
             [&](ai::TrailStep const& step, bool) { CHECK(step.x >= here.x - 0.1f); walkedOnLine += distance(here, step); here = step; },
-            false, true));
+            true));
     CHECK(distance(here, onLine.steps.back()) <= 0.1f && walkedOnLine < 22.0f);
+
+    ai::OwnerTrail progress;
+    progress.steps = {{2034.9f, 1533.3f, 80.9f, 11865}, {2039.2f, 1538.2f, 78.6f, 12874},
+        {2042.9f, 1541.1f, 78.6f, 13300}};
+    progress.ground.reached = 12874;
+    ai::GroundTrailPiece piece;
+    walked.clear();
+    CHECK(ai::FollowGroundTrailWalk(progress, {2036.8f, 1535.4f, 80.3f}, progress.steps.back(), deck, append, true, &piece));
+    CHECK(!walked.empty() && walked.front() == progress.steps[1].x && piece.reached == 12874);
 
     ai::OwnerTrail dip;
     dip.steps = {{0, 0, 80}, {8, 0, 72}, {14, 0, 72}, {24, 0, 76}, {35, 0, 80}};

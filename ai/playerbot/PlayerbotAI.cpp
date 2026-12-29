@@ -4378,6 +4378,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
+    ownerSteps.trail.ground = {};
     deferredFollow.reset();
     playerChasePackTick.reset();
     openingRead = {};
