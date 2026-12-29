@@ -62,6 +62,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A rest held up by combat can wait up to a minute and still take place at the next quiet stop.
 - A swimming tank can head straight to a nearby route point in the same pool when the way is clear. The run lets the tank catch its breath before trying to help it back to solid ground.
 - Bot-only parties can open supported locked doors with a key or rogue, even when another member is away.
+- Bot-only parties wait at takeoff and landing during chains of three or more hops.
 - Bots that return after a wipe regroup and walk back before waiting at a locked door. A party already back on its feet can reopen a gate that closes again.
 - Bots check the way they will walk so they can pass a closed side door. A bot opening a door has to reach it from its own side.
 - Bot-led parties can reopen a timed gate that cuts them off from the fight and try another bot if needed.

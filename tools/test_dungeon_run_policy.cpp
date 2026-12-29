@@ -45520,6 +45520,58 @@ static void TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack()
     }
 }
 
+static void TestHopChainHoldsFollow()
+{
+    DungeonPlan plan;
+    plan.steps.resize(9);
+    for (std::size_t i = 0; i < plan.steps.size(); ++i)
+    {
+        float const x = static_cast<float>((i + 1) / 2) * 4.0f;
+        plan.steps[i] = i % 2 ? DirectExact(x, 1, 5) : ExactStep(x, 1, 5);
+    }
+    Run r;
+    r.plan = &plan;
+    r.state = State::Running;
+    CHECK(!HopChainHoldsFollow(r)); // the initial gather can use follow
+    r.step = 1;
+    CHECK(HopChainHoldsFollow(r)); // waiting on the launch
+    r.hopOrderedRow = 1;
+    r.hopCrossed.insert("Follower");
+    CHECK(HopChainHoldsFollow(r)); // landed, with other members still crossing
+    NoteCheckpoint(r, 1);
+    NextStep(r, "arrived");
+    CHECK(r.step == 2 && HopChainHoldsFollow(r)); // proving the next gathering point
+    r.fighting = true;
+    CHECK(!HopChainHoldsFollow(r));
+    r.fighting = false;
+    r.playerLed = true;
+    CHECK(!HopChainHoldsFollow(r));
+    r.playerLed = false;
+    r.step = 7;
+    CHECK(HopChainHoldsFollow(r)); // the last hop needs no later hop
+    r.state = State::Paused;
+    CHECK(!HopChainHoldsFollow(r));
+    CHECK(Skip(r) && r.step == 8 && !HopChainHoldsFollow(r));
+    NoteCheckpoint(r, 7);
+    CHECK(HopChainHoldsFollow(r)); // the final gather after a completed hop
+    plan.steps[8].flags = 0;
+    CHECK(!HopChainHoldsFollow(r)); // an ordinary move can use follow
+    plan.steps[8].flags = ai::kPlanFlagExact;
+    NextStep(r, "gathered");
+    CHECK(!HopChainHoldsFollow(r));
+
+    r.state = State::Running;
+    r.step = 1;
+    plan.steps[4].flags = 0;
+    CHECK(!HopChainHoldsFollow(r)); // an ordinary move limits this group to two hops
+    plan.steps[4].flags = ai::kPlanFlagExact;
+    for (std::size_t i = 4; i < plan.steps.size(); ++i)
+        plan.steps[i].leg = 1;
+    CHECK(!HopChainHoldsFollow(r)); // a different leg cannot supply the third hop
+    plan.steps[2].flags = 0;
+    CHECK(!HopChainHoldsFollow(r)); // a single hop
+}
+
 // A straggler walked back to the launch holds a stay. Its entry is kept when the crossing order goes out (the host may still refuse
 // it); every end of the row hands the stay to the host to lift: done, a wipe; a pause keeps it for the host's release.
 static void TestHopStaysEndWithTheRowNotWithAnOrderSent()
@@ -133781,6 +133833,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHopCrossedLeadBelowTheLandingNeedsAPath)
     RUN_CASE(TestHopLeadBelowTheRampDoesNotEndTheRow)
     RUN_CASE(TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack)
+    RUN_CASE(TestHopChainHoldsFollow)
     RUN_CASE(TestHopStaysEndWithTheRowNotWithAnOrderSent)
     RUN_CASE(TestHopLeadDroppedSinceTheKeptReadIsNotAcross)
     RUN_CASE(TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop)

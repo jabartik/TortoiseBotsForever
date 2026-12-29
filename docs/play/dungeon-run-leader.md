@@ -406,6 +406,8 @@ A move the run sends to a point farther from the lead bot than `AiPlayerbot.Reac
 
 Plain walk arrival only starts the tighten, then the lead bot must be within 1.5 yd of the point and still for 2 s.
 The tighten uses at most 3 moves onto the point, pauses when no proof comes within 36 s, sends the hop only on proof, and a fight or a pause clears the proof.
+In bot-only runs, followers wait for their own hop and hold the landing through the next gather on chains of at least three
+exact hops in one leg with only exact moves between them.
 
 ### Safety rules
 

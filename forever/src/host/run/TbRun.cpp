@@ -6744,6 +6744,14 @@ bool BotInRunningRun(Player* bot)
     return rec && rec->run.state == State::Running;
 }
 
+bool HopChainHoldsFollow(Player* bot)
+{
+    auto const* rec = RunOfBot(bot);
+    return rec && bot->IsAlive() && rec->bound.count(bot->GetGUID()) && DungeonRun::HopChainHoldsFollow(rec->run) &&
+        ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) &&
+        !PartyHasPlayer(bot->GetGroup()) && !PartyInCombat(*rec);
+}
+
 float BotRunDoorOpeningYd(Player* lead, uint32 door)
 {
     RunRec const* const rec = RunOfBot(lead);
