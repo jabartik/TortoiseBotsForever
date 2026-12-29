@@ -198,7 +198,8 @@ struct PlayerbotAI
     float GetRange(char const*) const { return 3.0f; }
     bool PlayerDungeonSwimFollow(Unit* unit)
     {
-        return unit && unit == target && unit->map->IsDungeon() && !botLed && !combat && !unit->fighting;
+        return movingBot && unit && unit != movingBot && unit->map == movingBot->map && unit->map->IsDungeon() &&
+            !botLed && !combat && !movingBot->fighting && !unit->fighting;
     }
     PlayerSwimTrail* GetPlayerSwimTrail(Unit*, bool wet = false);
     Player* PartyRaiseCompanyHealer() { return raiseCompanyHealer; }
@@ -337,6 +338,7 @@ struct MovementAction
     }
     void SetDuration(uint32 ms) { duration = ms; }
     std::optional<bool> RecoverPlayerFollow(Unit*, WorldPosition const* = nullptr) { return std::nullopt; }
+    bool TryFollowFromOffMesh(Unit*, bool) { return false; }
     std::optional<bool> WalkStalledRunFollow(Unit*) { return std::nullopt; }
     bool RetryRunFollowAfterMagma(Unit*, WorldPosition const&) { return false; }
     bool CorrectRunFollowGoal(Unit*, float&, float&, float&) const { return false; }
@@ -413,18 +415,18 @@ struct FollowAction : MovementAction
     }
     bool Execute(Event&);
     bool ExecuteDryFollow(Unit* target) { return ExecuteFollow(target); }
-    bool ExecuteFollow(Unit* target)
+    bool ExecuteFollow(Unit* followTarget)
     {
-        WET_FOLLOW
+WET_FOLLOW
         if (ai->shoreReady && ai->shore.Wet())
         {
             if (ai->shore.spline == bot->spline.id && !bot->spline.finalized)
                 return true;
-            if (FollowWaterDepth(target, ai->shore, WorldTimer::now))
+            if (FollowWaterDepth(followTarget, ai->shore, WorldTimer::now))
                 return true;
         }
         bool moved = false;
-        if (RescueStalledDungeonFollow(target, moved))
+        if (RescueStalledDungeonFollow(followTarget, moved))
             return moved;
         ++followCalls;
         return usualMoved;
@@ -891,8 +893,10 @@ int main()
     assert(!strandedFollow.Execute(event) && !strandedFollow.firstSwimMs);
     WorldTimer::now = 5100;
     assert(strandedFollow.Execute(event));
-    assert(strandedFollow.swimEnd.distance(WorldPosition(48, -446.0f, 261.0f, -56.0f)) == 0.0f);
-    assert(map.phasedSight == std::make_pair(stranded.z + 2.0f, -56.0f + 2.0f));
+    WorldPosition const ledge(&stranded), waypoint(48, -446.0f, 261.0f, -56.0f);
+    assert(std::fabs(strandedFollow.swimEnd.distance(ledge) - 12.0f) < 0.01f);
+    assert(std::fabs(strandedFollow.swimEnd.distance(waypoint) - (ledge.distance(waypoint) - 12.0f)) < 0.01f);
+    assert(map.phasedSight == std::make_pair(stranded.z + 2.0f, strandedFollow.swimEnd.z + 2.0f));
 
     strandedFollow.firstSwimMs.reset();
     stranded.spline.finalized = true;
@@ -1023,7 +1027,7 @@ class WaterFollowReplay(unittest.TestCase):
         clock = sample[sample.index("    if (playerSwimTrail.failedSince"):sample.rindex("}")]
         stubs = FIXTURE.replace("SWIM_DECLARATIONS", "\n    ".join(declarations)).replace("SWIM_CLOCK", clock.rstrip())
         follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
-        wet = follow[follow.index("if (auto* wetTrail"):follow.index("if (ai->OwnerShoreReady()")]
+        wet = follow[follow.index("    if (auto* wetTrail"):follow.index("    if (ai->OwnerShoreReady()")]
         stubs = stubs.replace("WET_FOLLOW", wet.rstrip())
         with tempfile.TemporaryDirectory() as folder:
             fixture = Path(folder) / "replay.cpp"
