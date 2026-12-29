@@ -1596,7 +1596,7 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn('"follow-ground-trail-end: segment"', trail)
         self.assertIn("clear, append, continuing", trail)
         policy = (ACTIONS.parents[1] / "policy/move/OwnerTrailPolicy.h").read_text()
-        self.assertIn("continuing && gap <= kFollowGroundTrailResumeYd", policy)
+        self.assertIn("(continuing || (joinRecordedStep && onLine)) && gap <= kFollowGroundTrailResumeYd", policy)
         trace = body((ROOT / "runtime/RunTrace.cpp").read_text(), "void RunTraceSession::NoteFollowPlace(")
         self.assertIn('key = "follow-ground-trail-end"', trace)
         self.assertIn("elapsedMs_ - added.first->second < interval", trace)
