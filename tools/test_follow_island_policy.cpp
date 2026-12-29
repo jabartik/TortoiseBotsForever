@@ -287,6 +287,19 @@ int main()
         CHECK(here.x == (landing <= 15.0f ? 7.0f : 0.0f));
     }
 
+    // Live on the thorn bridge, 29 December: after a refused walk the bot stood on the line between two steps and was led
+    // back to the step behind him, then the same seven yards forward, for ever.
+    ai::OwnerTrail onLine;
+    onLine.steps = {{2049.0f, 1543, 79.6f}, {2056.0f, 1543, 78.2f}, {2059.0f, 1545, 80.4f}, {2063.0f, 1555, 81.3f}};
+    here = {2052.6f, 1543, 78.9f};
+    float walkedOnLine = 0;
+    for (int piece = 0; piece < 3 && distance(here, onLine.steps.back()) > 0.1f; ++piece)
+        CHECK(ai::FollowGroundTrailWalk(onLine, here, onLine.steps.back(),
+            [](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded) { return recorded || from.x <= to.x; },
+            [&](ai::TrailStep const& step, bool) { CHECK(step.x >= here.x); walkedOnLine += distance(here, step); here = step; },
+            false, true));
+    CHECK(distance(here, onLine.steps.back()) <= 0.1f && walkedOnLine < 22.0f);
+
     ai::OwnerTrail dip;
     dip.steps = {{0, 0, 80}, {8, 0, 72}, {14, 0, 72}, {24, 0, 76}, {35, 0, 80}};
     auto const blockedAhead = [](ai::TrailStep const& from, ai::TrailStep const& to, bool)

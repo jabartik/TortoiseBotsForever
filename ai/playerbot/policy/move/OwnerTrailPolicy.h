@@ -164,8 +164,10 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         float const lengthSquared = dx * dx + dy * dy + dz * dz;
         float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
-        auto const point = !joinRecordedStep && lengthSquared > 0.0f ?
-            between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
+        auto const nearestOnLine = lengthSquared > 0.0f ? between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
+        // A bot who already stands on the walked line goes on from there: the step behind him would cost him the whole piece.
+        bool const onLine = !b.jump && distance(from, nearestOnLine) <= kFollowGroundTrailResumeYd;
+        auto const point = !joinRecordedStep || onLine ? nearestOnLine : a;
         float const gap = distance(from, point);
         bool const pastTakeoff = !joinRecordedStep && b.jump && dot > 0.0f;
         bool const afterJump = trail.steps.begin() + (i - 1) >= firstJump;
