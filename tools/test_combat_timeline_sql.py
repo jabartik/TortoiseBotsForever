@@ -5,8 +5,7 @@ in this table (runtime/CombatMonitorService.cpp LoadTimelineWatch). A wrong or m
 drops the aura from every fight record, so this pins the table shape, the idempotent DELETE and the
 six Zul'Gurub seeds of the first migration and the two (Hex, Brainwash) of the second.
 
-With TORTOISE_CORE=<tortoise-wow checkout> set, the ids are checked against the core's own data:
-each one must be a spell_template row and its name must match the seed's comment.
+The Forever installation does not ship either seed migration.
 
 Run: python3 -m unittest tools/test_combat_timeline_sql.py
 """
@@ -33,9 +32,6 @@ SEEDS2 = {
     17172: "Hex",
     24261: "Brainwash",
 }
-# The core spells the second migration's ids are, where its name is spelled differently from our comment's.
-CORE_NAMES2 = {24261: "Brain Wash"}
-
 ROW = re.compile(r"^\((\d+), '((?:[^']|'')*)'\)[,;]$")
 
 
@@ -59,17 +55,6 @@ def insert_rows(text):
         rows.append((int(match.group(1)), match.group(2).replace("''", "'")))
         if line.endswith(";"):
             in_insert = False
-    return rows
-
-
-def core_spell_rows(path, spell_id):
-    """The spell_template rows of one id: every quoted text of each line that starts with (id, ."""
-    rows = []
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            if not line.startswith("(%d, " % spell_id):
-                continue
-            rows.append([m.replace("''", "'") for m in re.findall(r"'((?:[^']|'')*)'", line)])
     return rows
 
 
@@ -109,28 +94,6 @@ class CombatTimelineSQL(unittest.TestCase):
             self.assertIn(SEEDS2[spell_id], comment,
                           "spell %d's comment does not name %r" % (spell_id, SEEDS2[spell_id]))
         self.assertFalse(set(SEEDS) & set(SEEDS2), "the two migrations seed different spells")
-
-
-CORE = os.environ.get("TORTOISE_CORE")
-CORE_SPELLS = os.path.join(CORE or "", "sql", "base", "tw_world_spell_template.sql")
-
-
-@unittest.skipUnless(CORE and os.path.isfile(CORE_SPELLS), "set TORTOISE_CORE=<tortoise-wow checkout>")
-class CombatTimelineCoreData(unittest.TestCase):
-    def test_every_seed_is_the_expected_core_spell(self):
-        for spell_id, name in SEEDS.items():
-            rows = core_spell_rows(CORE_SPELLS, spell_id)
-            self.assertTrue(rows, "spell %d has no spell_template row" % spell_id)
-            self.assertTrue(any(name in texts for texts in rows),
-                            "spell %d is not %r in spell_template" % (spell_id, name))
-
-    def test_every_second_migration_seed_is_the_expected_core_spell(self):
-        for spell_id, name in SEEDS2.items():
-            name = CORE_NAMES2.get(spell_id, name)
-            rows = core_spell_rows(CORE_SPELLS, spell_id)
-            self.assertTrue(rows, "spell %d has no spell_template row" % spell_id)
-            self.assertTrue(any(name in texts for texts in rows),
-                            "spell %d is not %r in spell_template" % (spell_id, name))
 
 
 if __name__ == "__main__":

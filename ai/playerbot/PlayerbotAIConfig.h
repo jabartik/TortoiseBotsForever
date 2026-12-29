@@ -828,6 +828,7 @@ public:
     // A follower of a real player repeats his jumps where the navmesh has no route to him (the chains up to Upper Blackrock Spire, ledges):
     // OwnerTrailPolicy.h, PlayerbotAI::UpdateOwnerSteps, FollowAction::FollowOwnerSteps.
     bool followOwnerSteps;
+    bool followPlayerWaterTrack;
     // A follower that has had no way closer to its player for 15 s while he is well away or on another level is set down beside him
     // (OwnerCatchUpPolicy.h, PlayerbotAI::UpdateOwnerSteps).
     bool catchUpToOwner;

@@ -66,16 +66,85 @@ class PartyGhostWiring(unittest.TestCase):
         self.assertIn("PlayerPartyRaiseScope()", hold)
         self.assertIn("PLAYER_FLAGS_GHOST", hold)
 
-    def test_the_hold_allows_a_raise_walk_and_stops_ordinary_movement(self):
+    def test_formation_members_use_the_living_leaders_path_once_per_search(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        scan = between(src, "std::vector<TortoiseBots::partyghost::EnemyMovement> PartyFoeMovementAround",
+                       '// One "I wait as a ghost"')
+        self.assertIn("group ? group->GetLeader() : nullptr", scan)
+        self.assertIn("leader && leader != creature && leader->IsAlive()", scan)
+        self.assertIn("followsLeader ? leader : creature", scan)
+        self.assertLess(scan.index("paths;"), scan.index("for (ObjectGuid const& guid"))
+        self.assertLess(scan.index("paths.try_emplace(source)"), scan.index("sWaypointMgr->GetPath("))
+        self.assertIn("source->GetRespawnPosition(", scan)
+        self.assertIn("source->GetHomePosition()", scan)
+        self.assertIn("followsLeader ? creature->GetExactDist(leader) : 0.0f", scan)
+        self.assertIn("EnemyOnPath(", scan)
+
+    def test_assist_only_formation_member_keeps_its_own_movement(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        scan = between(src, "CreatureGroup* const group = creature->GetFormation();", "auto const [it, inserted]")
+        self.assertIn("sFormationMgr->GetFormationInfo(creature->GetSpawnId())", scan)
+        self.assertRegex(scan, r"bool const followsLeader = leader && leader != creature && leader->IsAlive\(\) &&"
+                               r"\s+formation && \(formation->GroupAI & FLAG_IDLE_IN_FORMATION\);")
+        self.assertIn("followsLeader ? leader : creature", scan)
+
+    def test_ordinary_movement_is_held_even_when_a_healer_has_a_target(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
-        movement = between(ai, "bool PlayerbotAI::CanMove(", "bool PlayerbotAI::StopForObjectCast(")
-        self.assertRegex(movement, r"if \(!ignoreReturnHold && PartyReclaimHeld\(\) && !PartyRaiseOwnsWalk\(\)\)"
-                                   r"\s+return false;")
+        movement = between(ai, "bool PlayerbotAI::CanMove(", "\n}\n")
+        self.assertIn("purpose != MovePurpose::Hazard", movement)
+        self.assertIn("purpose == MovePurpose::PartyRaise && !reclaimBreath_.surfaceSinceMs && PartyRaiseOwnsWalk()",
+                      movement)
+        self.assertIn("if (!ignoreReturnHold && sPlayerbotAIConfig.dungeonReviveHoldYd", movement)
+        self.assertIn("IsInRoots(bot)", movement)
+
+    def test_only_the_resurrection_approach_requests_the_raise_permission(self):
+        header = read(ACTIONS + "MovementActions.h")
+        self.assertIn("virtual bool IsPartyRaiseWalk() const { return false; }", header)
+        reach = read(ACTIONS + "ReachTargetActions.h")
+        action = between(reach, "class ReachPartyMemberToResurrectAction", "\n    };")
+        self.assertIn("bool IsPartyRaiseWalk() const override { return true; }", action)
+        moves = read(ACTIONS + "MovementActions.cpp")
+        possible = between(moves, "bool MovementAction::isPossible()", "\n}\n")
+        self.assertIn("ai->CanMove(false, WalkPurpose())", possible)
+        purpose = between(moves, "PlayerbotAI::MovePurpose MovementAction::WalkPurpose()", "\n}\n")
+        self.assertIn("IsPartyRaiseWalk() ? PlayerbotAI::MovePurpose::PartyRaise", purpose)
+        launch = between(moves, "bool MovementAction::MoveTo2(", "\n}\n")
+        self.assertIn("ai->CanMove(lastMove.exitLatch.own, WalkPurpose())", launch)
+
+    def test_ground_effect_escape_has_permission_at_selection_and_launch(self):
+        header = read(ACTIONS + "MovementActions.h")
+        avoid = between(header, "class AvoidAoeAction", "enum class AoeStepOutcome")
+        self.assertIn("ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard)", avoid)
+        moves = read(ACTIONS + "MovementActions.cpp")
+        purpose = between(moves, "PlayerbotAI::MovePurpose MovementAction::WalkPurpose()", "\n}\n")
+        self.assertIn("if (leashSource == ai::StandLeashSource::Hazard)\n        return PlayerbotAI::MovePurpose::Hazard;",
+                      purpose)
+        escape = between(moves, "bool AvoidAoeAction::StrafeToSafety(", "\n}\n")
+        self.assertNotIn("ai->CanMove()", escape)
+
+    def test_the_movement_stop_check_uses_the_live_splines_purpose(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        stop = between(ai, "// force stop if moving but should not", "// land after knockback/jump")
+        self.assertIn("CanMove(false, CurrentReclaimWalkPurpose())", stop)
+        purpose = between(ai, "PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()", "\n}\n")
+        self.assertIn("bot->movespline->GetId() == partyRaiseSpline_", purpose)
+        self.assertIn("avoid->OwnsHazardWalk()", purpose)
+        moves = read(ACTIONS + "MovementActions.cpp")
+        checked = between(moves, "bool MovementAction::WalkChecked(", "\n}\n")
+        self.assertIn("ai->CanMove(false, WalkPurpose())", checked)
+        escape = between(moves, "bool AvoidAoeAction::Execute(", "\n}\n")
+        self.assertIn("uint32 const splineId = bot->movespline->GetId();", escape)
+        self.assertIn("splineId != splineBefore", escape)
+        reach = read(ACTIONS + "ReachTargetActions.h")
+        raise_action = between(reach, "class ReachPartyMemberToResurrectAction", "\n    };")
+        self.assertIn("bot->movespline->GetId() != splineBefore", raise_action)
+        self.assertIn("ai->NotePartyRaiseMove(bot->movespline->GetId())", raise_action)
 
     def test_disallowed_raise_movement_resets_the_stall_watch(self):
         src = read(ACTIONS + "ReachTargetActions.h")
         action = between(src, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
-        guard = r"if \(ai->PartyRaiseWalkPaused\(target\) \|\| !ai->CanMove\(\)\)\s*\{\s*raiseStall_\.Reset\(\);"
+        guard = (r"if \(ai->PartyRaiseWalkPaused\(target\) \|\| !MovementAction::isPossible\(\)\)"
+                 r"\s*\{\s*raiseStall_\.Reset\(\);")
         self.assertRegex(action[:action.index("raiseStall_.Watch(")], guard + r"\s*return false;")
 
     def test_catch_up_bypasses_only_the_sight_wait_and_ends_on_success(self):
@@ -97,10 +166,15 @@ class PartyGhostWiring(unittest.TestCase):
     def test_a_player_order_ends_the_hold_before_its_action(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         commands = between(ai, "void PlayerbotAI::HandleCommands()", "void PlayerbotAI::UpdateAIInternal(")
-        self.assertIn("ClearPartyReclaimHold()", commands)
-        immediate = between(ai, 'if ((filtered.size() > 2 && filtered.substr(0, 2) == "d ")',
-                            "else if (type != CHAT_MSG_WHISPER")
-        self.assertEqual(immediate.count("ClearPartyReclaimHold()"), 2)
+        queued = between(commands, 'if (holder.IsLinked() && command.compare(0, 3, "do ") == 0)',
+                         "else if (helper.ParseChatCommand")
+        self.assertRegex(queued, r"if \(realSender\)\s+ClearPartyReclaimHold\(\);\s+DoSpecificAction\(")
+        other = between(commands, "else if (helper.ParseChatCommand", "else if (holder.GetType() == CHAT_MSG_WHISPER)")
+        self.assertIn("ClearPartyReclaimHold();", other)
+        immediate = between(ai, 'if (filtered.compare(0, 3, "do ") == 0 ||',
+                            'else if (filtered == "reset")')
+        self.assertIn('(!order->linked && filtered.compare(0, 2, "d ") == 0)', immediate)
+        self.assertRegex(immediate, r"if \(fromRealPlayer\)\s+ClearPartyReclaimHold\(\);\s+DoSpecificAction\(")
         order = between(ai, "void PlayerbotAI::NotePlayerOrder(", "void PlayerbotAI::ClearPartyReturnWait()")
         self.assertIn("ClearPartyReclaimHold()", order)
         host = read("forever/src/host/TbOrders.cpp")

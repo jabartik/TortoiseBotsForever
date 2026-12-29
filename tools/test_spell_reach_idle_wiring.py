@@ -5,6 +5,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
+MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 RAISE = (ROOT / "ai/playerbot/policy/death/PartyRaisePolicy.h").read_text()
 
@@ -15,6 +16,14 @@ def section(source, start, end):
 
 
 class SpellReachIdleWiring(unittest.TestCase):
+    def test_step_down_checks_the_legs_the_bot_will_walk(self):
+        self.assertRegex(REACH, r"StepDownOffLedge\(target,[^;]+CheckSpellReachIdle\(target\)\)")
+        step = section(MOVE, "bool MovementAction::StepDownOffLedge(", "bool MovementAction::")
+        self.assertIn("CollisionIdlePacksRead(ai, bot,", step)
+        self.assertIn("WalkWakesIdlePack(bot, {{from.x, from.y, from.z}, {edge.x, edge.y, edge.z}", step)
+        self.assertIn("{point.x, point.y, point.z}}, packs)", step)
+        self.assertIn("pathFromLanding, wakes)", step)
+
     def test_both_reaches_pass_the_configured_chase_angle(self):
         reach = section(REACH, "virtual bool MoveIntoRange(Unit* target, float distance)", "bool MoveIntoRangeAlongPath(")
         pull = section(REACH, "class ReachPullAction", "class ReachPartyMemberToResurrectAction")

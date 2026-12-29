@@ -38,4 +38,15 @@ inline bool HireRestoresHirer(bool hired, bool boundToHirer, bool masterPointerS
     return hired && boundToHirer && !masterPointerSet && hirerInWorld;
 }
 
+// May any bot change its master while its bound master is between maps?
+// A bound master that is loading another map keeps its bot, hire or not;
+// otherwise the hire rule decides.
+inline bool BoundMasterAllowsAdoption(bool boundMasterBetweenMaps, bool hired, bool hirerBetweenMaps,
+    bool candidateIsRealPlayer)
+{
+    if (boundMasterBetweenMaps)
+        return false;
+    return HireAllowsMasterAdoption(hired, hirerBetweenMaps, candidateIsRealPlayer);
+}
+
 } // namespace TortoiseBots

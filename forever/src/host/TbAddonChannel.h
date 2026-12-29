@@ -27,6 +27,8 @@ namespace addon
 // text after the verb word, trimmed. Runs inside the queue drain, in arrival
 // order; answers with Send/Ack/Err.
 using VerbHandler = void (*)(Player* requester, std::string_view args);
+// Queues a chat request after the player command checks, with the same drain and replies as a TBM request.
+void QueueFromChat(Player* player, std::string_view text);
 // Startup only; the verb is lowercased. Registering also advertises the bare
 // verb itself (see Advertise).
 void RegisterVerb(std::string_view verb, VerbHandler handler);

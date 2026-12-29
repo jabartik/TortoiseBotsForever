@@ -11,6 +11,48 @@ POSITION = "ai/playerbot/strategy/actions/PositionAction.cpp"
 
 
 class PositionReturnDoors(unittest.TestCase):
+    def test_pause_keeps_run_owned_movement_on_the_near_side(self):
+        run = read("forever/src/host/run/TbRun.cpp")
+        observe = function_body(run, r"void Observe\(")
+        self.assertIn("ResetBlockedRunPositions(rec, nowMs)", observe)
+        watch = read("forever/src/host/run/TbRunDoorWatch.cpp")
+        reset = function_body(watch, r"void ResetBlockedRunPositions\(")
+        self.assertIn("GuardPausedRunDoors(rec)", reset)
+        self.assertIn("DoorCrossedBySegment(", reset)
+        self.assertIn("point.Set(from.x, from.y, from.z, from.map)", reset)
+        self.assertIn("reset(rec.leader)", reset)
+        self.assertIn("reset(member.first)", reset)
+        self.assertIn("RunHoldActive()", reset)
+        self.assertIn('resetPoint("return")', reset)
+        reach = read(REACH)
+        gate = function_body(reach, r"bool ai::RunWalkDoorGate\(PlayerbotAI\* ai, Player\* bot, char")
+        self.assertIn("BotRunNearGates(bot, true)", gate)
+        for step in ("return to stay position", "follow", "reach leader", "formation station"):
+            self.assertIn(f'"{step}"', gate)
+        for order in ("attack", "come", "summon"):
+            self.assertNotIn(f'"{order}"', gate)
+        net = function_body(reach, r"void ai::RunWalkDoorNet\(")
+        self.assertIn("RunWalkDoorGate(ai, bot, memory.runDoorAction.c_str())", net)
+        self.assertIn("CHASE_MOTION_TYPE", net)
+
+    def test_paused_spell_walk_replaces_a_remembered_follow(self):
+        reach = read(REACH)
+        walk = function_body(reach, r"bool ai::RunWalkDoorVetoed\(")
+        exempt = walk.split("std::vector<WorldPosition> route", 1)[0]
+        self.assertIn("recover", exempt)
+        self.assertIn("BotRunNearGates(bot, true)", exempt)
+        self.assertIn("runDoorAction.clear()", exempt)
+        point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
+        self.assertIn("RunWalkDoorGate(ai, bot, action)", point)
+        self.assertLess(point.index("runDoorAction.clear()"), point.index("mm.MovePoint("))
+
+    def test_crossings_are_counted_during_a_players_pause(self):
+        watch = read("forever/src/host/run/TbRunDoorWatch.cpp")
+        tick = function_body(watch, r"void DoorWatchTick\(")
+        self.assertIn("GuardPausedRunDoors(rec)", tick)
+        self.assertIn("DoorWatch::CrossedShutDoor(", tick)
+        self.assertIn("++rec.run.doorWalkedThrough", tick)
+
     def test_fresh_stay_order_uses_the_shared_launch(self):
         position = read(POSITION)
         stay = function_body(position, r"bool ReturnToStayPositionAction::Execute\(")
@@ -68,7 +110,7 @@ class PositionReturnDoors(unittest.TestCase):
         shared = function_body(reach, r"bool ai::RunWalkDoorVetoed\(")
         self.assertIn("WorldPosition(bot)", shared)
         self.assertIn("i = 1", shared)
-        self.assertIn("RunRouteDoorVetoed(ai, bot, route, action, recover)", shared)
+        self.assertIn("RunRouteDoorVetoed(ai, bot, route, action, recover, approach, ObjectGuid(), openWalk)", shared)
         collision = function_body(reach, r"bool WalkCrossesShutDoor\(")
         with self.subTest("open door"):
             self.assertRegex(collision, r"if \(!FollowDoorShut\(door\) \|\| route.empty\(\)\)\s+return false;")

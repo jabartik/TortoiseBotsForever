@@ -107,6 +107,13 @@ UNSET_DEFAULTS = {
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.HireMinAccountSecurity":
+        "0 lets every player hire. Higher values set the minimum account security level.",
+    "AiPlayerbot.HireFreeMinSecurity":
+        "0 turns off free hiring. Higher values set the minimum account security level for free hiring.",
+    "AiPlayerbot.PoolBotTradeMode":
+        "Trade with strangers: 0 off, 1 trusted only, 2 buy-only, 3 sell-only, 4 both directions. "
+        "Group members can still trade with a masterless pool bot in every mode.",
     "AiPlayerbot.DungeonRunLowKillFirstPct":
         "five-man runs only: a raid run keeps the plan's own kill order",
     "AiPlayerbot.DungeonRunAuraTactics":

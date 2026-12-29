@@ -60,6 +60,17 @@ class DocKeysTest(unittest.TestCase):
         self.write('docs/server/logs.md', TABLE + '| `Logger.tortoisebots` | 3 | Sets the log level. |\n')
         self.check(0)
 
+    def test_every_run_key_needs_a_row_in_the_configuration_page(self):
+        self.write('forever/conf/tortoisebots.conf.dist',
+                   'TortoiseBots.Run.Foo = 0\n# TortoiseBots.Run.Bar = 1\nTortoiseBots.Other = 2\n')
+        described = '`TortoiseBots.Run.Bar` and `TortoiseBots.Other` turn things on.\n\n'
+        self.write('docs/server/configuration.md', described + TABLE + '| `TortoiseBots.Run.Foo` | `0` | On. |\n')
+        self.check(1, 'forever/conf/tortoisebots.conf.dist:2: TortoiseBots.Run.Bar needs a table row in '
+                   'docs/server/configuration.md.')
+        self.write('docs/server/configuration.md', described + TABLE + '| `TortoiseBots.Run.Foo` | `0` | On. |\n'
+                   '| `TortoiseBots.Run.Bar` | `1` | On. |\n')
+        self.check(0)
+
     def test_bold_reference_and_a_plain_key_in_a_sentence(self):
         self.write('docs/play/guide.md', '**AiPlayerbot.Typo** does nothing.\n')
         self.check(1, 'docs/play/guide.md:1: AiPlayerbot.Typo is missing from the shipped templates.')

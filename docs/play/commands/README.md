@@ -33,13 +33,20 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 Temporary bot kit items cannot be mailed, traded, banked or auctioned.
 
+Names in `position <name> set` cannot contain an equals sign, a caret, a comma, or a greater-than sign.
+
 ### `.bot action` and the addon's `action` verb
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
-See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for how followers move in water.
+See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
+After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
+With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
+If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
+It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
+If neither the dive nor the recorded route gives a move, ordinary follow and the swim retry can start on the same turn.
 
 ## Player commands (`.bot`)
 
@@ -53,33 +60,33 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot offers on\|off\|status` | Stops or restores the pool bots' quest-group offers for your Battle.net account (RAM, until the server restarts). | [Bot Panel](bot-panel.md) |
 | `.bot language auto\|en\|status` | Switches module bot whispers for your Battle.net account between your client's language (`auto`) and English (`en`) until restart. | `forever/docs/TB-COMMANDS.md` |
 | `.bot raidchat off\|on\|status` | Stops or restores the bots' party and raid mechanic calls (bomb, charm, crowd control, boss, wipe) for your Battle.net account, until restart. | [Bot Panel](bot-panel.md) |
-| `.bot who [all]` (also `roster`, `list`) | Lists the bots you may order, one line each; a GM may add `all`. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot who [all]` (also `list`) | Lists the bots you may order, one line each, with `basic` for bots without the engine. A GameMaster may add `all`. `.bot roster` gives the same chat list until your character sends TBM during this server run. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot add <name>` | Logs in one of your own characters as a bot; it joins your party. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot hire <class> [race] [male/female] [tank/healer/dps\|spec] [tier] [level=<n>]` | Hires a companion by chat with `AiPlayerbot.HireAnywhere = 1`. By default you hire through the recruiter’s menu. | [Roster and Hiring](roster-and-hiring.md) |
-| `.bot summon <bot>` | Brings your own bot, or the companion you hired, to your side (no party needed), with a per-bot wait, and not in a battleground; a far released ghost with no enemy near you is raised and brought by `.bot revive`'s rules. With no name, it replies `refused usage: .bot summon <bot>` and adds `Your bots that are not with you: …` for up to eight of your online bots and hires on another map copy or more than 40 yards away, or `All your bots are with you.` if they are all nearby. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot summon <bot>` | Brings your own bot, or the companion you hired, to your side (no party needed), with a per-bot wait, and not in a battleground; a far released ghost with no enemy near you is raised and brought by `.bot revive`'s rules. With no name, it replies `refused usage: .bot summon <bot>` and adds `Your bots that are not with you: …` for up to eight of your online bots and hires on another map copy or more than 40 yards away, with a count of any remaining bots, or `All your bots are with you.` if they are all nearby. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot invite <bot>` | Your own bot, or a guild bot you control, joins your party (a sixth member makes a raid when raids are on). | [Roster and Hiring](roster-and-hiring.md#guild-bots) |
-| `.bot uninvite <bot>` | Removes a bot, clears its master and keeps it online. | [Uninvite](roster-and-hiring.md#uninvite) |
-| `.bot revive <bot\|all> [here]` | Raises a dead bot of yours, or up to 40 dead bots you control, with full health and mana; `here` brings it to you too, with the summon wait. | [Revive](roster-and-hiring.md#revive) |
+| `.bot uninvite <bot>` | Removes a bot from your party. Your companion alt still leaves when you log out. | [Uninvite](roster-and-hiring.md#uninvite) |
+| `.bot revive <bot\|all> [here]` | Raises a dead bot of yours, or up to 40 eligible dead bots, with full health and mana. With `here`, an active summon wait blocks the raise. | [Revive](roster-and-hiring.md#revive) |
 | `.bot goto <bot>` | Takes you to one of your own bots (available only when the server turns the switch on, with its wait and fee). | [Roster and Hiring](roster-and-hiring.md#go-to) |
 | `.bot dungeon list\|<dungeon>` | Teleports you to a dungeon's meeting stone (or outside its entrance), then summons the party bots `.bot summon` would bring once you land; on by default (the server can turn it off) and limited to a full group. | [Roster and Hiring](roster-and-hiring.md#dungeon) |
 | `.bot tactics [boss] [setting]` / `.bot tactics reset all` | Shows or sets your plan for a boss: `.bot tactics` lists the bosses you changed in your instance, `.bot tactics <boss>` shows one (the boss is part of its name, its entry or `target`), and a setting word changes it: `adds-first`, `boss-first`, `default-order`, `no-aoe`, `default-aoe`, `no-fear`, `default-fear`, `no-cc`, `default-cc`, `tank-here`, `default-spot`, `reset`. The own kill order is set in the addon only. Off with `TortoiseBots.Player.BossPlans = 0`. | [Boss Tactics](../boss-tactics.md#boss-plans) |
 | `.bot follow <bot> [member]` | The bot follows you, the named member or your target. | [Party Actions](party-actions.md) |
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
-| `.bot attack <bot>` | The bot attacks your selected target. | [Party Actions](party-actions.md) |
+| `.bot attack <bot>` | The bot attacks your selected target. During a paused dungeon run, you can order an attack on your side of a shut door. Dungeon [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
 | `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, `raid [status\|tankface\|douse]`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
 | `.bot raid status\|tankface\|douse` | The raid tactics: what raid work each scoped bot runs, one step that turns a held boss's front away from the raid, or one rune doused with the quintessence in the bot's bags. | [Party Actions](party-actions.md) |
 | `.bot guard <bot>` / `.bot free <bot>` | The bot holds the spot it stands on, or moves on its own again. | [Party Actions](party-actions.md) |
 | `.bot interrupt <bot>` | That bot interrupts your selected caster. | [Party Actions](party-actions.md) |
-| `.bot place <shape> [tight\|normal\|wide\|<yd>] [here\|target\|cursor\|tank\|at:<x>,<y>] [face:<deg>] [who...]` / `.bot place follow` | Puts your commanded bots in a shape and keeps them there after every fight; `cursor` waits for your minimap ping. `guard`, `stay` or `free` on a placed bot replaces its place. | `forever/docs/TB-COMMANDS.md` section 20 |
-| `.bot rally [here\|clear\|at:<x>,<y>]` / `.bot fallback [rally\|last\|here\|at:<x>,<y>]` | Sets the rally point; every bot drops its target and forms up there. | `forever/docs/TB-COMMANDS.md` section 20 |
+| `.bot place <shape> [tight\|normal\|wide\|<yd>] [here\|target\|cursor\|tank\|at:<x>,<y>[,<z>]] [face:<deg>] [who...]` / `.bot place follow` | Puts your commanded bots in a shape and keeps them there after every fight; `cursor` waits for your minimap ping. `guard`, `stay` or `free` on a placed bot replaces its place. | `forever/docs/TB-COMMANDS.md` section 20 |
+| `.bot rally [here\|clear\|at:<x>,<y>[,<z>]]` / `.bot fallback [rally\|last\|here\|at:<x>,<y>[,<z>]]` | `rally` shows, sets or clears the rally point. `fallback` orders the bots to disengage and form up at the chosen point. | `forever/docs/TB-COMMANDS.md` section 20 |
 | `.bot resume` | Ends a fall back or a placement: the bots follow again. | `forever/docs/TB-COMMANDS.md` section 20 |
 | `.bot pullback` | The party tank opens from range and returns to you. | [Party Actions](party-actions.md) |
 | `.bot repair` / `.bot sell` / `.bot rest` (also `drink`, `eat`) | The camp chores on the scoped bots: repair or sell the junk at any repair npc or vendor in reach (a summoned field repair bot counts), sit and eat and drink. | [Party Actions](party-actions.md) |
 | `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
-| `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies (all states), or restores their kit. | [Party Actions](party-actions.md) |
+| `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies. Party leaders' edits to another player's bot last for that group. Saving or resetting requires the owner, hirer, guild controller or a GameMaster. | [Party Actions](party-actions.md) |
 | `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |
 | `.bot trade [bot] [money]` | Opens a trade window with that bot, or with your selected bot, and puts `money` on its side when given. | [Party Actions](party-actions.md) |
 | `.bot downtime [bot]` | Sends the scoped owned alt on its town errand: class trainer, grey junk at a vendor, gear repair, then back to you. Off by default (`TortoiseBots.World.Downtime`). | [Party Actions](party-actions.md) |
@@ -110,7 +117,10 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot cmd <order> [arguments]` | Orders the group you command: the GameMaster `.tb cmd` order set (`move`, `attack`, `stay`, `follow`, `place`, `rally`, `fallback`, `state`, ...), with every member checked as yours when the order is given. A running dungeon run refuses the order; pause it first. | [Commander Commands](commander.md#orders-bot-cmd) |
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
+After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
+
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
+Bots carry out a waiting order only while its original sender is connected.
 
 The `.bot dungeon` summary reports summons started by the order. Bots can also follow on their own.
 If another dungeon trip orders the same bot, the newer order takes priority even after that trip finishes.
@@ -122,18 +132,28 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.
 - **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `summon`, `revive`, `goto`, `maintenance`, `autogear`, `role`, `talents`, `trade`, ...) needs the owner, a guild bot the player may control, or a GM; `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer of a hired companion, and a hire's recorded master may also use `goto` on that hire. `role` and `talents` do not accept the bot's master or a group leader who is not the owner.
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
-- **A running dungeon run refuses every bot verb, GMs included.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then a tactical order is obeyed and the run pauses itself with the outside-order note.
+- **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
+- At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
+- When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
-- An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots).
+- Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
+  dungeons led by a player.
+- See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
+- A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders
+  take priority.
+- In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
+- An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
+- While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.
+- During that wait, a bot can continue its own walk out of a ground hazard when its escape attempt repeats.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns most player `.bot` verbs off. Players can still use `version` (and its aliases), `features`, `offers`, `language` and `raidchat`. `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
-- `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s); `TortoiseBots.Player.ReviveTestMode = 1` is for test servers and lifts the alive, combat and wait rules for a non-GM caller.
-- By default, `.bot summon` requires you to be alive. In a dungeon, you can wait for a raise or release and come back in.
+- `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s). Test mode is off by default and for test servers only. `TortoiseBots.Player.ReviveTestMode = 1` lifts the alive, combat and revive wait rules for a non-GameMaster caller. `here` still checks that you are alive and that the summon wait has ended.
+- By default, `.bot summon` requires you to be alive. A successful summon or a follow order ends a bot's dungeon exit wait.
 - Late bots can still join you on the way from the meeting stone to the portal. If you leave the dungeon area while `.bot dungeon` is waiting, they stay put and you get one report.
 - `.bot dungeon` is on (`TortoiseBots.Player.DungeonTeleport = 1`; `0` leaves it to GameMasters); it needs a group of `TortoiseBots.Player.DungeonTeleportMinGroup` online members (default 5) and, with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, at least 1 tank, 1 healer and 3 damage dealers, and a per-character `TortoiseBots.Player.DungeonTeleportCooldown` wait (default 60 s). GameMasters skip the switch, group and wait rules.
 
 ## GameMaster commands (`.tb`)
 
-`.tb` is the module's host command table, and every row needs the GameMaster permission (some rows ask for more, such as `.tb create` or `.tb pool create`, which ask what `.account create` asks). A non-GM player's `.tb` line is claimed before the table: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` work for bots in their party or bots they master/command (pool bots nobody owns and other players' bots are refused with a clear code), `.tb los` works too (with the limits on the [Line of Sight Query](los-query.md) page), and any other `.tb` word answers one GameMaster-only line instead of a self-whisper. The GameMaster rows and groups:
+`.tb` is the module's host command table. Its rows need the GameMaster permission and some need extra permissions. Players can give tactical `.tb order` commands, including repair, to bots they master or command or whose party they lead. For unowned bots, they can also give the other order verbs, set roles and change the master. On owned bots, these actions require the owner, hirer, guild controller or a GameMaster. Party orders and role changes report refused bots by name and proceed for the others. The player subsets of `.tb lfg`, `.tb party`, `.tb pet` and `.tb los` also have their own scopes. See [Admin Commands](../../server/admin-commands.md#permissions). The GameMaster rows and groups:
 
 | Group | Examples |
 | :--- | :--- |
@@ -153,6 +173,11 @@ The full row-by-row list, with every argument and refusal, is `forever/docs/TB-C
 `.tb run events` shows the point and walking distance when a tank takes a route around a corner for a body pull.
 
 In bot-led dungeons, followers can search for a route round a shut door, including via stairs, and retry it if interrupted.
+Ordinary follow, formation and stay returns wait while that walk is active or ready to retry.
+A door opening ends a blocked return wait. The follower takes a safe trail or resumes ordinary follow.
+Followers remember their checked formation place and search up to three paths when choosing a new one.
+If a sight check takes more than one second, the follower tries to walk to the leader's spot.
+A door that shuts behind a follower leaves its remaining route in use.
 They check again before the wait expires. During combat they go round for a target behind the door and give enemies on
 their side priority. Hunters check up to three routes to shooting range and prefer a different direction after a shut
 door blocks a route. For Freezing Trap, they stop after three blocked routes and can try every spot if no shut door
@@ -161,6 +186,11 @@ rescue step, walking to the edge of their stand area, escaping after revival, or
 shut doors; after a blocked route it prefers a direction at least 60 degrees from every blocked direction. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 Follow and melee chase keep tracking their targets when the route is clear.
+A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
+The bot that opens a shut door stops before the leaf on its own side, also when it comes from a slant, when that stand is within the object's reach; a leaf standing off the object's middle or thicker than the reach gives no stand inside or across the leaf.
+The bot walking to open a gate is not held by the shut-door check of that gate only on its own side of the gate's plane; a way with a point across the plane, a follow, a running spline and other walks are checked as before, and the others wait on the near side until it reads open.
+At a lever beside a shut door, a bot in a bot-led run uses the plan's standing place when the nearer one is behind the door.
+In player-led five-player dungeons, the tank can respond to [emergencies during a pull](../dungeons-and-raids.md#pulling).
 
 With shut-door checks on, bots returning to a stay place they have reached can wait until a shut door opens or
 the wait time runs out. In a five-man run, a member can also use the lead bot's route around the door. Raid
@@ -187,9 +217,13 @@ Administrators can use `.tb gearup` on player-owned bots they control. The order
 
 ## Addon channel (TBM)
 
+After your character has sent TBM during this server run, the addon can retry through chat with `.bot roster`, `.bot inv`, `.bot inventory`, `.bot item`, `.bot professions`, `.bot lootlog`, `.bot bossplan` and `.bot order`. Replies still go to the addon. [Chat fallback](addon.md#transport)
+
 The addon talks to the server as addon messages prefixed `TBM`, and the server answers on the TBM lines listed in the [Addon](addon.md) page. The verbs the server registers are `action`, `add`, `ai`, `alts`, `armory`, `autogear`, `behavior`, `blessing`, `bossplan`, `cc`, `choice`, `command`, `corpse`, `corpserun`, `downtime`, `dungeon`, `features`, `focus`, `formation`, `free`, `hire`, `inv`, `inventory`, `invite`, `item`, `learn`, `lease`, `list`, `logout`, `loot`, `lootlog`, `maintenance`, `order`, `professions`, `ready`, `release`, `remove`, `revive`, `role`, `roster`, `run`, `service`, `stats`, `status`, `strategy`, `summon`, `talents`, `totem`, `trade` and `who`. With commander commands available, they also include `commander` and `cmd`. Anything else answers `TBM:ACTION_ERR|<verb>|unsupported|not available on this server yet`.
 
 ## Whispers
+
+An invalid quest number or quest link in `doquest` leaves the bot's current quest choice in place.
 
 The words a bot obeys by whisper or party chat, their tiers and their parameters are on the [Whisper Commands](whispers.md) page. On a server that turns on `TortoiseBots.World.GuildAcceptPlayers`, a guildless player can also ask a bot of a bot-run guild for an invite by whispering it `ginv`, `can i join` or `invite me`; that request is answered before the command list and has no tier. The `.bot command <BotName> <words>` proxy hands the words to that bot through the same path as a whisper, so a macro can route an order without addressing the bot ([Whisper Commands](whispers.md#the-bot-command-proxy)).
 
@@ -203,5 +237,11 @@ Servers can also set [where a ranged chase starts](../../server/settings/combat.
 In dungeons, bots step over a checked ledge edge and then down to the checked landing.
 Only a step that starts moving counts toward the limit on ledge steps.
 When chasing around dangerous ground, bots follow the checked detour.
+Bot-led Shadowfang Keep runs avoid ten gaps in the upper floor's walking map. <!-- #WIKI Dungeon runs -->
+
+- Fixed walks into a gap prefer the reachable exit closest to the goal. A tank can finish returning from a pull there.
+- Saved plan points keep their coordinates, including those inside gaps.
+- Bots outside the gaps use their usual approach and sight checks when the spell or pull has a range of at least eight yards.
+- Bots try their next action if a flee would start or end in a gap.
 
 Placement order lifetime: any newer per-bot movement order ends that bot's claim before it runs (`guard`, `stay`, `free`, `follow`; a new `stay` is kept, the row's old one is not). A successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. A refused slot or a failed order leaves that bot's previous hold exactly as it was: it keeps walking back to the slot it already had. A fall back holds its bots passive until they reach their slots, and that hold never delays the walk itself. `resume` waits for its own follow result; once that follow ran the row is cleared on the next tick even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do. A slot is 3D: a bot knocked onto a ledge or balcony is walked back even while its X/Y still match. A minimap ping from another map or instance answers `other-map` and moves nothing.

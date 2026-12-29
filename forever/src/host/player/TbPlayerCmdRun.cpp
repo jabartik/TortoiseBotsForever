@@ -116,7 +116,7 @@ std::string RunText(run::RunRec const& rec)
         line += "; " + skips;
     std::string const why = RunStatusWhy(state, run::IsPlayerLed(rec), rec.stopReason, rec.run.note);
     if (!why.empty())
-        line += " - " + PlayerStepNumbers(why);
+        line += " - " + PlayerRunReason(DungeonRun::PlayerPackPauseNote(why));
     return PlayerWords(std::move(line));
 }
 
@@ -131,7 +131,7 @@ std::string EventText(run::RunRec const& rec, run::RunEvent const& event)
     if (event.unit >= 0)
         line += " unit=" + std::to_string(event.unit);
     if (!event.why.empty())
-        line += " " + PlayerStepNumbers(event.why);
+        line += " " + PlayerRunReason(DungeonRun::PlayerPackPauseNote(event.why), event.kind != "leave-later");
     return line;
 }
 

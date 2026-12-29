@@ -58,7 +58,7 @@ struct OrderAnswer
                                 // LeadNoProgressRefusal, DirectStragglerName and the "invalid-target" prefix of OrderRefused match), accepted "party <n>" / "bot:<name> 1"
     uint32 bots = 0;            // bots the order was queued on (0 when refused)
     bool pending = false;       // accepted, and its result on the bot is known only when the bot's engine ticks: TakeLateFailures reports a failure there
-    // A plain `move` whose path was read: for DungeonRun::NoteMovePathType(run, order, movePathType) (T RunOrderCapture::movePathRead/Type).
+    // The checked path type of a plain move or member walk, when the path was read.
     bool movePathRead = false;
     uint32 movePathType = 0;
 };

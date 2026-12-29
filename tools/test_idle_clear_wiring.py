@@ -138,7 +138,14 @@ class IdleClearWiring(unittest.TestCase):
         self.assertLess(follow.index("FormationWalkRefused(ai, bot, slotX, slotY, slotZ)"),
                         follow.index("GuardedFollow(target, distance, angle)"))
         rescues = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::RescueStalledDungeonFollow(")
-        self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", rescues)
+        self.assertRegex(rescues, r"auto const refused = \[&\]\(WorldPosition const& point\)\s*\{\s*"
+                                  r"if \(!ai::FormationWalkRefused\(ai, bot, point\.x, point\.y, point\.z\)\)\s*return false;")
+        # Both walks of the rescue ask before they start: the swim leg and the walk to the follow place.
+        self.assertRegex(rescues, r"if \(refused\(end\)\)\s*return true;\s*"
+                                  r"if \(auto const swim = TrySwimLeg\(end, \"move_follow\"\)\)")
+        self.assertLess(rescues.index("if (refused(destination))"), rescues.index("moved = MoveTo2(destination,"))
+        self.assertEqual(rescues.count("TrySwimLeg("), 1)
+        self.assertEqual(rescues.count("MoveTo2("), 1)
         holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")
         # This walk stops before packs by itself; a refusal here would park a healer far behind.
         self.assertNotIn("FormationWalkRefused(", holds)

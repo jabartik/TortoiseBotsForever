@@ -558,6 +558,7 @@ public:
     tortoisebots_autogear_cmd() : PlayerScript("tortoisebots_autogear_cmd") { }
 
     bool OnCommand(Player* player, std::string_view command) override
+    try
     {
         std::string_view rest;
         if (!ClaimsAutogearCommand(command, rest))
@@ -565,6 +566,11 @@ public:
         if (!BotMgr::Instance().Enabled() || !engine::Built())
             return false;
         return HandlePlayerAutogear(player, rest);
+    }
+    catch (std::exception const& e)
+    {
+        engine::NoteDroppedOrder(player, command, e.what());
+        return true;
     }
 };
 
@@ -654,7 +660,7 @@ bool HandleBotAutogear(Player* caller, bool callerGm, player::OwnerScope const& 
             gear::VarietyContext{ sPlayerbotAIConfig.variedCompanionGear, 0, false }, slotMask);
     if (parsed.ilvlCap && MoveAboveCapWorn(bot, parsed.ilvlCap) > 0)
         bot->SaveToDB();
-    gear::RememberGearMode(uint32(bot->GetGUID().GetCounter()), GearMode{ tier, parsed.ilvlCap });
+    gear::RememberGearMode(bot->GetGUID().GetCounter(), GearMode{ tier, parsed.ilvlCap });
 
     Say(caller, "Re-geared " + bot->GetName() + " within the configured caps.");
     WarnMissingRangedAmmo(caller, bot, true);
@@ -865,7 +871,7 @@ void RefitRecordedGearMode(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat())
         return;
-    uint32 const guidLow = uint32(bot->GetGUID().GetCounter());
+    auto const guidLow = bot->GetGUID().GetCounter();
     GearMode mode = gear::GearModeOf(guidLow);
     bool hasMode = gear::HasGearMode(guidLow);
     if (!hasMode)

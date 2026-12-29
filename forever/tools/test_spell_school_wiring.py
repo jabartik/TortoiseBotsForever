@@ -94,7 +94,7 @@ def check_conf_says_points(s):
     conf = s["conf"]
     start = conf.index("#    TortoiseBots.SpellSchool.VulnerableMinPct")
     block = conf[start:conf.index("TortoiseBots.SpellSchool.VulnerableMinPct =", start)]
-    assert "percentage points above the main school's taken percent" in block, \
+    assert "percentage points above the main school's damage taken" in block, \
         "the conf description must say the gain is added to the main school's percent, not a share of it"
     assert "in percent of the main school" not in block, "the relative wording describes a rule the code does not use"
 
@@ -254,10 +254,12 @@ def check_action_keeps_the_base_gates(s):
     assert "return cast != kSchoolStepAside;" in body, "an immune main school with no replacement stands the slot down"
 
     for method, following in (("isUseful", "if (FankrissBlocksAoe"),
-                              ("isPossible", 'if (spellName == "mount")'),
+                              ("isPossible", "if (HasTankAreaPoint())"),
                               ("Execute", "if (bot->GetMapId() == 533")):
         fn = function_body(s["spells_cpp"], "bool CastSpellAction::%s(" % method)
-        head = "{\n    if (!RefreshSchoolSwitch())\n        return false;\n    " + following
+        # isUseful first drops the area pack of the last check, so that a refused slot leaves no old point behind
+        reset = "    tankAreaPack = {};\n" if method == "isUseful" else ""
+        head = "{\n" + reset + "    if (!RefreshSchoolSwitch())\n        return false;\n    " + following
         assert head in fn, "CastSpellAction::%s must settle the slot first and then run on the spell it picked" % method
 
 
@@ -437,7 +439,7 @@ MUTATIONS = {
     # An early BuildIndex, before the config load, is the bug this pin is about.
     "config_before_build": ("scripts", "        BotMgr::Instance().LoadConfig();\n",
                             "        BotMgr::Instance().LoadConfig();\n        TortoiseBots::school::BuildIndex();\n"),
-    "conf_says_points": ("conf", "percentage points above the main school's taken percent",
+    "conf_says_points": ("conf", "percentage points above the main school's damage taken",
                          "in percent of the main school's own taken percent"),
     "policy_adds_points": ("policy", "mainTaken + minGainPct", "mainTaken * (100 + minGainPct) / 100"),
     "policy_step_aside": ("policy", "return mainImmune ? kSchoolStepAside : kSchoolCastMain;", "return kSchoolCastMain;"),

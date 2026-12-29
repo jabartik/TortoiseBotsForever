@@ -5,6 +5,9 @@
 // that still win over it.
 // No core includes; tested in tools/test_leader_fight_join_policy.cpp.
 
+#include <cstdint>
+#include <optional>
+
 namespace ai
 {
     // A stay or passive order (the addon's stay / hold / passive) always wins:
@@ -67,6 +70,23 @@ namespace ai
         if (!sameMapAndInstance || !anchorInCombat || distance < 0.0f)
             return false;
         return distance > stopDistance && distance <= reactDistance;
+    }
+
+    // How long after standing up from Feign Death a ranged hunter keeps his place.
+    constexpr uint32_t kFeignStandHoldMs = 4000;
+
+    // Whether that approach must wait for a hunter who dropped out on purpose: in a player-led dungeon, a ranged hunter
+    // who stood up from his own Feign Death less than kFeignStandHoldMs ago, with the anchor within Auto Shot's maximum
+    // range and in sight, stays and picks a target from where he stands. `shotMaxYd` and `inSight` are read only when
+    // the cheap facts hold. The unsigned subtraction stays right when the millisecond clock wraps.
+    template <class ShotMaxYd, class InSight>
+    inline bool LeaderFightFeignStandHolds(bool playerLedDungeon, bool rangedHunter,
+        std::optional<uint32_t> standMs, uint32_t nowMs, float anchorDistance, ShotMaxYd&& shotMaxYd, InSight&& inSight)
+    {
+        if (!playerLedDungeon || !rangedHunter || !standMs || nowMs - *standMs >= kFeignStandHoldMs)
+            return false;
+        float const maxYd = shotMaxYd();
+        return maxYd > 0.0f && anchorDistance <= maxYd && inSight();
     }
 
     // Reach from which "party member to heal" may pick a tank/leader/master

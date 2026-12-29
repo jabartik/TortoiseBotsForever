@@ -148,6 +148,13 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         self.assertIn("AiPlayerbot.ReactionMetrics", read("docs/server/settings/logging.md"))
         self.assertIn("[REACTION] gcd", read("forever/docs/TB-COMMANDS.md"))
 
+    def test_hazard_aura_without_spell_row_is_skipped(self):
+        values = read("ai/playerbot/strategy/values/NearestGameObjects.cpp")
+        body = values[values.index("void PlayerbotAI::TickReactionHazard()"):values.index("bool ai::StandsInGroundCloud(")]
+        self.assertRegex(body, r"if \(!spellInfo\)\s+continue;")
+        self.assertIn("spellInfo->GetEffects()", body)
+        self.assertNotIn("aura->GetSpellInfo()->GetEffects()", body)
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_policy_checks_build_and_pass(self):
         policy_test = ROOT / "tools" / "test_reaction_metrics_policy.cpp"

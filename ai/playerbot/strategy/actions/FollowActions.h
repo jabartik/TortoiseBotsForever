@@ -18,6 +18,9 @@ namespace ai
 
     private:
         bool ExecuteFollow(Unit* followTarget);
+        bool FollowOwnerShore(Unit* followTarget);
+        bool FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, uint32 now);
+        bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim);
 
         // Lead-trail catch-up (AiPlayerbot.RaidFollowWedge): a far follower
         // walks the leader's recorded positions (PlayerbotAI::GetLeadTrail)
@@ -27,6 +30,9 @@ namespace ai
         // The player's own way where the navmesh has no route (AiPlayerbot.FollowOwnerSteps): PlayerbotAI::UpdateOwnerSteps
         // starts the walk; this runs it, a step at a time, and makes his jumps (OwnerTrailPolicy.h).
         bool FollowOwnerSteps(Unit* followTarget, bool& moved);
+        // A far follower in a player's own dungeon copy walks to the living player in checked legs, the raise walk's
+        // search and guards, when one path query is too long.
+        bool FollowOwnerLegs(Unit* followTarget, bool& moved);
 
         // Dungeon "hold before a pack" follow (AiPlayerbot.DungeonFollowHoldBeforePacks).
         bool UseHoldBeforePacks(Unit* followTarget);

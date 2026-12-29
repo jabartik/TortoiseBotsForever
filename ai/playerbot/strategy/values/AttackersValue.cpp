@@ -5,6 +5,7 @@
 #include "PossibleAttackTargetsValue.h"
 #include "EnemyPlayerValue.h"
 #include "Map.h"
+#include "Pet.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
@@ -68,7 +69,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
             // this list skips IgnoreTarget, so the tournament would hand the
             // ringed mark straight back (hold, set aside, re-pick).
             if (rtiTarget && rtiTarget->IsInWorld() && rtiTarget->GetMapId() == bot->GetMapId() &&
-                !IsKeepoutSetAside(rtiTarget, bot))
+                !ai->AvoidsHeldTarget(rtiTarget) && !IsKeepoutSetAside(rtiTarget, bot))
             {
                 return { rtiTarget->GetGUID() };
             }
@@ -794,6 +795,44 @@ std::uint32_t AttackersValue::CharmedAllyPendingDamagePct(Unit* target, Player* 
     return PendingDamagePctLocked(ally, viewer, breakBelowPct, nowMs);
 }
 
+static ObjectGuid CreatureCharmGuid(Unit const* unit)
+{
+    ObjectGuid const charmer = unit ? unit->GetCharmerGUID() : ObjectGuid();
+    return charmer.IsCreatureOrVehicle() ? charmer : ObjectGuid();
+}
+
+bool AttackersValue::PlayerLedCharmedAlly(Unit* target, Player* bot)
+{
+    if (!target || (!target->IsPlayer() && !target->IsPet()) || !bot || target == bot ||
+        !target->IsInWorld() || target->FindMap() != bot->FindMap() || target->GetCharmerGUID().IsPlayer())
+        return false;
+    Unit* const owner = target->IsPet() ? target->GetOwner() : target;
+    Player* const member = owner ? owner->ToPlayer() : nullptr;
+    if (!member || !bot->GetGroup() || member->GetGroup() != bot->GetGroup())
+        return false;
+    if (CreatureCharmGuid(target).IsEmpty() && CreatureCharmGuid(member).IsEmpty())
+        return false;
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    return ai && ai->PlayerLedCharmProtection();
+}
+
+Unit* AttackersValue::PlayerLedEnemyCharmer(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai->PlayerLedCharmProtection() || !bot->GetGroup())
+        return nullptr;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() || member->FindMap() != bot->FindMap())
+            continue;
+        ObjectGuid const memberCharmer = CreatureCharmGuid(member);
+        Unit* const charmer = ai->GetUnit(memberCharmer.IsEmpty() ? CreatureCharmGuid(member->GetPet()) : memberCharmer);
+        if (charmer && !IsKeepoutSetAside(charmer, bot) &&
+            PossibleAttackTargetsValue::IsValid(charmer, bot, sPlayerbotAIConfig.sightDistance, false, false))
+            return charmer;
+    }
+    return nullptr;
+}
+
 bool AttackersValue::CharmedAllyOffLimits(Unit* target, Player* player)
 {
     return CharmedAllyShouldStopAttack(target, player, true, true);
@@ -801,6 +840,8 @@ bool AttackersValue::CharmedAllyOffLimits(Unit* target, Player* player)
 
 bool AttackersValue::CharmedAllyShouldStopAttack(Unit* target, Player* player, bool autoAttack, bool harmful)
 {
+    if (PlayerLedCharmedAlly(target, player))
+        return harmful;
     if (!target || !player)
         return false;
     Player* ally = dynamic_cast<Player*>(target);
@@ -911,6 +952,8 @@ Player* AttackersValue::CharmedAllyDamageBreakSoleAttacker(Unit* target, Player*
 
 bool AttackersValue::CharmedAllyDamageBreakOpen(Unit* target, Player* player)
 {
+    if (PlayerLedCharmedAlly(target, player))
+        return false;
     if (!target || !player)
         return false;
     Player* ally = dynamic_cast<Player*>(target);
@@ -969,6 +1012,8 @@ bool AttackersValue::CharmedAllyDamageBreakCharmed(Unit* target, Player* player)
 
 bool AttackersValue::CharmedAllyForbidsHarmful(Unit* target, Player* player)
 {
+    if (PlayerLedCharmedAlly(target, player))
+        return true;
     if (!target || !player)
         return false;
     Player* ally = dynamic_cast<Player*>(target);
@@ -991,8 +1036,6 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
     if (!ignoreFriendlyQuestGiver && FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
         return false;
 
-    // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is nobody's target, an explicit attack
-    // order included (the order itself is refused on the attack path), except a damage-break charm above its line.
     if (target && CharmedAllyOffLimits(target, playerToCheckAgainst))
         return false;
     bool const damageBreakAlly = target && CharmedAllyDamageBreakOpen(target, playerToCheckAgainst);
@@ -1054,7 +1097,9 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
                 if (!player->IsInCombat() && player->getAttackers().empty())
                 {
                     Unit* rtiTarget = nullptr;
-                    if (!playerAi->HasActivePlayerMaster())
+                    // `player` is not always the bot: a group member or the master without a running bot AI has no
+                    // mark of its own to read.
+                    if (!playerAi->HasActivePlayerMaster() && PlayerbotAIStorage::Instance().GetAI(player))
                         rtiTarget = PAI_VALUE(Unit*, "rti target");
                     if (target != rtiTarget)
                         return false;
@@ -1069,9 +1114,14 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
 
         const bool isDuelOpponent = DuelOpponentGuid(player) == target->GetGUID();
 
-        // Don't check distance on duel opponents
+        // Don't check friendliness or distance on duel opponents
         if (!isDuelOpponent)
         {
+            // A party healer walking to the bot holds it as her victim (the core's chase needs that),
+            // and self-defence skipped the friendly check above.
+            if (sServerFacade.IsFriendlyTo(playerToCheckAgainst, target))
+                return false;
+
             // If the enemy player is not within sight distance
             if (!enemyPlayer->IsWithinDist(playerToCheckAgainst, EnemyPlayerValue::GetMaxAttackDistance(playerToCheckAgainst), false))
             {
@@ -1467,7 +1517,10 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
             Player* player = ai->GetMaster();
 
             //When master is traveling a long distance.
-            if (PAI_VALUE(bool, "travel target traveling") && PAI_VALUE2(float, "distance", "travel target") > sPlayerbotAIConfig.reactDistance)
+            // A master without a running bot AI (a headless commander, a bot with its engine off) has no travel
+            // target: PAI_VALUE would dereference null.
+            if (PlayerbotAIStorage::Instance().GetAI(player) &&
+                PAI_VALUE(bool, "travel target traveling") && PAI_VALUE2(float, "distance", "travel target") > sPlayerbotAIConfig.reactDistance)
                 return true;
         }
     }

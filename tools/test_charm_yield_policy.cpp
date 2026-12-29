@@ -20,6 +20,43 @@ int main()
 {
     std::cout << "Starting TortoiseBots charm-yield policy tests...\n";
 
+    struct ProtectionCase
+    {
+        char const* name;
+        bool fivePlayerDungeon;
+        PlayerLedCharmParty party;
+        bool botLedRun;
+        bool protect;
+    };
+    ProtectionCase const protectionCases[] = {
+        {"leader inside", true, {true, false, false}, false, true},
+        {"leader dead inside", true, {true, false, false}, false, true},
+        {"leader outside as a ghost from this copy", true, {false, true, false}, false, true},
+        {"leader alive and running back", true, {false, true, false}, false, true},
+        {"leader outside alive for good", true, {false, false, false}, false, false},
+        {"leader in another copy", true, {false, false, false}, false, false},
+        {"bot leader, player inside, bot-led run", true, {true, false, false}, true, false},
+        {"bot leader, player inside, no run", true, {true, false, false}, false, true},
+        {"bot leader, no player inside or returning", true, {false, false, false}, false, false},
+        {"leader outside, second player inside", true, {true, false, false}, false, true},
+        {"damage-break charm with a player inside", true, {true, false, true}, false, false},
+        {"damage-break charm with the leader returning", true, {false, true, true}, false, false},
+        {"raid", false, {true, false, false}, false, false},
+    };
+    for (auto const& test : protectionCases)
+    {
+        bool partyRead = false;
+        bool runRead = false;
+        bool const protect = PlayerLedCharmProtectionFor(test.fivePlayerDungeon,
+            [&] { partyRead = true; return test.party; }, [&] { runRead = true; return test.botLedRun; });
+        if (protect != test.protect)
+            std::cerr << test.name << '\n';
+        CHECK(protect == test.protect);
+        CHECK(partyRead == test.fivePlayerDungeon);
+        CHECK(runRead == (test.fivePlayerDungeon && !test.party.damageBreakCharm &&
+            (test.party.playerInCopy || test.party.leaderReturning)));
+    }
+
     // A creature's charm hands the bot to the core (Hakkar's Cause Insanity 24327: SetControlledBy of a creature, the
     // bot's own AI still installed), so its AI yields; a player charmer keeps the old behaviour. Key off: unchanged.
     CHECK(CreatureCharmYields(true, true, false));
@@ -498,6 +535,33 @@ int main()
         CHECK(!CharmedAllyScriptedAreaVeto(true, false, 133u, 1.0f));
         CHECK(!CharmedAllyScriptedAreaVeto(true, false, 2120u, 1.0f));
         CHECK(CharmedAllyAreaActionVeto(true, false, false, 9.0f, 50.0f, false));
+    }
+
+    // Magma Totem and Explosive Trap only summon: the blast comes from the totem or trap where the caster stands. A charmed
+    // member within 8 yd (totem) or 10 yd (trap) + 2 yd of the caster stands the cast down.
+    {
+        for (std::uint32_t id : {8190u, 10585u, 10586u, 10587u})
+        {
+            CHECK(CharmedAllyStandingAreaYd(id) == 8.0f);
+            CHECK(CharmedAllyStandingAreaVeto(true, false, id, 9.9f));
+            CHECK(!CharmedAllyStandingAreaVeto(true, false, id, 10.1f));
+            CHECK(CharmedAllyStandingAreaVeto(false, true, id, 9.9f));   // a damage-break charm, key off
+            CHECK(!CharmedAllyStandingAreaVeto(false, false, id, 1.0f)); // no charm rule at all
+        }
+        for (std::uint32_t id : {13813u, 14316u, 14317u})
+        {
+            CHECK(CharmedAllyStandingAreaYd(id) == 10.0f);
+            CHECK(CharmedAllyStandingAreaVeto(true, false, id, 11.9f));
+            CHECK(!CharmedAllyStandingAreaVeto(true, false, id, 12.1f));
+            CHECK(CharmedAllyStandingAreaVeto(false, true, id, 11.9f));
+            CHECK(!CharmedAllyStandingAreaVeto(false, false, id, 1.0f));
+        }
+        // Fire Nova (judged at the fire totem), Frost Trap (no damage), Frostbolt and Blizzard are not judged here.
+        for (std::uint32_t id : {408341u, 408345u, 13809u, 116u, 10u})
+        {
+            CHECK(CharmedAllyStandingAreaYd(id) == 0.0f);
+            CHECK(!CharmedAllyStandingAreaVeto(true, true, id, 1.0f));
+        }
     }
 
     // Replay: at 29 % two bots ask in turn every 100 ms while one holds a running Shoot (pending 15 for the other).

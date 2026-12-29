@@ -84,6 +84,21 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("HighestUnlockedTier(hirer)", self.provision)
         self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
+    def test_single_hire_requires_leader_and_counts_mustering_seats(self):
+        self.assertIn(
+            "facts.hirerLeadsGroup = selection.raidSlot || !group || group->IsLeader(hirer->GetGUID());",
+            self.provision)
+        self.assertIn("uint32_t const partyMembers = group ? group->GetMembersCount() : 1;", self.provision)
+        self.assertIn("uint32_t const mustering = MusteringNotInGroup(hirer, group);", self.provision)
+        self.assertIn(
+            "facts.groupMembers = HireRoomMembers(selection.raidSlot, group != nullptr, partyMembers, mustering);",
+            self.provision)
+        room = self.pure.split("inline uint32_t HireRoomMembers(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (raidSlot)", room)
+        self.assertIn("return 0;", room)
+        self.assertLess(room.index("if (raidSlot)"), room.index("+ musteringNotInGroup"))
+        self.assertIn('case hire::Status::NotLeader: return "not-leader";', self.cmd)
+
     def test_provision_gives_the_bags_first(self):
         i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
         provision = self.provision[i:self.provision.index("void SendParty", i)]
@@ -132,7 +147,7 @@ class HireProvisionWiring(unittest.TestCase):
         # Only a typed role word or a raid slot asks for the role's tree; a bare class keeps the talent sync's own pick.
         self.assertIn("selection.roleGiven = parse.roleWordGiven;", self.cmd)
         self.assertIn("selection.roleGiven = true;", raid)
-        self.assertIn("selection.specIndex = DefaultHireSpecIndex(slot.classId, slot.role);", raid)
+        self.assertIn("slot.specIndex >= 0 ? slot.specIndex : DefaultHireSpecIndex(slot.classId, slot.role)", raid)
         # Hire() keeps only the explicit or kept row as a forced tab; the role's row is picked at creation, by the guid.
         self.assertIn("int const specTab = SpecTabForIndex(classId, selection.specIndex);", self.provision)
         create = self.provision.split("bool StepCreate(Pending& pending)", 1)[1].split("\n}\n", 1)[0]

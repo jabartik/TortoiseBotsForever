@@ -1001,7 +1001,8 @@ inline void AppendOwnedJson(std::ostringstream& ss, OwnedInfo const& u)
 // sections of a binding that alone cannot fit a datagram (see TrimSectionName) and marks it `trimmed`.
 inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_t seq, int64_t ts,
                                   std::vector<BindingInfo const*> const& bindings, int64_t tsMs = 0,
-                                  int part = 0, int parts = 1, std::vector<uint8_t> const* trimLevels = nullptr)
+                                  int part = 0, int parts = 1, std::vector<uint8_t> const* trimLevels = nullptr,
+                                  bool pathsOff = false)
 {
     std::ostringstream ss;
     ss.setf(std::ios::fixed);
@@ -1014,6 +1015,8 @@ inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_
     ss << ",\"ts\":" << ts;
     if (tsMs)
         ss << ",\"ts_ms\":" << tsMs;
+    if (pathsOff)
+        ss << ",\"paths_off\":true";
     ss << ",\"type\":\"COMMANDERS\",\"commanders\":[";
     size_t shown = 0;
     size_t mobsTotal = 0;
@@ -1408,7 +1411,7 @@ inline std::vector<std::vector<size_t>> PartitionBindings(std::vector<BindingInf
 // over the cap drops that binding's optional sections in kMaxTrimLevel steps, and every trim is appended to `trimLog`.
 inline std::vector<std::string> BuildPayloadParts(int protocolVersion, uint64_t session, uint64_t seq, int64_t ts,
                                                   std::vector<BindingInfo> const& bindings, int64_t tsMs = 0,
-                                                  std::vector<TrimEvent>* trimLog = nullptr)
+                                                  std::vector<TrimEvent>* trimLog = nullptr, bool pathsOff = false)
 {
     std::vector<std::string> out;
     auto const build = [&](std::vector<size_t> const& slice, int part, int parts,
@@ -1418,7 +1421,7 @@ inline std::vector<std::string> BuildPayloadParts(int protocolVersion, uint64_t 
         refs.reserve(slice.size());
         for (size_t const index : slice)
             refs.push_back(&bindings[index]);
-        return BuildPayloadOf(protocolVersion, session, seq, ts, refs, tsMs, part, parts, trimLevels);
+        return BuildPayloadOf(protocolVersion, session, seq, ts, refs, tsMs, part, parts, trimLevels, pathsOff);
     };
     // The widest part fields a cycle can write: at most kMaxCommandersReported parts, so the measure never undercounts.
     int const widestPart = static_cast<int>(kMaxCommandersReported) - 1;
@@ -1430,7 +1433,7 @@ inline std::vector<std::string> BuildPayloadParts(int protocolVersion, uint64_t 
     std::vector<std::vector<size_t>> const parts = PartitionBindings(bindings, measure);
     if (parts.empty())
     {
-        out.push_back(BuildPayloadOf(protocolVersion, session, seq, ts, {}, tsMs));
+        out.push_back(BuildPayloadOf(protocolVersion, session, seq, ts, {}, tsMs, 0, 1, nullptr, pathsOff));
         return out;
     }
     out.reserve(parts.size());

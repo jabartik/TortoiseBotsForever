@@ -375,7 +375,7 @@ class Wiring(unittest.TestCase):
         # The pure header is core-free: it includes the shared gates and the player rule only.
         for line in self.pure.splitlines():
             if line.strip().startswith("#include") and '"' in line:
-                self.assertRegex(line, r'"(runtime/RemoteCommanderPolicy\.h|host/player/TbPlayerAuthPure\.h)"')
+                self.assertRegex(line, r'"(runtime/RemoteCommanderPolicy\.h|(?:host/player/)?TbPlayerAuthPure\.h)"')
         self.assertIn("#include <cstdint>", self.pure)
 
     def test_the_off_build_still_links(self):
@@ -617,7 +617,7 @@ class Wiring(unittest.TestCase):
     def test_direct_move_checks_distance_and_queue_before_follower_pathfinding(self):
         run_orders = read(SRC / "host" / "run" / "TbRunOrders.cpp")
         do_move = function_body(run_orders, r"OrderAnswer DoMove\([^)]*\)\s*\{")
-        direct_block = do_move[do_move.index("if (p.direct)"):do_move.index("MoveCheck const check = CheckLeadMove(")]
+        direct_block = function_body(do_move, r"if \(p\.direct\)\s*\{")
         # The follower reads (the navmesh path among them, in TbRunDirectJoin.cpp) come after the lead's own checks.
         path_idx = direct_block.index("directjoin::ReadFollower(")
         self.assertLess(direct_block.index("DirectStepPrecheck("), path_idx)
@@ -626,8 +626,8 @@ class Wiring(unittest.TestCase):
         self.assertLess(direct_block.index("CheckDirectGround("), direct_block.index("IsInLineOfSightCompat("))
         self.assertLess(direct_block.index("CheckDirectLos("), path_idx)
         # Non-direct DoMove and DoWalk also check lead/bot queue capacity before CheckLeadMove pathfinds.
-        non_direct = do_move[do_move.index("MoveCheck const check = CheckLeadMove("):]
-        self.assertIn("h3::PreflightOrder(lead,", do_move[do_move.index("if (p.direct)"):])
+        non_direct = do_move.split(direct_block, 1)[1]
+        self.assertLess(non_direct.index("h3::PreflightOrder(lead,"), non_direct.index("CheckLeadMove("))
         do_walk = function_body(run_orders, r"OrderAnswer DoWalk\([^)]*\)\s*\{")
         self.assertLess(do_walk.index("h3::PreflightOrder(bot,"), do_walk.index("CheckLeadMove("))
 

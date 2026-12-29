@@ -1217,8 +1217,56 @@ static void TestPlayerLedFollowerTaskOwnership()
     CHECK(!tk::MatchesTaskCancel("Healy", "loot 0x1 Healy 11885", "Healy", ""));
 }
 
+// A lever beside a shut cell door (Shadowfang Keep, lever 101811, map 33): where the computed stand lies behind
+// the leaf, the walk takes the plan's own stand before the open row. The two shut-door questions are the host's.
+static void TestOpenPlanStand()
+{
+    float const reach = 5.0f - RC::kInteractMargin; // INTERACTION_DISTANCE less the margin
+    float const x = -245.598f, y = 2132.320f, z = 82.805f;
+    DR::DungeonPlan plan;
+    plan.map = 33;
+    DR::PlanStep move;
+    move.kind = DR::PlanStepKind::Move;
+    move.x = -242.3f;
+    move.y = 2133.4f;
+    move.z = 81.3f;
+    DR::PlanStep open;
+    open.kind = DR::PlanStepKind::Open;
+    open.entry = 101811;
+    plan.steps = { move, open };
+    DR::Run r;
+    r.plan = &plan;
+    r.step = 1;
+    CHECK(DR::OpenPlanStand(r, 101811, 33, x, y, z, reach) == &plan.steps[0]);
+    CHECK(!DR::OpenPlanStand(r, 101812, 33, x, y, z, reach));    // another entry
+    CHECK(!DR::OpenPlanStand(r, 101811, 36, x, y, z, reach));    // not the plan's map
+    r.step = 0;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // the run is not on the open row
+    r.step = 1;
+    plan.steps[0].kind = DR::PlanStepKind::MoveDirect;
+    CHECK(DR::OpenPlanStand(r, 101811, 33, x, y, z, reach) == &plan.steps[0]);
+    plan.steps[0].leg = 1;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // the move row belongs to another leg
+    plan.steps[0].leg = 0;
+    plan.steps[0].kind = DR::PlanStepKind::Rest;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // no move row before the open
+    plan.steps = { open };
+    r.step = 0;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // nothing before the open
+    move.x = x + 6.0f;
+    move.y = y;
+    move.z = z;
+    plan.steps = { move, open };
+    r.step = 1;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // a stand 6 yd from the object
+    plan.steps[0].x = x;
+    plan.steps[0].z = z + 6.0f;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // 6 yd above it: the reach is 3D
+}
+
 int main()
 {
+    TestOpenPlanStand();
     TestCaveBring();
     TestPortalClicks();
     TestRunRitual();

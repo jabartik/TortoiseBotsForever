@@ -16,6 +16,7 @@ STRATEGY = ROOT / "ai/playerbot/strategy"
 SPELL_ACTIONS = (STRATEGY / "actions/GenericSpellActions.cpp").read_text()
 TRIGGERS = (STRATEGY / "triggers/GenericTriggers.cpp").read_text()
 TRIGGER_HDR = (STRATEGY / "triggers/GenericTriggers.h").read_text()
+CLASS_STRATEGY = (STRATEGY / "generic/ClassStrategy.cpp").read_text()
 PRIEST_TRIG = (STRATEGY / "priest/PriestTriggers.cpp").read_text()
 PRIEST_TRIG_HDR = (STRATEGY / "priest/PriestTriggers.h").read_text()
 PRIEST_CTX = (STRATEGY / "priest/PriestAiObjectContext.cpp").read_text()
@@ -28,6 +29,46 @@ def body(text, start, end="\n}\n"):
 
 
 class HealerWandSleepWiringTest(unittest.TestCase):
+    def test_large_pull_leaves_holy_nova_and_wand_on_the_existing_trigger(self):
+        fn = body(TRIGGERS, "bool HealerShouldAttackTrigger::IsActive()")
+        self.assertNotIn("HealerHoldsDungeonDamage", fn)
+        nova = body(PRIEST_TRIG, "bool PriestHolyNovaTrigger::IsActive()")
+        self.assertIn("HealerShouldAttackTrigger::IsActive()", nova)
+
+    def test_large_pull_counts_living_enemies_on_party_and_pets_in_the_dungeon(self):
+        fn = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target)")
+        self.assertIn("ai->GetEngineByState(BotState::BOT_STATE_COMBAT)", fn)
+        for gate in ("combatEngine->ContainsStrategy(STRATEGY_TYPE_HEAL)", "ai->IsRealPlayer()",
+                     "bot->InBattleground()", "group->isRaidGroup()",
+                     "map->IsDungeon()", "map->IsRaid()", "NoGroupMemberNear(bot)", "SideRoomCutOff(ai, bot)",
+                     "LiveGroupMembers(group)", "member->FindMap() != map", "member->GetPet()", "unit->getAttackers()",
+                     "attacker->IsAlive()", "attacker->GetVictim() == unit", "++enemies >= 5"):
+            self.assertIn(gate, fn)
+
+    def test_large_pull_checks_the_healer_damage_spell_list(self):
+        fn = body(CLASS_STRATEGY, "float WandManaMultiplier::GetValue(Action* action)")
+        self.assertIn("HealerOffdpsSpell(name) && SpellCostsMana(bot, info)", fn)
+
+    def test_large_pull_holds_holy_strike_but_leaves_judgement_available(self):
+        fn = body(CLASS_STRATEGY, "bool HealerOffdpsSpell(")
+        self.assertIn('name == "holy strike"', fn)
+        self.assertNotIn('name == "judgement"', fn)
+
+    def test_large_pull_damage_hold_preserves_friendly_casts(self):
+        fn = body(CLASS_STRATEGY, "float WandManaMultiplier::GetValue(Action* action)")
+        self.assertRegex(fn, r'!sServerFacade\.IsFriendlyTo\(bot, target\)\) &&\s*HealerHoldsDungeonDamage\(')
+
+    def test_large_pull_damage_hold_requires_a_real_party_member(self):
+        fn = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(")
+        self.assertRegex(fn,
+                         r'for \(Player\* member : LiveGroupMembers\(group\)\)\s*{\s*'
+                         r'if \(member->IsInWorld\(\) && member->FindMap\(\) == map && ai->IsRealPlayer\(member\)\)')
+        self.assertRegex(fn, r'if \(!hasRealPlayer\)\s*return false;')
+
+    def test_wand_mana_multiplier_is_registered_in_combat(self):
+        fn = body(CLASS_STRATEGY, "void ClassStrategy::InitCombatMultipliers(")
+        self.assertIn("multipliers.push_back(new WandManaMultiplier(ai));", fn)
+
     def test_shoot_sleeps_react_delay_for_grouped_healer(self):
         fn = body(SPELL_ACTIONS, "bool CastShootAction::Execute(Event& event)")
         self.assertIn(

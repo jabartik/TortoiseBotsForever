@@ -40,6 +40,18 @@ to end at level 40.
 - **Plan:** `scarlet_cathedral` (2 legs, 99 steps, 53 pulls, an event hold).
 - **Time:** about 38 min in the run on ForeverCore 0.1.44.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the Cathedral portal. Wait until everyone is out of combat before you go in.
+- Bring the Scarlet Key from the chest by Arcanist Doan in the Library, or bring Lockpicking skill of 175.
+- Unlock the **Chapel Door** yourself. Pull the nave packs back into the hall one at a time so they don't join.
+  Watch for enemies that flee.
+- Let the healer fill up between the nave pulls and again out of sight of Mograine before the final fight.
+- Fight **Scarlet Commander Mograine** and **High Priestess Whitemane**. Lead the way and work the lock yourself.
+  The bots won't do those jobs on their own.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

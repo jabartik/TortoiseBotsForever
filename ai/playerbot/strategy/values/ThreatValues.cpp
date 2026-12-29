@@ -77,9 +77,9 @@ uint8 ThreatValue::Calculate()
     return Calculate(target);
 }
 
-bool ai::ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area)
+bool ai::ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area, bool olderKey)
 {
-    bool const legacyArea = area && sPlayerbotAIConfig.aoeIgnoresLooseTrash;
+    bool const legacyArea = olderKey && area && sPlayerbotAIConfig.aoeIgnoresLooseTrash;
     bool const looseTrashOn = sPlayerbotAIConfig.dungeonRunLooseTrash;
     if ((!legacyArea && !looseTrashOn) || !target)
         return false;
@@ -428,7 +428,7 @@ bool ai::StrictThreatSuccessorRow(Unit* target)
     return GetBossTactics().HasStrictThreatSuccessor(target->GetMapId(), target->GetEntry());
 }
 
-uint8 ThreatValue::Calculate(Unit* target)
+uint8 ThreatValue::Calculate(Unit* target, Unit* holder)
 {
     if (!target)
         return 0;
@@ -450,7 +450,7 @@ uint8 ThreatValue::Calculate(Unit* target)
     if (qualifier == "aoe")
     {
         botThreat = GetThreat(bot, target);
-        maxThreat = GetTankThreat(ai, target);
+        maxThreat = holder ? sServerFacade.GetThreatManager(target).GetThreat(holder) : GetTankThreat(ai, target);
     }
     else
     {
@@ -467,8 +467,15 @@ uint8 ThreatValue::Calculate(Unit* target)
     bool fleeing = motion == FLEEING_MOTION_TYPE || motion == TIMED_FLEEING_MOTION_TYPE ||
         motion == ASSISTANCE_MOTION_TYPE || motion == ASSISTANCE_DISTRACT_MOTION_TYPE;
 
-    // A reference of 0 on an engaged target reads 100 ("the tank has no threat": hold), see ThreatPctOf.
+    // A reference of 0 on an engaged target reads 100 (see ThreatPctOf).
     return ThreatPctOf(botThreat, maxThreat, target->IsInCombat(), fleeing);
+}
+
+uint8 ThreatValue::AreaThreatFor(PlayerbotAI* ai, Unit* target, Unit* holder)
+{
+    ThreatValue value(ai);
+    value.Qualify("aoe");
+    return value.Calculate(target, holder);
 }
 
 bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)

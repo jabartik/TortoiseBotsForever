@@ -48,7 +48,7 @@ The window groups the work the way a party does it. Fight, Camp, Party, Guild, R
 
 ## What the server answers
 
-The addon sends short verbs over the addon channel, not chat text. The Forever server registers these verbs:
+The addon normally sends short verbs over the addon channel. The Forever server registers these verbs:
 
 | Verb | What it does |
 | :--- | :--- |
@@ -58,7 +58,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `strategy <+/-/~>name[,name...] [@role\|botName]` / `strategy reset` | The scoped bots' strategies. |
 | `downtime` | The same town errand as `.bot downtime`: the panel gets the ok line or the refusal code. |
 | `roster` / `list` | The roster snapshot, the handshake trailer and the party's bot states. |
-| `who`, `stats`, `add`, `logout`, `remove`, `summon`, `invite`, `revive`, `dungeon`, `maintenance`, `autogear`, `hire`, `status`, `lease`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse`, `corpserun`, `learn` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`). `revive` answers the same `TBM:ACTION_ACK\|revive\|<scope>\|<count>\|<detail>` line: `bot:<Name>` with count 1 for one bot, and `party` with the number raised for `revive all` (its `revive-row` lines are sent as data before it). |
+| `who`, `stats`, `add`, `logout`, `remove`, `summon`, `invite`, `uninvite`, `revive`, `dungeon`, `maintenance`, `autogear`, `hire`, `status`, `lease`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse`, `corpserun`, `learn` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`). `revive` answers the same `TBM:ACTION_ACK\|revive\|<scope>\|<count>\|<detail>` line: `bot:<Name>` with count 1 for one bot, and `party` with the number raised for `revive all` (its `revive-row` lines are sent as data before it). `uninvite` is the `.bot uninvite <bot>` command: it removes a bot you control from your party and keeps it online; the addon's **Kick from group** button uses it. A hired companion would be dismissed by leaving, so `uninvite` refuses it (the refusal it gets is the command's own). |
 | `role <bot\|self> <tank\|healer\|dps\|clear\|spec>` | The `.bot role` command: the bot's combat role or a class spec, with the kit and gear following. The Party tab's role and spec pickers send it. |
 | `talents <bot> [reset]` | The `.bot talents` command: spend the bot's free talent points, or with `reset` wipe and re-spend its build. |
 | `armory [<botName>]` | The gear readiness snapshot of the bots you may order (the `.bot armory` command): claimed guild bots, your own alts in the guild and your party bots, online or offline. Offline bots get a row with their cached name, class and level but no equipment strip. Answers `TBM:ARMORY_BEGIN`, one `TBM:ARMORY` per bot and a `TBM:ARMORY_EQ` strip for each online bot, `TBM:ARMORY_END`, then the `TBM:ACTION_ACK\|armory\|roster\|<count>\|-` line. Advertised as the `armory` capability. |
@@ -72,7 +72,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `bossplan <instances\|bosses <map>\|set <map> <boss> <setting> <value>\|reset <map> <boss>\|reset all>` | Your boss plans (the Boss plans view; the chat form is `.bot tactics`). `instances` and `bosses <map>` list the instances, the bosses and each boss's adds with your settings; `set` takes `kill default\|adds\|boss`, `kill custom <entry,entry,...>` (the first entry is killed first; the list may hold the boss), `aoe default\|none`, `fear default\|never`, `cc default\|never` and `tank default\|here` (`here` is where you stand now); `reset` clears one boss, `reset all` every boss in every instance. A change answers a fresh `TBM:BOSSPLAN_STATUS`, the boss's `TBM:BOSSPLAN_ROW_BEGIN` ... `ROW_END` block and one `TBM:ACTION_ACK\|bossplan set\|self\|1\|<map>:<boss>:<setting>`; a refusal is a `TBM:ACTION_ERR\|bossplan set:<map>:<boss>:<setting>\|<code>\|<text>` with the code `disabled`, `usage`, `unknown-instance`, `unknown-boss`, `multi-boss`, `no-adds`, `bad-order`, `tank-placed`, `not-inside`, `no-route`, `hazard` or `no-account`. Needs the `boss-plans` capability. |
 | `command <bot> bank [query]` | The bank panel's transport: `command <bot> bank` lists the bot's personal bank at a nearby banker, `command <bot> bank <item>` deposits and `command <bot> bank -<item>` withdraws, exactly as the [whisper words](whispers.md#banking) do. The bank words are claimed by the whisper path; any other `command` tail runs as the `.bot command` proxy. |
 | `command <bot> spells` | The spell panel requests up to 150 active spells over the addon channel. Crafting rows begin with a spell link so the panel can read them. |
-| `ai` | Saved strategy presets. |
+| `ai` | Saved strategy presets. Resetting the bot's AI clears only the default preset's saved settings. |
 | `features` | The server's player-facing switches; `features all <text>` searches the module's settings. |
 | `run` | Run status, the nearest plan (`run here`) and the plan list; `run start [<plan>] ...`, `run pause`, `run resume`, `run stop [reason]` and `run events [since=<seq>]` drive the player commander's run (`.bot run`) and answer its lines plus the one `TBM:ACTION_ACK`/`TBM:ACTION_ERR`. |
 | `commander bind party [<LeadBot>]` / `commander bind <LeadBot> [<Bot> ...] [inparty]` / `commander unbind` / `commander status` / `commander view on\|off` | The player's binding of its own bots (`AiPlayerbot.RemoteCommander`/`AiPlayerbot.DungeonSelfClear`): the same handler and the same human lines as `.bot commander`, sent as addon lines plus the one `TBM:ACTION_ACK`/`TBM:ACTION_ERR` with the intent `commander bind`, `commander unbind`, `commander status` or `commander view`. Advertised as `commander`, `commander:bind`, `commander:unbind`, `commander:status`, `commander:view`; with the view on, the server also pushes the `TBM:VIEW` frames described in [Commander Commands](commander.md#perception-feed-bot-commander-view-onoff). |
@@ -88,12 +88,35 @@ At server start the module asks GitLab once, in the background, for the newest r
 
 The handshake sends `TBM:CAPS` with the features this server really has. What does not fit one 255-byte message follows in `TBM:CAPS_MORE` lines, which add to the list (addons up to 1.3.0 read only the first line, so the flags of server switches come first). Always: `claimed-roster`, `min-addon=1.1.0`, `inventory`, `professions`, `loot-log`, `behavior`, `service`, `totem`, `blessing`, `blessing-player`, `choice`, `ai`, `pull-seconds`, `flee`, `engage`, `use-object`, `armory`, `guild-orders`, `guild-order-steps`; in the engine build also `dungeon-run` (the `run` verb) and `focus-mark` (the direct `focus` verb). Live-config capabilities are appended only when their switch is enabled: `downtime` (`TortoiseBots.World.Downtime`), `autogear` (`AiPlayerbot.OwnedBotAutogearEnabled`), and `upkeep` (`AiPlayerbot.OwnedBotMaintenanceEnabled`), `dungeon-teleport` (`TortoiseBots.Player.DungeonTeleport`), `campfire` and `campfire-pick` (`AiPlayerbot.CampEnabled`), and `boss-plans` (`TortoiseBots.Player.BossPlans`; off hides the Boss plans entry, and the Server features list names the switch). `guild-order-nobuy` is added while `AiPlayerbot.GuildOrderPlayerBuy` is off, so the addon hides its Buy option; with the switch on the token is absent and Buy is offered. `guild-order-farm` is added while `AiPlayerbot.GuildOrderPlayerFarm` allows any Farm order; without it the addon hides Farm. The token carries no source filter: the addon offers every Farm filter, and the server names the unsupported source when a give is refused. The addon's Farm window offers the Herbs, Ore, Cloth, Leather and Fish filters; a server that refuses a source says so when the player gives it. For a GameMaster: `tb-gm`. When companion hiring is on: `hiring`; when `.bot hire` works away from a recruiter: `hire-anywhere`. The addon only lights a button whose capability is on the line.
 
+The Raid Hire page needs `hire-raid`, sent on each handshake when `AiPlayerbot.HireEnabled`,
+`AiPlayerbot.HireAnywhere`, and `TortoiseBots.Raid.Enable` are all enabled. The shipped settings hide the page.
+
+### Raid hire
+
+- After the capability lines and before `TRANSPORT`, a handshake with `hire-raid` sends
+  `TBM:HIRE_INFO|<maxCompanions>|<free>|<feesEnabled>|<highestUnlockedTier>|<raidsEnabled>|<default20>|<default40>|<spread>`.
+  Flags are 0 or 1. The `free` flag follows the player's fee waiver and `feesEnabled` reflects the configured fees.
+  Unlocked tiers are 0 to 6. The default compositions come from the `zg` and `mc` presets.
+  The spread field is empty if it would exceed the 255-byte limit.
+- `hire raid quote <composition> [tier]` returns `TBM:HIRE_RAID_QUOTE|<planned>|<feeCopper>|<free>|<reason>`.
+  An empty reason means the plan passed. A quote creates no hires, charges no fee, and leaves the group as it was.
+- `hire raid stop` ends the current job with its normal
+  `TBM:HIRE_RAID|partial|<hired>|<planned>|<t>|<h>|<d>|<tier>|<fee>|stopped by player` summary.
+  With no active job it returns a refusal.
+- Each attempted seat sends `TBM:HIRE_RAID_STEP|<n>|<planned>|<class>|<role>|<spec>|<ok or err>|<reason>`.
+  Progress and summaries use the addon channel and each command also receives one action ACK or ERR.
+- Explicit entries such as `3 warrior:tank:protection:orc:male` carry the requested class, role, spec, race, and gender.
+  See the full [raid hire command](roster-and-hiring.md#bot-hire-raid).
+
 ## Transport
 
 - The client sends addon messages on the prefix `TBM`. The server accepts them when they arrive as your own self-whisper or on the group addon channel.
 - On the roster reply the server names the channel it accepts in `TBM:TRANSPORT|<party|whisper|none>`: `party` while you are in a non-battleground group (or have a pre-battleground group) and the server's addon channel is on; `whisper` when the server's addon channel is on and you are solo or in a battleground group without a pre-battleground group (the addon sends self-whispered `TBM` addon messages and receives self-whispered replies); `none` when the addon channel is off. Older addons that only treat `party` as an addon channel treat `whisper` the same as `none` and fall back to plain `.bot` chat, so this is backward compatible.
 - Commands are queued per requester and drained on the world thread; the cap is 128 pending commands per player. Past the cap, the excess is dropped and one error line says how many.
-- A line is at most 255 bytes each way. A longer reply part is cut at 255 bytes (the server logs that once); structured lists are sent as counted `BEGIN`/`END` chunks so each row fits.
+- After the server has received TBM from your character during this server run, the addon can send `.bot inv`, `.bot inventory`, `.bot item`, `.bot professions`, `.bot lootlog`, `.bot bossplan`, `.bot order` and `.bot roster` through chat if it loses its command channel. The chat commands share the addon queue, order and limit, and replies still arrive as TBM addon messages. The player chat checks and the usual addon command permissions both apply.
+- Without a TBM message from your character, `.bot roster` lists bots in chat and the other seven commands say they need the game addon, with chat alternatives where available. `.bot who`, `.bot list`, `.bot run ...` and `.bot features` still reply in chat.
+- Addon messages hold up to 255 bytes each way. A longer addon reply line is cut at 255 bytes (the server logs that once). Structured lists can use counted `BEGIN`/`END` messages so each row fits.
+- The addon's `run list` reply sends `Dungeon plans: ...` as one system chat message if the list exceeds 255 bytes. It fits up to 4,000 bytes by omitting whole entries from the end and logs the omission once. The reply includes a TBM acknowledgement with the number of plans sent, including for shorter lists sent on the addon channel.
 - Addon-language chat never commands a bot: a `TBM` message is a request to the addon channel, not an order to a bot's AI.
 
 ## Message streams

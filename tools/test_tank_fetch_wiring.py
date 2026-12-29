@@ -60,10 +60,23 @@ class TankFetchWiring(unittest.TestCase):
         self.assertIn("State::Running", active)
         self.assertNotIn("State::Paused", active)
 
-    def test_return_waits_for_the_shot_or_an_enemy_on_the_tank(self):
+    def test_party_emergency_recalls_the_tank_before_a_shot(self):
         policy = body(read("runtime/DungeonRunPolicy.h"), "inline bool TankFetchTick(")
         self.assertIn("u.victimLead", policy)
-        self.assertNotIn("f.leadHasAttacker || f.anyInCombat", policy)
+        self.assertIn("TankFetchPartyDead(f)", policy)
+        self.assertIn("f.anyInCombat && !noticed", policy)
+        self.assertIn("!f.partyAttackers.empty()", policy)
+        self.assertLess(policy.index("fetch.interrupted"), policy.index('order = "tank-fetch-shot"'))
+        self.assertIn("if (fetch.interrupted)", policy)
+
+    def test_plain_fallback_keeps_the_way_check_on(self):
+        source = read("runtime/DungeonRunPolicy.h")
+        plain = body(source, "inline void TankFetchPlain(")
+        self.assertNotIn("MarkStandPullSpent", plain)
+        self.assertIn("r.tankFetch.plain = true;", plain)
+        can_read = body(source, "TB_RUN_FN bool TankFetchCanRead(")
+        self.assertIn("r.tankFetch.plain", can_read)
+        self.assertIn("if (StandPullPlainHoldTick(r, f, *unit, automatic))", source)
 
     def test_pet_is_parked_before_it_can_attack(self):
         source = read("ai/playerbot/strategy/actions/GenericActions.cpp")

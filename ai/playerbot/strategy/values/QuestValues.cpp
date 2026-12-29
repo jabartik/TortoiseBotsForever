@@ -687,6 +687,9 @@ bool NeedQuestRewardValue::Calculate()
 	uint32 questId = stoi(getQualifier());
 	Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
 
+	if (!pQuest)
+		return false;
+
 	if (pQuest->GetAllowableClasses()) //Always try to do class quests.
         return true;
 

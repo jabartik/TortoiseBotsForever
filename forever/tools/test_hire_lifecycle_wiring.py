@@ -105,8 +105,16 @@ def main():
     claim_body = lifecycle.split("bool HireLifecycle::Claim(", 1)[1].split("INSERT INTO `tb_hire`", 1)[0]
     check(claim_body.index("botGuid.GetCounter() > " + limit) < claim_body.index("static_cast<uint32_t>(botGuid.GetCounter())"),
           "a guid above 32 bit is refused before it is cut to a ledger key")
-    creation = read("forever/src/TbBotMgr.cpp")
-    check(creation.index("newGuid <= " + limit) < creation.index("OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid))"),
+    botmgr = read("forever/src/TbBotMgr.cpp")
+    create_part = botmgr.split("std::string BotMgr::CreateCharacter", 1)[1].split("\n}", 1)[0]
+    allocated_hook = ("auto const savedKey = charrows::SavedKey(newGuid);\n"
+                      "    if (savedKey)\n"
+                      "        HireLifecycle::Instance().OnCharacterGuidAllocated(*savedKey);")
+    saved_key = read("forever/src/host/TbSavedCharKey.h")
+    check(allocated_hook in create_part
+          and "if (guid <= std::numeric_limits<std::uint32_t>::max())\n"
+          "        return static_cast<std::uint32_t>(guid);" in saved_key
+          and "return std::nullopt;" in saved_key,
           "a guid above 32 bit never clears another character's end")
     # Review of 37f1bb8bcb, HIGH 1: directly before the delete one synchronous read of the group row (the cached "no row" can
     # be older than a late INSERT with two database workers). It goes through the guarded store helper like the neighbouring
@@ -130,8 +138,6 @@ def main():
           and "kCreationSettleSec" not in recover,
           "the start removes a ledger row whose character does not exist at once; a failed read queues it as before")
     # (b) the creation tells the lifecycle its guid before the character exists.
-    botmgr = read("forever/src/TbBotMgr.cpp")
-    create_part = botmgr.split("std::string BotMgr::CreateCharacter", 1)[1]
     check(create_part.index("OnCharacterGuidAllocated(") < create_part.index("player->Create(newGuid"),
           "the lifecycle drops a stale end of the guid before the character is created")
     allocated = lifecycle.split("void HireLifecycle::OnCharacterGuidAllocated", 1)[1].split("\nvoid HireLifecycle::", 1)[0]

@@ -1568,6 +1568,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     boostFollow = config.GetBoolDefault("AiPlayerbot.BoostFollow", true);
     raidFollowWedge = config.GetBoolDefault("AiPlayerbot.RaidFollowWedge", false);
     followOwnerSteps = config.GetBoolDefault("AiPlayerbot.FollowOwnerSteps", false);
+    followPlayerWaterTrack = config.GetBoolDefault("AiPlayerbot.FollowPlayerWaterTrack", false);
     catchUpToOwner = config.GetBoolDefault("AiPlayerbot.CatchUpToOwner", false);
     dungeonFollowHoldBeforePacks = config.GetBoolDefault("AiPlayerbot.DungeonFollowHoldBeforePacks", false);
     warlockPetBySpec = config.GetBoolDefault("AiPlayerbot.WarlockPetBySpec", true);

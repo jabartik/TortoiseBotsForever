@@ -162,6 +162,43 @@ int main()
         raid.groupIsRaid = true;
         CHECK(DecideHireGates(raid).verdict == HireVerdict::GroupFull);
 
+        // The party leader must hire into a party: a non-leader is refused before the raid and room checks.
+        HireGateFacts nonLeader = AllowedFacts();
+        nonLeader.groupMembers = 2;
+        nonLeader.hirerLeadsGroup = false;
+        HireGateResult const notLeader = DecideHireGates(nonLeader);
+        CHECK(notLeader.verdict == HireVerdict::NotLeader);
+        CHECK(notLeader.message == "Only the party leader can hire a companion into the party. "
+            "Leave the party or ask its leader to hire.");
+        HireGateFacts nonLeaderRaid = AllowedFacts();
+        nonLeaderRaid.groupMembers = 2;
+        nonLeaderRaid.groupIsRaid = true;
+        nonLeaderRaid.hirerLeadsGroup = false;
+        CHECK(DecideHireGates(nonLeaderRaid).verdict == HireVerdict::NotLeader);
+        HireGateFacts nonLeaderCapped = AllowedFacts();
+        nonLeaderCapped.activeHires = 4;
+        nonLeaderCapped.hirerLeadsGroup = false;
+        CHECK(DecideHireGates(nonLeaderCapped).verdict == HireVerdict::CapReached);
+        HireGateFacts leaderRoom = AllowedFacts();
+        leaderRoom.groupMembers = 2;
+        leaderRoom.hirerLeadsGroup = true;
+        CHECK(DecideHireGates(leaderRoom).verdict == HireVerdict::Ok);
+
+        // Room facts count mustering seats; a pending hire already in the party is not counted twice.
+        CHECK(HireRoomMembers(false, true, 4, 1) == 5);
+        HireGateFacts fourPlusPending = AllowedFacts();
+        fourPlusPending.groupMembers = HireRoomMembers(false, true, 4, 1);
+        CHECK(DecideHireGates(fourPlusPending).verdict == HireVerdict::GroupFull);
+        CHECK(HireRoomMembers(false, true, 4, 0) == 4);
+        HireGateFacts fourPendingJoined = AllowedFacts();
+        fourPendingJoined.groupMembers = HireRoomMembers(false, true, 4, 0);
+        CHECK(DecideHireGates(fourPendingJoined).verdict == HireVerdict::Ok);
+        CHECK(HireRoomMembers(false, false, 0, 0) == 1);
+        HireGateFacts solo = AllowedFacts();
+        solo.groupMembers = HireRoomMembers(false, false, 0, 0);
+        CHECK(DecideHireGates(solo).verdict == HireVerdict::Ok);
+        CHECK(HireRoomMembers(true, true, 5, 3) == 0);
+
         HireGateFacts locked = AllowedFacts();
         locked.hireLevel = 60;
         locked.requestedTier = 3;

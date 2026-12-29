@@ -73,10 +73,15 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 
 **Bot sample** (in `frame.bots`): always `g`, `al` (alive), `cb` (in combat), `st` (engine state: `c` combat, `n` non-combat, `d` dead, `r` reaction), `hp`, `mhp`, `pw`, `mpw`, `pt` (power type: 0 mana, 1 rage, 2 focus, 3 energy), `x`, `y`, `z`, `mv` (movement generator active). When set: `tg` (target), `fa` (facing in degrees), `cs` (spell being cast), `fr` (harmful ground aura spell id), `act` (last executed action), `strat` (strategies, only when they changed).
 Released ghosts also have `ghost: true` and `ghost_speed` (run speed in yards per second).
+Living bots have `speed_boost: true` when mounted or when their run speed exceeds its normal rate. The trace records `run_speed` in yards per second when it differs from 7.
 
 **Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by (at most 24 per frame).
 
 **Events** (`ev`): `death`, `boss_kill`, `combat_on`, `combat_off`, `loot`, `cast_interrupted`, `action_loop` (the same action failed more than 8 times in 10 s), `hunter_step_out` (a hunter's dead-zone step attempt: `s` the target distance, `s2` the same fields as its bot_events row, including `moved`, `attempt` and the per-check refusal counters `idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`, `door`, `move`, `tooFar`, and `melee`, with `ring=1` if it searched around the target), `hunter_step_out_blocked` (`s` the target distance, `s2` the movement blocker in `reason`), `follow_place` (`a` the bot, `s` why the place was chosen: `station`, `station-other-floor` (the one followed is on another floor), `station-back-spot`, `station-refused`, `walk-to-player` (the slot failed from another floor), `follow`, `follow-trail`, `follow-rescue`, `follow-hold`; `s2` `to x y z player x y z`; at most once a second per bot and reason), `reaction_step` (an action of the reaction engine, such as `avoid aoe`, started a walk of bot `a`, or could not: `s` the action, `s2` `to x y z` or why the bot stays, `b` the bot's victim). Reaction actions have no `action` records.
+
+`area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
+
+`mesh-hole` gives the bot in `a`, the decision in `s`, and the gap number in `s2`. Repeated decisions can each appear.
 
 **Action outcomes** (`res`): `OK`, `FAILED`, `IMPOSSIBLE`, `USELESS`, `PREREQ`, `VETOED`, `BACKOFF`. `rel` is the relevance after multipliers. A bot repeating the same action with the same outcome and trigger within one second is one record: `t` is the first, `tl` the last, `n` how many.
 
@@ -188,16 +193,20 @@ It is also `NOT SEEN` if the trace extends beyond the run by more than the large
 3. Bring, wipe return, shut door crossing, move skip, rescue teleport, unstuck placement, ride placement,
    catch-up, floor rescue, self-recovery, and help all fail. A portal bring needs a crossing on that plan step.
    A revive teleport fails when it moves the bot, including when the run teleports a dead bot before raising it.
-   A combat drop fails unless its reason says `cannot be attacked` and names no enemy `held at low health`.
-   An allowed combat drop lists the unit.
+   A combat drop is a note listing the entries when every entry is marked `cannot be attacked` or `held at low health`.
+   A drop with other entries or without a named entry fails.
    Dropping combat with far enemies for a wipe return fails.
    Status skips fail. An unclassified event makes this rule `NOT SEEN` and is named.
 4. Each required boss row needs a death in the final status. A waived boss fails unless its plan row allows the waiver.
    When boss 10435 walks away by design, the later boss row still needs a kill.
    Allowed exceptions are listed by entry. A plan without boss rows gives `NOT SEEN`.
 5. Bot positions over 12 yd apart flat or over 6 yd up within 1.5 seconds count as jumps, including for dead bots.
+   For living bots, a window with at least two steps counts as walking if every step fits 7 yd/s in three dimensions.
+   A `speed_boost` sample at either end of a step raises its limit to 11.2 yd/s. Each step allows 0.2 yd for rounding.
    A move between released-ghost samples is exempt when movement is active and the distance fits the recorded speed.
    Plan rides, lifts, marked hops and portal crossings explain jumps.
+   The rule judges a jump against its matched row even if the events have gaps elsewhere.
+   If the plan is unavailable, no step is known at the jump, or the step is outside the shipped plan, the rule names that reason.
 6. Steps with enemies left fail on `pack skipped, not cleared`, with the event's step, elapsed time and any named entries.
    A deferred pack fails if its retry cannot reach it, its leg ends with it alive, or the end note lists it as left alive.
    A shared pack that the party passed without fighting fails and shows the reason from the step.
@@ -218,6 +227,7 @@ It is also `NOT SEEN` if the trace extends beyond the run by more than the large
 Each rule shows up to three places with elapsed time, the zero-based step and a reason, plus any `LOOK` lines.
 Missing evidence shows as `NOT SEEN` on the affected rule, and known failures still count. The last line always shows total party deaths.
 The last line is `RUN-VERDICT PASS|FAIL|INCOMPLETE plan= steps= deaths= secs=` with unknown values shown as `-`.
+It adds `not_seen=` when evidence is missing and lists each `NOT SEEN` rule with the files or trace setting it needs.
 The exits are 0 for six passing rules, 1 for a failure and 3 for incomplete evidence.
 Use `--json` for the same result as a JSON object, with `LOOK` in the reason for each advisory place.
 The tool reads files and writes its report to standard output.

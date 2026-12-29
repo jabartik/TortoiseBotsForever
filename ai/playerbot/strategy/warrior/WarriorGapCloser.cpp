@@ -5,10 +5,12 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossTacticsStand.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "SpellAuraEffects.h"
 
 #include <algorithm>
@@ -52,6 +54,23 @@ namespace
     }
 }
 
+bool ai::TryWarriorRescueGapCloser(PlayerbotAI* ai, Unit* target, Event& event)
+{
+    Player* const bot = ai->GetBot();
+    auto const clearLeap = [&](Unit* landing)
+    {
+        std::vector<G3D::Vector3> const line = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
+            {landing->GetPositionX(), landing->GetPositionY(), landing->GetPositionZ()}};
+        return bot->IsWithinLOSInMap(landing, LINEOFSIGHT_ALL_CHECKS) && !PlayerDungeonLeapShut(ai, bot, landing) &&
+            !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line);
+    };
+    Unit* const victim = target->GetVictim();
+    if (victim && !ai->HasAura("intervene", victim) && ai->CanCastSpell("intervene", victim) &&
+        clearLeap(victim) && ai->CastSpell("intervene", victim))
+        return true;
+    return ai->CanCastSpell("charge", target) && clearLeap(target) && ai->DoSpecificAction("charge", event, true);
+}
+
 unsigned ai::WarriorTacticalMasteryRank(PlayerbotAI* ai, Player* bot)
 {
     unsigned const bookRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
@@ -80,6 +99,10 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
     bool const isTank = ai->IsTank(bot);
     // Cheapest exit first: in combat only a tank rescue is left.
     if (inCombat && !isTank)
+        return WarriorGapCloser::None;
+
+    // The taunt pick can include a ranged rescue while the tank keeps the boss.
+    if (isTank && TankPlayerRescueKeepsBoss(ai))
         return WarriorGapCloser::None;
 
     Unit* rescueTarget = isTank ? AI_VALUE(Unit*, "attacker of non-tank target") : nullptr;
@@ -114,6 +137,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
         if (SeekMeetPrePlaceHoldsChase(ai, bot, unit, "gapclose"))
             continue;
         if (LedgeHoldBeyondFor(ai, bot, unit, "gapclose"))
+            continue;
+        if (PlayerDungeonLeapShut(ai, bot, unit))
             continue;
 
         WarriorGapCloserFacts f;

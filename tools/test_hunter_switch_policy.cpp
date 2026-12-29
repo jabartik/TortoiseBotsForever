@@ -34,6 +34,9 @@ using ai::kHunterStepOutMaxYd;
 using ai::kHunterStepOutTargetYd;
 using ai::kHunterTrapReachYd;
 using ai::kHunterTrapRadiusYd;
+using ai::kHunterTrapWalkMaxYd;
+using ai::HunterTrapCcChoice;
+using ai::HunterTrapChoice;
 using ai::kHunterKitMinDwellMs;
 using ai::kHunterStepOutWindowMs;
 using ai::kHunterStepOutRetryMs;
@@ -221,6 +224,27 @@ int main()
         CHECK(!HunterTrapCatches(15.0f, 1.5f, 12.0f, true));
         CHECK(HunterTrapCatches(2.0f, 1.5f, 0.0f, false));
         std::cout << "  [PASS] traps: only for a mob already in melee reach\n";
+    }
+
+    // The walk onto a CC target the bot picked itself in a player-led dungeon is short and wakes nobody (live: 29 yd
+    // and two more groups joined). Facts: player-led dungeon, own pick, catches now, edge distance, wakes a group.
+    {
+        CHECK(kHunterTrapWalkMaxYd == 8.0f);
+        CHECK(HunterTrapCcChoice(true, true, false, 26.0f, false) == HunterTrapChoice::Hold);
+        CHECK(HunterTrapCcChoice(true, true, false, 7.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(true, true, false, 8.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(true, true, false, 8.1f, false) == HunterTrapChoice::Hold);
+        CHECK(HunterTrapCcChoice(true, true, false, 7.0f, true) == HunterTrapChoice::Hold);
+        // The player's mark or order: he walks as before.
+        CHECK(HunterTrapCcChoice(true, false, false, 26.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(true, false, true, 5.0f, false) == HunterTrapChoice::Walk);
+        // An enemy that comes at him within 5 yd: the trap is laid in place, no walk.
+        CHECK(HunterTrapCcChoice(true, true, true, 5.0f, false) == HunterTrapChoice::LayHere);
+        CHECK(HunterTrapCcChoice(true, true, true, 5.0f, true) == HunterTrapChoice::LayHere);
+        // Outside a player-led dungeon (bot-led run, open world, raid): as before.
+        CHECK(HunterTrapCcChoice(false, true, false, 26.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(false, false, false, 26.0f, false) == HunterTrapChoice::Walk);
+        std::cout << "  [PASS] CC trap: a player-led own pick walks only 8 yd and past no sleeping group\n";
     }
 
     {

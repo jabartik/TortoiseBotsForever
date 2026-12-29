@@ -17,7 +17,6 @@ MOVEMENT_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read
 MOVEMENT_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 ATTACK_CPP = (ROOT / "ai/playerbot/strategy/actions/AttackAction.cpp").read_text()
-CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
 TANK_FACE = "bool TankFaceAwayAction::Execute(Event& event)"
 REAR_FLANK = "bool RearFlankAction::Execute(Event& event)"
@@ -64,12 +63,22 @@ class GateWiring(unittest.TestCase):
         self.assertNotIn("PlayerLed", gate)
 
     def test_the_walk_question_is_the_crowd_route_rule(self):
-        walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
-        self.assertIn("packs.empty()", walk)
-        self.assertIn("from.GetPathTo(to, bot)", walk)
-        self.assertIn("ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack)", walk)  # the packs' real waking ranges
-        self.assertIn("ai::FormationPackSeen(bot, point.x, point.y, point.z, pack)", walk)
+        walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from,")
+        self.assertIn("allPacks.empty()", walk)
+        self.assertLess(walk.index("allPacks.empty()"), walk.index("from.GetPathTo(to, bot)"))  # no pack, no path query
         self.assertGreaterEqual(walk.count("route.push_back"), 2)  # from first, to last
+        first = walk.index("route.push_back(StandPullWalkPoint{from.getX(), from.getY(), from.getZ()});")
+        last = walk.index("route.push_back(StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});")
+        self.assertLess(first, walk.index("for (WorldPosition const& point : path)"))
+        self.assertLess(walk.index("for (WorldPosition const& point : path)"), last)
+        self.assertLess(last, walk.index("return WalkWakesIdlePack(bot, route, allPacks);"))
+        judge = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,")
+        self.assertIn("for (StandPullIdlePack const& pack : packs)", judge)
+        self.assertIn("ai::FormationPackSeen(bot, point.x, point.y, point.z, pack)", judge)
+        # only a pack that sees the walk can wake, judged by the packs' real waking ranges
+        self.assertIn("if (seen && !ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))\n            return true;", judge)
+        self.assertEqual(judge.count("return true;"), 1)
+        self.assertIn("    return false;\n}", judge)  # no pack: no wake
         self.assertIn('#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"', REACH_CPP)
 
     def test_the_refusal_line_is_one_per_bot_per_5_s(self):
@@ -194,11 +203,6 @@ class SheepWiring(unittest.TestCase):
                      if re.search(r"\.\s*(?:targetHitsParty|tanksTarget)\s*=", ln)
                      and not re.search(r"bool const defence", ln)]
         self.assertEqual(len(all_fills), 10)
-
-
-class DocsWiring(unittest.TestCase):
-    def test_changelog_line(self):
-        self.assertRegex(CHANGELOG, r"(?m)^- `TortoiseBots\.Run\.HoldClearOfIdle` \(on by default in bot-led runs\).*side steps and pets.*sleeping")
 
 
 if __name__ == "__main__":

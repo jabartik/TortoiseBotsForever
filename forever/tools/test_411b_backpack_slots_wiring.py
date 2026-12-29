@@ -75,6 +75,11 @@ class BackpackScansUseTheRealSize(unittest.TestCase):
         ):
             self.assertIn("TortoiseBots::BackpackSlotEnd(", body(read(path), signature), signature)
 
+    def test_missing_bag_template_is_skipped(self):
+        text = body(read(ROOT / "ai/playerbot/strategy/values/StatsValues.cpp"), "uint8 BagSpaceValue::Calculate()")
+        self.assertIn("if (pBagProto && pBagProto->GetClass() == ITEM_CLASS_CONTAINER", text)
+        self.assertIn("pBagProto->GetSubClass() == ITEM_SUBCLASS_CONTAINER", text)
+
     def test_bag_space_totals_follow_the_player(self):
         for path, signature in (
             (ROOT / "ai/playerbot/strategy/values/StatsValues.cpp", "uint8 BagSpaceValue::Calculate()"),

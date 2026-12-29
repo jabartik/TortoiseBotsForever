@@ -1,19 +1,21 @@
 // Standalone check for runtime/DecisionCaptureCodec.h (decision capture C1):
-//   g++ -std=c++17 -O2 -Wall -Wextra tools/test_decision_capture_codec.cpp -o /tmp/t && /tmp/t
+//   g++ -std=c++17 -O2 -Wall -Wextra tools/test_decision_capture_codec.cpp -o /tmp/test_decision_capture_codec
+//   env -u TB_RELAX_TIMING /tmp/test_decision_capture_codec
 //
 // The samples come from the generated header, one per field: decoding them into
 // a default struct and re-encoding must give the sample text back, field for
 // field. That is the check that no field is silently missing from the encoder
 // or the decoder, whatever the field's type. The tick-time check is built at
 // -O2 because the capture's budget (2 ms per tick) is a release-build number.
-// The tick-time bounds are enforced by default (CI relies on this). Set
-// TB_RELAX_TIMING=1 only on a shared box that is busy with other builds: then the
-// bounds are report-only, the measured times are printed as "not enforced", and
-// the rest of the test still runs.
+// After warm-up, the test judges the median of five block averages of thread CPU time per tick.
+// Strict mode requires under 2000 us per tick and a 2x plan-pointer speedup.
+// TB_RELAX_TIMING=1 enforces under 2300 us per tick and reports the plan timings without enforcing their ratio.
+// Both modes print the measured tick time, limit, and mode.
 #include "../runtime/DecisionCaptureRecorder.h"
 #include "../runtime/DungeonRunPolicy.h" // DungeonRun::Start and Tick (the recorder header takes the run leader's types only)
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -477,6 +479,51 @@ static std::uint64_t ThreadCpuUs()
     return static_cast<std::uint64_t>(ts.tv_sec) * 1000000u + static_cast<std::uint64_t>(ts.tv_nsec) / 1000u;
 }
 
+using TickBlockMeans = std::array<double, 5>;
+
+struct RecorderTickBudget
+{
+    double medianUs;
+    int limitUs;
+    bool passes;
+};
+
+static RecorderTickBudget JudgeRecorderTickBudget(TickBlockMeans blockMeans, bool relaxed)
+{
+    std::sort(blockMeans.begin(), blockMeans.end());
+    double const medianUs = blockMeans[blockMeans.size() / 2];
+    int const limitUs = relaxed ? 2300 : 2000;
+    return {medianUs, limitUs, medianUs < limitUs};
+}
+
+static void TestRecorderTickBudget()
+{
+    struct Case
+    {
+        TickBlockMeans blockMeans;
+        bool relaxed;
+        double medianUs;
+        int limitUs;
+        bool passes;
+    };
+    Case const cases[] = {
+        {{1700, 1700, 1700, 1700, 1700}, false, 1700, 2000, true},
+        {{1800, 7700, 1600, 1700, 1900}, false, 1800, 2000, true},
+        {{2100, 2100, 2100, 2100, 2100}, false, 2100, 2000, false},
+        {{2100, 2100, 2100, 2100, 2100}, true, 2100, 2300, true},
+        {{2400, 2400, 2400, 2400, 2400}, true, 2400, 2300, false},
+        {{2000, 2000, 2000, 2000, 2000}, false, 2000, 2000, false},
+        {{2300, 2300, 2300, 2300, 2300}, true, 2300, 2300, false},
+    };
+    for (Case const& test : cases)
+    {
+        auto const budget = JudgeRecorderTickBudget(test.blockMeans, test.relaxed);
+        CHECK(budget.medianUs == test.medianUs);
+        CHECK(budget.limitUs == test.limitUs);
+        CHECK(budget.passes == test.passes);
+    }
+}
+
 static void TestRecorderTickTime()
 {
     DungeonPlan plan;
@@ -515,8 +562,10 @@ static void TestRecorderTickTime()
     header.module = "test";
     Recorder recorder(header, limits, sink);
 
-    int const ticks = 1000;
-    std::uint64_t tickUs = 0;
+    constexpr int warmupTicks = 60;
+    constexpr int ticksPerBlock = 200;
+    TickBlockMeans blockMeans{};
+    int const ticks = warmupTicks + static_cast<int>(blockMeans.size()) * ticksPerBlock;
     std::uint64_t minCapUs = std::numeric_limits<std::uint64_t>::max();
     std::vector<std::uint64_t> hashSamples;
     std::vector<std::uint64_t> planPointerSamples;
@@ -532,7 +581,8 @@ static void TestRecorderTickTime()
         // timer rounding. A missing hash cache makes pointer encoding at least
         // as expensive as hashing the plan itself. Require a twofold speedup
         // so noise cannot make an uncached path look like a cache hit.
-        if (i % 50 == 0)
+        int const measuredTick = i - warmupTicks;
+        if (measuredTick >= 0 && measuredTick % 50 == 0)
         {
             auto const hashStart = ThreadCpuUs();
             for (int sample = 0; sample < 10; ++sample)
@@ -546,35 +596,32 @@ static void TestRecorderTickTime()
         auto const tickStart = ThreadCpuUs();
         recorder.BeforeTick(run, facts, 1000, 2000 + static_cast<std::uint64_t>(i));
         recorder.AfterTick(run, "move 40,0 0,0");
-        tickUs += ThreadCpuUs() - tickStart;
+        auto const tickUs = ThreadCpuUs() - tickStart;
+        if (measuredTick < 0)
+            continue;
+        blockMeans[measuredTick / ticksPerBlock] += tickUs;
         minCapUs = std::min(minCapUs, static_cast<std::uint64_t>(recorder.stats().lastCapUs));
     }
-    // The budget is a CPU budget: a wall clock here would also count the build machine's other load
-    // (and a VM's steal time).
-    double const perTick = static_cast<double>(tickUs) / ticks;
+    // Averaging keeps recurring work such as keyframes in the samples. The median limits the effect of a slow block.
+    for (double& blockMean : blockMeans)
+        blockMean /= ticksPerBlock;
     std::sort(hashSamples.begin(), hashSamples.end());
     std::sort(planPointerSamples.begin(), planPointerSamples.end());
     double const medianHashUs = hashSamples[hashSamples.size() / 2] / 10.0;
     double const medianPointerUs = planPointerSamples[planPointerSamples.size() / 2] / 10.0;
-    std::cout << "400-step plan, 20 members, 30 units: recorder tick " << perTick << " us ("
-              << sink.bytes / static_cast<std::uint64_t>(ticks) << " B/tick, cheapest encode " << minCapUs
-              << " us, median cached plan pointer " << medianPointerUs
-              << " us, median plan hash " << medianHashUs << " us, " << hashBytes << " B)\n";
     bool const relaxTiming = [] {
         char const* const value = std::getenv("TB_RELAX_TIMING");
         return value != nullptr && std::strcmp(value, "1") == 0;
     }();
+    auto const budget = JudgeRecorderTickBudget(blockMeans, relaxTiming);
+    std::cout << "400-step plan, 20 members, 30 units: recorder tick median " << budget.medianUs
+              << " us/tick (limit < " << budget.limitUs << " us/tick, mode " << (relaxTiming ? "relaxed" : "strict") << "), "
+              << sink.bytes / static_cast<std::uint64_t>(ticks) << " B/tick, cheapest encode " << minCapUs
+              << " us, median cached plan pointer " << medianPointerUs
+              << " us, median plan hash " << medianHashUs << " us, " << hashBytes << " B" << std::endl;
+    CHECK(budget.passes);
     if (!relaxTiming)
-    {
-        CHECK(perTick < 2000.0);
         CHECK(medianPointerUs * 2 < medianHashUs);
-    }
-    else if (!(perTick < 2000.0) || !(medianPointerUs * 2 < medianHashUs))
-    {
-        std::cout << "timing over budget (not enforced): tick " << perTick
-                  << " us (budget 2000), median cached plan pointer " << medianPointerUs
-                  << " us of a " << medianHashUs << " us plan hash (requires 2x speedup); TB_RELAX_TIMING=1 is set\n";
-    }
 }
 
 // -- 8c. the read path's row window (#307) -------------------------------
@@ -863,6 +910,7 @@ int main()
     TestFactRowEncoding();
     TestSchema();
     TestRealisticSizes();
+    TestRecorderTickBudget();
     TestRecorderTickTime();
     TestRowWindow();
     TestDecodeErrors();

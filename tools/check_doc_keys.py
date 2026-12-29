@@ -14,6 +14,7 @@ ENGINE_CONF = Path('forever/conf/aiplayerbot.conf.dist')
 EXCEPTIONS = Path('forever/data/doc-keys-without-effect.tsv')
 GENERATED = Path('docs/server/config-keys.md')
 INSTALL = Path('docs/server/install.md')
+CONFIGURATION = Path('docs/server/configuration.md')
 NAMESPACE = r'(?:AiPlayerbot|TortoiseBots)'
 SUFFIX = r'(?:\.[A-Za-z0-9_]+)+'
 KEY = re.compile(NAMESPACE + SUFFIX)
@@ -224,6 +225,7 @@ def check_page(path, lines, settings, prefixes, exceptions, described, faults, s
                 if re.search(r'\b[A-Za-z]{2,}\b', prose):
                     described.update(references | section_keys)
                     section_keys = set()
+    return set(rows)
 
 
 def main(root=ROOT, *, list_rows=False):
@@ -233,11 +235,19 @@ def main(root=ROOT, *, list_rows=False):
     prefixes = {key[:dot.start()] for key in settings for dot in re.finditer(r'\.', key)}
     exceptions = read_exceptions(root, settings, prefixes, faults)
     described = set()
+    configuration_rows = None
     for page in (root / 'docs').rglob('*.md'):
         path = page.relative_to(root)
         if path != GENERATED:
-            check_page(path, page.read_text(encoding='utf-8').splitlines(), settings, prefixes,
-                       exceptions, described, faults, skipped)
+            rows = check_page(path, page.read_text(encoding='utf-8').splitlines(), settings, prefixes,
+                              exceptions, described, faults, skipped)
+            if path == CONFIGURATION:
+                configuration_rows = rows
+    if configuration_rows is not None:
+        for key in module_keys - configuration_rows:
+            if key.startswith('TortoiseBots.Run.'):
+                setting = settings[key]
+                faults.append((setting.path, setting.line, f'{key} needs a table row in {CONFIGURATION}.'))
     for key in module_keys - described:
         setting = settings[key]
         faults.append((setting.path, setting.line, f'{key} needs a description in docs/server.'))

@@ -5,17 +5,21 @@
 // Nothing is written to the database from here: the pieces are granted through the same Player::StoreNewItemInBestSlots path `.tb additem`
 // uses (host/TbTestKitItems.h), then the core's own Player::CanEquipItem/Player::SwapItem move the instance onto the body and the displaced
 // piece into the bags (the calls a client's equip click makes). A refused slot leaves the character exactly as it was: the granted instance
-// is destroyed again. With `replace` the displaced piece is destroyed too, on a test or run bot on a pool or test account only (DestroyReplaced;
-// a real player's bot keeps it). Engine-facing like the other test-kit commands, so the option-OFF build answers through TbH3Off.cpp.
+// is destroyed again. A player's own bot first gets plain bags into its empty bag slots (host/TbPoolBags.cpp), and an item
+// retired by flag or name is never picked. With `replace` the displaced piece is destroyed too, on a test or run bot on a
+// pool or test account only (DestroyReplaced; a real player's bot keeps it). Engine-facing like the other test-kit commands,
+// so the option-OFF build answers through TbH3Off.cpp.
 #include "host/TbH3.h"
 #include "host/TbLiveKeys.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbLootHelpers.h"
 #include "host/TbPetFactory.h"
+#include "host/TbPoolBags.h"
 #include "host/TbTestKitItems.h"
 #include "host/cmd/TbGearupPure.h"
 #include "host/cmd/TbReplacePure.h"
 #include "host/gear/TbGearGen.h"
+#include "host/gear/TbGearSourceTier.h"
 #include "TbBotMgr.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
@@ -427,6 +431,7 @@ struct Tally
     uint32 kept = 0;
     uint32 none = 0;
     uint32 refused = 0;
+    uint32 bags = 0;    // plain bags put into empty bag slots of a player's own bot
 };
 
 // `reply` is null for the second look after a spec (no command to answer); `slotMask` is the slots this pass may touch.
@@ -474,6 +479,8 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
                     candidate.randomBonusListTemplateId, candidate.allowableClass, candidate.itemLevel,
                     candidate.requiredLevel, candidate.quality, candidate.inventoryType, candidate.itemClass,
                     candidate.subClass, 0 }, level))
+                continue;
+            if (gear::GearItemIsRetired(candidate.itemId))
                 continue;
             int32 const candidateScore = ScoreItem(candidate.itemId, role, target, specTab);
             if (gateTwoHand && candidate.inventoryType == INVTYPE_2HWEAPON &&
@@ -741,6 +748,9 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         gearup::Role const role = RoleFor(target, requestedRole);
         uint32 const level = requestedLevel ? requestedLevel : target->GetLevel();
         Tally tally;
+        // Bags first, so the replaced pieces find room. Which bot may have them is TbPoolBags' question.
+        if (target != sender && IsHostBot(target))
+            tally.bags = poolbags::FillEmptySlots(target);
         GearUpTarget(&reply, target, role, level, replace, sender, tally);
         // Never the sender's own character: the second look after a spec is for the bots he dressed.
         if (target->GetClass() == CLASS_ROGUE && target != sender && IsHostBot(target))
@@ -753,6 +763,7 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         total.kept += tally.kept;
         total.none += tally.none;
         total.refused += tally.refused;
+        total.bags += tally.bags;
     }
     Rec end("gearup");
     end.P("target", LabelParts(who.label)).N("bots", who.bots.size())
@@ -760,6 +771,8 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
        .N("refused", total.refused).N("destroyed", total.destroyed);
     if (requestedLevel)
         end.N("level", requestedLevel);
+    if (total.bags)
+        end.N("bags", total.bags);
     reply.End(end);
     return true;
 }

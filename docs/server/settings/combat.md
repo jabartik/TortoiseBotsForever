@@ -334,6 +334,7 @@ Lets damage dealers attack loose normal enemies in a bot-led dungeon run with no
 
 - A normal enemy attacking a living party member who is not a tank stops counting toward the single-target threat limit, even if that enemy is attacking the caster below medium health.
 - The same enemy stops counting toward the area threat limit unless it is attacking the caster and the caster is below `AiPlayerbot.MediumHealth`.
+- Blizzard, Flamestrike, Volley and Rain of Fire aimed at a tank's pack may land on such an enemy and count it toward the three targets they need. The checks for crowd control, sleeping enemies and linked deaths are unchanged.
 - Elites, bosses, enemies under crowd control, enemies without a victim, and enemies the tank is holding keep their usual threat limits. The setting applies only to damage dealers in five-player dungeons.
 
 ### `AiPlayerbot.InterruptKeepForListed`

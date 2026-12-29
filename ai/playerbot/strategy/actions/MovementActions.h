@@ -32,7 +32,9 @@ class Pet;
 namespace ai
 {
     class MovementAction;
+    struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
+    bool InSwimmableWater(Unit* unit, bool allowAboveSurface = false);
     class IdleMobVeto;
 
     // The move body of a carrier's escape (DungeonActions.cpp): the universal bomb runout and the flee_on_aura row
@@ -102,8 +104,12 @@ namespace ai
     // TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
     // stand-leash facts clear of sleeping packs (the key first).
     bool ClearOfIdleStepsOn(Player* bot);
+    bool PlayerLeashPositioningApplies(PlayerbotAI* ai, Player* bot, Unit* target);
+    void TellPlayerLeashHeld(PlayerbotAI* ai, Player* bot);
     // Whether the walk from `from` to `to` (the navmesh route, straight where none) enters an idle pack's waking range plus 2 yd.
     bool WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
+        std::vector<StandPullIdlePack> const& packs);
+    bool WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
         std::vector<StandPullIdlePack> const& packs);
     // The hold-clear-of-idle refusal line: one per bot per 5 s.
     void IdleStepRefusedLog(Player* bot, char const* action);
@@ -131,10 +137,11 @@ namespace ai
     // a refused step logs once per member and door in 10 s with the action's name and queues one `door-veto` event per
     // member, door and step. The destination memory is read before any path query.
     bool OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-        char const* action);
+        char const* action, bool recover = true);
     // The path form: the route from the bot to (x, y, z) is read only when the key is on, the bot is in a bot-led run and a
     // shut door with a model stands within kNearYd of it.
-    bool OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
+    bool OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z,
+        char const* action, bool recover = true);
     // A move that cannot state its route (the core chase) with an idle unit in the read: no walk.
     bool StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource source);
     // A friendly reach's chase under the leash: Free (no leash: the core chase as before), Held, or Point (a point move to x y z, the
@@ -163,6 +170,8 @@ namespace ai
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
     // A ranged reach's walk ends once its target is in sight and in reach.
     void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
+    // HunterActions.cpp: a hunter's walk onto its freezing trap target ends once the walk rule no longer grants it.
+    void HunterTrapWalkSupervise(PlayerbotAI* ai, Player* bot);
     // A bot-led run's ranged damage dealer out of sight of his target walks until he sees it.
     void RangedSightSupervise(PlayerbotAI* ai, Player* bot);
     // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.
@@ -311,7 +320,8 @@ namespace ai
         using LaunchGuard = std::function<bool(std::vector<G3D::Vector3> const&)>;
         // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
-            char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr);
+            char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
+            bool meshHoleChecked = false);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -390,6 +400,8 @@ namespace ai
         Unit* CloudWalkMeleeTarget();
         // Whether this action's walks are the way out of a damaging liquid: the ledge hold never refuses them.
         virtual bool LeavesDamagingLiquid() const { return false; }
+        virtual bool IsPartyRaiseWalk() const { return false; }
+        PlayerbotAI::MovePurpose WalkPurpose() const;
         // Set by DispatchMovement when the ledge hold refused a step out of a ground effect or a mine.
         bool ledgeStepRefused = false;
         // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
@@ -400,7 +412,11 @@ namespace ai
         bool WaterMovementResult(bool moved, uint32 splineBefore, Unit* target, bool following = false);
         // No result when ordinary movement owns the approach.
         std::optional<bool> TrySwimApproach(Unit* target, float stopYd, char const* site, bool following = false,
-            std::function<bool(WorldPosition const&)> const& clear = {});
+            std::function<bool(WorldPosition const&)> const& clear = {}, bool preferDirect = false);
+        bool SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface, bool playerSwim,
+            bool fromShore = false);
+        std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false,
+            bool playerSwim = false, bool fromShore = false);
         // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
         // under way and breaks a cast only once launched.
         LaunchGuard launchGuard;
@@ -420,7 +436,7 @@ namespace ai
         enum class SwimHandoffResult { NotTaken, Moving, Refused };
         SwimHandoffResult SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
             TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
-            bool supportWalkRouteGuard);
+            bool supportWalkRouteGuard, bool playerDungeonDoor);
 
         Unit* GetMover(Player* bot);
 
@@ -435,23 +451,35 @@ namespace ai
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false,
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
-            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false);
+            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
+            bool meshHoleChecked = false);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
+        bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers = nullptr,
+            bool raiseMove = true);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
         bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr);
         // supportWalkRouteGuard rides each candidate walk's own dispatch (the near point is the core's, not a checked line).
         bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance,
-            IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false, char const* ownStep = nullptr);
+            IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false, char const* ownStep = nullptr,
+            std::function<bool(float, float, float)> const& routeVeto = {});
         // One checked step on land (LandWalkPolicy.h): asks the core for a real
         // navmesh path with steep slopes excluded and walks it only when the
         // answer is NORMAL (or an INCOMPLETE that closes the gap); NOPATH, a
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
-        bool GuardedChase(Unit* target, float distance, float angle);
-        bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true);
+        bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
+        virtual float MeshHoleSpellRange() const { return 0.0f; }
+        std::optional<bool> MeshHoleUnitWalk(Unit* target, float stopDistance, float spellRange, bool follow = false,
+            std::function<bool()> const& inReach = {});
+        bool ChaseNearTarget(Unit* chased, float distance, float angle, bool ownSide, bool behind, bool rearSlot,
+            bool playerOrdered, BossAnchorCircle const* activeAnchor);
+        ObjectGuid behindChaseTarget;
+        bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
+            bool meshHoleChecked = false);
         float GetFollowAngle();
+        float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
         bool FollowOutsideCloud(Unit* target, float x, float y, float z);
@@ -498,9 +526,10 @@ namespace ai
         // `angle` must be the final one given to MoveChase, so the guard plans
         // against the same point the core chase walks to. A zero distance is a
         // melee chase: the core picks a random attack point on a ring around
-        // the target, so HoldMeleeChaseOutOfMagma decides. True when it
-        // handled the chase this tick; false to chase normally.
-        bool HoldChaseOutOfMagma(WorldObject* target, float distance, float angle);
+        // the target, so HoldMeleeChaseOutOfMagma decides.
+        enum class ChaseMagmaResult { Allow, Handled, RearSlotRefused };
+        ChaseMagmaResult HoldChaseOutOfMagma(WorldObject* target, float distance, float angle,
+            bool behind = false, bool rearSlot = false);
         // The zero-offset chase: the core paths to a random attack point on
         // the melee ring around the target, so the ring is sampled at eight
         // bearings (MagmaHazardPolicy.h: ai::PlanMeleeRing). All dry: the
@@ -523,7 +552,7 @@ namespace ai
         // tank in combat is exempt, the player's attack target is skipped.
         // `z` is the end point's height (the snapshot counts one floor only).
         bool EndPointInCreatureAuraKeepout(float x, float y, float z);
-        bool Flee(Unit *target);
+        bool Flee(Unit *target, bool ordered);
         // Pool-bot flee: one checked point step of `distance` away from
         // target (fanned to the sides), false when no spot is usable.
         bool FleeStepAway(Unit* target, float distance);
@@ -539,7 +568,7 @@ namespace ai
         // target. Paced per action (LedgeStepDownClock); true only when that
         // move was launched. See LedgeStepDownPolicy.h.
         // clearOfSleepers: no step whose legs or landing pass an idle pack, with or without a stand leash.
-        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false);
+        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false);
         void ClearIdleState();
         void UpdateMovementState();
 
@@ -570,6 +599,7 @@ namespace ai
         // TortoiseBots.Run.HoldClearOfIdle: the sleeping packs read once at the start of Flee, for every way it can end; a
         // walk refused by them is not ordered again for 2 s (FleeClearIdlePolicy.h).
         bool fleeIdleSteps = false;
+        bool fleeMeshHoleRefused = false;
         bool fleeIdleRefused = false;
         std::uint32_t fleeIdleRefusedMs = 0;
         std::vector<StandPullIdlePack> fleeIdlePacks;
@@ -647,8 +677,7 @@ namespace ai
         SurfaceForBreathAction(PlayerbotAI* ai) : MovementAction(ai, "surface for breath") {}
         bool Execute(Event&) override { return SurfaceForBreath(ai, bot); }
         bool isUseful() override { return true; }
-        // A run's revive return hold stops ordinary movement; a bot running out of breath still comes up.
-        bool isPossible() override { return ai->CanMove(true); }
+        bool isPossible() override { return ai->CanSurfaceForBreath(); }
     };
 
     class FleeAction : public MovementAction
@@ -683,7 +712,8 @@ namespace ai
         AvoidAoeAction(PlayerbotAI* ai) : MovementAction(ai, "avoid aoe") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
-        virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+        bool isPossible() override { return ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard); }
+        bool OwnsHazardWalk() const;
         // With a ledge line, or AiPlayerbot.AvoidAoePackGuard, the step may be refused: the cast is broken by the launched
         // step, not by the pick.
         virtual bool ReactionDefersCastBreak() const override;

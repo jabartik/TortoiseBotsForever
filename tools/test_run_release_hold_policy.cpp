@@ -53,12 +53,40 @@ static void TestASecondDeathStartsItsOwnClock()
     CHECK(death.DeadMs(900500) == 500);
 }
 
+// A raise cast seen when the bot would release holds it at most 15 s from the first held tick.
+static void TestRaiseCastWaitIsBounded()
+{
+    RaiseCastHold hold;
+    CHECK(!hold.Hold(false, 1000));
+    CHECK(hold.Hold(true, 2000));
+    CHECK(hold.Hold(true, 16999));
+    CHECK(!hold.Hold(true, 17000));
+    CHECK(!hold.Hold(false, 18000));
+    hold.Reset();
+    CHECK(hold.Hold(true, 19000));
+    CHECK(!hold.Hold(true, 34000));
+}
+
 static void TestCrewReleaseOutsideInstances()
 {
     CHECK(Decide(BotActivity::Dungeon, false, true, false, false) == AutoRelease::Stock);
     CHECK(Decide(BotActivity::Dungeon, false, false, true, false) == AutoRelease::Stock);
     CHECK(Decide(BotActivity::Dungeon, false, true, false, true) == AutoRelease::Wait);
     CHECK(Decide(BotActivity::PlayerMaster, true, false, false, false) == AutoRelease::Wait); // a bound run bot is unchanged
+}
+
+// Recorded Zul'Farrak wipe: the healer released first at the entrance, the player dies at 9 s
+// (complete wipe), releases at 29 s (the crew releases then), and is back inside at 81 s; the
+// 60 s after the wipe is the fallback when the player has not released yet.
+static void TestRecordedWipeReleasesWhenThePlayerReturns()
+{
+    WipeClock wipe;
+    CHECK(wipe.Tick(9000, true, false, false, false) == 0);
+    CHECK(wipe.Complete());
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 20000,
+        true, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 20000,
+        true, true, false) == AutoRelease::Release);
 }
 
 int main()
@@ -100,6 +128,8 @@ int main()
 
     TestCrewReleaseOutsideInstances();
     TestASecondDeathStartsItsOwnClock();
+    TestRecordedWipeReleasesWhenThePlayerReturns();
+    TestRaiseCastWaitIsBounded();
 
     // Random bots and every other lease are not changed, even if a query said "held".
     for (BotActivity other : {BotActivity::Idle, BotActivity::Grinding, BotActivity::Trading,

@@ -118,13 +118,18 @@ namespace ai
         bool unreachable = false;
         bool hasLeg = false;
         float x = 0.0f, y = 0.0f, z = 0.0f;
+        bool shutDoor = false; // with `blocked`: a shut door is in between, not an enemy
         bool pending = false;
         bool deferred = false;
+        bool partial = false;
         float wayYd = 0.0f;
+        std::vector<WorldPosition> route;
+        std::vector<TortoiseBots::partyraise::RaiseSpot> way; // all of it, not cut at the stop distance
     };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
         std::size_t keepSearches = 0);
+    std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI* ai, Player* bot, Player* healer);
 
     inline bool ReachTargetInRange(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName,
         float range, bool meleeFallback = false, bool* belowMinRange = nullptr)
@@ -306,6 +311,9 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+                // A player's dungeon group: no walk to an enemy through a shut door.
+                if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_SHUT_DOOR);
                 // TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: judge where this reach will really end: the stop band
                 // it walks to with sight, near the target when a hostile target is out of sight (its walk goes on to get
                 // sight). Inside the band with sight it stays put and casts.
@@ -648,6 +656,15 @@ namespace ai
                         target->GetPositionZ(), "buff walk"))
                     return false;
 
+                if (!isFriend)
+                    if (auto const moved = MeshHoleUnitWalk(target, chaseDist, MeshHoleSpellRange(), false,
+                            [&] { return IsWithinReach(target); }))
+                    {
+                        if (*moved)
+                            arrivalTarget = target->GetGUID();
+                        return *moved;
+                    }
+
                 // Inside a dungeon a bot on a navmesh island (a raised dais the
                 // mesh does not link to the floor) has only a partial path that
                 // ends at its feet: the chase stands still and the walk below
@@ -655,7 +672,8 @@ namespace ai
                 // reach (melee, spell, heal, pull); see StepDownOffLedge.
                 // A run's healer (HealSightWalkPolicy.h): no step while a pull is on its way, and never one that wakes a sleeper.
                 HealSightFacts const ledge = HealSightFactsOf(ai, bot, target, range);
-                if (!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer))
+                if (!HealSightNoLedgeStep(ledge) &&
+                    StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer, CheckSpellReachIdle(target)))
                     return true;
 
                 if (inLos && isFriend && (range <= ai->GetRange("follow")))
@@ -840,6 +858,8 @@ namespace ai
                 if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
                     sServerFacade.GetChaseTarget(bot) == target)
                     ai->StopMoving();
+                if (PlayerLeashPositioningApplies(ai, bot, target))
+                    TellPlayerLeashHeld(ai, bot);
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
             }
             return false;
@@ -1844,6 +1864,7 @@ namespace ai
         }
 
     protected:
+        float MeshHoleSpellRange() const override { return range; }
         float range;
         std::string spellName;
     };
@@ -1874,6 +1895,9 @@ namespace ai
             if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
                 ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
                     target->GetPositionZ(), GetSpellName().c_str()))
+                return false;
+            // In a group a real player leads, no leap whose line crosses a shut door.
+            if (ai::PlayerDungeonLeapShut(ai, bot, target))
                 return false;
             return !(sPlayerbotAIConfig.avoidCreatureAuras && GapCloserIntoKeepout());
 		}
@@ -2154,7 +2178,7 @@ namespace ai
     class ReachCcAction : public ReachTargetAction
     {
     public:
-        ReachCcAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach cc", ai->GetRange("spell")) {}
+        ReachCcAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach cc", ai->GetRange("spell")), castRange(range) {}
 
         void Qualify(const std::string& qualifier) override
         {
@@ -2162,8 +2186,15 @@ namespace ai
             // applied once.
             range = ai->GetRange("spell");
             ReachTargetAction::Qualify(qualifier);
+            castRange = range;
             range = CcCastReach(range);
         }
+
+    protected:
+        float MeshHoleSpellRange() const override { return castRange; }
+
+    private:
+        float castRange;
     };
 
     // The floor under a pull target that hangs more than kAirbornePullFloorYd above it (a
@@ -2249,11 +2280,11 @@ namespace ai
                         // (Qualify), and a target in that gap would send the base action walking: a `stand` pull never takes it.
                         return true;
                     }
-                    DeadZonePull const deadZone = strategy->GetDeadZonePull(target);
+                    DeadZoneCancellation cancellation;
+                    DeadZonePull const deadZone = strategy->GetDeadZonePull(target, &cancellation);
                     if (deadZone == DeadZonePull::Cancel)
                     {
-                        // No way to hit it without leaving the point or waking another pack: dropped, not opened.
-                        strategy->CancelDeadZonePull();
+                        strategy->CancelDeadZonePull(std::move(cancellation));
                         return false;
                     }
                     strategy->NotePullApproach(target->GetDistance(bot), sServerFacade.isMoving(bot));
@@ -2463,29 +2494,42 @@ namespace ai
         bool ExecuteReach(Event& event) override
         {
             Unit* const target = GetTarget();
-            if (target && !target->IsAlive() && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
-                ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
-                    target->GetPositionZ(), "raise walk"))
+            WorldObject* const body = ai->PartyRaiseBody(target);
+            if (body && !target->IsAlive() && ai::OwnStepShutDoorPathVetoed(ai, bot,
+                body->GetPositionX(), body->GetPositionY(), body->GetPositionZ(), "raise walk"))
                 return false;
+            if (ai->UsesPartyRaiseRoute(target))
+                return MoveIntoRange(target, range);
             return ReachTargetAction::ExecuteReach(event);
         }
 
-        // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
-        // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player
-        // or that pack moves, or 20 s pass, and it reads free (a read, without walking); a raiser short of mana does not walk.
+        // Check the available route before walking any leg. A refusal holds until the scene changes or the next read is due.
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
+            WorldObject* const body = ai->PartyRaiseBody(target);
+            if (!body)
+                return false;
+            bool const released = body != target;
+            if (released && (bot->IsInCombat() || ai->HasStrategy("stay", ai->GetState()) ||
+                bot->IsNonMeleeSpellCast(false, true, true)))
+                return false;
             if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
             {
+                bool const committed = ai->PartyRaiseWalkGoal() == target->GetGUID();
                 raiseLeg_.hasLeg = false;
+                if (raiseLeg_.partial && raiseLegTarget_ == target->GetGUID() &&
+                    raiseLegBody_.distance(WorldPosition(body)) > TortoiseBots::partyraise::kWayGoalMovedYd)
+                    ai->StopPartyRaiseMove();
                 if (ai->PartyRaiseBlocked(target))
                 {
+                    if (committed)
+                        ai->ClearPartyRaiseWalkGoal();
                     raiseStall_.Reset();
                     ai->PartyRaiseClearUnreachable(target);
                     return false;
                 }
-                if (ai->PartyRaiseWalkPaused(target) || !ai->CanMove())
+                if (ai->PartyRaiseWalkPaused(target) || !MovementAction::isPossible())
                 {
                     raiseStall_.Reset();
                     return false;
@@ -2493,24 +2537,43 @@ namespace ai
                 float const rangeYd = std::max(
                     RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
                 // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
-                bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                bool const seen = bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
                 RaiseWalkLeg leg;
-                if (!seen || bot->GetDistance(target) > stopYd)
+                if (!seen || bot->GetDistance(body) > (released ? range : stopYd))
                 {
+                    if (!ai->StartPartyRaiseCompany(target, false))
+                    {
+                        if (committed)
+                            ai->ClearPartyRaiseWalkGoal();
+                        return false;
+                    }
                     // A leg for this body a moment ago: a refusal now stops a walk already begun.
                     bool const walking = raiseLegTarget_ == target->GetGUID() &&
                         static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
+                    // A replaced spline can leave the bot near the old route without being able to finish it.
+                    if (committed && raiseLegSpline_ && bot->movespline->GetId() != raiseLegSpline_)
+                    {
+                        ai->PartyWays().ForgetRaisePart(target->GetGUID().GetCounter());
+                        raiseLegSpline_ = 0;
+                    }
                     std::vector<ObjectGuid> packs;
                     leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.pending)
-                        return false; // no way known yet: no walk until a stand is found or all are tried
+                    {
+                        if (raiseLeg_.partial && raiseLegTarget_ == target->GetGUID())
+                            ai->StopPartyRaiseMove();
+                        return false;
+                    }
                     if (leg.blocked)
                     {
                         raiseStall_.Reset();
                         ai->PartyRaiseClearUnreachable(target);
                         ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
-                        ai->PartyRaiseSayEnemiesOnce(target);
+                        if (leg.shutDoor)
+                            ai->PartyRaiseSayNoWayOnce(target, false, true);
+                        else
+                            ai->PartyRaiseSayEnemiesOnce(target, packs);
                         if (sServerFacade.isMoving(bot))
                             ai->StopMoving();
                         return false;
@@ -2526,10 +2589,17 @@ namespace ai
                             ai->StopMoving();
                         return false;
                     }
+                    // The claim only now: a refused healer never keeps a second one back.
+                    if (leg.hasLeg && !ai->StartPartyRaiseCompany(target))
+                        return false;
                 }
+                else if (committed)
+                    ai->ClearPartyRaiseWalkGoal();
                 ai->PartyRaiseClearUnreachable(target);
                 if (ai->PartyRaiseManaShort(target))
                 {
+                    if (leg.partial)
+                        ai->PartyWays().HoldRaisePart();
                     raiseStall_.Reset();
                     ai->PartyRaiseSayManaOnce(target);
                     return false;
@@ -2537,37 +2607,89 @@ namespace ai
                 ai->PartyRaiseManaHoldReset();
                 if (leg.hasLeg)
                 {
+                    ai->NotePartyRaiseWay(leg.way);
+                    if (ai->PartyRaiseCompanyWait(target))
+                    {
+                        if (leg.partial)
+                            ai->PartyWays().HoldRaisePart();
+                        raiseStall_.Reset();
+                        return false;
+                    }
                     uint32 const now = WorldTimer::getMSTime();
-                    if (raiseStall_.Watch(ai->PartyRaiseDeathKey(target), leg.wayYd, now))
+                    if (leg.partial)
+                        raiseStall_.Reset();
+                    else if (raiseStall_.Watch(ai->PartyRaiseDeathKey(target), leg.wayYd, now))
                         ai->PartyRaiseSayNoWayOnce(target, true);
-                    raiseLeg_ = leg;
+                    raiseLeg_ = std::move(leg);
                     raiseLegTarget_ = target->GetGUID();
+                    raiseLegBody_ = WorldPosition(body);
                     raiseLegMs_ = now;
                 }
                 else
                     raiseStall_.Reset();
+                if (released)
+                    return raiseLeg_.hasLeg;
             }
             else
                 raiseStall_.Reset();
             return ReachTargetAction::isUseful();
         }
 
-        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false) override
+        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false) override
         {
             if (RaiseTargetInScope(target))
                 return false;
-            return ReachTargetAction::StepDownOffLedge(target, clearOfSleepers);
+            return ReachTargetAction::StepDownOffLedge(target, clearOfSleepers, clearSpellReach);
         }
 
         virtual bool MoveIntoRange(Unit* target, float distance) override
         {
-            if (target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
-                static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000)
-                return MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z, false, false, false, false, "move_raise");
+            WorldObject* const body = ai->PartyRaiseBody(target);
+            bool const checked = target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
+                static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
+            if (ai->UsesPartyRaiseRoute(target))
+            {
+                if (!body || !checked || (raiseLeg_.partial &&
+                    raiseLegBody_.distance(WorldPosition(body)) > TortoiseBots::partyraise::kWayGoalMovedYd) ||
+                    ai->PartyRaiseWalkPaused(target) || !ai->StartPartyRaiseCompany(target) ||
+                    ai->PartyRaiseCompanyWait(target))
+                    return false;
+                auto const goal = target->GetGUID();
+                if (ai->PartyRaiseWalkGoal() == goal && !ai->PartyRaiseLegDue())
+                    return false;
+                uint32 const before = bot->movespline->GetId();
+                std::vector<ObjectGuid> blockers;
+                bool const moved = WalkPartyRaiseLeg(raiseLeg_.route, &blockers);
+                if (moved && before != bot->movespline->GetId())
+                {
+                    raiseLegSpline_ = bot->movespline->GetId();
+                    ai->NotePartyRaiseWalkGoal(goal);
+                    SetDuration(sPlayerbotAIConfig.reactDelay);
+                }
+                else if (!blockers.empty())
+                {
+                    float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance,
+                        0.0f);
+                    ai->PartyRaiseNoteBlocked(target, rangeYd, blockers, false);
+                    ai->PartyRaiseSayEnemiesOnce(target, blockers);
+                }
+                return moved;
+            }
+            if (checked)
+            {
+                uint32 const splineBefore = bot->movespline->GetId();
+                bool const moved = MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z,
+                    false, false, false, false, "move_raise");
+                if (moved && ai->PartyReclaimHeld() && bot->movespline->GetId() != splineBefore)
+                    ai->NotePartyRaiseMove(bot->movespline->GetId());
+                return moved;
+            }
             return ReachTargetAction::MoveIntoRange(target, distance);
         }
 
     private:
+        bool IsPartyRaiseWalk() const override { return true; }
+
         bool RaiseTargetInScope(Unit* target) const
         {
             if (!target || !target->IsPlayer() || target->IsAlive())
@@ -2577,7 +2699,9 @@ namespace ai
         RaiseWalkLeg raiseLeg_;
         TortoiseBots::partyraise::RaiseStallWatch raiseStall_;
         ObjectGuid raiseLegTarget_;
+        WorldPosition raiseLegBody_;
         uint32 raiseLegMs_ = 0;
+        uint32 raiseLegSpline_ = 0;
     };
 
     class ReachPartyMemberForTotemAction : public ReachTargetAction

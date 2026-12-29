@@ -210,12 +210,13 @@ class Creation(unittest.TestCase):
         self.assertIn("sCharacterCache->AddCharacterCacheEntry", func(CREATE, "void PublishCharacter("))
         # Both rows are ready before the cache learns of the character.
         finish = func(CREATE, "bool FinishCharacter(")
-        self.assertIn("account.state = world::PoolRowState::Ready;", finish)
-        self.assertLess(finish.index("account.state = world::PoolRowState::Ready;"), finish.index("UpdateCharacter(claim)"))
+        ready = func(CREATE, "bool EnsureReadyAccount(")
+        self.assertLess(ready.index("account.state = world::PoolRowState::Ready;"), ready.index("UpdateAccount(account)"))
+        self.assertLess(finish.index("EnsureReadyAccount("), finish.index("UpdateCharacter(claim)"))
         self.assertLess(finish.index("UpdateCharacter(claim)"), finish.index("PublishCharacter(claim)"))
 
     def test_reconciliation_finishes_or_marks_and_never_deletes(self):
-        body = func(CREATE, "void Reconcile(")
+        body = func(CREATE, "bool ReconcileRegistry(")
         self.assertIn("world::DecidePoolCharacter(", body)
         self.assertIn("world::DecidePoolAccount(", body)
         self.assertNotIn("world::PoolAccountAction::RemoveAccount", body)
@@ -226,11 +227,11 @@ class Creation(unittest.TestCase):
         self.assertIn("world::PoolRowState::Failed", body)
         # At module start and before every create.
         self.assertIn("TortoiseBots::pool::Reconcile();", SCRIPTS)
-        self.assertIn("Reconcile();", func(CREATE, "CreateStart StartJob("))
+        self.assertIn("ReconcileRegistry(rows)", func(CREATE, "CreateStart StartJob("))
         # It runs before the cap check, and never on top of a running job.
         start = func(CREATE, "CreateStart StartJob(")
-        self.assertLess(start.index("if (s.remaining)"), start.index("Reconcile();"))
-        self.assertLess(start.index("Reconcile();"), start.index("MaxCharacters()"))
+        self.assertLess(start.index("if (s.remaining)"), start.index("ReconcileRegistry(rows)"))
+        self.assertLess(start.index("ReconcileRegistry(rows)"), start.index("MaxCharacters()"))
         # No claim is made while a job runs, so a start cannot touch a row its own job is using.
         self.assertIn("if (s.remaining)", start)
 
@@ -249,7 +250,10 @@ class Creation(unittest.TestCase):
         self.assertIn("TbPoolDb::RealmCharacterCount(accountId, existing)", body)
         confirm = func(MGR_CPP, "void BotMgr::ConfirmCreations(")
         # Order: the character commit's answer first; a failure returns before the login commit, the hook and the cache.
-        failed = confirm.index("if (!creation.commit.get())")
+        self.assertEqual(confirm.count("creation.commit.get()"), 1)
+        answered = confirm.index("bool const created = creation.commit.get();")
+        failed = confirm.index("if (!created)")
+        self.assertLess(answered, failed)
         self.assertLess(failed, confirm.index("LoginDatabase.CommitTransaction(creation.loginTransaction)"))
         self.assertIn("continue;", confirm[failed:confirm.index("LoginDatabase.CommitTransaction(")])
         self.assertLess(confirm.index("LoginDatabase.CommitTransaction("), confirm.index("sScriptMgr->OnPlayerCreate(player)"))
@@ -273,7 +277,7 @@ class Creation(unittest.TestCase):
         self.assertIn("world::DecideAccountPrune(facts)", body)
         self.assertIn("world::PoolAccountCheck::Trusted", body)
         self.assertIn("AccountCharacters(accountId, characters)", body)
-        self.assertIn("FindCharacterRow(character.name, registryRow)", body)
+        self.assertIn("FindCharacterRow(character.name, registryRow, &complete)", body)
         # Only failed rows are ever touched, and a running job defers the command.
         self.assertIn("world::PoolRowState::Failed", body)
         self.assertIn("if (Creating())", body)
@@ -377,7 +381,7 @@ class Registry(unittest.TestCase):
         self.assertLess(load.index("if (check == world::PoolAccountCheck::NoAccount)"), load.index("account.state = world::PoolRowState::Stale;"))
 
     def test_the_reconciliation_does_not_stale_a_claim_on_an_unanswered_lookup(self):
-        body = func(CREATE, "void Reconcile(")
+        body = func(CREATE, "bool ReconcileRegistry(")
         guard = body.index("account && check == world::PoolAccountCheck::NoAccount")
         self.assertLess(guard, body.index("world::DecidePoolCharacter(check, presence)"))
         self.assertIn("++retained;", body[guard:body.index("world::DecidePoolCharacter(check, presence)")])
@@ -476,11 +480,16 @@ class Wiring(unittest.TestCase):
         self.assertIn("bool CreationInFlight(std::string const& name) const;", (ROOT / "forever/src/TbBotMgr.h").read_text())
 
 
+def settings_words(text):
+    """The text with its comment marks and line wraps taken out, so a phrase is found where the lines break."""
+    return " ".join(" ".join(line.lstrip("#") for line in text.splitlines()).split())
+
+
 class CapWording(unittest.TestCase):
     def test_the_cap_says_what_it_counts(self):
         # #1268: the cap is checked against what the database holds, so it can refuse while the registry lists fewer.
         for rel in ("forever/conf/tortoisebots.conf.dist", "docs/server/bot-pool.md"):
-            self.assertIn("every character on the pool's accounts", (ROOT / rel).read_text(), rel)
+            self.assertIn("every character on the pool's accounts", settings_words((ROOT / rel).read_text()), rel)
 
 
 class Behaviour(unittest.TestCase):
@@ -505,12 +514,16 @@ class Behaviour(unittest.TestCase):
                     "forever/src/host/gear/TbGearMode.h", "forever/src/host/gear/TbGearMode.cpp",
                     "runtime/policy/gear/GearRefitPolicy.h",
                     "forever/src/host/pool/TbPoolDb.h",
-                    "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h", "forever/src/host/TbCharRows.h", "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
+                    "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",
+                    "forever/src/host/TbCharStoreRead.h",
+                    "forever/src/host/TbSavedCharKey.h", "forever/tools/saved_char_key_fake.h",
+                    "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                     "forever/src/host/TbPoolNameHelpers.h",
                     "ai/playerbot/policy/world/PoolRegistryPolicy.h",
                     "ai/playerbot/policy/world/ForeverRacePairs.h", "ai/playerbot/policy/world/PoolCompositionPolicy.h",
                     "ai/playerbot/policy/world/PoolClientPairsPolicy.h",
                     "ai/playerbot/policy/world/PoolPurgePolicy.h",
+                    "runtime/policy/infra/CharacterCreationPolicy.h",
                     "ai/playerbot/policy/world/PoolResetSafetyPolicy.h", "runtime/policy/infra/PoolResetPolicy.h"):
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, tmp / rel)
@@ -520,15 +533,16 @@ class Behaviour(unittest.TestCase):
         (tmp / "forever/src/host/pool/TbPoolRegistry.cpp").write_text(registry)
         (tmp / "forever/src/host/pool/TbPoolCreate.cpp").write_text(create)
         exe = tmp / "pool_registry_check"
-        subprocess.run([gxx, "-std=c++17", "-O0", "-DTORTOISEBOTS_SLICE1",
-                        "-I", str(tmp / "forever/tools/pool_registry_fakes"), "-I", str(tmp / "forever/src"), "-I", str(tmp),
-                        str(tmp / "forever/tools/pool_registry_check.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolRegistry.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolCreate.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolLineageStore.cpp"),
-                        str(tmp / "forever/src/host/gear/TbGearMode.cpp"),
-                        str(tmp / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
-                       check=True, capture_output=True, text=True)
+        built = subprocess.run([gxx, "-std=c++17", "-O0", "-DTORTOISEBOTS_SLICE1",
+                                "-I", str(tmp / "forever/tools/pool_registry_fakes"), "-I", str(tmp / "forever/src"),
+                                "-I", str(tmp), str(tmp / "forever/tools/pool_registry_check.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolRegistry.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolCreate.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolLineageStore.cpp"),
+                                str(tmp / "forever/src/host/gear/TbGearMode.cpp"),
+                                str(tmp / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
+                               capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
         return subprocess.run([str(exe)], capture_output=True, text=True)
 
 
@@ -643,8 +657,8 @@ class Scheduler(unittest.TestCase):
                            ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
             self.assertIn(f'GetIntDefault("{key}", {value}, true)', SCHED)
             self.assertIn(f"{key} = {value}", CONF)
-        self.assertIn("session per account", CONF)
-        self.assertIn("capped by the number of accounts", CONF)
+        self.assertIn("session per account", settings_words(CONF))
+        self.assertIn("capped by the number of accounts", settings_words(CONF))
         load = func(SCHED, "void LoadConfig()")
         self.assertIn("if (s.settings.sessionMaxMs < s.settings.sessionMinMs)", load)
         self.assertIn("if (s.settings.offlineMaxMs < s.settings.offlineMinMs)", load)
@@ -742,11 +756,11 @@ class Scheduler(unittest.TestCase):
         # The fact the policy holds on (`guildOrder`) is gathered in the pass's state copy, from the order store.
         states = func(SCHED, "std::vector<world::PoolBotState> StatesOf(")
         self.assertIn("state.guildOrder", states)
-        self.assertIn("tbhost::guild_orders::OrderKeepsBotOnline(std::uint32_t(state.guid))", states)
+        self.assertIn("tbhost::guild_orders::OrderKeepsBotOnline(state.guid)", states)
         orders_h = (ROOT / "forever/src/host/TbHostGuildOrders.h").read_text()
         orders = (ROOT / "forever/src/host/TbHostGuildOrders.cpp").read_text()
-        self.assertIn("bool OrderKeepsBotOnline(uint32_t botGuidLow);", orders_h)
-        fn = func(orders, "bool OrderKeepsBotOnline(uint32_t botGuidLow)")
+        self.assertIn("bool OrderKeepsBotOnline(uint64_t guid);", orders_h)
+        fn = func(orders, "bool OrderKeepsBotOnline(uint64_t guid)")
         # A stocked keep order still watching the bank counts as working it: `OrderBotBusy` is the store's own rule.
         self.assertIn("OrderBotBusy(true, it->second.cancelled, it->second.state)", fn)
         # The plan skips such a bot at its session's end and in a lowered-target cut; the policy test pins both.
@@ -793,9 +807,10 @@ class ScheduleBehaviour(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pool-census-") as tmp:
             tmp_path = pathlib.Path(tmp)
             exe = tmp_path / "test_pool_census_policy"
-            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
-                            str(ROOT / "forever/tools/test_pool_census_policy.cpp"), "-o", str(exe)],
-                           check=True, capture_output=True, text=True)
+            built = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                    str(ROOT / "forever/tools/test_pool_census_policy.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("RESULT: PASS", out.stdout)
@@ -807,9 +822,10 @@ class ScheduleBehaviour(unittest.TestCase):
             self.skipTest("no g++")
         with tempfile.TemporaryDirectory(prefix="pool-client-pairs-") as tmp:
             exe = pathlib.Path(tmp) / "test_pool_client_pairs_policy"
-            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
-                            str(ROOT / "forever/tools/test_pool_client_pairs_policy.cpp"), "-o", str(exe)],
-                           check=True, capture_output=True, text=True)
+            built = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                    str(ROOT / "forever/tools/test_pool_client_pairs_policy.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("RESULT: PASS", out.stdout)
@@ -962,8 +978,8 @@ MUTATIONS = {
         "    if (name.empty())",
     ), "create"),
     "empty-account-not-reused": ((
-        "    if (FindReusableAccount(reusable))",
-        "    if (false && FindReusableAccount(reusable))",
+        "    if (FindReusableAccount(reusable, &complete))",
+        "    if (false && FindReusableAccount(reusable, &complete))",
     ), "create"),
     "account-count-not-bounded": ((
         "    if (accountRows >= accountLimit)",

@@ -23,6 +23,20 @@ class TravelPathLimitTest(unittest.TestCase):
                        "WorldPosition::PathStepFrom(")
         self.assert_before(step, "CanSearchPathTo", "asyncpath::StepBegin()")
 
+    def test_raise_search_checks_its_own_range_and_only_the_party_way_asks(self):
+        search = between("ai/playerbot/WorldPosition.cpp", "WorldPosition::GetRaisePathTo(", "WorldPosition::isPathTo(")
+        self.assert_before(search, "CanSearchRaisePath", "PathGenerator")
+        callers = []
+        for folder in ("ai", "runtime", "forever/src"):
+            for path in sorted((ROOT / folder).rglob("*")):
+                if path.suffix in (".cpp", ".h"):
+                    source = path.read_text(errors="replace")
+                    calls = source.count(".GetRaisePathTo(") + source.count("->GetRaisePathTo(")
+                    callers += [path.relative_to(ROOT).as_posix()] * calls
+        self.assertEqual(callers, ["ai/playerbot/strategy/actions/ReachTargetActions.cpp"])
+        way = between(callers[0], "static std::vector<WorldPosition> PartyWayPath(", "bool ai::HealSightWalkWakes(")
+        self.assertIn(".GetRaisePathTo(", way)
+
     def test_full_route_checks_range_before_direct_search_and_keeps_graph_legs(self):
         route = between("ai/playerbot/TravelNode.cpp", "TravelNodeMap::getFullPath(", "TravelNodeMap::cropUselessNode(")
         self.assert_before(route, "if (canSearchDirect)", "endPos.GetPathFromPath(")
@@ -58,6 +72,23 @@ class TravelPathLimitTest(unittest.TestCase):
         workers = (ROOT / "forever/src/host/travel/TbAsyncTravelPath.cpp").read_text()
         self.assertIn("RunSlice(std::chrono::microseconds(sPlayerbotAIConfig.travelPathSliceUs))", workers)
         self.assertIn("RunSlice(std::chrono::microseconds(2000), false)", workers)
+
+    def test_slow_path_line_times_tiles_setup_and_core_query_separately(self):
+        step = between("ai/playerbot/WorldPosition.cpp", "WorldPosition::PathStepFrom(",
+                       "WorldPosition::getPathStepFrom(")
+        boundaries = ("PathSearchClock searchClock", "loadMapAndVMaps(startPos, instanceId);",
+                      "searchClock.TilesLoaded();", "navLock.emplace();", "searchClock.QueryStarted();",
+                      "pathfinder->CalculatePath(", "searchClock.Done(")
+        for before, after in zip(boundaries, boundaries[1:]):
+            with self.subTest(before=before, after=after):
+                self.assert_before(step, before, after)
+
+        log = between("forever/src/host/TbPerfGuard.cpp", "void PathSearchClock::Done(", "void LoadConfig(")
+        for field, duration in (("tiles_ms", "_tilesLoadedMs - _startMs"),
+                                ("setup_ms", "_queryStartedMs - _tilesLoadedMs"),
+                                ("query_ms", "now - _queryStartedMs")):
+            with self.subTest(field=field):
+                self.assert_before(log, "rule.ShouldLog(ms, now)", f'" {field}=" + std::to_string({duration})')
 
 
 if __name__ == "__main__":

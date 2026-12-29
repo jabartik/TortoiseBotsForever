@@ -136,6 +136,8 @@ SpawnState Resolve(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     bool const pool = BotMgr::Instance().IsPoolBot(guid);
     bool const hasMaster = !BotMgr::Instance().MasterOf(guid).IsEmpty();
+    if (pool && !hasMaster && !pool::lineage::store::Ready())
+        return SpawnState::No;
     bool const lineageAlt = pool::lineage::store::IsAlt(static_cast<std::uint32_t>(key));
     // Check the cheap facts first: StoredSpawn runs a synchronous SELECT on the world thread, and only a fresh spawn
     // subject can ever need it.

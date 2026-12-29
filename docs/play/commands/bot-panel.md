@@ -34,7 +34,7 @@ On ForeverCore, the bot panel is split between chat commands (`.bot ...`) and ad
 .bot who [all]
 ```
 
-Prints the count and one line per online bot you may order: name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `spike` for a bot without an AI). `roster` and `list` are aliases. A GameMaster's `all` lists every bot in the world.
+Prints the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `basic` for a bot without the engine). `.bot list` is an alias. A GameMaster's `all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
 
 ### `.bot stats`
 
@@ -97,7 +97,9 @@ Aliases: `.bot v`, `.bot about`, `.bot credits`. Prints `TortoiseBots: version: 
 .bot features
 ```
 
-Prints one `TortoiseBots: feature <key>=<value> (<label>)` line per server switch the addon's Info window reads: engine by default, pool, battlegrounds, tactical orders, player commands, the add-on hint, quest group offers, bots per player, ritual fill (and its range and hold) and object use, follow distance, master grace, auto-learn, auto-talents, auto-professions, auto-tools, hunter pet, auto food, class quest spells, the free-bot world switches (gathering, fishing, disenchanting, gear enchanting, auction house), group quests, capital errands, guild mail, guild invites by whisper, lockbox by guild mail, rogue pickpocket and lockboxes, and the rest thresholds.
+Prints one `TortoiseBots: feature <id>=<value> (<label>)` line per server switch the addon's Info window reads: engine by default (`TortoiseBots.Slice.EngineByDefault`), pool (`TortoiseBots.Pool.Enable`), battlegrounds (`TortoiseBots.Bg.Enable`), tactical orders (`TortoiseBots.Orders.Tactical`), player commands (`TortoiseBots.Player.Commands`), the add-on hint (`TortoiseBots.Player.AddonHint`), quest group offers (`TortoiseBots.World.QuestGroupOffer`), bot whispers in your language (`TortoiseBots.Texts.Localize`), bot reply lines (`TortoiseBots.BotTexts.Enable`), party chat lines (`TortoiseBots.PartyChat.Enable`), bots per player (`TortoiseBots.Player.MaxBots`), ritual fill (and its range and hold) (`TortoiseBots.RitualFill.Enable`, `TortoiseBots.RitualFill.Range`, `TortoiseBots.RitualFill.HoldSeconds`) and object use (`TortoiseBots.ObjectUse.Commands`), follow distance (`TortoiseBots.Spike.FollowDistance`), master grace (`TortoiseBots.Slice.MasterGraceSeconds`), auto-learn (`TortoiseBots.AutoLearnOnLevel`), auto-talents (`TortoiseBots.AutoTalentsOnLevel`), auto-professions (`TortoiseBots.AutoProfessions`), auto-tools (`TortoiseBots.AutoTools`), hunter pet (`TortoiseBots.AutoHunterPet`), auto food (`TortoiseBots.AutoFood`), class quest spells (`TortoiseBots.ClassQuestSpells`), the free-bot world switches (gathering (`TortoiseBots.World.Professions`), all flight paths known (`TortoiseBots.World.AllFlightPaths`), fishing (`TortoiseBots.World.Fishing`), disenchanting (`TortoiseBots.World.Disenchant`), gear enchanting (`TortoiseBots.World.EnchantGear`), auction house (`TortoiseBots.World.Auction`)), group quests (`TortoiseBots.World.GroupQuests`), capital errands (`TortoiseBots.World.CapitalErrands`), guild mail (`TortoiseBots.World.GuildMail`), guild invites by whisper (`TortoiseBots.World.GuildAcceptPlayers`), lockbox by guild mail (`TortoiseBots.World.LockboxMail`), rogue pickpocket (`TortoiseBots.World.Pickpocket`) and lockboxes (`TortoiseBots.World.Lockboxes`), dungeon teleport (`TortoiseBots.Player.DungeonTeleport`) and boss plans (`TortoiseBots.Player.BossPlans`), and the rest thresholds (`TortoiseBots.Slice.RestHealthPct`, `TortoiseBots.Slice.RestManaPct`).
+
+The chat command prints these 41 `kFeatures` entries; the addon `features` request also appends the hire, alt-bot and camp extra feature lines.
 
 The addon's `features` request adds `features all <text>`, a search of the `TortoiseBots.*` and `AiPlayerbot.*` keys with values masked for secrets.
 
@@ -152,7 +154,7 @@ trade [<bot>]
 - `professions` emits the skill values, the known recipes with their colour steps and whether each may be ordered, and the missing recipes the bot could still learn.
 - `trade` opens a trade window with the named bot or your selected bot; `item <bot> trade` does the same from the inventory view. The bot accepts on its own side.
 
-There is no `.bot inv`, `.bot item` or `.bot professions` chat command on Forever.
+The addon can also request inventory, item actions and professions through its [chat fallback](addon.md#transport).
 
 ## Loot History
 
@@ -261,4 +263,4 @@ The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Up to four traces run 
 
 ## Not on ForeverCore Yet
 
-`.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and totem, blessing and choice values are cleared on logout. Auto CC choices are saved with the bot’s strategies.
+`.bot inv`, `.bot inventory`, `.bot item`, `.bot professions` and `.bot lootlog` are [chat fallback commands for the addon](addon.md#transport). GameMasters can use `.tb lootlog`, `.tb trace` and `.tb why` in chat. There is no `.bot totem ... drop` in chat (the addon sends it), and totem, blessing and choice values are cleared on logout. Auto CC choices are saved with the bot’s strategies.

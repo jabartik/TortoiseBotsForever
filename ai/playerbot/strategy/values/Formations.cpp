@@ -7,6 +7,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/policy/group/LineTargetPolicy.h"
 #include "playerbot/FollowSpotSafetyPolicy.h"
+#include "playerbot/SwimPathPolicy.h"
 #include "playerbot/RaidFollowWedgePolicy.h"
 #include "playerbot/ExitTriggerSpotPolicy.h"
 #include "host/TbH4.h"
@@ -90,6 +91,21 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     if (!map || !bot)
         return false;
 
+    float const bodyHeight = bot->GetCollisionHeight();
+    auto const readWater = [&](float x, float y, LiquidData& liquid)
+    {
+        auto const status = map->GetLiquidStatus(bot->GetPhaseShift(), x, y, fromZ, {}, &liquid);
+        auto const flags = liquid.type_flags;
+        return status != LIQUID_MAP_NO_WATER &&
+            (flags.HasFlag(map_liquidHeaderTypeFlags::Water) || flags.HasFlag(map_liquidHeaderTypeFlags::Ocean)) &&
+            !flags.HasFlag(map_liquidHeaderTypeFlags::DarkWater) && !flags.HasFlag(map_liquidHeaderTypeFlags::Magma) &&
+            !flags.HasFlag(map_liquidHeaderTypeFlags::Slime);
+    };
+    LiquidData center{};
+    bool const floating = bot->GetMap() == map && !bot->GetTransport() && !bot->IsFlying() && !bot->IsInFlight() &&
+        readWater(fromX, fromY, center) && BotSwimPolicy::IsDeep(center.level, center.depth_level, bodyHeight) &&
+        fromZ >= center.level - bodyHeight && fromZ <= center.level + BotSwimPolicy::kRouteLowerSlack;
+
     // The floor and terrain checks of one candidate; only the height is taken from them.
     auto const settle = [&](float x, float y, float& z) -> bool
     {
@@ -105,6 +121,17 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
                 x, y, fromZ + ai::kFloorStepUpMaxYd, true, ai::kFloorStepUpMaxYd + kMaxGroundDrop);
             if (lower > INVALID_HEIGHT && fabs(lower - fromZ) <= kMaxGroundDrop)
                 ground = lower;
+        }
+        LiquidData liquid{};
+        if (floating && readWater(x, y, liquid))
+        {
+            float const swimZ = SwimFormationSlotZ(z, ground, liquid.level, liquid.depth_level, bodyHeight);
+            if (swimZ < z)
+            {
+                z = swimZ;
+                return map->isInLineOfSight(bot->GetPhaseShift(), fromX, fromY, fromZ + 0.5f, x, y, z + 0.5f,
+                    LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            }
         }
         // A spot with no floor under it hangs over a void: the formations that always refused one keep refusing it.
         if (refuseVoid && ground <= INVALID_HEIGHT)
@@ -603,7 +630,15 @@ namespace ai
     class CustomFormation : public MoveAheadFormation
     {
     public:
-        CustomFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "custom")
+        CustomFormation(PlayerbotAI* ai, bool recordNow = true) : MoveAheadFormation(ai, "custom")
+        {
+            if (recordNow)
+                RecordSpot();
+            else
+                recordLater = true;
+        }
+
+        void RecordSpot()
         {
             PositionMap& posMap = AI_VALUE(PositionMap&, "position");
             PositionEntry followPosition = posMap["follow"];
@@ -612,8 +647,10 @@ namespace ai
                 return;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            Player* const master = ai->GetMaster();
 
-            if (!ai->IsSafe(followTarget) || sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
+            if (!master || !ai->IsSafe(followTarget) ||
+                sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
             {
                 WorldPosition pos(bot->GetMapId(), cos(GetFollowAngle()) * ai->GetRange("follow"), sin(GetFollowAngle()) * ai->GetRange("follow"), 0);
                 followPosition.Set(pos);
@@ -621,8 +658,8 @@ namespace ai
             else
             {
                 WorldPosition relPos(bot);
-                relPos -= WorldPosition(ai->GetMaster());
-                relPos.rotateXY(-1 * ai->GetMaster()->GetOrientation());
+                relPos -= WorldPosition(master);
+                relPos.rotateXY(-1 * master->GetOrientation());
 
                 followPosition.Set(relPos.getX(), relPos.getY(), relPos.getZ(), relPos.GetMapId());
             }
@@ -632,6 +669,12 @@ namespace ai
 
         virtual WorldPosition GetLocationInternal() override
         {
+            if (recordLater)
+            {
+                recordLater = false;
+                RecordSpot();
+            }
+
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
             if (!ai->IsSafe(followTarget))
@@ -658,6 +701,9 @@ namespace ai
 
             return WorldPosition(spot.GetMapId(), x2, y2, z);
         }
+
+    private:
+        bool recordLater = false;
     };
 };
 
@@ -734,10 +780,10 @@ float Formation::GetFollowAngle()
 
 FormationValue::FormationValue(PlayerbotAI* ai) : ManualSetValue<Formation*>(ai, nullptr, "formation")
 {
-    if (!Load(sPlayerbotAIConfig.defaultFormation))
-    {
+    if (sPlayerbotAIConfig.defaultFormation == "custom")
+        value = new CustomFormation(ai, false);
+    else if (!Load(sPlayerbotAIConfig.defaultFormation))
         Load("near");
-    }
 }
 
 // In a dungeon or raid group with the wedge on, the configured formation gives
@@ -756,15 +802,14 @@ Formation* FormationValue::Get()
 
 void FormationValue::Reset()
 {
-    if (value) delete value;
-    value = nullptr;
-    if (raidValue) delete raidValue;
-    raidValue = nullptr;
-    userChosen = false;
+    // Load builds before it swaps, so a build that fails leaves the present formation instead of none.
     if (!Load(sPlayerbotAIConfig.defaultFormation))
     {
         Load("near");
     }
+    if (raidValue) delete raidValue;
+    raidValue = nullptr;
+    userChosen = false;
 }
 
 bool FormationValue::LoadUserChoice(std::string formation)
@@ -782,58 +827,32 @@ std::string FormationValue::Save()
 
 bool FormationValue::Load(std::string formation)
 {
+    Formation* made = nullptr;
     if (formation == "melee")
-    {
-        if (value) delete value;
-        value = new MeleeFormation(ai);
-    }
+        made = new MeleeFormation(ai);
     else if (formation == "queue")
-    {
-        if (value) delete value;
-        value = new QueueFormation(ai);
-    }
+        made = new QueueFormation(ai);
     else if (formation == "chaos")
-    {
-        if (value) delete value;
-        value = new ChaosFormation(ai);
-    }
+        made = new ChaosFormation(ai);
     else if (formation == "circle")
-    {
-        if (value) delete value;
-        value = new CircleFormation(ai);
-    }
+        made = new CircleFormation(ai);
     else if (formation == "line")
-    {
-        if (value) delete value;
-        value = new LineFormation(ai);
-    }
+        made = new LineFormation(ai);
     else if (formation == "shield")
-    {
-        if (value) delete value;
-        value = new ShieldFormation(ai);
-    }
+        made = new ShieldFormation(ai);
     else if (formation == "arrow")
-    {
-        if (value) delete value;
-        value = new ArrowFormation(ai);
-    }
+        made = new ArrowFormation(ai);
     else if (formation == "near" || formation == "default")
-    {
-        if (value) delete value;
-        value = new NearFormation(ai);
-    }
+        made = new NearFormation(ai);
     else if (formation == "far")
-    {
-        if (value) delete value;
-        value = new FarFormation(ai);
-    }
+        made = new FarFormation(ai);
     else if (formation == "custom")
-    {
-        if (value) delete value;
-        value = new CustomFormation(ai);
-    }
+        made = new CustomFormation(ai);
     else return false;
 
+    Formation* old = value;
+    value = made;
+    delete old;
     return true;
 }
 

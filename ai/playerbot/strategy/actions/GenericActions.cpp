@@ -456,6 +456,8 @@ bool SetPetAction::Execute(Event& event)
         {
             if (!requester->GetTarget().IsEmpty())
             {
+                if (TortoiseBots::run::AvoidHeldTarget(bot, ai->GetUnit(requester->GetTarget())))
+                    return false;
                 constexpr uint32 PET_IMP = 416;
                 constexpr uint32 PHASE_SHIFT = 4511;
                 if (bot->GetClass() == CLASS_WARLOCK &&
@@ -736,8 +738,9 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
         return false;
     bool const keyOn = sPlayerbotAIConfig.dungeonRunStandPullPetStay;
     Pet* const pet = bot->GetPet();
-    if (pet && pet->IsAlive() && pet->IsInWorld() && TortoiseBots::run::TankFetchHoldsMember(bot) &&
-        !ai->PlayerPetOrdered(pet->GetGUID()) && !ai::StandPullPlayerOrdered(ai, pet->GetVictim()))
+    if (pet && pet->IsAlive() && pet->IsInWorld() && !ai->PlayerPetOrdered(pet->GetGUID()) &&
+        !ai::StandPullPlayerOrdered(ai, pet->GetVictim()) &&
+        (TortoiseBots::run::TankFetchHoldsMember(bot) || TortoiseBots::run::BossDoorGatherHoldsMember(bot)))
     {
         bool const hadVictim = pet->GetVictim() != nullptr;
         ai->ParkPetForStandLeash();

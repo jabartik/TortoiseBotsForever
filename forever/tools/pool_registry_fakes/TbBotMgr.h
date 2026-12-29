@@ -8,6 +8,7 @@
 #include "DatabaseEnv.h"
 #include "Define.h"
 #include "ObjectGuid.h"
+#include "runtime/policy/infra/CharacterCreationPolicy.h"
 
 #include <map>
 #include <set>
@@ -17,6 +18,9 @@
 struct FakeBotMgrState
 {
     int createCalls = 0;
+    int created = 0;
+    int stopAfterCreates = -1;
+    bool creationPaused = false;
     bool failCreate = false;
     std::string failReason = "the core refused to create it";
     bool loginCommitHeld = false; // the character row landed, but the login commit and OnPlayerCreate have not run yet
@@ -64,8 +68,6 @@ public:
         return manager;
     }
 
-    char const* CharacterCreationRefusal() const { return nullptr; }
-
     bool CreationInFlight(std::string const& name) const
     {
         for (std::string const& held : fakeLoginHeld)
@@ -88,11 +90,24 @@ public:
         return fakeBots.erase(guid.GetCounter()) != 0;
     }
 
+    char const* CharacterCreationRefusal() const
+    {
+        return TortoiseBots::creation::Refusal(fakeBotMgrState.creationPaused);
+    }
+
     std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 /*gender*/,
         std::string const& /*surname*/ = {})
     {
         ++fakeBotMgrState.createCalls;
         fakePoolEvents.push_back("CreateCharacter " + name);
+        // Start the stop inside the call so callers reach the refusal after their early guard.
+        if (fakeBotMgrState.created == fakeBotMgrState.stopAfterCreates)
+        {
+            fakeBotMgrState.creationPaused = true;
+            fakeBotMgrState.stopAfterCreates = -1;
+        }
+        if (char const* refusal = CharacterCreationRefusal())
+            return refusal;
         if (fakeBotMgrState.failCreate)
             return fakeBotMgrState.failReason;
         if (fakeFailNextCreates > 0)
@@ -113,6 +128,7 @@ public:
             CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ name, guid, accountId, false, false, race, playerClass });
         else
             fakePendingCreations.push_back(FakePendingCharacter{ name, accountId, guid, race, playerClass });
+        ++fakeBotMgrState.created;
         return {};
     }
 

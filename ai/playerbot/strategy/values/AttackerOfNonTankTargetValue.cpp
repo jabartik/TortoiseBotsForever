@@ -149,12 +149,12 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     CcGuard ccGuard(ai);
     // A held CC mark may be touched only by the tank's Taunt under the
     // held-mark exception; the IsTank walk and the scan radius never change
-    // inside the loop, so hoist them out. The radius only caps which mobs
-    // are considered; the taunt's own range comes from the spell and its
-    // reach prerequisite walks the tank in.
+    // inside the loop, so hoist them out.
     bool const tankTaunt = ai->IsTank(bot);
     float const scanRadius = ai->GetRange("spell");
     Player* const master = ai->GetMaster();
+    Unit* const rescue = tankTaunt ? TankPlayerRescueTarget(ai) : nullptr;
+    Unit* meleeRescue = nullptr;
 
     // A living kill-first boss binds the tank: an add is a pick only off a healer under half health.
     Unit* const boundBoss = BoundKillFirstBoss(ai, bot);
@@ -201,7 +201,8 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
         candidate.victimIsTank = ai->IsTank(victimPlayer);
         candidate.victimIsHealer = PlayerbotAI::IsHeal(victimPlayer);
         candidate.distance = sServerFacade.GetDistance2d(bot, unit);
-        if (candidate.distance > scanRadius)
+        bool const outsideScan = candidate.distance > scanRadius;
+        if (tankTaunt ? TankPlayerRescueRefuses(ai, unit, outsideScan) : outsideScan)
             continue;
 
         candidate.bossBound = boundBoss && unit != boundBoss;
@@ -212,6 +213,9 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
                 FindNonCcTargetStrategy::IsCrowdControlled(ai, unit),
                 ccGuard.GroupCastsCcAt(unit), candidate.victimIsHealer);
 
+        // The tank assist owns the guarded approach until the rescue enemy is in melee reach.
+        if (unit == rescue && bot->IsWithinMeleeRange(unit) && AttackerOfNonTankUsable(candidate))
+            meleeRescue = unit;
         consider(unit, candidate);
     }
     // A unit on the running escort event's NPC: the event ends with him, so it outranks every party member's attacker
@@ -249,5 +253,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
                 }
 
     std::size_t const pick = AttackerOfNonTankPick(candidates);
+    if (meleeRescue && (pick == units.size() || !candidates[pick].victimIsEscortNpc))
+        return meleeRescue;
     return pick < units.size() ? units[pick] : NULL;
 }

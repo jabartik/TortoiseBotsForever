@@ -410,14 +410,19 @@ namespace ai
     class AoeTrigger : public AttackerCountTrigger, public Qualified
     {
     public:
-        AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f) : AttackerCountTrigger(ai, amount), range(range) {}
+        AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f, bool tankPackOnly = false)
+            : AttackerCountTrigger(ai, amount), range(range), tankPackOnly(tankPackOnly) {}
         std::string getName() override { return "aoe"; }
         bool IsActive() override;
         // A check that falls into an own cast, channel or global cooldown waits for the first tick the bot can cast.
         bool HoldCheck() override;
 
+    protected:
+        virtual bool AreaOpenerReady() const { return true; }
+
     private:
         float range;
+        bool tankPackOnly;
     };
 
     class MeleeLightAoeTrigger : public AoeTrigger
@@ -588,11 +593,7 @@ namespace ai
     public:
         ProtectPartyMemberTrigger(PlayerbotAI* ai) : Trigger(ai, "protect party member") {}
         virtual std::string GetTargetName() override { return "party member to protect"; }
-
-        virtual bool IsActive() override
-        {
-            return AI_VALUE(Unit*, "party member to protect");
-        }
+        bool IsActive() override;
     };
 
     // The paladin's Blessing of Protection trigger: the same target as the action (#1082), the caster included.
@@ -975,6 +976,7 @@ namespace ai
     bool HealerWandAllowed(PlayerbotAI* ai, Unit* target);
     // A heal-spec bot in a group: HealerWandGate::groupedHealer (WandPolicy.h).
     bool IsGroupedHealer(PlayerbotAI* ai);
+    bool HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target);
     // Equipped ranged weapon is a usable wand (the caster wand rules apply only then).
     bool HasWandEquipped(Player* bot);
     // The current auto-repeat spell is the wand's Shoot 5019.

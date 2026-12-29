@@ -2,7 +2,7 @@
 id: play-dungeons-wailing-caverns
 title: "Wailing Caverns Guide"
 category: play
-summary: "The Wailing Caverns route for the run leader on map 43, with its level-20 party, 31 legs, 302 steps, 87 pulls, seven boss steps, the run keys, the weak spots and the run."
+summary: "The Wailing Caverns route for the run leader on map 43, with its level-20 party, 31 legs, 303 steps, 87 pulls, seven boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, wailing-caverns, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -17,7 +17,7 @@ reference_order: 2
 level: 20
 proof: "full run"
 proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 302 of 302 steps, 87 of 87 pulls, all seven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+proof_note: "earlier route on core 0.1.44: 302 of 302 steps, 87 of 87 pulls, all seven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run."
 guide_blurb: "the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20"
 ---
@@ -25,15 +25,34 @@ guide_blurb: "the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20
 # Wailing Caverns Guide
 
 **PROOF:** passed once, on 23 December 2026, at level 20 on core 0.1.44: all 302 steps, all 87 pulls and all seven bosses,
-with no deaths, no wipes, no pauses and no help, in 87 minutes.
+with no deaths, no wipes, no pauses and no help, in 87 minutes. The full run used the earlier 302-step route.
+
+The proof keeps the step and pull numbers of the runs it describes.
 
 Wailing Caverns is the cave dungeon on map 43. The bot dungeon finder offers it to both factions at levels 17-24.
 The `wailing_caverns` plan has been run end to end at level 20, including the Naralex escort event and Mutanus the Devourer.
 
 - **Recommended level:** 20 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `wailing_caverns` (31 legs, 302 steps, 87 pulls, 7 boss steps).
+- **Plan:** `wailing_caverns` (31 legs, 303 steps, 87 pulls, 7 boss steps).
 - **Time:** about 87 min in the run on ForeverCore 0.1.44 (93.6 min in the earlier run).
+Leg 20 step 1 now walks to 34.8 473.7 -66.3 before the long point at -151.1 414.4 -72.6, so the back route walks
+round the cave on foot; the proof ran the earlier 302-step route.
+
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Watch for **Lady Anacondra** in the opening packs. Interrupt Sleep or Healing Touch if you can. Look for **Kresh**
+  on his loop, then fight **Lord Cobrahn**. Interrupt Cobrahn's Druid's Slumber if you can.
+- Continue to **Lord Pythas**, then **Skum**. Interrupt Pythas's Sleep or Healing Touch and Skum's Chained Bolt if you can.
+- Gather the bots after the drop on the way to **Lord Serpentis**. Interrupt his Sleep or Healing Touch and watch for
+  Grasping Vines at **Verdan the Everliving**. The Fanglords also cast Lightning Bolt.
+- Walk back to the Disciple of Naralex near the entrance after the four Fanglords are dead. Let the healer fill up,
+  then talk to the Disciple yourself. The bots won't start the escort.
+- Stay with the Disciple and defend him at each stop and through the ritual waves. If he dies, the event stops.
+  Fight **Mutanus the Devourer** when he appears at the end.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
@@ -80,7 +99,7 @@ The plan is 31 legs, and the run plays them in order. Steps and pulls are the pl
 | 10 | `west_column` | 11 | 9 | 9 pulls. |
 | 11 | `serpentis` | 11 | 4 | 4 pulls, boss step Lord Serpentis (3673) at seq 10. |
 | 12 | `verdan` | 2 | 0 | boss step Verdan the Everliving (5775) at seq 1. |
-| 13-25 | `back_*` | 138 | 0 | The walk back out through the caverns, one leg per area, moves only. |
+| 13-25 | `back_*` | 139 | 0 | The walk back out through the caverns, one leg per area, moves only. |
 | 26 | `disciple` | 3 | 0 | an event hold at seq 1, a gossip step at seq 2. |
 | 27 | `escort_ravagers` | 8 | 0 | an event hold at seq 7. |
 | 28 | `escort_vipers` | 9 | 0 | an event hold at seq 8. |
@@ -113,7 +132,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Proof
 
-- **Proof run (2026-12-23, level 20, core 0.1.44):** 302 of 302 steps in 87 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 20, core 0.1.44, earlier 302-step route):** 302 of 302 steps in 87 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 - **Earlier run (2026-12-08, level 20):** 302 of 302 steps in 93.6 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits

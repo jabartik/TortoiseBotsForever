@@ -14,6 +14,7 @@
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
 #include "host/run/TbRunHooks.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunPlayerWaitPure.h"
 #include "host/run/TbRunGuidePure.h"
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
@@ -93,6 +94,7 @@ struct RunRec
     // The living kill-first boss of the row in the fight (DungeonRun::KillFirstBossInFight on this tick's facts, the
     // facts' handle; 0: none), read by the tank's target and taunt picks (BotCommands::RunKillFirstBoss). Set every tick.
     std::uint64_t killFirstBossGuid = 0;
+    unsigned heldTargetPlanGeneration = 0;
     // #1265: where the lead bot (the tank) stood when the fight under way began, the pull's arrival (TankFightAnchorOfMember).
     bool pullAtKnown = false;
     float pullAtX = 0.0f, pullAtY = 0.0f, pullAtZ = 0.0f;
@@ -125,6 +127,7 @@ struct RunRec
     // records keep the read's handles, which a map thread cannot resolve. The records alone, no unit state read and no lookup
     // budget: empty between steps and out of the row's records.
     std::unordered_set<ObjectGuid> chaseRowOwn;
+    std::vector<std::uint32_t> deadZoneRowSpawns; // exact pull bindings from the world thread's last facts
     uint32 startedMs = 0;       // GameTime::GetGameTimeMS() at the start
     uint32 runId = 0;           // TBF-B1 review finding 3: a monotonic id per record (Create assigns it). The provider's run cursor
                                 // keys on it: the start clock is cached per world tick, so a stop + restart in one tick kept the
@@ -159,6 +162,7 @@ struct RunRec
     uint32 ticks = 0;
     // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
     DoorWatch::State doorWatch;
+    std::map<ObjectGuid, ClickGate> clickGates;
     RunnerWatch::Watch runnerWatch;
     std::map<DoorWatch::MemberId, std::uint32_t> doorVetoEvents;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
@@ -173,6 +177,7 @@ struct RunRec
     bool pausedForPlayer = false;                // the system run's join flag (SystemRun::JoinFlagAfterScan)
     ObjectGuid bindingPlayer;                    // a bot-led run started on a player's binding: that player (the lead bot's commander at the start)
     bool bindingPlayerInParty = false;           // he was a member of the party when it was last read (TbRunPartyPlayersPure.h BindingEnded)
+    bool hasRealPlayer = false;
     // What the last tick saw, to name the events (start .. stop) of the next one.
     bool seenInit = false;
     DungeonRun::State seenState = DungeonRun::State::Running;
@@ -291,6 +296,7 @@ bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 // A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
 // teleport and summon paths read its combat flag as quiet.
 bool CombatLetGoFor(ObjectGuid bot);
+bool AvoidHeldTarget(RunRec const& rec, Unit const& target);
 bool GuideOpenBlocked(Player* player);
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0,
     bool captureTicks = true);

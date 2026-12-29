@@ -159,6 +159,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.DungeonRunThreatSuccessorStrict` | `0` | Damage bots follow a stricter threat limit. | Opt-in. | Set `1`. |
 | `AiPlayerbot.DungeonRunUseObject` | `0` | Bots use objects called for by boss rules. | Opt-in. | Set `1`. |
 | `AiPlayerbot.FollowOwnerSteps` | `0` | Followers retrace your jumps when they cannot walk to you. | Opt-in. | Set `1`. |
+| `AiPlayerbot.FollowPlayerWaterTrack` | `0` | Followers retrace your swim to shore in dungeons. | Opt-in. | Set `1`. |
 | `AiPlayerbot.ForceRebuffOnReadyCheck` | `0` | Bots refresh buffs at a ready check. | Opt-in. | Set `1`. |
 | `AiPlayerbot.GearProgressionSystem.Enable` | `0` | Level 60 pool bots can match your gear tier. | Opt-in. | Set `1`. |
 | `AiPlayerbot.HireAllowPvP` | `0` | Hired bots can take part in PvP. | Opt-in. | Set `1`. |
@@ -213,6 +214,8 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.ObjectUse.Commands` | `0` | You can order object use, ritual summons and Soulstones. | Opt-in. | Set `1`. |
 | `TortoiseBots.PartyChat.Enable` | `0` | Bots report drinks, readiness, deaths and items in party chat. | Keeps chat quiet. | Set `1`. |
 | `TortoiseBots.PartyChat.LeaveQuestItems` | `0` | Bots leave quest items and keys for players. | Bots normally loot at once. | Set `1`. |
+| `TortoiseBots.Player.HunterDeadZone` | `0` | Trial: in five-player dungeons you lead, hunter bots too close to shoot try more ways out, or use melee. | Opt-in. | Set `1`. |
+| `TortoiseBots.Player.KeepClearOfIdle` | `0` | In five-player dungeons you lead, ranged bots and healers avoid sleeping enemies when they step away. | Opt-in. | Set `1`. |
 | `TortoiseBots.Player.ReturnThroughPortal` | `0` | Bots follow you through portals from farther away. | Opt-in. | Set `1`. |
 | `TortoiseBots.Player.RunnerGuard` | `0` | Bots hold back when chasing could pull another pack. | Keeps the usual chase rules. | Set `1`. |
 | `TortoiseBots.Raid.Enable` | `0` | You can add bots to a raid. | Opt-in. | Set `1`. |
@@ -282,7 +285,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.RandomBotShopMounts` | `0` | Free bots can buy shop or other-race mounts. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RandombotsWalkingRPG` | `0` | Free bots walk during role-play activities. | Bots keep their usual pace. | Set `1`. |
 | `AiPlayerbot.TurnInRpg` | `0` | Free bots hand in quests during role-play activities. | Opt-in. | Set `1`. |
-| `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | The server can update saved boat and zeppelin routes at startup. | Off by default so admins can choose when to update saved routes. | Set `1`. |
+| `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | The server can update saved boat, zeppelin and outdoor walking routes at startup. | Off by default so admins can choose when to update saved routes. | Set `1`. |
 | `AiPlayerbot.WorldDayRhythm` | `0` | Free bots change their routines by time of day. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.Autonomous` | `0` | Bots can start battlegrounds without players waiting. | Opt-in. | Set `1`. |
 | `TortoiseBots.BotTexts.Enable` | `0` | Bots use the optional reply text for orders and actions. | Opt-in. | Set `1`. |

@@ -175,8 +175,10 @@ namespace ai
         CastOrderedTotemAction(PlayerbotAI* ai, int slot, std::string const& name) : Action(ai, name), slot(slot) {}
         bool Execute(Event& event) override
         {
-            Player* const owner = event.getOwner() ? event.getOwner() : ai->GetMaster();
-            Event order("totem order", event.getParam(), owner);
+            Player* const owner = event.getOwner();
+            if (!owner && event.HasOwner())
+                return false;
+            Event order("totem order", event.getParam(), owner ? owner : ai->GetMaster());
             return ai->DoSpecificAction(Ordered(), order, true);
         }
         bool isUseful() override { return !Ordered().empty(); }

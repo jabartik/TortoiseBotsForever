@@ -43,7 +43,7 @@ A bot is a `TortoiseBots::BotSession`, a `WorldSession` subclass created with th
 
 | Aspect | Behaviour |
 | :--- | :--- |
-| Login | `BeginLogin(characterGuid)` builds the core's `LoginQueryHolder` and enters the world through the normal `HandlePlayerLogin` path, on the world thread. |
+| Login | `BeginLogin(characterGuid)` starts the core's `LoginQueryHolder`. It enters the world through `HandlePlayerLogin` on the world thread after the [bot login checks](#bot-login-checks) pass. |
 | Transport | No socket. The core skips socket teardown and the account-level `online` write, and clears only the bot character's online flag. |
 | Server packets | The session reads the packets listed below. |
 | Cast-result queue | Thread-safe; any sending thread may push. The engine drains it on the world thread at the start of the bot's turn. A refusal the engine caused synchronously is counted instead of queued. |
@@ -71,6 +71,58 @@ checks the sender's permissions (`host/TbHostCharterSign`). A request from anybo
 clear a stored record. A queued client packet keeps its four opcode bytes at the front of the buffer
 (`WorldSocket::ReadDataHandler`). The hook reads the offer from the packet's read position at the payload.
 
+### Bot login checks
+
+The bot session queues one asynchronous statement after the core batch. It returns one row of counts.
+A missing count row or a positive count with an empty batch result leaves the bot outside the world, with
+no player to save. The session logs the failed check without identifying the character and retries after
+30, 60 and 120 seconds, then every five minutes. A player's bot sends that player one message after the
+third refusal. Client logins use the core path.
+
+The counts cover the following batch statements. `guid`, `owner` and `characterGuid` refer to the character ID.
+The index column lists the leading key used for each lookup. Talents, PvP talents and glyphs cover every
+spec, as their login queries do. Optional inventory joins only supply item fields. The inventory count
+keeps the inner join that determines whether a row loads.
+
+| Character table | Login statement | Rows counted | Index |
+| :--- | :--- | :--- | :--- |
+| `character_inventory` | `CHAR_SEL_CHARACTER_INVENTORY` | `guid` with an existing `item_instance.guid` | `idx_guid(guid)` and item instance `PRIMARY(guid)` |
+| `character_queststatus` | `CHAR_SEL_CHARACTER_QUESTSTATUS` | `guid` and `status <> 0` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives_criteria` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES_CRITERIA` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives_criteria_progress` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES_CRITERIA_PROGRESS` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives_spawn_tracking` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES_SPAWN_TRACKING` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_rewarded` | `CHAR_SEL_CHARACTER_QUESTSTATUSREW` | `guid` and `active = 1` | `PRIMARY(guid, …)` |
+| `character_queststatus_daily` | `CHAR_SEL_CHARACTER_QUESTSTATUS_DAILY` | `guid` | `idx_guid(guid)` |
+| `character_queststatus_weekly` | `CHAR_SEL_CHARACTER_QUESTSTATUS_WEEKLY` | `guid` | `idx_guid(guid)` |
+| `character_queststatus_monthly` | `CHAR_SEL_CHARACTER_QUESTSTATUS_MONTHLY` | `guid` | `idx_guid(guid)` |
+| `character_queststatus_seasonal` | `CHAR_SEL_CHARACTER_QUESTSTATUS_SEASONAL` | `guid` | `idx_guid(guid)` |
+| `character_talent` | `CHAR_SEL_CHARACTER_TALENTS` | `guid` | `PRIMARY(guid, …)` |
+| `character_pvp_talent` | `CHAR_SEL_CHARACTER_PVP_TALENTS` | `guid` | `PRIMARY(guid, …)` |
+| `character_glyphs` | `CHAR_SEL_CHARACTER_GLYPHS` | `guid` | `PRIMARY(guid, …)` |
+| `character_aura` | `CHAR_SEL_CHARACTER_AURAS` | `guid` | `PRIMARY(guid, …)` |
+| `character_aura_effect` | `CHAR_SEL_CHARACTER_AURA_EFFECTS` | `guid` | `PRIMARY(guid, …)` |
+| `character_aura_stored_location` | `CHAR_SEL_CHARACTER_AURA_STORED_LOCATIONS` | `Guid` | `PRIMARY(Guid, …)` |
+| `character_spell_cooldown` | `CHAR_SEL_CHARACTER_SPELLCOOLDOWNS` | `guid` and `time > UNIX_TIMESTAMP()` | `PRIMARY(guid, …)` |
+| `character_spell_charges` | `CHAR_SEL_CHARACTER_SPELL_CHARGES` | `guid` and `rechargeEnd > UNIX_TIMESTAMP()` | `idx_guid(guid)` |
+| `character_pet` (pets and slots) | `CHAR_SEL_CHAR_PETS` | `owner` | `owner(owner)` |
+| `character_battleground_data` | `CHAR_SEL_CHARACTER_BGDATA` | `guid` | `PRIMARY(guid)` |
+| `character_cuf_profiles` (raid frames) | `CHAR_SEL_CHAR_CUF_PROFILES` | `guid` | `PRIMARY(guid, …)` |
+| `character_bank_tab_settings` | `CHAR_SEL_CHARACTER_BANK_TAB_SETTINGS` | `characterGuid` | `PRIMARY(characterGuid, …)` |
+
+Expiry between reads can reduce a cooldown or charge count. A reduction never causes refusal because the check
+uses positive counts only and the count runs second. The core handles aura expiry after reading the rows.
+
+The login count leaves out the following rows.
+
+| Character table | Login statement and condition | Reason |
+| :--- | :--- | :--- |
+| `mail` | `CHAR_SEL_MAIL`, `receiver` | A delivery between the batch and the count can make a healthy empty result disagree. |
+| `mail_items` | `CHAR_SEL_MAILITEMS`, joined to `mail` by mail ID and filtered by `mail.receiver` | A new delivery can add attachment rows during the same interval. |
+| `character_pet_loyalty` | Separate read joined to `character_pet` by pet ID and filtered by owner | The core reads loyalty inside the stable loader, after the bot gate, without a batch result to compare. |
+| `pet_aura`, `pet_aura_effect`, `pet_spell` | `CHAR_SEL_PET_AURA`, `CHAR_SEL_PET_AURA_EFFECT`, `CHAR_SEL_PET_SPELL` by pet ID | The core reads these when the pet is summoned, in a separate batch. |
+| `pet_spell_cooldown`, `pet_spell_charges` | `CHAR_SEL_PET_SPELL_COOLDOWN`, `CHAR_SEL_PET_SPELL_CHARGES` by pet ID with their expiry filters | The summon batch reads these separately too. |
+
 ## 3. Lifecycle
 
 `BotMgr` is the only owner of bot records and sessions.
@@ -87,7 +139,7 @@ Rules the manager enforces:
 
 - **An outdoor party bot waits up to 60 seconds after reclaiming or automatically reviving itself** while its player is
   dead, a ghost or more than 100 yards away. If the player is alive, the bot catches up as soon as the teleport checks pass.
-  Normal portal entry remains available during the wait.
+  Walking to raise a party member, leaving a harmful ground effect and normal portal entry remain available during the wait.
 - **One bot session per game account**, except when the game account belongs to the same Battle.net account as the
   active owner and all bots already on it are that owner's alts.
 - **A new character gets a rolled look.** `CreateCharacter` picks one valid choice for every customisation group the race and gender have (from ForeverCore's own DB2 tables), checks the set with the core's appearance check and keeps the default look if the check refuses. Only creation rolls; an existing character keeps the look it loaded.
@@ -96,12 +148,22 @@ Rules the manager enforces:
 - **A masterless bot that keeps dying is moved out.** On the dead-to-alive transition `BotMgr::TrackLife` calls `relocate::PostRevive` (`host/TbHostRelocate.cpp`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): a pool or otherwise free bot, with no master and no real player in its group, standing where the validated area level exceeds its own by more than five (or in a guarded hostile town, an isolated start zone or a town death loop) after the deaths the rule needs, is teleported once to a validated level-fitting zone; a sub-10 bot woken outside its band is sent home instead. `AiPlayerbot.RelocateHopelessDeaths = 0` turns both off.
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
-  out. An owned (`.bot add`) bot leaves with its owner. A quest buddy returns to the pool without using master grace.
+  out. A player's own companion alt leaves without grace when that player logs out, even if the alt has no master.
+  Alts playing on their own follow `AiPlayerbot.AltBotsLogoutWithOwner`.
+  A quest buddy returns to the pool without using master grace.
 - **Party removal.** A successful `.bot uninvite` clears the master in the bot manager and the AI.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
-- **Seller during shutdown.** The seller's character update is paused during the stop.
+- **Pool during shutdown.** The pool pauses account selection, account creation and new name claims.
+  A creation refusal removes the name claim and preserves the job's races and retries.
+- **Seller during shutdown.** The seller pauses its updates and keeps its one-time error log available for creation failures.
+- **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
-- **Startup travel graph.** `GenTileScope` holds each `TerrainInfo` until the startup path releases its direct navigation tile loads.
+- **Saved bot settings.** Automatic saves and logout can write the default settings after a successful read,
+  an explicit save, or a reset in that session.
+- **Pool bot settings.** An unassigned pool bot keeps its stored values until it loads them after a player takes it.
+- **Startup travel graph.** `GenTileScope` holds each `TerrainInfo` through startup travel graph loading.
+  It tracks newly opened navigation tiles from construction and releases them before dropping its terrain references.
+- **Ship boarding.** A finished movement spline lets the ride start its approach even when a movement flag is still set.
 - **Travel workers.** The travel pass deducts slice overruns from later passes. Logout lets a cancelled search reach its next checkpoint so it releases the player before deletion.
 - **Module verbosity.** With the bot engine built, the world script applies `TortoiseBots.LogLevel` at startup and on
   config reload. The level gates `TB_LOG_BASIC`, `TB_LOG_DETAIL` and `TB_LOG_DEBUG` at their call sites.
@@ -123,10 +185,11 @@ creatures stay in the world when their spawn records are removed.
 | :--- | :--- | :--- |
 | `tortoisebots_world` | `OnConfigLoad`, `OnWorldInitialized`, `OnBeforeMapsUpdate`, `OnAfterReload`, `OnShutdownInitiate`, `OnShutdownCancel`, `OnShutdown` | Run the bot pass and services, manage character creation during shutdown, and save bots. |
 | `tortoisebots_player` | `OnCreatureKill`, `OnPlayerKilledByCreature`, `OnQuestStatusChange`, `OnLootItem`, `OnMoneyChanged`, `OnSpellCast`, `OnChat`, `OnChatSent`, `OnLogin`, `OnLevelChanged`, `OnFreeTalentPointsChanged`, `OnTalentsReset`, `OnLogout` | Dashboard events, bot life counters, commander chat orders, per-login/level syncs, engine teardown, and a count of executed auto-repeat ranged shots (the run leader's participation clock, `runtime/RangedShotLedger.h`). |
-| `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
+| `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers, and the copy in which the real leader died, for the world tick. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
-| `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Marks bots to wait when their leader releases outside a five-player dungeon. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
+| `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Preserves the wait when the leader releases outside a five-player dungeon and can still be linked to its copy. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap-ping packet for a pending commander placement; a real player's `use` of a summoning object for the ritual fill and the summon routes; the core's handlers still run. |
+| `tortoisebots_server` | `OnPacketReceive` | Records the real dungeon leader's release request and copy. The world tick waits up to 15 minutes; a healer released at the entrance is not a raiser, a leader already back inside alive still gets the release, and a surviving raiser at the bodies holds it. It releases the bots at the entrance after confirmation and uses checked portal entry for bots already alive outside. |
 | `tortoisebots_commands` | `CommandScript` table | The `.tb` GM/console commands. |
 | Player command script | `PlayerScript::OnCommand` | Claims `.bot` before the core's lookup; without the engine or with the module off it declines and the core answers. |
 | Addon script | `PlayerScript::OnAddonMessageSent` | TBM addon channel; queues requester key + text for a separate world `OnUpdate` drain, and records that the character's client has the add-on (which stops the one-time add-on hint). |
@@ -134,30 +197,44 @@ creatures stay in the world when their spawn records are removed.
 | Other host scripts | `PlayerScript::OnCommand` for `.autogear`, `ServerScript`/`PlayerScript` fight-monitor and battleground/LFG hooks | Registered by their host services in the slice build. |
 | Mimic consumable | `PlayerScript::OnItemUse` | A real player's item use is copied as its item entry to each of his bots that has the mimic toggle (`host/TbHostMimic.*`); the bot's trigger poll hands it to the engine, which casts the class/level equivalent. The hook returns false, so the master's own use is untouched. |
 | Raid chat | `WorldScript::OnUpdate` (1 s tick), `PlayerScript::OnSpellCast`, `UnitScript::OnUnitDeath` | The party/raid mechanic calls (`host/TbHostRaidChat.cpp`, rules in `host/TbRaidChatPure.h`). The cast and death hooks run on a map thread; they read only the unit in hand and the actor's own group reference, queue guids, entries, the map instance and that group id, and never a member list. The world tick resolves the queued group by its id, checks the audience and the wipe count, runs the rate limits and sends; a boss line goes to every group on the creature's tap list, and a priest in Spirit of Redemption counts as lost for the wipe test. Off by default (`TortoiseBots.RaidChat.Enable = 0`): every hook returns at its switch check and the tick does nothing. The config is read on `OnConfigLoad` and again at world start, when the spell store can resolve the bomb ids. |
+| Charmed party members | `UnitScript::OnDamage` | In eligible [five-player dungeons](../play/dungeons-and-raids.md#crowd-control), the hook checks live charm state for bot damage, including pets, periodic effects, and shots in flight. A living party member in the same instance with a damage-break charm keeps the existing combat rules. |
 
 ## 5. World tick
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 
+Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
+for reconciliation. It marks a pool character ready after verifying its matching ready account row.
+
+Pool reset checks the target's ownership by character ID and verifies registry removal after sending the delete.
+
+The resistance-gear tick retries unanswered scans and recovers records for bots already online. Login reads the bot's
+own records when the table is available. See [resistance gear recovery](../play/resist-gear.md#surviving-a-crash-or-a-restart).
+
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
+Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).
 
 The shut-door check runs at movement launch and on active run splines before the maps update. A walk round deferred by that check can retry after ordinary actions
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
 as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
 another movement took over.
+The host uses the movement clock for the wait duration even when a run ending supplies its own event timestamp.
 The detour timer renews when the follower makes progress along a safe route or reaches the leader.
 
 The run caches loaded gates once per active instance on each refresh, including gates that are open.
 Hazard rest checks their live state in dungeons and raids even when the follow wait and raid movement checks are off.
 It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
+Checking an escape candidate can report a shut door without queuing a recovery walk.
+The gate watch matches movement refusals to confirmed clicks, checks the floor at separate stand and crossing points, and uses the ordinary object action for the nearest eligible bot.
+The lead's ordinary reopening can run after 20 seconds of active waiting. A dead lead clears the hold and leaves queued run work eligible to go out.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
 The scan that classifies every bot also pushes the core's 4 s login pet resummon out while the bot is in combat or badly hurt (`runtime/policy/pet/PetResummonGuardPolicy.h`; host entry `tbhost::pet::DeferPetResummonInDanger`). The core fires that resummon from `Player::Update` without a combat check, and a pet load started in the tick a bot dies is an abort: `Player::setDeathState` clears the stable's current-pet row while the pet is still loading, and the death's `RemoveAllControlled` then UnSummons it into `Player::RemovePet`'s assert. The push lands before the maps update, so the timer is moved before the tick reads it; the pet comes back when the fight is over.
 
-The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged in, `.tb login`/`.tb create` refuse, and `.bot` hands the word back to the core. Building a bot's brain needs the engine config; if `aiplayerbot.conf` is missing or `AiPlayerbot.Enabled = 0`, the brain cannot be built and the bot keeps the spike behaviour (a bot with a master follows and assists; a masterless bot stands).
+The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged in, `.tb login`/`.tb create` refuse, and `.bot` hands the word back to the core. Building a bot's brain needs the engine config; if `aiplayerbot.conf` is missing or `AiPlayerbot.Enabled = 0`, the brain cannot be built and the bot keeps its basic behaviour (a bot with a master follows and assists; a masterless bot stands).
 
 ## 6. Command entry points
 
@@ -165,18 +242,29 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 | :--- | :--- | :--- |
 | `.tb …` | `forever/src/TbScripts.cpp` and `host/player/TbTbPlayerCmd.cpp` | See the permission rules below. |
 | `.bot …` | `host/player/TbPlayerCmd.cpp` | Player words (help/version/features, who/roster/list, add, logout/remove, follow/stay/attack/flee, summon, revive, stats, maintenance, choice/service/totem/blessing/behavior, autogear, lfg). Inline on the world thread. |
-| TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`; bounded queue; a separate world `OnUpdate` drain; Send/Ack/Err answers. |
+| TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`, bounded queue shared with supported `.bot` fallback commands, separate world `OnUpdate` drain and Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 
 `.tb` provides the server operator's test and administration commands. The console may use most command table rows.
 `.tb create` needs the account-creation permission. `.tb pool prune` needs GM permission, and its `confirm` form also
 needs the account-deletion permission. Players can use `.tb los` and the scope-checked subset in
-`host/player/TbTbPlayerCmd.cpp`. `.bot` is the main player command.
+`host/player/TbTbPlayerCmd.cpp`. Party leaders, masters and commanders can give tactical orders. Other orders and bot roles
+require the owner or hirer, as does changing the master of an owned bot. `.bot` is the main player command.
+
+Temporary party strategy edits affect the live engine. Saving other settings excludes those edits, and leaving the group ends them.
+
+The chat fallback requires a TBM message from the same character during the current server run.
+The observation is kept in memory even when the one-time addon hint is off.
 
 The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
-The bot manager sends grouped notices for followers outside portal reach in player-led dungeons through the existing system chat.
+The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
+The portal entry job stands a follower up before walking into a player-led five-player dungeon.
+It gives the follower its movement back if a fight starts outside.
+The post-wipe entry job preserves a returning bot's knockback motion if combat starts.
+One check blocks automatic portal walks, dungeon catch-up summons and post-wipe entry in arenas, battlegrounds and test fights.
+The bot manager still checks the party and starts the engine when the bot reaches its player there.
 
 `.bot uninvite` and the matching addon verb use the same owner check as invite and delegate removal to the bot manager.
 
@@ -190,6 +278,17 @@ Hire restock uses the guarded equip path for bagged thrown weapons. It logs each
 A failed swap after a successful equip check logs once per hire in the same cache.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
+The first configuration load locks, journals and removes saved rows of characters absent from the character table.
+Unfinished cleanup retries once immediately and again on the next configuration load.
+After removal commits, a retry only reports the recorded removals. Guild order stores wait until cleanup finishes.
+If the audit table is missing, the warning names the required SQL file. If the table is incomplete, it names the table.
+While startup cleanup is pending, configuration load records the available tables for the player creation hook.
+The hook queues cleanup for the new number. After cleanup, the contract store loads saved kills before awarding credit.
+Module bot creation clears its allocated number in the save transaction.
+Deletion evicts cached gear modes and contract kills. Restorable characters keep their saved rows.
+The sweep skips a database with a character number above 4,294,967,295 and excludes saved rows above that limit in its query.
+Stores with 32-bit keys also skip those characters.
+Auction, vendor, repair and trainer charges use the same guild order spending check.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
@@ -197,7 +296,7 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |
-| Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. |
+| Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. Player scope separates ownership from the running-run gate and checks each target before queuing an order. |
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostAltGuild`, `TbHostCharterSign`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, the owner's invite and charter for an owned alt, the security-checked charter answer of every other bot (pool/free and hired), mail, order board, farm/craft/enchant/disenchant/fish services. |
 | Auction house | `TbHostAuction`, `TbHostAhMarket*`, `TbHostAhBot` | Market reads and supply, with a shared tick budget for the offline seller and buyer. |
 | Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. |
@@ -218,9 +317,24 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Dashboard/observability | `TbDashboard`, `dash/TbDashLink`, `dash/TbDashRuns`, `host/TbDashboardLauncher` | Dashboard state, UDP feed (including the plan row’s `x`, `y` and `z` for each reported run step), run summaries, and the one dashboard program the server starts and stops itself (its decisions are the core-free `host/TbDashboardAutostartPure.h`, the busy-port check is the core-free `host/TbDashboardProbe.h`, and `host/TbDashboardWorkerThread.h` joins the start worker on every exit path). |
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
 
-`TbOnyxiaGround` exposes the held pet's previous stance to the module's pet save and dismissal hooks.
+Guild orders and guild bank access wait for verified database reads before changing held value or rights. The world
+update retries unreadable snapshots after 30 seconds. After a bank tab purchase, it checks for missing bot-rank
+rights on all stored tabs at two, six and twenty seconds.
+
+`TbOnyxiaGround` provides the saved stance to the save and dismissal hooks until the player orders a stance for that pet.
 
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
+
+The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
+While paused, a new walk outside the run clears the action remembered by the run's live door check.
+The watch reads combat targets only at a shut gate during combat in a bot-led run with the gate wait enabled.
+
+For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
+`BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
+`BotRunOpenGateTarget` names the game object an active open order of a bot targets, so the shut-door check leaves that gate to the opener.
+`TbRunPlan` reads the live boss from the spawn index so a bot can release its pet as soon as the boss engages.
+On the approach step it also reads the upcoming boss's encounter record or dead spawn.
+The dead-zone approach reads the active pull row's bound spawns, and the lead's next facts read takes its cancellation once.
 
 `host/TbHostRaidTactics.cpp` is one-shot world-thread code with no engine key and no new registry entry: `raid status` reads each bot's own strategy graph and the boss-tactic map tables, `raid tankface` refuses a tank that is feared, charmed, confused, stunned, possessed or rooted (the step would replace the core's own control movement at equal top priority), then picks a landing point from the live group's centroid, checks the route to it and walks that checked route once (no second pathing at launch or after an interrupt), and `raid douse` casts the table item's on-use spell on the nearest rune the owning instance script does not record as doused, counting only that record's move to done. It reads no database: the douse rows are checked against the object manager's item and game-object stores at startup, and a row the core does not know is logged and dropped; the rune record ids are only read in the instance script that owns them. The pure half (`host/TbRaidTacticsPure.h`) holds the geometry, the path rule, the pick, the rune-record test, the refusal text and the answer caps, and is tested standalone.
 
@@ -327,11 +441,26 @@ The run uses the lead bot's movement and stay position to confirm a stop before 
 The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
 The host launches the checked points through the core's movement spline API. A refused return pauses the run
 and releases the party's attack hold.
+During an emergency return, the host stops the tank's pending pull shot before launching the return spline.
+
+For a boss row with a closing door, the host reads that door during the gathering move and the boss step. The run uses
+the door state, existing aggro range read, and current party positions to decide when it can send the pull.
+
+The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
 
 ### Instance-data holds and combat
+
+The run avoids bystanders with permanent creature flags and the listed scripted prisoner while idle or at his health floor.
+Dungeon combat references can survive a walk away, so the 75-second fallback gives the script time to evade first.
+
+The unit damage hook forwards the party leader's opening hit.
+The spell damage hook ends priority when the tank damages that enemy with an ability.
+It passes over damage from a spell with a damage shield or proc damage aura.
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.
 
 The run's ordinary move/come order parks its leader using stay. Tank assist inherits the movement action's stay usefulness gate, while melee has its own usefulness rule. Stay blocks replacement via tank assist and closing movement, but does not itself invalidate a valid current target. The hold's existing bounded attack order ends stay for an awake event unit; it does not globally remove player stay or change target validity.
+
+For a short swim to a plan move point, the host checks the water, sight line and doors at dispatch and before the queued move starts.
 
 The host `attack`/`assist` order cancels queued movement and ends stay before dispatching its mark-based attack. Run-owned attacks on registered run leaders also remove restored follow from the non-combat and reaction engines (other members retain follow): a brief out-of-combat gap between event waves must not re-park the tank before it reaches the next awake unit. Autonomous attacks retain their existing movement rules. The compiled host-seam regression is `forever/tools/test_run_attack_release.py`; it covers repeated Keeper deaths and out-of-reach replacements, including the next leader-parking tick.

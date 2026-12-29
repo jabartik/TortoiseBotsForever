@@ -30,6 +30,7 @@ namespace ai
 	virtual uint8 Calculate() override;
         static float GetThreat(Player* player, Unit* target);
         static float GetTankThreat(PlayerbotAI* ai, Unit* target);
+        static uint8 AreaThreatFor(PlayerbotAI* ai, Unit* target, Unit* holder);
         // The reset successor's threat (DungeonRunThreatResetWindow): the highest threat among the assigned tanks that
         // do NOT hold the target, on it or away (a tank on a Son keeps its boss threat and is who the boss turns to on a
         // reset). The cap's own successor pick requires `onBoss` and would drop that away tank. -1 when the target has
@@ -37,7 +38,7 @@ namespace ai
         static float GetResetSuccessorThreat(PlayerbotAI* ai, Unit* target);
 
     protected:
-	uint8 Calculate(Unit* target);
+	uint8 Calculate(Unit* target, Unit* holder = nullptr);
     };
 
     // Whether any other living tank of the bot's group has a claim on `target` (ThreatCapPolicy.h ThreatTankClaims); a
@@ -45,7 +46,9 @@ namespace ai
     // no hold. True without a group or a target: there is nothing to judge then and the threat value decides alone.
     bool ThreatTankHasClaim(PlayerbotAI* ai, Unit* target);
 
-    bool ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area);
+    // Whether `target` is left out of this bot's threat limit: AiPlayerbot.DungeonRunLooseTrash, and for `area` also the
+    // older AiPlayerbot.AoeIgnoresLooseTrash unless `olderKey` is false (the tank-pack plan reads the run's key alone).
+    bool ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area, bool olderKey = true);
 
     // Whether the core makes this target immune to taunts: Creature::HasImmunityFlag(CREATURE_IMMUNITY_TAUNT) reads
     // creature_template.immunity_flags 0x02, which Creature.cpp applies to SPELL_EFFECT_ATTACK_ME and

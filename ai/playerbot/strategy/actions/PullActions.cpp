@@ -5,6 +5,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "PullActions.h"
 #include "host/run/TbRunPlan.h"   // WaitWalkerStillVetted: the walker pull's isolation, re-read before its opener
 #include "host/run/TbRunHooks.h"  // BotRunPullShotStop: the run's pull row asks for the shot stop
@@ -342,6 +343,7 @@ bool PullRequestAction::Execute(Event& event)
         pullPosition.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
     }
     posMap["pull"] = pullPosition;
+    AI_VALUE(LastMovement&, "last movement").meshHolePullExit.reset();
 
     strategy->NotePullPlayerOrdered(playerOrdered);
     strategy->RequestPull(target);
@@ -567,6 +569,11 @@ bool PullAction::Execute(Event& event)
     if (strategy)
     {
         Unit* target = strategy->GetTarget();
+        if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+        {
+            strategy->OnPullEnded();
+            return false;
+        }
         // A `stand` pull fires from here or not at all: checked before any movement (the reach below, or the approach
         // retry), so a target that drifted out of range or into the dead zone since the order ends the pull in place.
         if (target && strategy->IsCommandStationary() && strategy->StationaryShotBlocked(target))
@@ -598,7 +605,7 @@ bool PullAction::Execute(Event& event)
                 strategy->NotePullApproach(distanceToTarget, sServerFacade.isMoving(bot));
                 // Retry the reach pull action
                 strategy->RequestPull(target, false);
-                ai::Event reachEvent(event.getSource(), "", event.GetOwner());
+                ai::Event reachEvent(event.getSource(), "", event.GetOwnerGuid());
                 ai->DoSpecificAction("reach pull", reachEvent, true);
                 return false;
             }

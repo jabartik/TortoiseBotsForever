@@ -35,6 +35,16 @@ levels 22-30. The `stormwind_stockade` plan has been run end to end at level 28.
 - **Plan:** `stormwind_stockade` (5 legs, 96 steps, 34 pulls, 5 boss steps).
 - **Time:** about 26 min in the run on ForeverCore 0.1.44 (31 min in the earlier run).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Clear the packs to **Targorr the Dread**, then **Dextren Ward** and **Kam Deepfury**. These bosses have enemies with them.
+- Let the healer drink before **Hamhock**. Interrupt his Chain Lightning if you can.
+- Finish with **Bazil Thredd** and the enemies with him.
+- Lead the way between fights. The bots won't follow the route on their own.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

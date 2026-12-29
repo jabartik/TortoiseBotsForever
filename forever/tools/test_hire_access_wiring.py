@@ -36,9 +36,13 @@ class HireAccessWiring(unittest.TestCase):
         self.assertIn("hirer->GetMap()->Instanceable()", hire[:refusal])
 
     def test_a_raid_preset_is_refused_before_the_job_is_queued(self):
+        plan = between(self.raid, "RaidPlan PrepareRaid(", "} // namespace")
+        self.assertIn("RaidHireMap(hirer->GetMap()->IsRaid(), hirer->GetMapId(), preset)", plan)
+        refusal = plan.index("AttunementRefusal(hirer, map)")
+        self.assertIn('plan.code = "attunement";', plan[refusal:])
         raid = between(self.raid, "RaidOutcome Raid(Player* hirer", "void UpdateRaid(")
-        refusal = raid.index("AttunementRefusal(hirer, raidMap)")
-        self.assertIn("RaidHireMap(hirer->GetMap()->IsRaid(), hirer->GetMapId(), preset)", raid[:refusal])
+        refusal = raid.index("if (quoteOnly || !out.accepted)")
+        self.assertLess(raid.index("PrepareRaid("), refusal)
         self.assertLess(refusal, raid.index("group->ConvertToRaid();"))
         self.assertLess(refusal, raid.index("g_raidJobs.push_back("))
 

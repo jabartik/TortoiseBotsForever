@@ -1,11 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 // A player's hit turns an enemy on him at once, but a tank reads a member's attackers from cached lists (1-2 s old). A
-// new enemy on a real player drops those lists, so the next read is a fresh one. That read, its distances and the
-// player's orders still decide what the tank does: nothing here picks or pulls. No core includes; tested in
-// tools/test_tank_player_pull_policy.cpp.
+// new enemy on a real player drops those lists, so the next read is a fresh one. The tank can favor the player's
+// opening target briefly, after orders and healer protection. No core includes. See tools/test_tank_player_pull_policy.cpp.
 namespace ai
 {
     struct TankWatchFacts
@@ -19,6 +19,16 @@ namespace ai
     inline bool TankWatchesPlayers(TankWatchFacts const& f)
     {
         return f.tank && !f.stay && !f.passive && !f.botLedRun;
+    }
+
+    inline bool PlayerOpeningPriorityActive(std::uint32_t startedMs, std::uint32_t nowMs)
+    {
+        return nowMs - startedMs < 8000;
+    }
+
+    inline bool PlayerOpeningYieldsToHealer(int openingVictimRank, int candidateVictimRank)
+    {
+        return openingVictimRank < 2 && candidateVictimRank == 2;
     }
 
     struct PlayerAttackerFacts

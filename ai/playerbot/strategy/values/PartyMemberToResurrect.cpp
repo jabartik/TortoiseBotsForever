@@ -70,13 +70,14 @@ Unit* PartyMemberToResurrect::Calculate()
         Player* const master = GetMaster();
         std::vector<TortoiseBots::partyraise::RaiseCandidate> candidates;
         std::map<uint64, Player*> byKey;
+        ObjectGuid const walkingTo = inDungeon ? ai->PartyRaiseWalkGoal() : ObjectGuid{};
+        Player* walkingBody = nullptr;
         bool livingMemberFighting = false;
         struct DeadMember { std::uint32_t unreadMs; float yd; Player* member; };
         std::vector<DeadMember> dead;
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
-            if (!member || member == bot || !member->IsInWorld() ||
-                member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
+            if (!member || member == bot || !member->IsInWorld() || member->FindMap() != bot->FindMap())
                 continue;
             ai->NotePartyRaiseMemberState(member);
             if (member->IsAlive())
@@ -85,11 +86,20 @@ Unit* PartyMemberToResurrect::Calculate()
                     livingMemberFighting = true;
                 continue;
             }
-            if (member->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)) ||
-                member->IsResurrectRequested() || sServerFacade.getDeathState(member) != CORPSE ||
-                !member->IsVisible() || IsTargetOfSpellCast(member, predicate))
+            if (member->HasPlayerFlag(PLAYER_FLAGS_GHOST) || member->IsResurrectRequested() ||
+                sServerFacade.getDeathState(member) != CORPSE || !member->IsVisible())
                 continue;
+            if (IsTargetOfSpellCast(member, predicate))
+                continue;
+            if (member->GetGUID() == walkingTo)
+                walkingBody = member;
             dead.push_back({ ai->PartyRaiseUnreadMs(member), bot->GetDistance(member), member });
+        }
+        if (!walkingTo.IsEmpty())
+        {
+            if (walkingBody && !livingMemberFighting && !ai->PartyRaiseBlocked(walkingBody))
+                return walkingBody;
+            ai->ClearPartyRaiseWalkGoal();
         }
         // A tick has a few path searches, so the refused bodies take turns: the one read longest ago first, then the
         // nearest. Which body is raised is still the pick's choice below.

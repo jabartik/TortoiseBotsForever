@@ -21,6 +21,44 @@ These settings control how the bot engine schedules its work, how much CPU time 
 
 The bot population is the main driver of CPU and memory use. When hosting hundreds or thousands of bots, the per-tick budgets below keep the world tick smooth.
 
+## Memory and swapping
+
+Measured on our test servers with nobody logged in. World server memory is RAM and swap together. The database
+(MySQL) needs 1.0 to 3.1 GB more, most right after the first import.
+
+| Run | At `ready` | After 10 minutes |
+| :--- | :---: | :---: |
+| Last release, 12 free bots | 5971 MB | 6251 MB |
+| New version, 12 free bots | 6020 MB | not measured |
+| New version, no free bots | 5884 to 6002 MB | 5332 to 5361 MB |
+| New version, 10 free bots | 6104 MB | 6394 MB |
+| New version, 20 free bots (shipped) | 5762 to 5808 MB | 7139 to 7302 MB |
+
+- A server with 6.4 GB of RAM and 4 GB of swap ran the last release at its limit; with the new version it swapped
+  so much that the world stopped itself (`World Thread hangs ... forcing a crash!`) a few minutes after the start.
+- A server with 9 GB of RAM and the shipped 20 free bots stopped answering soon after its first start, while the
+  database still held 3.1 GB from the import. After a restart of the database (1.5 to 1.6 GB) the same server came
+  through two more first starts, with 0.7 to 0.9 GB left and its swap full.
+- The world itself takes most of the memory. Free bots add to it once they have spread over the world: about 1 GB for
+  10 and about 1.8 GB for 20 after 10 minutes.
+
+What helps, in this order:
+
+1. More RAM: at least 12 GB for the world server and database on one machine with the shipped settings,
+   16 GB recommended.
+2. Move the database to another machine.
+3. Restart the database after the first import.
+4. Fewer free bots: lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0`
+   to stop the pool. That saves up to about 1.8 GB; the world without free bots still needs about 6 GB.
+
+`World Thread hangs ... forcing a crash!` with the machine swapping means the world thread did not finish within
+the core's 60-second freeze limit because RAM was exhausted, and the core stopped the server.
+
+The core's low-memory defaults are [`GridUnload = 1`](#gridunload--basemaploadallgrids) and
+[`BaseMapLoadAllGrids = 0`](#gridunload--basemaploadallgrids): unused grids are unloaded. Setting `GridUnload = 0`
+with `BaseMapLoadAllGrids = 1` keeps every base map loaded and costs about 5 GB more memory (the core's own
+comment), so it does not help a server short of memory. No module setting lowers that map memory.
+
 ## Summary
 
 | Setting | Default | What it does |
@@ -41,7 +79,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
 | [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Time budget per pool pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
-| [`AiPlayerbot.UpgradeStoredShipRoutes`](#aiplayerbotupgradestoredshiproutes) | `0` | Tries to update saved boat and zeppelin routes at startup. |
+| [`AiPlayerbot.UpgradeStoredShipRoutes`](#aiplayerbotupgradestoredshiproutes) | `0` | Repairs saved boat, zeppelin and outdoor walking routes at startup. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
 | [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Longest wait before the AI checks again during a move, in milliseconds. |
@@ -281,7 +319,25 @@ Builds the bot travel network once, when the travel tables are empty.
 On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup,
 before bots log in. It places nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats,
 zeppelins, zone centres and portals. It links them by pathfinding over the extracted navigation mesh and prunes unreachable
-clusters. A race's start node survives pruning. The module tries to walk-link isolated start nodes to surviving clusters
+clusters. The ordinary pass looks within 400 yards on the same map and stops after eight new links from a node. It skips
+nodes already processed as starting points, already linked transport destinations, pairs with a direct link or complete path,
+and pairs with an existing route shorter than 1.5 times the direct distance.
+
+Before removing small groups, the build tries to join each separate outdoor group to the main part of its continent.
+The main part is the largest walking group with a capital city. A group tries up to eight pairs with it, nearest first,
+each with a different node outside the group. If all fail, it tries up to four pairs with other groups. No pair is more
+than 1,000 yards apart in a straight line. Groups with a start area or capital go first, with larger groups first
+within each set. This repeats while a group was joined, at most five times.
+The repair follows walkable ground in steps when a path search reaches its limit. The continents share one tenth of
+the ordinary walk-build time. If the budget runs out while a start area has no walk to a capital of its side,
+the server logs one message and spends up to 120 more seconds on those routes. It saves the bridges and remaining
+work and continues at the next start without a setting change.
+The startup log lists each remaining group with at least five nodes or a start node, with its nodes and the distance to
+the nearest other group.
+A walk in one direction does not count for a start area. Each start needs a walk to a capital of its side on the same
+continent. Where one has none, the repair first tries up to eight walks in both directions to places that have one, and
+the log names a start that still has none.
+A race's start node survives pruning. The module tries to walk-link isolated start nodes to surviving clusters
 and retries on the next start if it finds no connection. It also adds missing start nodes to saved maps at startup.
 
 The build takes minutes. The server warns against stopping it mid-build and logs the nodes finished, the pairs tried and
@@ -301,9 +357,15 @@ The map builder checks the same limits before adding walk links in either direct
 
 ### `AiPlayerbot.UpgradeStoredShipRoutes`
 
-Set to `1` to try updating saved boat and zeppelin routes at startup. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
-The default is `0`. If the update fails, the startup log gives the reason and the bots use the old links.
+Set to `1` to try updating saved boat and zeppelin routes and adding missing outdoor walking routes at startup.
+This requires `AiPlayerbot.GenerateTravelNodes = 1`. The default is `0`. The walking repair stops starting new searches
+after 30 seconds during a saved-map upgrade. If the ship update fails, the startup log gives the reason and the bots use
+the old ship links.
+The upgrade decides each ship link on its own. An old link is replaced only when the new map has a ride of the same
+ship between the same two stops in the same direction; other old links are kept. A stop without a walkable dock, or a new
+dock that no walking route reaches, gets no new ride, and the other stops and ships are still upgraded.
 Bots using old links stay aboard until the route's destination stop.
+If startup cannot read a travel table or confirm it is empty, it leaves the saved travel data in place.
 
 ### `AiPlayerbot.TravelGraphBuildPause`
 Milliseconds slept every 50 finished nodes of the one-time travel-graph build.
@@ -512,6 +574,8 @@ TortoiseBots: BOTSLOW ms=1447 bot=Karg guid=1234 map=1 phase=engine step=pathfin
 ```
 
 `result` is `complete`, `incomplete`, `not-found`, `not-using-path`, `cut-off`, `shortcut` or `none`. A search outside the bot pass reads `bot=-`.
+Travel path steps report `tiles_ms` for tile loading, `setup_ms` for setup and the query's read-lock wait, and
+`query_ms` for the core path calculation and result copy.
 
 A travel walk search that gives no walk at all (no route, or one that ends where it starts) is not run again for 60 seconds: the same bot, for the same point, from within 2 yards and 2 yards of height, and not after a hop, teleport or rescue of that bot. The bot is handed the answer of that search, so the move fails, counts and recovers as it did; only the search is saved. A partial route that is walked is not remembered, and nothing is shared between bots. A bot following a real player, an ordered or pinned trip, a dungeon, raid or battleground, a swimming bot and a bot on a transport always search, and so does every search handed to the travel path workers.
 
@@ -546,7 +610,7 @@ The watchdog reads atomics and the marker (a seqlock) only. It takes no lock, re
 </details>
 
 ### `AiPlayerbot.FarTeleportAcksPerPass`
-How many bot far-teleport acknowledgments one module pass may run.
+How many bots can finish a teleport to another map in one world tick.
 **Default:** `0` (no per-pass limit) · **Values:** `0` or `1..20` · **Restart:** needed
 
 <details>

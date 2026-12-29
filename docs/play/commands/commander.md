@@ -116,7 +116,7 @@ A plan's `lua` row raises the named Tortulua run hook once through the run's eve
 
 One difference from `.tb cmd`: `.tb order party loot on|off|status` is the loot toggle, because `.tb cmd loot` is the object-loot task.
 
-A player with no GameMaster account has the single-bot `.bot` orders in chat (`.bot follow`, `stay`, `attack`, `flee` and the rest of the `.bot` verbs), `.tb order` for the bots of their own party or bots they master or command, `.tb role` for those bots, `.tb party`/`.tb master` for their own parties and binding, `.tb pet <bot> order` for a controlled bot's pet, and `.tb los`. Another player's bot or an unowned pool bot is refused with a clear code, and any other `.tb` word answers GameMaster-only. See [Tactical Party Actions](party-actions.md).
+Party leaders, masters and commanders can give tactical orders such as `follow` and `repair`. They can also give other orders and set roles on unowned bots. For owned bots, those orders and role changes require the owner, hirer, guild controller or a GameMaster. A party order reports each refused bot by name and goes ahead for the bots that can accept it. See [Tactical Party Actions](party-actions.md).
 
 ## Player Commander (`.bot`)
 
@@ -138,7 +138,7 @@ A player binds its **own** characters, and the companions it hired, without a Ga
 
 | Shape | Who is where | Switch |
 | :--- | :--- | :--- |
-| **Remote** (no `inparty`) | The lead bot leads its own party of two to five bots; you stand outside it. | `AiPlayerbot.RemoteCommander = 1` |
+| **Remote** (no `inparty`) | The lead bot leads its own party of two to five bots; you stand outside it. | `AiPlayerbot.RemoteCommander = 1` (off by default) |
 | **InParty** (`inparty`) | You and the lead bot are in the same non-raid party of at most five, you lead it, and every other bot of it is named. Other players may be in it (the parties of their bots are refused `not-yours`). | `AiPlayerbot.RemoteCommander = 1` or `AiPlayerbot.DungeonSelfClear = 1` |
 
 **Party** (`bind party [<LeadBot>]`) is the InParty shape without the names: every bot of your party is bound, and the lead is the bot you name or, with no name, the one bot of the party that can tank a run (a class that can lead a run, which the AI counts as a tank: what `.bot run start` makes its tank). With none the bind answers `party-no-tank`, with two or more `party-tanks` naming them all; both say to name the lead. A named bot outside your party answers `not-in-party`, a named bot of your party that is not in the world `party-lead-offline`, and a party with no bot in the world `no-bots`; a party bot out of the world is never bound. You or the chosen lead bot may lead the party. Every other InParty rule applies as it is (a bot you may not command is refused, never skipped). A `.bot run start` of this binding is bot-led and you may keep the party's lead (see [Dungeon Run Leader](../dungeon-run-leader.md)).
@@ -255,6 +255,8 @@ Without a plan the one plan loaded for the map is used (the lead bot's map for a
 `skip` leaves the current step out and goes on (a player-led run leaves out the open pack or boss nearest you when no step is picked); what the skipped step still had queued is dropped, and a fight the run still counts (a boss or event phase holds it with no victim) or one a member or the player leading a player-led run is actually in (it has a target or is being attacked) ends first (it answers `in-fight` until then; a stale combat flag that nothing fights does not hold it). A run paused on a back-off takes it at once, also while the party is still in the fight that paused it. `list` prints the loaded plans, `mode` the run's mode (bot-led, player-led, player-tank guide or `no run`) and `here` the plan whose route passes nearest you. `list` and `here` need no run and no binding.
 
 The answer is one human line, `TortoiseBots: run <Lead>: <plan> <state>, step <N>/<steps> (<kind> <leg>)`, with the stop reason, the pause note and the verbs that go on (`resume`, `skip`), or what a player-led run waits for; `events` prints `#<seq> +<s>s <kind> step=<N> leg=<N> unit=<entry> <why>` rows (at most the event ring). Each answer ends with one wire line, `TBM:ACTION_ACK|run <verb>|party|<n>|<detail>` or `TBM:ACTION_ERR|run <verb>|<code>|<text>`. The addon's `run` verb sends the same lines for `start`, `pause`, `resume`, `stop` and `events`; `status` also reads a Remote binding's run (the caller is outside its party), and `here` and `list` are unchanged.
+
+Player run status and events leave out internal unit handles, coordinates and spawn IDs from their reasons.
 
 The first refusal that applies:
 

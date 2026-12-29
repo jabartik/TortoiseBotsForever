@@ -89,6 +89,57 @@ void TestKeyZeroAndGates()
     CHECK(s.entries.empty());
 }
 
+void TestEndingTimeWithAnEarlierSample()
+{
+    ++cases;
+    Memory memory;
+    std::vector<Ending> out;
+    CHECK(MeetShut(memory.state, On(), "member", Door(7), 1000).wait);
+    EndAll(memory, "member", Why::RunEnded, 999, out);
+    CHECK(out.size() == 1 && out.front().waitedMs == 0);
+}
+
+void TestTheLeadVetoExpiresQuietly()
+{
+    ++cases;
+    Memory memory;
+    std::vector<Ending> out;
+    NearDoor const door = Door(7);
+    for (std::uint32_t now = 1000; now < 31000; now += 2000)
+        CHECK(VetoHolds(memory, "lead", door, VetoWaitMs(0), now, out, 0.0f, false));
+    CHECK(VetoHolds(memory, "lead", door, VetoWaitMs(0), 30999, out, 0.0f, false));
+    CHECK(!VetoHolds(memory, "lead", door, VetoWaitMs(0), 31000, out, 0.0f, false));
+    CHECK(!Waiting(memory.state, "lead") && Free(memory.state, "lead", door.entry) && out.empty());
+}
+
+// ShutOut: the door is free for him and he asked within kAskLapseMs. The caller's view of the door decides, the door asked
+// for last wins, and seeing it open ends it.
+void TestShutOutIsAFreeDoorLatelyAsked()
+{
+    State s;
+    Gate const g = On(20000);
+    ++cases;
+    CHECK(MeetShut(s, g, "Mage", Door(7), 1000).wait);
+    CHECK(!ShutOut(s, "Mage", 1000)); // waiting, not shut out
+    CHECK(Expire(s, g, "Mage", 7, 21000).free);
+    NearDoor spot;
+    CHECK(ShutOut(s, "Mage", 21000, &spot) && spot.entry == 7);
+    CHECK(ShutOut(s, "Mage", 21000 + kAskLapseMs));
+    CHECK(!ShutOut(s, "Mage", 21000 + kAskLapseMs + 1));
+    CHECK(!ShutOut(s, "Healer", 21000));
+    CHECK(!ShutOut(s, "Mage", 21000, nullptr, [](NearDoor const&) { return false; }));
+
+    CHECK(MeetShut(s, g, "Mage", Door(8), 2000).wait);
+    CHECK(Expire(s, g, "Mage", 8, 22000).free);
+    CHECK(ShutOut(s, "Mage", 22000, &spot) && spot.entry == 8);
+    CHECK(ShutOut(s, "Mage", 22000, &spot, [](NearDoor const& d) { return d.entry == 7; }) && spot.entry == 7);
+
+    SeenOpen(s, g, "Mage", 7, 23000);
+    SeenOpen(s, g, "Mage", 8, 23000);
+    CHECK(!ShutOut(s, "Mage", 23000) && !Free(s, "Mage", 7));
+    CHECK(MeetShut(s, g, "Mage", Door(7), 24000).wait); // the old entry is gone: a new wait
+}
+
 void TestFirstMetOpenAgainAndSecondVisit()
 {
     State s;
@@ -249,6 +300,7 @@ struct TrapWorld
     }
     std::vector<Point> Way() const { return {self, to}; }
     std::vector<Point> WayToLead() const { return {self, to}; }
+    std::vector<Point> PathTo(Point const& point) const { return {self, point}; }
     std::vector<Point> Running() const { return running; }
     std::vector<Point> track; // the lead's recorded way, his position last (empty: none)
     std::vector<Point> LeadTrack() const { return track; }
@@ -625,6 +677,7 @@ struct BoxWorld
     }
     std::vector<Point> Way() const { ++pathQueries; return {self, slot}; }
     std::vector<Point> WayToLead() const { ++pathQueries; return {self, lead}; }
+    std::vector<Point> PathTo(Point const& point) const { return {self, point}; }
     std::vector<Point> RoundPathTo(Point const&) const { return {}; }
     std::vector<Point> Running() const { return running; }
     std::vector<Point> LeadTrack() const
@@ -640,6 +693,20 @@ struct BoxWorld
     float BoxYd(NearDoor const&) const { return boxYd; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size() < safe ? route.size() : safe; }
 };
+
+void TestSwitchingOffDiscardsTheWaitClock()
+{
+    ++cases;
+    BoxWorld world;
+    Memory memory;
+    std::vector<Ending> out;
+    CHECK(MeetShut(memory.state, On(), "member", world.door, 1000).wait);
+    StandDown(memory, "member", true, false, 2000, world, out, Why::Disabled);
+    CHECK(!Waiting(memory.state, "member"));
+    CHECK(out.size() == 1 && out.front().why == Why::Disabled && out.front().waitedMs == 1000);
+    CHECK(MeetShut(memory.state, On(), "member", world.door, 24000).started);
+    CHECK(Expire(memory.state, On(), "member", world.door.entry, 25000).wait);
+}
 
 void TestFreeZoneFollowsTheBox()
 {
@@ -1618,7 +1685,11 @@ int main()
     TestARetryStillSeesTheLeafEdge();
     TestTheLeadComesBackOnlyThroughHisOwnDoor();
     TestKeyZeroAndGates();
+    TestShutOutIsAFreeDoorLatelyAsked();
     TestFirstMetOpenAgainAndSecondVisit();
+    TestEndingTimeWithAnEarlierSample();
+    TestTheLeadVetoExpiresQuietly();
+    TestSwitchingOffDiscardsTheWaitClock();
     TestTwoMembersAndTwoDoors();
     TestDeadAndRunEnded();
     TestFiveAndFortyMemberShapes();

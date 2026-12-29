@@ -47,6 +47,7 @@ for the database updater messages.
 
 | Log line | Level | What it means | What to do |
 | :--- | :--- | :--- | :--- |
+| `TortoiseBots <version>: <state>` | info | `<version>` is what `.tb version` reports, with the module's commit and the core's commit. `<state>` is `enabled` or `disabled`: whether bots are on. | Check `TortoiseBots.Enable` if the status is unexpected. |
 | `Bot configuration read from <path>.` | info | The bot engine opened this settings file. | Nothing. Use the path to check which file it read. |
 | `AI Playerbot is Disabled. No configuration file at <paths>.` | info | The engine could not read a settings file at the paths it tried. | Install `aiplayerbot.conf` as shown in [Configuration](configuration.md). |
 | `AI Playerbot is Disabled in aiplayerbot.conf` | info | `AiPlayerbot.Enabled` is off. | Nothing if intended. Set it to `1` if you want the engine to run. |
@@ -63,8 +64,8 @@ for the database updater messages.
 | `BotMgr: login started for <guid> (account <n>)` | info | The module started reading the character for login. | Nothing. The world entry appears in a later line. |
 | `bot <name> entered the world on map <n>`<br>`bot <name> left the world` | info | A bot finished entering or left the world. | Nothing. |
 | `BotSession: logout asked for <guid> (<reason>)` | info | The module requested a logout. The reason appears in parentheses. | Nothing if the logout was expected. |
-| `BotSession: login query set failed for <guid>`<br>`BotSession: character <guid> did not load` | error | The login queries could not be prepared, or the core login did not load the character. | Check the nearby database and login errors. Report it if it repeats. |
-| `BotMgr: engine for <name> not started: <reason> (the spike behaviour stays)` | error | The bot stays on basic follow and attack behaviour. | Read the reason. If it names the settings file, check the path and `AiPlayerbot.Enabled`. Report other repeated failures. |
+| `BotSession: could not initialize the login query set`<br>`BotSession: login refused, missing result for <query>`<br>`BotSession: character <guid> did not load` | error | The login queries could not be prepared, or the core login did not load the character. | Check the nearby database and login errors. Report it if it repeats. |
+| `BotMgr: engine for <name> not started: <reason> (basic follow and assist continues)` | error | The bot stays on basic follow and assist. | Read the reason. If it names the settings file, check the path and `AiPlayerbot.Enabled`. Report other repeated failures. |
 | `BotMgr: engine for free bot <name> not started: <reason> (it stands where it is)` | error | The free bot stays where it logged in or became free. | Read the reason. If it names the settings file, check the path and `AiPlayerbot.Enabled`. Report other repeated failures. |
 | `TortoiseBots: the pool startup refill did not start: <reason>` | warning | The module could not start creating characters to refill the pool at startup. | Check the reason and nearby database errors. |
 | `TortoiseBots: pool create: the core refused to create <name> (race <n>, class <n>): <reason>; that race is not rolled again in this job` | error | The creation job skips that race for the rest of this job. | Check the reason. Report it if the pool cannot fill. |
@@ -76,7 +77,7 @@ for the database updater messages.
 | Log line | Level | What it means | What to do |
 | :--- | :--- | :--- | :--- |
 | `BotMgr: the party made for <name> was disbanded again: the core refused to add <name>` | error | The core refused the bot. The module removed the new party it had just made. | Report it, with the lines around it. |
-| `TortoiseBots: Group Finder: the engine configuration is not loaded; no bot lists a group until it is`<br>`TortoiseBots: Group Finder fill: the engine configuration is not loaded; the fill is off until it is`<br>`TortoiseBots: bot LFG: the engine configuration is not loaded; no crew forms until it is` | error | Listing, filling, or forming bot groups is waiting for the engine settings. | Find the earlier engine warning. Check the settings file path and `AiPlayerbot.Enabled`. |
+| `TortoiseBots: Group Finder: the engine configuration is not loaded; no bot lists a group until it is`<br>`TortoiseBots: Group Finder fill: the engine configuration is not loaded; the fill is off until it is`<br>`TortoiseBots: bot LFG: the engine configuration is not loaded; no crew forms until it is` | error | Written at the end of a server start, only when the engine settings are still not loaded then. Listing, filling, or forming bot groups waits for them. | Find the earlier engine warning. Check the settings file path and `AiPlayerbot.Enabled`. |
 | `TortoiseBots: plans not reloaded: run(s) in progress (<names>); use .tb plan reload after they end` | warning | An active run is still using the loaded plans. | Wait until the runs end, then use `.tb plan reload`. |
 | `TortoiseBots: the dungeon plans kept after <command> (<reason>)` | warning | The reload was refused. The old plans still apply. | Check the reason and the earlier plan or database errors. |
 | `ai_dungeon_plan: plan '<name>' refused: <reason>`<br>`ai_dungeon_step: plan '<name>' leg <n> seq <n> (<kind>) skipped (<reason>)` | error | The loader rejected a plan or step. | If you edited the plan, check the row and the reason. For shipped plans, report it, with the lines around it. |
@@ -115,6 +116,26 @@ Slow path search lines also show the endpoints, distance, and result.
 | `TortoiseBots: BOTSLOW bot=<name> step=<step> map=<n> instance=<n> created=<n> ms=<n>` | info | Part of a teleport took longer than the threshold. `created=1` means the destination map or instance was missing from memory before the teleport. | Nothing for an occasional map load. Include repeated delays in a report. |
 | `TortoiseBots: BOTPASS ms=<n> top=<summary>` | info | A full bot pass finished over the slow-step threshold. `top` lists up to six phase and step pairs by total time, each with a count. | Include it with nearby slow-step lines if the server keeps stalling. |
 | `TortoiseBots: BOTHANG ms=<n> bot=<name> guid=<n> map=<n> phase=<phase> step=<step> detail=<detail> queue=<n> checks=<n>` | warning | The watchdog saw a bot pass that was still running past the watchdog threshold. | Report it, with the lines around it. |
+
+## World Thread hangs
+
+`World Thread hangs ... forcing a crash!` is written by the core when the world thread stops answering for the
+core's 60-second freeze limit, and the core then stops the server. When the machine is out
+of RAM and swaps, the world thread cannot finish its work in time; so check the memory and swap use first. With free
+memory left, the line has another cause: please report it with the lines before it.
+
+When memory is short, this helps, in this order:
+
+1. More RAM: at least 12 GB for the world server and database on one machine with the shipped settings,
+   16 GB recommended.
+2. Move the database to another machine.
+3. Restart the database after the first import.
+4. Lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0` to stop the pool.
+
+The world itself takes about 6 GB. The shipped 20 free bots add up to about 1.8 GB (measured on our test servers), so
+`TortoiseBots.Pool.Enable = 0` helps, but alone does not make a small server large enough. Keep the core's low-memory defaults `GridUnload = 1` and
+`BaseMapLoadAllGrids = 0`; keeping all base maps loaded (`GridUnload = 0` with `BaseMapLoadAllGrids = 1`) costs
+more memory, not less. See [Memory and swapping](settings/performance.md#memory-and-swapping).
 
 ## Database
 

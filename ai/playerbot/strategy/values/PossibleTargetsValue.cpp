@@ -67,8 +67,11 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
 
     float rangeCheck = range;
-    bool shouldIgnoreValidate = false;
-    if (!qualifier.empty())
+    bool const raiseRoute = qualifier == "raise route";
+    bool shouldIgnoreValidate = raiseRoute;
+    if (raiseRoute)
+        rangeCheck = std::max(range, TortoiseBots::partyraise::kMaxWakeYd + TortoiseBots::partyraise::kMinLegYd);
+    else if (!qualifier.empty())
     {
         rangeCheck = Qualified::getMultiQualifierInt(qualifier, 0, ":");
         shouldIgnoreValidate = Qualified::getMultiQualifierInt(qualifier, 1, ":");
@@ -90,7 +93,8 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
     else
     {
-        if (ai->ShouldReuseSpatialScan())
+        // The attack-list clock does not tell us whether this value has a current raw scan of its own.
+        if (!raiseRoute && ai->ShouldReuseSpatialScan())
             return LazyGet();
         FindPossibleTargets(bot, targets, rangeCheck);
         NoteCopy(WorldTimer::getMSTime());
@@ -109,7 +113,7 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
 
     Set(results);
-    if (!sPlayerbotAIConfig.sharedEnemyScan)
+    if (!sPlayerbotAIConfig.sharedEnemyScan && !raiseRoute)
         ai->NoteSpatialScan();
     return results;
 }

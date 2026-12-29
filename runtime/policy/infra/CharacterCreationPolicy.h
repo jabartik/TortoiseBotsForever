@@ -5,10 +5,11 @@
 namespace TortoiseBots::creation
 {
 using Clock = std::chrono::steady_clock;
+inline constexpr char kStopping[] = "the server is stopping";
 
 constexpr char const* Refusal(bool stopping)
 {
-    return stopping ? "the server is stopping" : nullptr;
+    return stopping ? kStopping : nullptr;
 }
 
 constexpr Clock::time_point SaveDeadline(Clock::time_point now)

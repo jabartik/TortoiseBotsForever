@@ -67,6 +67,8 @@ namespace ai
         }
     }
 
+    constexpr std::uint32_t kFrostTrapSpellId = 13809;    // slows, does no damage
+
     // Explosive Trap (hunter, the cast ranks 13813, 14316, 14317) and Frost Trap (13809): the spell only summons the trap
     // object, whose blast (13812) or slow field (13810) is 10 yd around where the hunter laid it. 0 for any other spell
     // (Freezing and Immolation Trap take one target and are not judged).

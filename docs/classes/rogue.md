@@ -28,15 +28,21 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 - Automatically enters *Stealth* out of combat when a nearby target is present and Stealth is ready, never while the party fights. A rogue that stealthed on its own and is still stealthed when the party is attacked opens or leaves *Stealth* within 3 seconds; one you ordered into *Stealth* stays.
 - Manoeuvres behind targets to open with *Ambush* (with main-hand daggers) or *Garrote* (bleed, no weapon requirement).
 - Uses *Cheap Shot* as a fallback opener or when lockdown stuns are required.
-- The openers are tried only while the rogue is stealthed. Once the fight runs, the spec's own builder decides: *Mutilate* (needs daggers) or *Backstab* for Assassination, *Sinister Strike* for Combat.
+- The openers are tried only while the rogue is stealthed. Each spec uses its own combo point builders in open combat.
+- When *Stealth* ends, the rogue resumes its usual actions in and out of combat, even if automatic *Stealth* is off.
 - **Pre-pull Sap:** When assigned a crowd control mark on an unpulled humanoid, a rogue with a live-client master stealths forward and casts *Sap* before combat begins. With the setting on (off by default), the approach keeps clear of the other mobs in the pack and is skipped when no safe route exists ([`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack)).
 - In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, a refused walk to a Sap waypoint or the final spot makes the rogue skip that target for 30 seconds.
 - A stealthed rogue still ends a pull's join window on time.
 
 ### Combo Points & Finisher Priority
-- **Builders:** Uses *Sinister Strike* (Combat), *Mutilate* with a *Backstab* fallback (Assassination, once Mutilate is trained at 40), or *Hemorrhage* (Subtlety). Assassination falls back to *Sinister Strike* without a main-hand dagger. Subtlety can still use *Hemorrhage*.
-- **Slice and Dice:** Combat prioritizes *Slice and Dice* above *Eviscerate*; Assassination and Subtlety prioritize *Eviscerate*.
-- **Spenders:** At 4 or more combo points, casts *Eviscerate*; *Rupture* fires at 4 combo points for Combat and at 3 or more for Assassination and Subtlety. Dumps banked combo points (1+) into *Eviscerate* if the target falls below 25% health. With a full combo bar, *Death Mark* outranks *Eviscerate* on targets above 30% health, storing the damage for six seconds before it lands.
+- Combat builds with *Sinister Strike*. Assassination uses *Mutilate* from level 40 and falls back to *Backstab* or *Sinister Strike*.
+- Subtlety uses *Ghostly Strike* whenever it can cast it, then favors *Hemorrhage* from any side.
+- Until it learns *Hemorrhage*, Subtlety saves energy for *Backstab* when it knows the spell and is behind its target with a main-hand dagger.
+- Combat puts *Slice and Dice* before *Eviscerate*. Assassination puts *Eviscerate* first.
+- Subtlety refreshes *Slice and Dice* when it is down, at one to three combo points and above 40% target health.
+- Combat and Assassination use *Eviscerate* from four points and *Rupture* from four and three points respectively.
+- Subtlety uses *Rupture* from four points if its bleed is missing and the target is expected to live at least eight seconds.
+- Subtlety normally uses *Eviscerate* at five points. Rogues can spend any banked points on it at 25% target health or below.
 - *Expose Armor* is withheld if the target already carries *Sunder Armor*.
 
 ### Cooldowns & Defensive Play
@@ -59,7 +65,8 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
 
 ## Custom abilities
 
-- **Death Mark:** Forever's delayed-detonation finisher. Spent at a full combo bar on targets above 30% health; the stored damage lands six seconds later.
+- **Death Mark** comes before the regular *Eviscerate* at five points against targets above 30% health.
+  The stored damage lands six seconds later.
 - **Shank:** Forever's off-hand strike that generates energy and can trigger the Venom and Boot Knife talents. Used in combat at 5-80 energy (5-65 with Flash of Steel) with a weapon in the off hand, out of stealth and with the target in range; on by default, turned off with [`TortoiseBots.Run.RogueShank`](../server/configuration.md) = 0.
 - **Mutilate:** Forever's Assassination builder, learned from the class line and the trainer at 40; it replaces Backstab, which stays as the fallback.
 - **Surprise Attack, Noxious Assault, Envenom, Shadow of Death and Mark for Death:** Not on ForeverCore yet.

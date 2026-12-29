@@ -1,4 +1,5 @@
 #include "host/TbHostTown.h"
+#include "host/TbHostGuildOrders.h"
 #include "host/TbPoolBags.h"
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/policy/hire/HireBagPolicy.h"
@@ -166,6 +167,13 @@ bool BuyItemFromVendorSlot(Player* bot, Creature* vendor, uint32_t vendorSlot, u
         return false;
     }
 
+    if (!guild_orders::MayBotSpend())
+    {
+        if (refusalReason)
+            *refusalReason = "store-unavailable";
+        return false;
+    }
+
     VendorItemData const* vItems = vendor->GetVendorItems();
     if (!vItems || vendorSlot >= vItems->GetItemCount())
     {
@@ -217,7 +225,7 @@ bool BuyItemFromVendorSlot(Player* bot, Creature* vendor, uint32_t vendorSlot, u
 
 bool BuyBackItem(Player* bot, ObjectGuid const& vendorGuid, uint32_t slot)
 {
-    if (!bot || !bot->GetSession() || !bot->IsInWorld())
+    if (!bot || !bot->GetSession() || !bot->IsInWorld() || !guild_orders::MayBotSpend())
         return false;
     Item* const item = bot->GetItemFromBuyBackSlot(slot);
     if (item && !TortoiseBots::poolbags::HireMoneyMayLeave(bot,
@@ -238,7 +246,7 @@ bool BuyBackItem(Player* bot, ObjectGuid const& vendorGuid, uint32_t slot)
 
 uint32_t RepairAll(Player* bot, Creature* vendor, float discountMod)
 {
-    if (!bot || !vendor)
+    if (!bot || !vendor || !guild_orders::MayBotSpend())
         return 0;
 
     uint64_t const before = bot->GetMoney();
@@ -564,6 +572,12 @@ bool TeachTrainerSpell(Player* bot, Creature* creature, uint32_t spellId, std::s
 {
     if (!bot || !creature)
         return false;
+    if (!guild_orders::MayBotSpend())
+    {
+        if (refusalReason)
+            *refusalReason = "store-unavailable";
+        return false;
+    }
     uint32_t const trainerId = creature->GetTrainerId();
     Trainer::Trainer const* trainer = trainerId ? sObjectMgr->GetTrainer(trainerId) : nullptr;
     if (!trainer)
@@ -719,7 +733,8 @@ bool TakeMailItem(Player* bot, ObjectGuid const& mailboxGuid, uint64_t mailId, u
         return false;
     // Paying cash on delivery is a purchase.
     Mail const* const asked = bot->GetMail(mailId);
-    if (asked && asked->COD && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, asked->COD))
+    if (asked && asked->COD &&
+        (!guild_orders::MayBotSpend() || !TortoiseBots::poolbags::HireMoneyMayLeave(bot, asked->COD)))
         return false;
     Item* it = bot->GetMItem(attachId);
     uint32_t const itemEntry = it ? it->GetEntry() : 0;

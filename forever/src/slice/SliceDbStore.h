@@ -33,7 +33,7 @@ void InvalidateStrategySnapshots(uint32_t guid);
 
 // Guarded helpers for ResetAiAction / ListAiAction.
 QueryResult QueryValuesOnly(uint32_t guid, std::string const& preset);
-void DeleteAllValues(uint32_t guid);
+void DeleteDefaultValues(uint32_t guid);
 QueryResult QueryDistinctPresets(uint32_t guid);
 
 }

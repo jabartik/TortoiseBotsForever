@@ -207,7 +207,7 @@ void WatchStalls(State& s, std::int64_t now, std::int64_t elapsedMs)
         }
 
         bool const busy = player->InBattleground()
-            || tbhost::guild_orders::HasOpenOrder(static_cast<std::uint32_t>(guid));
+            || tbhost::guild_orders::HasOpenOrder(guid);
         track.stallWatch = PoolStallWatchStep(track.stallWatch, player->GetLevel(), player->GetXP(), elapsedMs, busy);
         if (!PoolStallRelogDue(track.stallWatch, minutes))
             continue;
@@ -406,7 +406,7 @@ std::vector<world::PoolBotState> StatesOf(State const& s)
         // A bot that lit a camp keeps its session too: its fire goes out the moment it leaves, and the camp ends by itself
         // within the fire's 15 minutes.
         state.guildOrder = state.phase != world::PoolPhase::Offline
-            && (tbhost::guild_orders::OrderKeepsBotOnline(std::uint32_t(state.guid))
+            && (tbhost::guild_orders::OrderKeepsBotOnline(state.guid)
                 || sCampMgr.IsActiveCampOwner(std::uint32_t(state.guid)));
         state.accountOnline = state.accountId
             && (sWorld->FindSession(state.accountId) != nullptr

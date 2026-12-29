@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -63,6 +64,50 @@ inline bool RouteVetoed(Gate const& gate, std::vector<Sighting> const& sightings
     return false;
 }
 
+// The bot with the order to open a gate is not held by the veto of that same gate. The open task names the
+// gate's guid; any other shut gate, or a bot without such an order, still vetoes.
+inline bool OpenGateExempt(bool hasOpenGate, std::uint64_t openHi, std::uint64_t openLo,
+    std::uint64_t doorHi, std::uint64_t doorLo)
+{
+    return hasOpenGate && openHi == doorHi && openLo == doorLo;
+}
+
+// The open task's own walk may approach its shut gate only on the side the bot starts on: a way with a point on or
+// across the gate's plane is a way through the shut leaf, not the approach, and is checked as any other walk.
+inline bool OpenGateWayOnBotSide(DoorWatch::DoorBox const& box, DoorWatch::Spot const& bot,
+    std::vector<DoorWatch::Spot> const& way)
+{
+    if (!box.known || way.empty())
+        return false;
+    float const side = DoorWatch::DoorPlaneOffset(box, bot.x, bot.y, bot.z);
+    if (side == 0.0f)
+        return false;
+    for (DoorWatch::Spot const& point : way)
+        if (DoorWatch::DoorPlaneOffset(box, point.x, point.y, point.z) * side <= 0.0f)
+            return false;
+    return true;
+}
+
+enum class FollowWalk { Keep, TakeTrack, Refuse };
+
+// The path has already been shortened. The spline starts at the bot, and ends at the last path point,
+// even when the cached or partial path ends short of the requested destination.
+template <class Point, class FindDoor>
+auto FindFollowWalkDoor(std::vector<Point> path, Point const& self, FindDoor findDoor) -> decltype(findDoor(path))
+{
+    if (path.size() < 2)
+        return {};
+    path.front() = self;
+    return findDoor(path);
+}
+
+inline FollowWalk ChooseFollowWalk(bool blocked, std::size_t trackPoints)
+{
+    if (!blocked)
+        return FollowWalk::Keep;
+    return trackPoints >= 2 ? FollowWalk::TakeTrack : FollowWalk::Refuse;
+}
+
 struct Ask
 {
     bool has = false;
@@ -105,6 +150,38 @@ inline bool LogDue(std::map<std::uint64_t, std::uint32_t>& lastLog, std::uint64_
         lastLog.clear();
     lastLog[key] = nowMs;
     return true;
+}
+
+// A player's dungeon group: the read of the way to one enemy, kept this long while neither end has moved.
+inline constexpr std::uint32_t kEnemyWayMs = 1000;
+
+struct EnemyWay
+{
+    std::uint32_t readMs = 0;
+    float botX = 0.0f, botY = 0.0f, botZ = 0.0f;
+    float enemyX = 0.0f, enemyY = 0.0f, enemyZ = 0.0f;
+    bool shut = false; // the way goes through a shut door
+    float reach = 0.0f; // how far from the enemy the asking walk can act, in whole yards; 0: the whole way is walked
+    bool stopped = false; // a running walk was stopped at a door: the answer holds for any reach
+};
+
+// Whether the way to this enemy is shut: the kept read, else `read` searches the way again.
+template <class Ways, class Key, class Read>
+bool EnemyWayShut(Ways& ways, Key const& enemy, EnemyWay now, Read read)
+{
+    auto const kept = ways.find(enemy);
+    if (kept != ways.end() && now.readMs - kept->second.readMs < kEnemyWayMs &&
+        (kept->second.stopped || std::fabs(kept->second.reach - now.reach) <= 1.0f) &&
+        DoorWatch::Distance3d(kept->second.botX, kept->second.botY, kept->second.botZ,
+            now.botX, now.botY, now.botZ) <= kSameDestinationYd &&
+        DoorWatch::Distance3d(kept->second.enemyX, kept->second.enemyY, kept->second.enemyZ,
+            now.enemyX, now.enemyY, now.enemyZ) <= kSameDestinationYd)
+        return kept->second.shut;
+    now.shut = read();
+    if (ways.size() > 64)
+        ways.clear();
+    ways[enemy] = now;
+    return now.shut;
 }
 
 inline constexpr std::uint32_t kVetoEventMs = 5000;

@@ -77,7 +77,8 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
     def test_the_verdicts_map_to_wait_release_and_fall_through(self):
         u = self.useful
         self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)\n                return false;", u)
-        self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)\n                return true;", u)
+        self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)\n"
+            "                return !castHolds();", u)
         # The old Dungeon-lease line is gone (Decide holds it now), so there is one gate only.
         self.assertNotIn("== TortoiseBots::BotActivity::Dungeon)\n                return !DungeonCrewHasLivingResurrecter()", u)
 
@@ -106,13 +107,13 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         # crew; a player-led party releases at the map's own entrance trigger, for that release only.
         fb = body(ACTION, "uint32 FallbackEntrance() const", "\n        }\n")
         self.assertIn("return MapEntranceFallbackDoor(bot);", fb)
-        door = body(REVIVE, "uint32 ai::MapEntranceFallbackDoor(Player* bot)", "\n}\n")
+        door = body(REVIVE, "uint32 ai::MapEntranceFallbackDoor(", "\n}\n")
         self.assertIn("sObjectMgr->GetMapEntranceTrigger(map->GetId())", door)
         self.assertIn("sObjectMgr->GetWorldSafeLoc(first->ID)", door)
         known = body(ACTION, "bool InstanceEntranceKnown() const", "\n        }\n")
         self.assertIn("|| FallbackEntrance() != 0", known)
-        repop = body(ACTION, "bool RepopRequest()", "\n        }\n")
-        self.assertIn("if (!door)\n                door = FallbackEntrance();", repop)
+        repop = body(ACTION, "static bool RepopRequest(", "\n        }\n")
+        self.assertIn("if (!door)\n                door = MapEntranceFallbackDoor(", repop)
         self.assertIn("script->SetTemporaryEntranceLocation(door);", repop)
         self.assertIn("script->SetTemporaryEntranceLocation(0);", repop)
 
@@ -129,7 +130,7 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         backstop = body(BOTMGR, "void BotMgr::DeadBackstop(Bot& bot, Player* me)", "\n}\n")
         self.assertLess(backstop.index("RunReleaseHold::HeldByRun(me)"), backstop.index("HandleRepopRequest("))
         stale = body(self.useful, "if (bot->GetCorpse())", "\n            }\n")
-        self.assertIn("&& !TortoiseBots::RunReleaseHold::HeldByRun(bot);", stale)
+        self.assertIn("!TortoiseBots::RunReleaseHold::HeldByRun(bot) && !castHolds();", stale)
         # a player's own order is no auto release: nothing before the auto action asks the hold
         self.assertNotIn("HeldByRun", ACTION[:ACTION.index("class AutoReleaseSpiritAction")])
 

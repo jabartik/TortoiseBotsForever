@@ -88,6 +88,12 @@ def write_known(path, checks, hits, distances):
         draft.replace(path)
 
 
+def print_known_notes(path):
+    notes = path.with_name('known-notes.md')
+    if notes.is_file():
+        print(f'Known findings review: {notes}', file=sys.stderr)
+
+
 def compare_hits(hits, known_hits, distances, known_distances):
     new = hits - known_hits
     gone = known_hits - hits
@@ -260,6 +266,7 @@ def main(argv=None):
     for plan, steps, counts, status in table:
         cells = ['-' if status else f"{counts[check, 'hit']}/{counts[check, 'warn']}" for check in checks]
         print(plan, steps, *cells, status, sep='\t')
+    print_known_notes(known_path)
     return 1 if no_distance or not_checked else result
 
 

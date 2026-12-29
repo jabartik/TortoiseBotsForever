@@ -17,7 +17,7 @@ namespace TortoiseBots
 {
 
 // Pool-bot trade modes, matching the donor numbering:
-//   Off     = pool bot trades with nobody (safest, default)
+//   Off     = no stranger trades; group members can still trade with a masterless pool bot (default)
 //   Trusted = only its master, group members, or its hire master
 //   BuyOnly = trusted, plus buying from anyone (bot never gives items)
 //   SellOnly= trusted, plus selling to anyone (bot never takes items)

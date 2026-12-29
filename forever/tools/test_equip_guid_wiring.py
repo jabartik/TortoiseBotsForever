@@ -113,8 +113,10 @@ def check(scripts=SCRIPTS, kit=KIT, party=PARTY, pure=PURE, docs=DOCS, admin=ADM
     gear_line = next((l for l in docs.splitlines() if l.startswith("* `.tb gear <bot|party [leader]> show")), "")
     if "guid=<item instance low part>" not in gear_line:
         raise AssertionError("TB-COMMANDS.md gear show line must carry the worn instance's GUID")
-    if "`.tb equip <bot> guid <guid>`" not in admin:
-        raise AssertionError("docs/server/admin-commands.md must list `.tb equip <bot> guid <guid>`")
+    row = ("\n| `.tb equip [<character>] <item id> [replace] [#token]` / "
+           "`.tb equip [<character>] guid <guid> [#token]` |")
+    if row not in admin:
+        raise AssertionError("docs/server/admin-commands.md must list `.tb equip [<character>] guid <guid> [#token]`")
 
 
 class EquipGuidWiring(unittest.TestCase):
@@ -147,7 +149,7 @@ class EquipGuidWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check(docs=DOCS.replace("worn=<guid low part>", "worn=<item id>"))
         with self.assertRaises(AssertionError):
-            check(admin=ADMIN.replace("`.tb equip <bot> guid <guid>`", "`.tb equip`"))
+            check(admin=ADMIN.replace("`.tb equip [<character>] guid <guid> [#token]`", "`.tb equip`"))
 
     def test_self_target_cpp(self):
         cxx = shutil.which("g++")

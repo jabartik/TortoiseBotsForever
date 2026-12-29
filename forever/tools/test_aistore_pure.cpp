@@ -11,7 +11,7 @@
 namespace
 {
 
-using ai::slice::aistore::BuildDeleteAllValuesSql;
+using ai::slice::aistore::BuildDeleteDefaultValuesSql;
 using ai::slice::aistore::SkipPoolStrategies;
 using ai::slice::aistore::BuildInvalidateStrategySnapshotsSql;
 using ai::slice::aistore::BuildLoadPlan;
@@ -76,6 +76,10 @@ int main()
     // TB's Load drops a row whose data holds '>' (it splits on '>' and skips >2 parts).
     assert(!ParseRow("manual saved string::k>a>b", name, saved));
 
+    // The positions row is split at its first '>' only: a '>' in one place's name must not cost the other places.
+    assert(ParseRow("position>a>b=1,2,3,0^home=4,5,6,0", name, saved));
+    assert(name == "position" && saved == "a>b=1,2,3,0^home=4,5,6,0");
+
     // A row without '>' is a name with an empty value, never a skip.
     assert(ParseRow("manual saved string::k", name, saved));
     assert(name == "manual saved string::k" && saved.empty());
@@ -85,7 +89,8 @@ int main()
 
     // SELECT names only ai_playerbot_db_store, numeric guid unquoted, preset escaped and quoted.
     std::string select = SelectValuesSql(1234, "a'b\\c", FakeEscape);
-    assert(select == "SELECT `key`,`value` FROM `ai_playerbot_db_store` WHERE `guid` = 1234 AND `preset` = 'a\\'b\\\\c'");
+    assert(select == "SELECT '' AS `key`, '' AS `value` UNION ALL SELECT `key`,`value` FROM `ai_playerbot_db_store`"
+        " WHERE `guid` = 1234 AND `preset` = 'a\\'b\\\\c'");
 
     // SAVE clears exactly this bot+preset's value rows: strategy rows (co/nc/dead/react) are left alone for #135.
     std::vector<std::string> rows = { "manual saved string::totem order earth>strength of earth totem",
@@ -200,8 +205,8 @@ int main()
         "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` IN ('co','nc','dead','react','combat_potions')");
     assert(BuildSelectValueOnlySql(42, "p'1", FakeEscape) ==
         "SELECT `value` FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `preset` = 'p\\'1' AND `key` = 'value'");
-    assert(BuildDeleteAllValuesSql(42) ==
-        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` = 'value'");
+    assert(BuildDeleteDefaultValuesSql(42) ==
+        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `preset` = '' AND `key` = 'value'");
     assert(BuildSelectDistinctPresetsSql(42) ==
         "SELECT DISTINCT `preset` FROM `ai_playerbot_db_store` WHERE `guid` = 42");
 

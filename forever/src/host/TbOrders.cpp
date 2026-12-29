@@ -5,8 +5,12 @@
 // (TbEngineBrain.cpp) calls right before the bot's UpdateAI: the legacy ACTION is called by its key through
 // PlayerbotAI::DoSpecificAction (PlayerbotAI.h:466), never PlayerbotAI::HandleCommand (spec D1). Both the command and the tick run on the
 // world thread (TbH3.h), so the queue is plain data. The outcome of an order is kept per bot and shown by `.tb state` (ord=<seq>:<result>).
+#include "host/TbSavedCharKey.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
+#include "host/player/TbPlayerGmContext.h"
+#include "host/player/TbTbPlayerCmd.h"
+#include "host/player/TbTbPlayerScopePure.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTaxi.h"
@@ -29,6 +33,7 @@
 #include "MiscPackets.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "host/TbAutogear.h"
 #include "host/TbAutoFood.h"
 #include "host/TbAutoFoodPure.h"
@@ -156,6 +161,7 @@ struct Order
     bool directHold = false;    // stay: a direct step's landed follower hold; x/y/z carry the verified landing point (z its floor)
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
+    bool straightSwim = false;
     bool precisePoint = false;
     bool hazardFirm = false;    // come: stop what holds him, then walk (TortoiseBots.Run.HazardWalkOutFirm)
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
@@ -389,17 +395,19 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     if (index < 0)
         index = 7;
 
+    // The group's marks go back on every way out, an action that throws included.
+    orderguard::AtExit const putBack([&]
+    {
+        for (int pass = 0; pass < 2; ++pass)
+            for (uint8 i = 0; i < 8; ++i)
+                if (group->GetTargetIcon(i) != saved[i])
+                    group->SetTargetIcon(i, saved[i], owner->GetGUID());
+    });
     group->SetTargetIcon(uint8(index), unit, owner->GetGUID());
     // "rti target" is a cached value: ask again.
     if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
         value->Reset();
-    bool const ok = ai->DoSpecificAction(action, Event(runIssued ? "tb run order" : "tb order", unit, owner), true);
-
-    for (int pass = 0; pass < 2; ++pass)
-        for (uint8 i = 0; i < 8; ++i)
-            if (group->GetTargetIcon(i) != saved[i])
-                group->SetTargetIcon(i, saved[i], owner->GetGUID());
-    return ok;
+    return ai->DoSpecificAction(action, Event(runIssued ? "tb run order" : "tb order", unit, owner), true);
 }
 
 // The run's `attack` order path: an explicit target over stale movement and stay/follow, then the engine's mark-based action. The lead's
@@ -797,6 +805,8 @@ bool LeadAttackerEligible(Player* bot, PlayerbotAI* ai, Unit* attacker)
     if (!bot || !ai || !attacker || !attacker->IsAlive() || !attacker->IsInWorld() || !bot->GetMap() || attacker->GetMap() != bot->GetMap())
         return false;
     if (attacker->IsCreature() && static_cast<Creature*>(attacker)->IsInEvadeMode())
+        return false;
+    if (run::AvoidHeldTarget(bot, attacker))
         return false;
     if (ai::AttackersValue::CharmedAllyOffLimits(attacker, bot))
         return false;
@@ -1964,6 +1974,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
     }
     if (o.verb == "come")
     {
+        if (o.straightSwim && (!o.fromRun || !bot->FindMap() || bot->IsBeingTeleported() || !ai->CanMove() ||
+                !PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId()) ||
+                !run::liquid::ShortSwimClear(bot, o.x, o.y, o.z)))
+            return "fail:swim-line";
         // The stay position is the spot (PullActions.cpp:128-133 writes it the same way); the stay strategy's own trigger
         // ("return to stay position", StayStrategy.cpp:25-30) walks the bot there. An explicit order is a fresh walk (StayWalkOrdered).
         //
@@ -2052,6 +2066,24 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
         if (staying)
             NoteRunHold(bot, ai, o);
+        if (staying && o.straightSwim)
+        {
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            bool const wasSwimming = bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
+            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
+            if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "run swim",
+                    MovementWalkRunSpeedSelectionMode::ForceRun, true))
+            {
+                if (!wasSwimming)
+                    bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
+                return "fail:shut-door";
+            }
+            float const length = ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                o.x, o.y, o.z);
+            directSleepMs = RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_SWIM),
+                sPlayerbotAIConfig.reactDelay, false);
+        }
         // A normal stay walk may finish four yards short. Keep the hold,
         // but path to the point itself, including from inside that deadband.
         // The run's walk out of a ground effect takes this way too: the stay walk rests while the bot is inside a ring.
@@ -2309,6 +2341,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
     }
     if (o.verb == "co" || o.verb == "nc")
     {
+        if (!o.fromRun)
+            ai->ClearGroupStrategyChanges();
         ai->ChangeStrategy(o.arg, o.verb == "co" ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
         if (!sPlayerbotAIConfig.bExplicitDbStoreSave)
             sPlayerbotDbStore.Save(ai);
@@ -2971,6 +3005,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::StandLeashRouteSupervise(ai, bot);
     // A ranged bot stops where it first sees its target in reach (not a dungeon run's member).
     ai::RangedReachWalkSupervise(ai, bot);
+    // A hunter's walk onto its own freezing trap target in a player-led dungeon ends when it grows long or would wake.
+    ai::HunterTrapWalkSupervise(ai, bot);
     // A bot-led run's ranged damage dealer out of sight of his target walks until he sees it.
     ai::RangedSightSupervise(ai, bot);
     // TortoiseBots.Run.TetherIdleGuard: the tether's guarded walk is read on the spline it runs now (a patrol that moved onto it, a
@@ -3695,6 +3731,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.directHold = spec.directHold;
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
+    order.straightSwim = spec.straightSwim;
     order.precisePoint = spec.precisePoint;
     order.hazardFirm = spec.hazardFirm;
     order.disengage = spec.disengage;
@@ -4001,7 +4038,10 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
             autogear::RefitRecordedGearMode(bot);
     }
     else if (hostBot && (specChanged || eff.roleSet))
-        ai::slice::aistore::InvalidateStrategySnapshots(guid.GetCounter());
+    {
+        if (auto const key = charrows::SavedKey(guid.GetCounter()))
+            ai::slice::aistore::InvalidateStrategySnapshots(*key);
+    }
 
     // #927: a spec word re-spends the talents into its tree, after the forced tab above is saved (a spec change, or points
     // spent outside the word's tree). A bare role (specTab -1) never respecs here.
@@ -4124,21 +4164,26 @@ void EndRunPull(Player* bot)
 
 // ---- `.tb order <bot|party [leader]> <verb> [arg] [#token]` ----
 
+Address ResolveOrderAddress(Words const& args, size_t& pos, Player* sender, bool requireControl)
+{
+    bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" && !IsVerb(Lower(args.w[1]));
+    return ResolveAddress(args, pos, sender, leaderFollows, false, requireControl);
+}
+
 bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
     Words const args = Split(tail);
     if (!RequireBuilt(handler, args, "order"))
         return false;
     Player* sender = SenderPlayer(handler);
+    bool const playerScope = sender && !player::CallerIsGameMaster(sender);
 
     // A later command from the commander ends a pending `place ... cursor` request.
-    if (sender)
+    if (sender && !playerScope)
         place::CancelPending(sender->GetGUID(), handler);
 
-    // `party` takes the next word as the leader unless that word is already the verb.
-    bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" && !IsVerb(Lower(args.w[1]));
     size_t pos = 0;
-    Address who = ResolveAddress(args, pos, sender, leaderFollows);
+    Address who = ResolveOrderAddress(args, pos, sender, !playerScope);
     if (!who.ok())
         return Fail(handler, args, "order", who.code, who.detail);
     if (pos >= args.w.size())
@@ -4163,6 +4208,12 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (!IsVerb(verb))
         return Fail(handler, args, "order", "unknown-verb", verb);
+    if (playerScope)
+    {
+        if (!tbplayer::ScopeOrderTargets(sender, *handler, "order", who, player::TbOrderTier(verb)))
+            return false;
+        place::CancelPending(sender->GetGUID(), handler);
+    }
     std::string const rest = JoinFrom(args.w, pos);
 
     // The tactical verbs have their own words (a stance name, the engage seconds) and their own refusal codes.
@@ -4559,9 +4610,13 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     else
     {
-        who = ResolveAddress(args, pos, SenderPlayer(handler), leaderFollows, true);
+        Player* sender = SenderPlayer(handler);
+        bool const playerScope = sender && !player::CallerIsGameMaster(sender);
+        who = ResolveAddress(args, pos, sender, leaderFollows, true, !playerScope);
         if (!who.ok())
             return Fail(handler, args, "role", who.code, who.detail);
+        if (playerScope && !tbplayer::ScopeOrderTargets(sender, *handler, "role", who, player::Tier::OwnedMaster))
+            return false;
     }
     if (pos >= args.w.size())
         return Fail(handler, args, "role", "missing-role", "tank, healer (heal), dps or none");

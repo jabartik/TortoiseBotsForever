@@ -100,21 +100,20 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertLess(MGR.index("DeadBackstop(bot, me);\n            RepopDoorWatch(bot, me);"), MGR.index("Think(bot, me);\n        }"))
         # Every release path asks the one function: normal release, stale-corpse wake, the late rescue.
         self.assertIn("PickRepopEntrance(bot, bot->GetMapId(),", RELEASE)
-        self.assertIn("repopDoor_ = PickRepopEntrance(bot,", RELEASE)
+        self.assertIn("door = PickRepopEntrance(bot, corpse->GetMapId(),", RELEASE)
         self.assertIn("ai::PickRepopEntrance(me, map->GetId(),", MGR)
 
     def test_the_cross_map_leg_walks_to_the_door_on_the_ghost_map(self):
         find = func(ACTION, "bool FindCorpseAction::Execute(")
-        self.assertIn(
-            "FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false, "
-            "entranceTrigger, entranceTeleport)", find)
+        self.assertRegex(find, r"FindInstanceEntranceTrigger\(corpsePos.GetMapId\(\), botPos.GetMapId\(\), "
+                               r"botPos, corpsePos, false,\s+entranceTrigger, entranceTeleport\)")
         self.assertIn("float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);", find)
         self.assertIn("moveToPos = portalPos;", find)
         self.assertIn("using instance entrance portal", find)
 
     def test_the_five_minute_timeout_revives_before_the_teleport(self):
         find = func(ACTION, "bool FindCorpseAction::Execute(")
-        gate = "if (corpseInDungeon && !returnCopy && deadTime >= 5 * MINUTE)"
+        gate = "if (corpseInDungeon && !returnDoor && deadTime >= 5 * MINUTE)"
         timeout = body(find, gate, "if (botPos.GetMapId() != corpsePos.GetMapId())")
         pick = timeout.index("FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true,")
         fallback = timeout.index("entranceTeleport = sObjectMgr->GetMapEntranceTrigger(dungeonMapId);")
@@ -126,10 +125,18 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertIn("bot->SpawnCorpseBones();", timeout)
         self.assertEqual(find.count("sObjectMgr->GetMapEntranceTrigger("), 1)  # once in this path; MapEntranceFallbackDoor (a6bcdb7f2) has its own call
 
+    def test_return_copy_only_skips_the_timeout_when_its_door_is_known(self):
+        find = func(ACTION, "bool FindCorpseAction::Execute(")
+        self.assertRegex(find, r"bool const returnDoor = returnCopy && botPos.GetMapId\(\) != corpsePos.GetMapId\(\) &&\s*"
+                               r"FindInstanceEntranceTrigger\(corpsePos.GetMapId\(\), botPos.GetMapId\(\), "
+                               r"botPos, corpsePos, false,\s*entranceTrigger, entranceTeleport\);")
+        self.assertIn("if (corpseInDungeon && !returnDoor && deadTime >= 5 * MINUTE)", find)
+        self.assertIn("if (returnCopy ? returnDoor : FindInstanceEntranceTrigger(", find)
+
     def test_a_map_with_several_doors_and_none_recorded_asks_for_the_partys_wing(self):
         fallback = func(ACTION, "uint32 ai::MapEntranceFallbackDoor(")
         # a recorded entrance wins: the pick is only for an instance without one
-        self.assertLess(fallback.index("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()))"),
+        self.assertLess(fallback.index("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation())"),
                         fallback.index("SeveralDoors(map->GetId())"))
         for part in ("TortoiseBots::run::PlanStartFor(", "g_arrivals.Find(", "UnrecordedDoorRef(", "FindEntranceTriggerByRules("):
             self.assertIn(part, fallback)
@@ -147,10 +154,10 @@ class CorpseEntranceWiringTest(unittest.TestCase):
 
     def test_the_release_answers_the_door_nearest_the_body(self):
         # The pick runs before the corpse is woken, because waking drops the corpse and its position.
-        wake = func(RELEASE, "void WakeStaleCorpseBones()")
-        self.assertIn("repopDoor_ = PickRepopEntrance(bot,", wake)
-        self.assertLess(wake.index("repopDoor_ = PickRepopEntrance("), wake.index("bot->SpawnCorpseBones();"))
-        release = func(RELEASE, "bool RepopRequest()")
+        wake = func(RELEASE, "static uint32 WakeStaleCorpseBones(Player* bot)")
+        self.assertIn("door = PickRepopEntrance(bot,", wake)
+        self.assertLess(wake.index("door = PickRepopEntrance("), wake.index("bot->SpawnCorpseBones();"))
+        release = func(RELEASE, "static bool RepopRequest(")
         self.assertIn("script->SetTemporaryEntranceLocation(door);", release)
         self.assertIn("PickRepopEntrance(bot, bot->GetMapId(),", release)
         self.assertIn("script->SetTemporaryEntranceLocation(0);", release)

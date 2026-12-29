@@ -133,6 +133,8 @@ private:
         RunTrace::Spot lastDeath;  // where it last died (the wipe spot)
         std::string strategy;   // last strategy string written
         uint64_t lastAttacker = 0;  // a hostile that targeted it in the previous frame
+        bool areaRefusalNoted = false;
+        uint32_t lastAreaRefusalMs = 0;
     };
 
     void Sample();

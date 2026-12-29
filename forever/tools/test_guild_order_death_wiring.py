@@ -71,11 +71,18 @@ class GuildOrderDeathWiring(unittest.TestCase):
         if MUTATE:
             host = host.replace("if (!DeathCountsOnce(lastCountedMs, nowMs))", "if (false)")
         self.assertIn("std::unordered_map<uint32_t, uint32_t> deathCountedMs;", host)
-        self.assertIn("if (!DeathCountsOnce(lastCountedMs, nowMs))", host)
-        self.assertIn("lastCountedMs = nowMs;", host)
+        counter = host.split("void FarmStoreNoteDeath(uint32_t botGuidLow)", 1)[1].split("\n}", 1)[0]
+        dedup = "if (!DeathCountsOnce(lastCountedMs, nowMs))\n        return;\n    lastCountedMs = nowMs;"
+        self.assertIn("uint32_t& lastCountedMs = s.deathCountedMs[botGuidLow];", counter)
+        self.assertIn(dedup, counter)
+        self.assertLess(counter.index(dedup), counter.index("++place.count;"))
+        self.assertLess(counter.index(dedup), counter.index("++record.deathsInZone;"))
         # The AI hook keeps reporting; the host line is the fallback.
         self.assertIn("NoteDeath", read(AI))
-        self.assertIn("void NoteDeath(uint32_t botGuidLow);", read(STORE))
+        self.assertIn("void NoteDeath(uint64_t guid);", read(STORE))
+        self.assertIn("void NoteDeath(uint64_t guid)\n{\n"
+                      "    if (auto const key = SavedKey(guid))\n"
+                      "        tbhost::guild_orders::FarmStoreNoteDeath(*key);", host)
 
 
 if __name__ == "__main__":

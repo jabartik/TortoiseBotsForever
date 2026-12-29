@@ -10,8 +10,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
+#include <set>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace ai
@@ -37,6 +43,254 @@ namespace ai
     constexpr std::uint32_t kTravelGenMaxLinksPerNode = 8;
     constexpr float kTravelGenLinkRadius = 400.0f;
     constexpr float kTravelGenExistingRouteMaxRatio = 1.5f;
+
+    // The outdoor walk repair: per group and pass 8 pairs to the main part, then 4 to other groups.
+    constexpr std::size_t kTravelGenBridgePairs = 8;
+    constexpr std::size_t kTravelGenBridgeOtherPairs = 4;
+    constexpr std::size_t kTravelGenBridgePasses = 5;
+    constexpr float kTravelGenBridgeRadius = 1000.0f;
+
+    template <typename DistanceSq, typename IsCapital, typename CanTry, typename Link, typename OverBudget,
+        typename Report>
+    void TravelGenRepairWalkGroups(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
+        DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link, OverBudget overBudget, Report report,
+        std::vector<bool> const& priority = {}, bool priorityOnly = false)
+    {
+        if (!count)
+            return;
+
+        std::vector<std::size_t> parent(count);
+        std::iota(parent.begin(), parent.end(), std::size_t{0});
+        auto const root = [&parent](std::size_t node)
+        {
+            while (node != parent[node])
+            {
+                parent[node] = parent[parent[node]];
+                node = parent[node];
+            }
+            return node;
+        };
+        for (auto const& [from, to] : walks)
+            parent[root(to)] = root(from);
+
+        auto const collectGroups = [&]
+        {
+            std::vector<std::vector<std::size_t>> groups(count);
+            for (std::size_t node = 0; node < count; ++node)
+                groups[root(node)].push_back(node);
+            return groups;
+        };
+        // A node of the main part: the largest group with a capital city, or the largest group where there is none.
+        auto const mainNode = [&isCapital](std::vector<std::vector<std::size_t>> const& groups)
+        {
+            std::pair<bool, std::size_t> best{false, 0};
+            std::size_t node = 0;
+            for (auto const& group : groups)
+            {
+                std::pair<bool, std::size_t> const rank{std::any_of(group.begin(), group.end(), isCapital),
+                    group.size()};
+                if (rank > best)
+                {
+                    best = rank;
+                    node = group.front();
+                }
+            }
+            return node;
+        };
+
+        using Candidate = std::tuple<float, std::size_t, std::size_t>;
+        std::set<std::pair<std::size_t, std::size_t>> tried;
+        bool joinedAny = true;
+        for (std::size_t pass = 0; pass < kTravelGenBridgePasses && joinedAny && !overBudget(); ++pass)
+        {
+            joinedAny = false;
+            auto groups = collectGroups();
+            std::size_t const mainPart = mainNode(groups);
+            std::vector<bool> priorityGroup(count);
+            if (!priority.empty())
+                for (auto const& group : groups)
+                    if (!group.empty())
+                        priorityGroup[group.front()] = std::any_of(group.begin(), group.end(),
+                            [&](std::size_t node) { return priority[node]; });
+            auto const important = [&](auto const& group)
+            {
+                return !group.empty() && priorityGroup[group.front()];
+            };
+            std::stable_sort(groups.begin(), groups.end(), [&](auto const& a, auto const& b)
+                { return std::make_pair(important(a), a.size()) > std::make_pair(important(b), b.size()); });
+
+            for (auto const& group : groups)
+            {
+                if (overBudget())
+                    break;
+                if (group.empty() || (priorityOnly && !important(group)) || root(group.front()) == root(mainPart))
+                    continue;
+
+                // Nearest first, at most one pair for each node outside the group. True when a pair joined it.
+                auto const tryPairs = [&](bool toMain, std::size_t limit)
+                {
+                    std::vector<Candidate> nearest;
+                    for (std::size_t to = 0; to < count && !overBudget(); ++to)
+                    {
+                        if (root(to) == root(group.front()) || (root(to) == root(mainPart)) != toMain)
+                            continue;
+                        std::optional<Candidate> best;
+                        for (std::size_t from : group)
+                        {
+                            float const sq = distanceSq(from, to);
+                            Candidate const candidate{sq, from, to};
+                            if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius ||
+                                (best && candidate >= *best) ||
+                                tried.count(std::minmax(from, to)) || !canTry(from, to))
+                                continue;
+                            best = candidate;
+                        }
+                        if (best)
+                            nearest.push_back(*best);
+                    }
+                    std::sort(nearest.begin(), nearest.end());
+                    if (nearest.size() > limit)
+                        nearest.resize(limit);
+
+                    for (auto const& [sq, from, to] : nearest)
+                    {
+                        if (overBudget())
+                            break;
+                        tried.emplace(std::minmax(from, to));
+                        if (link(from, to))
+                        {
+                            parent[root(from)] = root(to);
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (tryPairs(true, kTravelGenBridgePairs) || tryPairs(false, kTravelGenBridgeOtherPairs))
+                    joinedAny = true;
+            }
+        }
+
+        if constexpr (!std::is_same_v<Report, std::nullptr_t>)
+        {
+            auto const finalGroups = collectGroups();
+            std::size_t const mainPart = mainNode(finalGroups);
+            std::vector<std::size_t> memberships(count);
+            for (std::size_t node = 0; node < count; ++node)
+                memberships[node] = root(node);
+            for (auto const& group : finalGroups)
+            {
+                if (group.empty() || memberships[group.front()] == memberships[mainPart])
+                    continue;
+                float nearestSq = std::numeric_limits<float>::infinity();
+                for (std::size_t from : group)
+                    for (std::size_t to = 0; to < count; ++to)
+                        if (memberships[from] != memberships[to])
+                            nearestSq = std::min(nearestSq, distanceSq(from, to));
+                report(group, nearestSq);
+            }
+        }
+    }
+
+    // The nodes the seeds reach along the walks, or with `backwards` the nodes that can walk to a seed.
+    inline std::vector<bool> TravelGenWalkReach(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::vector<std::size_t> pending, bool backwards)
+    {
+        std::vector<std::vector<std::size_t>> next(count);
+        for (auto const& [from, to] : walks)
+            next[backwards ? to : from].push_back(backwards ? from : to);
+        std::vector<bool> reached(count);
+        for (std::size_t node : pending)
+            reached[node] = true;
+        while (!pending.empty())
+        {
+            std::size_t const node = pending.back();
+            pending.pop_back();
+            for (std::size_t other : next[node])
+            {
+                if (reached[other])
+                    continue;
+                reached[other] = true;
+                pending.push_back(other);
+            }
+        }
+        return reached;
+    }
+
+    // The nodes with a walk to a capital that `isCapital(start, node)` accepts. Empty when the map has no such capital.
+    template <typename IsCapital>
+    std::vector<bool> TravelGenStartExits(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::size_t start, IsCapital isCapital)
+    {
+        std::vector<std::size_t> capitals;
+        for (std::size_t node = 0; node < count; ++node)
+            if (isCapital(start, node))
+                capitals.push_back(node);
+        if (capitals.empty())
+            return {};
+        return TravelGenWalkReach(count, walks, std::move(capitals), true);
+    }
+
+    // Walks are one way, and the group repair above counts either direction: a race start can then be entered and never
+    // left. Each start with no walk to its capital gets a bridge from a node it reaches to a node that has such a walk.
+    // `starts` holds node numbers. `link` walks both ways and adds both to `walks` when it succeeds.
+    template <typename DistanceSq, typename IsCapital, typename CanTry, typename Link, typename OverBudget>
+    void TravelGenRepairStartExits(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
+        std::vector<std::size_t> const& starts, DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link,
+        OverBudget overBudget)
+    {
+        using Candidate = std::tuple<float, std::size_t, std::size_t>;
+        for (std::size_t start = 0; start < starts.size() && !overBudget(); ++start)
+        {
+            std::vector<bool> const exits = TravelGenStartExits(count, walks, start, isCapital);
+            if (exits.empty() || exits[starts[start]])
+                continue;
+            std::vector<bool> const behind = TravelGenWalkReach(count, walks, {starts[start]}, false);
+
+            // Nearest first, at most one pair for each node with a way out.
+            std::vector<Candidate> nearest;
+            for (std::size_t to = 0; to < count && !overBudget(); ++to)
+            {
+                if (!exits[to])
+                    continue;
+                std::optional<Candidate> best;
+                for (std::size_t from = 0; from < count; ++from)
+                {
+                    if (!behind[from])
+                        continue;
+                    float const sq = distanceSq(from, to);
+                    Candidate const candidate{sq, from, to};
+                    if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius || (best && candidate >= *best) ||
+                        !canTry(from, to))
+                        continue;
+                    best = candidate;
+                }
+                if (best)
+                    nearest.push_back(*best);
+            }
+            std::sort(nearest.begin(), nearest.end());
+            if (nearest.size() > kTravelGenBridgePairs)
+                nearest.resize(kTravelGenBridgePairs);
+            for (auto const& [sq, from, to] : nearest)
+                if (overBudget() || link(from, to))
+                    break;
+        }
+    }
+
+    // The positions in `starts` of the starts that still have no walk to their capital.
+    template <typename IsCapital>
+    std::vector<std::size_t> TravelGenStuckStarts(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::vector<std::size_t> const& starts,
+        IsCapital isCapital)
+    {
+        std::vector<std::size_t> stuck;
+        for (std::size_t start = 0; start < starts.size(); ++start)
+        {
+            std::vector<bool> const exits = TravelGenStartExits(count, walks, start, isCapital);
+            if (!exits.empty() && !exits[starts[start]])
+                stuck.push_back(start);
+        }
+        return stuck;
+    }
 
     // Detour nearest-poly snap ceiling: reject a snap more than 3 yd above the query point (a bridge or roof overhead).
     constexpr float kTravelGenMaxPolySnapAboveYd = 3.0f;

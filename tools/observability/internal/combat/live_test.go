@@ -763,3 +763,26 @@ func TestLiveStartMsStable(t *testing.T) {
 		t.Fatalf("start_ms = %d, want the first %d", d.StartMs, first)
 	}
 }
+
+func TestTrimmedProvisionalReplacementStaysSeen(t *testing.T) {
+	s := newLiveStore(t)
+	f := Fight{Commander: "c", ID: "older", Boss: 1}
+	s.addLocked(7, f, true)
+	for i := 0; i < 50; i++ {
+		s.Add(7, Fight{Commander: f.Commander, ID: jsonInt(i)})
+	}
+
+	f.Boss = 0
+	if !s.Add(7, f) {
+		t.Fatal("the first final record must replace the provisional record")
+	}
+	if _, _, ok := s.Get(f.Commander, 7, f.ID); ok {
+		t.Fatal("the older fight without a boss must be trimmed")
+	}
+	if s.Add(7, f) {
+		t.Fatal("the duplicate final record must stay out of the list")
+	}
+	if !s.Add(8, f) {
+		t.Fatal("the same ID must be available in a new session")
+	}
+}

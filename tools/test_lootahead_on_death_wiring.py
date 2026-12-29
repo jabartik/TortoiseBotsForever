@@ -187,7 +187,7 @@ class PolicyWiring(unittest.TestCase):
         self.assertIn("spec.combatLootGuid = combatLootGuid;", walk)
         look = function_body(tasks, r"bool Look\(ObjectGuid owner, RunTasks& rt")
         self.assertIn('"The looter came under attack."', look)
-        self.assertIn("OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid)", look)
+        self.assertIn("OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid, true, runRec)", look)
         orders = text("forever/src/host/TbOrders.cpp")
         lift = function_body(orders, r"void LiftRunHoldInFight\(Player\* bot, PlayerbotAI\* ai\)")
         self.assertIn("CombatLootWalkLiveFor(bot, runHold->second.spec.combatLootGuid)", lift)

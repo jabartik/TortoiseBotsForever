@@ -9,6 +9,7 @@
 #include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/OwnSideReachPolicy.h"
+#include "playerbot/ReachChaseAngle.h"
 #include "playerbot/CastCancelLog.h"
 #include "BossTacticsActions.h"
 #include "playerbot/BossStandPolicy.h"
@@ -21,8 +22,10 @@
 #include "playerbot/SideRoomGlue.h"
 #include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
+#include "playerbot/LeadWayGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
+#include "../../../../runtime/MeshHolePolicy.h"
 #include "../../../../runtime/PathRequestSwitch.h"
 #include "playerbot/LootObjectStack.h"
 #include "../../../../runtime/RemoteCommanderTasks.h"
@@ -63,6 +66,7 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/PoolFleePolicy.h"
 #include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include <optional>
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpPolicy.h"
@@ -112,6 +116,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <unordered_map>
 #include "Phasing/PhasingHandler.h"
@@ -202,12 +207,16 @@ namespace
         return RunSwimWaterOfData(data);
     }
 
-    bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float bodyHeight)
+    bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float bodyHeight,
+        bool allowAboveSurface = true, bool playerSwim = false)
     {
         LiquidData liquid{};
         ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(
             PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z, {}, &liquid, bodyHeight);
-        return status != LIQUID_MAP_NO_WATER && ai::SwimApproachSample(status, ClassicLiquidFlags(liquid.type_flags),
+        if (status == LIQUID_MAP_NO_WATER || !(allowAboveSurface || z <= liquid.level) ||
+            ((!allowAboveSurface || playerSwim) && !RunSwimWaterOfData(liquid)))
+            return false;
+        return ai::SwimApproachSample(status, playerSwim ? ai::kLiquidTypeWater : ClassicLiquidFlags(liquid.type_flags),
             z, liquid.level, liquid.depth_level, bodyHeight);
     }
 
@@ -670,12 +679,24 @@ bool LeaveMagmaAction::StepTowardsParty()
     if (ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
             "leave magma"))
         return false;
-    return MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), false, IsReaction(), false, true);
+    if (ai->PartyReclaimHeld() && LeaveExitWayYd(bot, target->GetPositionX(), target->GetPositionY(),
+            target->GetPositionZ()) < 0.0f)
+        return false;
+    uint32 const splineBefore = bot->movespline->GetId();
+    bool const moved = MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(),
+        target->GetPositionZ(), false, IsReaction(), false, true);
+    if (moved)
+    {
+        ai->NoteLiquidEscape();
+        ai->NoteReclaimMagmaMove(splineBefore);
+    }
+    return moved;
 }
 
 // The reaction lasts the rest of a walk that is already under way (RunnerLiquidPolicy.h ExitBookMs), as for a fresh one.
 void LeaveMagmaAction::BookWalk(float x, float y, float z)
 {
+    ai->NoteLiquidEscape();
     float const dx = x - bot->GetPositionX(), dy = y - bot->GetPositionY(), dz = z - bot->GetPositionZ();
     SetDuration(ai::ExitBookMs(0, std::sqrt(dx * dx + dy * dy + dz * dz), bot->GetSpeed(MOVE_RUN)));
 }
@@ -738,7 +759,7 @@ bool LeaveMagmaAction::Execute(Event& event)
         };
         auto const wayYd = [this](float x, float y, float z)
         {
-            if (ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma"))
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma", false))
                 return -1.0f;
             return LeaveExitWayYd(bot, x, y, z);
         };
@@ -746,7 +767,7 @@ bool LeaveMagmaAction::Execute(Event& event)
         IdleMobVeto const idleMobs(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), nullptr, ai::kLeaveIdlePackYd);
         auto const quietWayYd = [this, &idleMobs](float x, float y, float z)
         {
-            if (idleMobs.Wakes(x, y) || ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma"))
+            if (idleMobs.Wakes(x, y) || ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma", false))
                 return -1.0f;
             return LeaveExitWayYd(bot, x, y, z);
         };
@@ -787,7 +808,7 @@ bool LeaveMagmaAction::Execute(Event& event)
         TB_LOG_BASIC("TortoiseBots: %s: stands in magma at %.1f %.1f %.1f: walks out to %.1f %.1f %.1f", bot->GetName().c_str(),
             bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), exitX, exitY, exitZ);
     }
-    if (ai::OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma"))
+    if (ai::OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma", false))
     {
         leaveRejects.Add(exitX, exitY);
         ai::DryExitCacheDrop(dryExit);
@@ -798,10 +819,13 @@ bool LeaveMagmaAction::Execute(Event& event)
     bool const turnedBack = !latch.started;                 // a new exit, not the one under way asked again
     latch.Start(nowMs);
     latch.own = true;
+    uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = MoveTo(bot->GetMapId(), exitX, exitY, exitZ, false, IsReaction(), false, true);
     latch.own = false;
     if (moved)
     {
+        ai->NoteLiquidEscape();
+        ai->NoteReclaimMagmaMove(splineBefore);
         // A turn-back: three at one place within a minute and no walk into that magma is started for 30 s.
         if (turnedBack && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Note(nowMs, bot->GetMapId(), bot->GetPositionX(),
                 bot->GetPositionY()))
@@ -1252,12 +1276,250 @@ private:
     float _x, _y, _z;
 };
 
-bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
+namespace
+{
+namespace mesh = TortoiseBots::MeshHole;
+
+bool MeshHoleRun(Player* bot)
+{
+    return bot->GetMapId() == mesh::kShadowfangKeep && TortoiseBots::run::BotInRunningRun(bot) &&
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+}
+
+void NoteMeshHole(PlayerbotAI* ai, mesh::Hole const& hole, char const* reason)
+{
+    auto& trace = TortoiseBots::RunTraceService::Instance();
+    if (trace.Active())
+        trace.NoteBotEvent(ai, "mesh-hole", reason, std::to_string(hole.id));
+}
+
+bool MeshHolePlanPoint(Player* bot, mesh::Point const& goal)
+{
+    auto const* plan = TortoiseBots::run::PlanOfMember(bot);
+    return plan && std::any_of(plan->steps.begin(), plan->steps.end(), [&](ai::PlanStep const& row)
+    {
+        // Run orders serialize the coordinates before the engine reads them.
+        return goal.Distance({row.x, row.y, row.z}) <= 0.02f;
+    });
+}
+
+std::optional<bool> MeshHoleEscape(PlayerbotAI* ai, Player* bot, LastMovement::MeshHoleMemory& memo,
+    mesh::Hole const& hole, mesh::Point const& from, mesh::Point const& goal, char const* action,
+    MovementAction::LaunchGuard const* launchGuard, bool walk)
+{
+    if (!memo.hole || from.Distance(memo.from) >= 1.0f)
+    {
+        bool const triedEdge = memo.hole == &hole && memo.edge;
+        memo = {&hole, from, {}, bot->GetInstanceId()};
+        auto* const vmap = VMAP::VMapFactory::createOrGetVMapManager();
+        auto const floor = [&](mesh::Point const& p)
+        {
+            return vmap->getHeight(bot->GetMapId(), p.x, p.y, p.z + 1.2f, 2.2f);
+        };
+        unsigned tests = 0;
+        auto const clear = [&](mesh::Point const& end)
+        {
+            float const distance = from.Distance(end);
+            if (distance < 0.05f || distance > 16.0f || tests >= 6)
+                return false;
+            ++tests;
+            if (!bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + 1.2f,
+                    end.x, end.y, end.z + 1.2f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+                return false;
+            int const steps = static_cast<int>(std::ceil(distance / 0.5f));
+            for (int i = 0; i <= steps; ++i)
+            {
+                float const t = static_cast<float>(i) / steps;
+                mesh::Point const p{from.x + t * (end.x - from.x), from.y + t * (end.y - from.y),
+                    from.z + t * (end.z - from.z)};
+                if (floor(p) < p.z - 1.0f)
+                    return false;
+            }
+            return true;
+        };
+        if (auto const* exit = mesh::ExitForBot(hole, from, goal, clear))
+        {
+            memo.end = *exit;
+            memo.found = true;
+        }
+        else if (!triedEdge)
+        {
+            mesh::Point edges[] = {{hole.low.x, from.y, from.z}, {hole.high.x, from.y, from.z},
+                {from.x, hole.low.y, from.z}, {from.x, hole.high.y, from.z}};
+            for (std::size_t i = 0; i < std::size(edges); ++i)
+            {
+                mesh::Point& edge = edges[i];
+                // The next probe needs a full yard of progress even when the bot starts beside the edge.
+                constexpr float step = 1.05f;
+                float const toEdge = from.Distance(edge);
+                if (toEdge >= step)
+                    continue;
+                float const along = std::sqrt(step * step - toEdge * toEdge);
+                if (i < 2)
+                    edge.y += from.y + along <= hole.high.y ? along : -along;
+                else
+                    edge.x += from.x + along <= hole.high.x ? along : -along;
+            }
+            std::sort(std::begin(edges), std::end(edges), [&](mesh::Point const& a, mesh::Point const& b)
+            {
+                return from.Distance(a) < from.Distance(b);
+            });
+            for (mesh::Point& edge : edges)
+            {
+                if (tests >= 6)
+                    break;
+                edge.z = floor(edge);
+                if (std::abs(edge.z - from.z) > 1.0f || from.Distance(edge) < 1.0f || !clear(edge))
+                    continue;
+                memo.end = edge;
+                memo.found = true;
+                memo.edge = true;
+                break;
+            }
+        }
+        if (!memo.found)
+            NoteMeshHole(ai, hole, "mesh-hole no exit");
+    }
+    if (!memo.found)
+        return std::nullopt;
+    std::vector<G3D::Vector3> const points{{from.x, from.y, from.z}, {memo.end.x, memo.end.y, memo.end.z}};
+    if (!ai->CanMove() || ai::ExitLatchBlocks(ai, bot) ||
+        (launchGuard && !(*launchGuard)(points)) || ai::RunWalkDoorVetoed(ai, bot, points, action))
+        return false;
+    if (bot->IsSitState())
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+    MotionMaster& mm = *bot->GetMotionMaster();
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+    mm.Update(0);
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(points);
+    init.SetWalk(walk);
+    if (init.Launch() <= 0)
+        return false;
+    memo.spline = bot->movespline->GetId();
+    NoteMeshHole(ai, hole, memo.edge ? "edge" : "exit");
+    return true;
+}
+}
+
+static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, WorldPosition& destination,
+    char const* action, bool& redirected, MovementAction::LaunchGuard const* launchGuard = nullptr,
+    bool walk = false, Unit* enemy = nullptr, float stopDistance = 0.0f, float spellRange = 0.0f,
+    std::function<bool()> const& inReach = {}, bool fixedPoint = true)
+{
+    uint32 const map = bot->GetMapId();
+    if (map != mesh::kShadowfangKeep || destination.GetMapId() != map || !ai || !bot->IsInWorld() ||
+        !TortoiseBots::run::BotInRunningRun(bot) || TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed ||
+        !bot->IsAlive() || bot->IsFalling() || bot->IsFlying() || bot->IsInFlight() ||
+        bot->GetTransport() || bot->IsInWater())
+        return std::nullopt;
+
+    mesh::Point const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    mesh::Point const goal{destination.getX(), destination.getY(), destination.getZ()};
+    mesh::Hole const* source = mesh::FindHole(map, from);
+    if (enemy && spellRange >= 8.0f && !source)
+        return std::nullopt;
+    mesh::Hole const* const goalHole = mesh::FindHole(map, goal);
+    if (!enemy && goalHole && MeshHolePlanPoint(bot, goal))
+        return std::nullopt;
+    bool const ranged = spellRange > ATTACK_DISTANCE;
+    if (enemy && goalHole &&
+        (ranged ? (inReach ? inReach() : bot->GetDistance(enemy) <= stopDistance) : bot->IsWithinMeleeRange(enemy)) &&
+        bot->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS))
+    {
+        if (!bot->IsStopped())
+            ai->StopMoving();
+        NoteMeshHole(ai, *goalHole, "in reach");
+        return true;
+    }
+
+    auto& memo = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().meshHole;
+    if (memo.instance != bot->GetInstanceId())
+        memo = {};
+    if (memo.spline && bot->movespline && !bot->movespline->Finalized() && bot->movespline->GetId() == memo.spline)
+        return true;
+
+    if (memo.edge && memo.hole && from.Distance(memo.end) < 0.1f)
+        source = memo.hole;
+    if (source)
+    {
+        if (auto const escaped = MeshHoleEscape(ai, bot, memo, *source, from, goal, action, launchGuard, walk))
+            return escaped;
+        return std::nullopt;
+    }
+    if (memo.hole && from.Distance(memo.from) >= 1.0f)
+        memo = {};
+
+    if (!goalHole)
+        return std::nullopt;
+    auto const free = [&](mesh::Point const& point)
+    {
+        if (from.Distance(point) < 0.05f)
+            return true;
+        WorldPosition const end(map, point.x, point.y, point.z);
+        auto const path = end.getPathStepFrom(WorldPosition(bot), bot, true);
+        return path.size() >= 2 && end.isPathTo(path) && !ai::RouteCrossesShutDoor(bot, path, end);
+    };
+    mesh::Point const* const nearest = fixedPoint ? mesh::ExitForBot(*goalHole, goal, goal, free) : nullptr;
+    mesh::Point const& exit = nearest ? *nearest : mesh::ExitForGoal(*goalHole, enemy ? goal : from, goal);
+    if (enemy && !ranged && exit.Distance(goal) >= bot->GetMeleeRange(enemy))
+        return std::nullopt;
+    NoteMeshHole(ai, *goalHole, "goal");
+    destination = WorldPosition(map, exit.x, exit.y, exit.z);
+    redirected = true;
+    return std::nullopt;
+}
+
+static void ResumeMeshHolePoint(PlayerbotAI* ai, Player* bot, uint32 id, mesh::Point goal, bool generatePath,
     char const* action, MovementWalkRunSpeedSelectionMode mode)
 {
-    if (RunWalkDoorGate(ai, bot))
+    uint32 const spline = bot->movespline->GetId();
+    uint32 const instance = bot->GetInstanceId();
+    uint32 const epoch = ai->MovementEpoch();
+    auto const& end = bot->movespline->FinalDestination();
+    mesh::Point const exit{end.x, end.y, end.z};
+    bot->m_Events.AddEventAtOffset(
+        [bot, id, goal, generatePath, reason = std::string(action ? action : ""), mode, spline, instance, epoch, exit]
+        {
+            if (!bot->IsInWorld() || !bot->IsAlive() || bot->GetMapId() != mesh::kShadowfangKeep ||
+                bot->GetInstanceId() != instance || bot->movespline->GetId() != spline || !bot->movespline->Finalized() ||
+                exit.Distance({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}) > 0.1f ||
+                !TortoiseBots::run::BotInRunningRun(bot) || TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+                return;
+            PlayerbotAI* const owner = PlayerbotAIStorage::Instance().GetAI(bot);
+            if (owner && owner->MovementEpoch() == epoch && owner->CanMove())
+                ai::RunDoorPoint(owner, bot, id, goal.x, goal.y, goal.z, generatePath, reason.c_str(), mode);
+        }, Milliseconds(bot->movespline->timeRemaining() + 100));
+}
+
+bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
+    char const* action, MovementWalkRunSpeedSelectionMode mode, bool meshHoleChecked)
+{
+    if (!meshHoleChecked && bot->GetMapId() == mesh::kShadowfangKeep)
     {
-        if (TortoiseBots::BotCommands::RunNearGates(bot))
+        WorldPosition destination(bot->GetMapId(), x, y, z);
+        bool redirected = false;
+        uint32 const before = bot->movespline->GetId();
+        if (auto const result = PrepareMeshHoleWalk(ai, bot, destination, action, redirected, nullptr,
+                mode == MovementWalkRunSpeedSelectionMode::ForceWalk))
+        {
+            if (*result && bot->movespline->GetId() != before)
+                ResumeMeshHolePoint(ai, bot, id, {x, y, z}, generatePath, action, mode);
+            return *result;
+        }
+        if (redirected)
+        {
+            x = destination.getX();
+            y = destination.getY();
+            z = destination.getZ();
+            generatePath = true;
+        }
+    }
+    if (RunWalkDoorGate(ai, bot, action))
+    {
+        if (TortoiseBots::run::BotRunNearGates(bot, true))
         {
             // Match the core's point path, including partial paths and its straight fallback.
             std::vector<G3D::Vector3> points{{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z}};
@@ -1274,6 +1536,8 @@ bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y,
             ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().runDoorAction =
                 action && *action ? action : "move";
     }
+    else if (ai && bot && !TortoiseBots::run::BotInRunningRun(bot) && TortoiseBots::run::BotRunNearGates(bot, true))
+        ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().runDoorAction.clear();
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.MovePoint(id, x, y, z, generatePath, {}, {}, mode);
     return true;
@@ -1372,9 +1636,16 @@ void SmoothGroundPathTurns(Player* bot, std::vector<G3D::Vector3>& points)
     points.swap(smoothed);
 }
 
+PlayerbotAI::MovePurpose MovementAction::WalkPurpose() const
+{
+    if (leashSource == ai::StandLeashSource::Hazard)
+        return PlayerbotAI::MovePurpose::Hazard;
+    return IsPartyRaiseWalk() ? PlayerbotAI::MovePurpose::PartyRaise : PlayerbotAI::MovePurpose::Ordinary;
+}
+
 bool MovementAction::isPossible()
 {
-    return ai->CanMove();
+    return ai->CanMove(false, WalkPurpose());
 }
 
 bool MovementAction::isUseful()
@@ -1400,17 +1671,26 @@ bool MovementAction::MoveNear(uint32 mapId, float x, float y, float z, float dis
 // query the routes use (steep ground excluded, stairs allowed), and with no
 // real path the bot does not move. The point generator under the spline only
 // marks a walk in flight and re-paths in the core when the bot's speed changes.
-bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk, uint32* pathTypeOut,
-    char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard)
+bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested, bool walk, uint32* pathTypeOut,
+    char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard, bool meshHoleChecked)
 {
+    PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!botAi || !botAi->GetAiObjectContext())
+        return false;
+    WorldPosition endPos(requested);
+    bool redirected = false;
+    if (!meshHoleChecked)
+        if (auto const result = PrepareMeshHoleWalk(botAi, bot, endPos, actionName, redirected, launchGuard, walk))
+        {
+            if (*result && launchMsOut)
+                *launchMsOut = bot->movespline->timeRemaining();
+            return *result;
+        }
     WorldPosition botPos(bot);
     std::vector<WorldPosition> path = endPos.getPathStepFrom(botPos, bot);
     uint32 const type = WorldPosition::LastPathStepType();
     if (pathTypeOut)
         *pathTypeOut = type;
-    PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
-    if (!botAi || !botAi->GetAiObjectContext())
-        return false;
     if (path.size() < 2 ||
         ai::ClassifyLandPath(type, botPos.getX(), botPos.getY(), botPos.getZ(),
             path.back().getX(), path.back().getY(), path.back().getZ(), endPos.getX(), endPos.getY(), endPos.getZ()) !=
@@ -1507,9 +1787,9 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
 }
 
 // Water, transports, flight and ghosts keep their own movement.
-bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud)
+bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud, bool meshHoleChecked)
 {
-    if (!ai->CanMove() || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
+    if (!ai->CanMove(false, WalkPurpose()) || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || !bot->IsAlive() ||
         bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ||
         sServerFacade.IsUnderwater(bot))
@@ -1538,7 +1818,7 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
     uint32 type = 0;
     int32 launchMs = 0;
     auto const* guard = clouds ? &checkedLanding : (launchGuard ? &launchGuard : nullptr);
-    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard))
+    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard, meshHoleChecked))
     {
         LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
         lastMove.moveFailReason = cloudRefused ? MOVE_FAIL_GROUND_CLOUD : MOVE_FAIL_NO_LAND_PATH;
@@ -1552,7 +1832,7 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
 
 
 bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto, bool supportWalkRouteGuard,
-    char const* ownStep)
+    char const* ownStep, std::function<bool(float, float, float)> const& routeVeto)
 {
     if (!target)
         return false;
@@ -1593,6 +1873,8 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
         // #947: the flee to a member lands only on a point that wakes no unpulled pack.
         if (veto && veto->Wakes(x, y))
             continue;
+        if (routeVeto && routeVeto(x, y, z))
+            continue;
         if (ownStep && ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, ownStep))
         {
             if (++doorRefusals >= 3)
@@ -1602,6 +1884,8 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
         bool moved = MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard);
         if (moved)
             return true;
+        if (leashSource == ai::StandLeashSource::Flee && fleeMeshHoleRefused)
+            return false;
     }
 
     //ai->TellError("All paths not in LOS");
@@ -2318,7 +2602,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             auto const mode = moveMode == FORCED_MOVEMENT_WALK
                 ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun;
             if (!ai::RunDoorPoint(ai, bot, movePosition.GetMapId(), movePosition.getX(), movePosition.getY(),
-                    movePosition.getZ(), true, getName().c_str(), mode))
+                    movePosition.getZ(), true, getName().c_str(), mode, true))
                 return false;
             WaitForReach(botPos.distance(movePosition));
             // Codex r16: a single-point walk is a guarded route too: recorded, so the supervision reads it against the live idle packs
@@ -2331,7 +2615,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 ai::StandLeashRouteExempt(bot);
             return true;
         }
-        if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK, clouds != nullptr))
+        if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK, clouds != nullptr, true))
         {
             dispatchMove.setPath(TravelPath());
             return false;
@@ -2734,12 +3018,27 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         dispatchMove.setPath(TravelPath());
         return false;
     }
-    if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
+    std::vector<G3D::Vector3> doorPrefix;
+    auto* const approach = !swimLeg && ai->RunHoldActive() && getName() == "return to stay position" ? &doorPrefix : nullptr;
+    if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str(), true, approach))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
         return false;
     }
-    if (fixedSpline)
+    bool const approachingDoor = !doorPrefix.empty();
+    if (approachingDoor)
+    {
+        pointPath.swap(doorPrefix);
+        if (CloudWalkVerdict(clouds, pointPath.back().x, pointPath.back().y, pointPath.back().z) != CloudWalk::Allow)
+        {
+            dispatchMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
+            return false;
+        }
+        size = 0.0f;
+        for (std::size_t i = 1; i < pointPath.size(); ++i)
+            size += (pointPath[i] - pointPath[i - 1]).length();
+    }
+    if (fixedSpline || approachingDoor)
     {
         // A point generator can replace the checked spline with a new path on a speed change.
         mm.Clear(MOTION_SLOT_DEFAULT);
@@ -2773,7 +3072,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         {
             dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);
             dispatchMove.plannedRouteSplineEndSet = true;
-            dispatchMove.plannedRouteEndFull = routeEndFull;
+            dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;
         }
     }
     // dmn-r10: the guarded route is the spline just launched, dispatched unchanged. The point generator left under it re-paths in the core
@@ -2902,17 +3201,19 @@ bool ai::SurfacingForBreath(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetAiObjectContext())
         return false;
+    ReclaimBreathWatch* const reclaim = ai->ReclaimBreathForWait();
     LastMovement& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!lastMove.breathSurfaceSinceMs)
+    uint32& surfaceSinceMs = reclaim ? reclaim->surfaceSinceMs : lastMove.breathSurfaceSinceMs;
+    if (!surfaceSinceMs)
         return false;
     Player* const bot = ai->GetBot();
     // The action that owns the flag does not run while the bot is dead or its move is refused, so a surfacing can outlive the bot
     // or the water. Dropping it here lets the queued orders flow and the run's pending orders fail instead of waiting forever.
     bool const alive = bot && bot->IsAlive();
     bool const inWater = bot && bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER;
-    if (BotSwimPolicy::BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), lastMove.breathSurfaceSinceMs))
+    if (BotSwimPolicy::BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), surfaceSinceMs))
     {
-        lastMove.breathSurfaceSinceMs = 0;
+        surfaceSinceMs = 0;
         return false;
     }
     return true;
@@ -2922,20 +3223,23 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !ai->GetAiObjectContext())
         return false;
+    ReclaimBreathWatch* const reclaim = ai->ReclaimBreathForWait();
     LastMovement& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() ||
-        bot->IsFlying())
+    uint32& underwaterSinceMs = reclaim ? reclaim->underwaterSinceMs : lastMove.breathUnderwaterSinceMs;
+    uint32& surfaceSinceMs = reclaim ? reclaim->surfaceSinceMs : lastMove.breathSurfaceSinceMs;
+    uint32& retrySinceMs = reclaim ? reclaim->retrySinceMs : lastMove.breathRetrySinceMs;
+    if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive() || bot->GetTransport() ||
+        bot->IsInFlight() || bot->IsFlying())
     {
-        lastMove.breathSurfaceSinceMs = 0;
+        surfaceSinceMs = 0;
         return false;
     }
+    if (reclaim && !ai->CanSurfaceForBreath())
+        return false;
     float level = 0.0f, groundZ = 0.0f;
-    bool const deep = DeepWaterUnder(bot, level, groundZ);
-    // The core's own word on drowning is its under-water state, not the deep-water probe: a bot whose head is under any liquid
-    // runs the breath timer, so the rule needs no depth, no liquid type and no ground read to start (live: the probe said "not
-    // deep" for bots at 0 ms of breath). The probe only gives the surface level to swim to.
+    bool haveLevel = !reclaim && DeepWaterUnder(bot, level, groundZ);
     bool const submerged = bot->IsUnderWater();
-    if (!deep && !submerged && !lastMove.breathSurfaceSinceMs)
+    if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)
         return false;
     uint32 const nowMs = WorldTimer::getMSTime();
     int32 const breathLeft = bot->GetMirrorTimerLeft(BREATH_TIMER);
@@ -2943,8 +3247,10 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     // refused above). Only a disabled timer with no breathing aura is the unknown case the rule waits out.
     if (breathLeft < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING))
     {
-        lastMove.breathSurfaceSinceMs = 0;
-        lastMove.breathRetrySinceMs = 0;
+        surfaceSinceMs = 0;
+        retrySinceMs = 0;
+        if (reclaim)
+            underwaterSinceMs = 0;
         return false;
     }
     if (!submerged)
@@ -2953,16 +3259,18 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         // breath is full or the minute is spent; over dry land the surfacing ends.
         if (bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER)
         {
-            lastMove.breathSurfaceSinceMs = 0;
-            lastMove.breathRetrySinceMs = 0;
+            surfaceSinceMs = 0;
+            retrySinceMs = 0;
+            if (reclaim)
+                underwaterSinceMs = 0;
             return false;
         }
         BotSwimPolicy::BreathWatch const held = BotSwimPolicy::BreathWatchStep(false, breathLeft, nowMs,
-            lastMove.breathUnderwaterSinceMs, lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+            underwaterSinceMs, surfaceSinceMs, retrySinceMs);
         return held == BotSwimPolicy::BreathWatch::Hold;
     }
     BotSwimPolicy::BreathWatch const step = BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,
-        lastMove.breathUnderwaterSinceMs, lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+        underwaterSinceMs, surfaceSinceMs, retrySinceMs);
     if (step == BotSwimPolicy::BreathWatch::None || step == BotSwimPolicy::BreathWatch::End)
         return false;
     if (step == BotSwimPolicy::BreathWatch::Surface)
@@ -2973,9 +3281,18 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         sPlayerbotAIConfig.logEvent(ai, "BreathWatchSurface", "surface",
             "breath=" + std::to_string(breathLeft) + "ms");
     }
+    if (reclaim && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        if (reclaim->OwnsSwim(end.x, end.y, end.z))
+            return true;
+    }
+    if (reclaim && ai::ExitLatchBlocks(ai, bot))
+        return false;
     // The surface to swim to: the deep-water read when it holds, else the bot's own liquid read (a lava or slime pool, or a pool
     // the deep rule refuses), else a point well above the bot (the move ends at the surface).
-    bool haveLevel = deep;
+    if (reclaim)
+        haveLevel = DeepWaterUnder(bot, level, groundZ);
     if (!haveLevel)
     {
         float lvl = 0.0f, floorZ = 0.0f;
@@ -2989,6 +3306,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
+    if (reclaim)
+        reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     LogMovementReason(ai, bot, "surface for breath", "MovePoint", bot->GetMapId(),
         bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     return true;
@@ -3079,7 +3398,7 @@ static bool SwimHandoffSupportWalkVetoed(PlayerbotAI* ai, Player* bot, bool supp
 // cheap gates come first: a route that walks never costs a path query.
 MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
     TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
-    bool supportWalkRouteGuard)
+    bool supportWalkRouteGuard, bool playerDungeonDoor)
 {
     auto const launchFailed = [&]()
     {
@@ -3248,6 +3567,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
                             return SwimHandoffResult::Refused;
                         }
                         std::vector<G3D::Vector3> const pointPath = WorldPosition().toPointsArray(leadLine);
+                        if (playerDungeonDoor && ai::PlayerDungeonFollowRouteBlocked(ai, bot, pointPath, leadPos))
+                            return SwimHandoffResult::Refused;
                         if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
                             return SwimHandoffResult::Refused;
                         bot->GetMotionMaster()->Clear();
@@ -3388,9 +3709,14 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     // TortoiseBots.Run.ChasePathCache: the fallback landing is judged on the point the swim hand-off launches, and a
     // launched line's mines are judged on the points it swims, not only on a fresh path to its endpoint.
-    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut ||
-        (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal);
+    // A core re-path could take a different line after the door check.
+    bool const splineCoreLine = kind == ai::SwimHandoff::CoreLine &&
+        (f.coreType == ai::kPathTypeNormal || playerDungeonDoor);
+    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut || splineCoreLine;
     WorldPosition const fallbackEnd = lineLaunched ? linePoints.back() : endPos;
+    if (playerDungeonDoor &&
+        ai::PlayerDungeonFollowRouteBlocked(ai, bot, WorldPosition().toPointsArray(linePoints), fallbackEnd))
+        return SwimHandoffResult::Refused;
     if (leashFallbackLandingTarget &&
         ((lineLaunched && ai::StandPullWalkRouteEntersMineRing(bot, linePoints)) ||
          !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
@@ -3406,10 +3732,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     float length = 0.0f;
-    if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)
+    if (splineCoreLine)
     {
-        // Launch exactly the validated (and clipped) path: the module's own spline over those
-        // points, as DispatchMovement walks an ordinary route (no fresh core recompute).
         std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(linePoints);
         length = WorldPosition().GetPathLength(linePoints);
         if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
@@ -3426,7 +3750,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     {
         uint32 const splineBefore = bot->movespline->GetId();
         if (!ai::RunDoorPoint(ai, bot, endPos.GetMapId(), endPos.getX(), endPos.getY(), endPos.getZ(),
-                true, getName().c_str(), MovementWalkRunSpeedSelectionMode::ForceRun))
+                true, getName().c_str(), MovementWalkRunSpeedSelectionMode::ForceRun, true))
             return SwimHandoffResult::Refused;
         if (bot->movespline->GetId() == splineBefore || bot->movespline->Finalized())
             return launchFailed();
@@ -3549,9 +3873,43 @@ std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeH
 bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath,
     bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite,
     std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, Unit* followTarget,
-    bool fixedSpline, bool swimLeg)
+    bool fixedSpline, bool swimLeg, bool meshHoleChecked)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    // The healer's walk to raise somebody is checked at launch like a follow walk, and stopped when a door shuts on it.
+    bool const followWalk = getName() == "follow" || getName() == "formation station" ||
+        (castCancelSite && (std::strcmp(castCancelSite, "move_follow") == 0 ||
+            std::strcmp(castCancelSite, "move_raise") == 0));
+    // A walk up to an enemy (a reach, a pull, a walk into sight, the tank's rescue) is checked the same way; a heal walk is
+    // a support walk.
+    bool const enemyWalk = castCancelSite && (std::strcmp(castCancelSite, "move_reach") == 0 ||
+        std::strcmp(castCancelSite, "tank assist") == 0) && leashSource != ai::StandLeashSource::SupportWalk;
+    bool const checkedWalk = followWalk || enemyWalk;
+    auto const noteFollowSpline = [&] {
+        if (checkedWalk && bot->movespline)
+            lastMove.playerDungeonDoors.splineId = bot->movespline->GetId();
+    };
+    bool const playerDungeonDoor = checkedWalk && endPosRequested.GetMapId() == bot->GetMapId() &&
+        ai::PlayerDungeonHasShutDoor(ai, bot);
+    bool playerDoorBlocked = false;
+    struct RestoreGuard
+    {
+        LaunchGuard& active;
+        bool restore;
+        LaunchGuard previous;
+        ~RestoreGuard()
+        {
+            if (restore)
+                active = std::move(previous);
+        }
+    } guard{launchGuard, playerDungeonDoor, playerDungeonDoor ? std::move(launchGuard) : LaunchGuard{}};
+    if (playerDungeonDoor)
+    {
+        launchGuard = [&](std::vector<G3D::Vector3> const& points) {
+            playerDoorBlocked = ai::PlayerDungeonFollowRouteBlocked(ai, bot, points, endPosRequested);
+            return !playerDoorBlocked && (!guard.previous || guard.previous(points));
+        };
+    }
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
     lastMove.followShutDoor.pointSplineId = 0;
     lastMove.plannedRouteEndSet = false;
@@ -3582,6 +3940,21 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     {
         lastMove.moveFailReason = MOVE_FAIL_INVALID_DEST;
         return false;
+    }
+    if (!meshHoleChecked && !swimLeg && bot->GetMapId() == mesh::kShadowfangKeep)
+    {
+        bool redirected = false;
+        if (auto const result = PrepareMeshHoleWalk(ai, bot, endPos, getName().c_str(), redirected,
+                launchGuard ? &launchGuard : nullptr, bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING),
+                nullptr, 0.0f, 0.0f, {}, !followTarget))
+            return *result;
+        if (redirected)
+        {
+            if (getName() == "return to pull position")
+                lastMove.meshHolePullExit = mesh::Point{endPos.getX(), endPos.getY(), endPos.getZ()};
+            exactRoute = nullptr;
+            noPath = false;
+        }
     }
 
     // dmn-r10: the ONE stand-leash policy (StandPullLeashPolicy.h StandLeashJudgeMove) is asked here, the funnel every point move, flee,
@@ -3633,7 +4006,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool const ledgeStep = castGate == ai::LedgeHoldGate::StepOut &&
         ai::LedgeHoldDefersCastCut(castGate, ai::LedgeHoldStepOutArmed(ai, bot));
     // The exit's own move ignores the run's return hold: a bot held for a revive or a summon may still leave magma (#1265).
-    if (!ai->CanMove(lastMove.exitLatch.own))
+    if (!ai->CanMove(lastMove.exitLatch.own, WalkPurpose()))
     {
         lastMove.moveFailReason = MOVE_FAIL_CANT_MOVE;
         return false;
@@ -3780,7 +4153,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
     WorldPosition flyMovePosition;
-    if (!fixedSpline && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
+    if (!fixedSpline && !playerDungeonDoor && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
         return true;
 
 
@@ -3795,6 +4168,13 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     // then finds the member standing), the wrong way round to him is not walked. A refusal just read is not searched again.
     bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
         static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
+    std::string const action = getName();
+    if (!orderedNow && (action == "follow" || action == "reach leader" || action == "move_follow" ||
+            (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0)) && ai::LeadWayWaitBeforeWalk(ai, bot))
+    {
+        lastMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
+        return false;
+    }
     std::uint32_t const holdNowMs = WorldTimer::getMSTime();
     Player* const heldBy = exactPath || orderedNow ? nullptr : LeadHoldingWalk(bot, ai, getName(), lastMove.leadRoute, holdNowMs);
     if (heldBy && ai::LeadRouteRefusedAgain(lastMove.leadRoute, bot->GetMapId(), LeadRoutePointOf(heldBy), LeadRoutePointOf(bot), holdNowMs))
@@ -3829,13 +4209,25 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
     bool leadTrackPath = false;
+    std::optional<TravelPath> shortenedDoorPath;
     if (!exactPath && !noPath && startPos.GetMapId() == endPos.GetMapId() &&
         (getName() == "follow" || getName() == "reach leader") && ai::RunWalkDoorGate(ai, bot) &&
-        TortoiseBots::BotCommands::RunNearGates(bot) &&
-        ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()), getName().c_str(), false))
+        TortoiseBots::BotCommands::RunNearGates(bot) && !movePath.empty())
     {
+        if (cloudRoute.empty())
+        {
+            shortenedDoorPath = movePath;
+            shortenedDoorPath->makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);
+        }
+        TravelPath& remaining = shortenedDoorPath ? *shortenedDoorPath : movePath;
         std::vector<WorldPosition> track;
-        if (ai::RunLeadTrackWalk(ai, bot, track))
+        auto const choice = ai::RunFollowDoorWalk(ai, bot, remaining.GetPointPath(), getName().c_str(), track);
+        if (choice == TortoiseBots::DoorVeto::FollowWalk::Refuse)
+        {
+            lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            return false;
+        }
+        if (choice == TortoiseBots::DoorVeto::FollowWalk::TakeTrack)
         {
             movePath = TravelPath();
             movePath.addPath(track);
@@ -3862,9 +4254,11 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     // hand-off would replace the scored path.
     if (!exactPath)
     {
-        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))
+        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,
+            supportWalkRouteGuard, playerDungeonDoor))
         {
             case SwimHandoffResult::Moving:
+                noteFollowSpline();
                 if (playerOrdered)
                     ai::StandLeashRouteForget(bot);
                 LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
@@ -3884,16 +4278,20 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
 
-    if (!exactPath && !leadTrackPath && cloudRoute.empty() && !bot->GetTransport())
+    if (!leadTrackPath && shortenedDoorPath)
+        movePath = std::move(*shortenedDoorPath);
+    else if (!exactPath && !leadTrackPath && cloudRoute.empty() && !bot->GetTransport())
         movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);
 
     if (movePath.empty())
     {
         lastMove.setPath(movePath);
         // The collapsed route goes nowhere: in water the core's swim may (SwimHandoff).
-        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))
+        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,
+            supportWalkRouteGuard, playerDungeonDoor))
         {
             case SwimHandoffResult::Moving:
+                noteFollowSpline();
                 if (playerOrdered)
                     ai::StandLeashRouteForget(bot);
                 LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
@@ -4068,7 +4466,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         if (teleportPosition.GetMapId() == bot->GetMapId() &&
             !DispatchPointAirborne(bot, teleportPosition, teleAirSurface) &&
             !ai->HasPlayerNearby(teleportPosition) && !ai->HasPlayerNearby(startPos) &&
-            (!ai::RunWalkDoorGate(ai, bot) || !TortoiseBots::BotCommands::RunNearGates(bot) ||
+            (!ai::RunWalkDoorGate(ai, bot, getName().c_str()) || !TortoiseBots::run::BotRunNearGates(bot, true) ||
                 (!ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()),
                     getName().c_str(), false) &&
                     !ai::RunWalkDoorVetoed(ai, bot, {startPos.getVector3(), teleportPosition.getVector3()},
@@ -4191,8 +4589,10 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
     bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg))
+            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg))
     {
+        if (playerDoorBlocked)
+            lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
         // DispatchMovement stamps its own site (dispatch-short / hazard-short).
         // If it refused at a shaft, index the refusal by the requested endPos
         // so MoveTo2 backs off even when ClipPath shortened movePath.
@@ -4240,6 +4640,8 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         endPos.getX(), endPos.getY(), endPos.getZ());
     if (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0 && bot == mover && bot->movespline)
         lastMove.followShutDoor.pointSplineId = bot->movespline->GetId();
+    if (dispatchLaunched && bot == mover)
+        noteFollowSpline();
     return true;
 }
 
@@ -4537,6 +4939,13 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart)
 {
+    if (leashSource == ai::StandLeashSource::Flee && mapId == bot->GetMapId() &&
+        mesh::FindHole(mapId, {x, y, z}) && MeshHoleRun(bot))
+    {
+        fleeMeshHoleRefused = true;
+        return false;
+    }
+
     // A free bot sitting at its campfire stays there: only the camp's own end (its time, combat, the fire going out) stands it up.
     if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
         return false;
@@ -4664,6 +5073,22 @@ float MovementAction::GetFollowAngle()
     return 0;
 }
 
+float MovementAction::GetBehindChaseAngle() const
+{
+    if (Group* group = bot->GetGroup())
+    {
+        auto const& slots = group->GetMemberSlots();
+        std::size_t index = 0;
+        for (Group::MemberSlot const& slot : slots)
+        {
+            if (slot.guid == bot->GetGUID())
+                return ai::BehindChaseAngle(index, slots.size());
+            ++index;
+        }
+    }
+    return ai::BehindChaseAngle(0, 1);
+}
+
 bool MovementAction::IsMovingAllowed(Unit* target)
 {
     if (!target)
@@ -4724,6 +5149,16 @@ bool ai::InWaterForApproach(Unit* unit)
         unit->GetPositionZ(), unit->GetCollisionHeight());
 }
 
+bool ai::InSwimmableWater(Unit* unit, bool allowAboveSurface)
+{
+    if (!unit || !unit->IsInWorld() || unit->GetTransport() || unit->IsFlying() || unit->IsInFlight())
+        return false;
+    Map const* const map = unit->FindMap();
+    TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
+    return terrain && SwimApproachWaterAt(terrain, unit->GetPositionX(), unit->GetPositionY(),
+        unit->GetPositionZ(), unit->GetCollisionHeight(), allowAboveSurface, true);
+}
+
 bool MovementAction::WaterMovementLive(Unit* target, bool following)
 {
     if (!target || bot->IsStopped() || !bot->movespline->Initialized() || bot->movespline->Finalized())
@@ -4750,7 +5185,7 @@ bool MovementAction::WaterMovementResult(bool moved, uint32 splineBefore, Unit* 
 }
 
 std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, char const* site, bool following,
-    std::function<bool(WorldPosition const&)> const& clear)
+    std::function<bool(WorldPosition const&)> const& clear, bool preferDirect)
 {
     if (!ai->IsSafe(target) || target == bot || !bot->FindMap() || target->FindMap() != bot->FindMap() ||
         bot->GetTransport() || target->GetTransport() || bot->IsInFlight() || target->IsInFlight() ||
@@ -4773,9 +5208,12 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
     if (WaterMovementLive(target, following))
         return true;
 
-    auto const path = goal.getPathStepFrom(start, bot, true);
-    if (WorldPosition::LastPathStepType() == kPathTypeNormal && path.size() >= 2 && goal.isPathTo(path, 2.0f, 3.0f))
-        return std::nullopt;
+    if (!preferDirect)
+    {
+        auto const path = goal.getPathStepFrom(start, bot, true);
+        if (WorldPosition::LastPathStepType() == kPathTypeNormal && path.size() >= 2 && goal.isPathTo(path, 2.0f, 3.0f))
+            return std::nullopt;
+    }
 
     float const distance = start.distance(goal);
     float const maxLeg = std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd);
@@ -4797,14 +5235,63 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
         (!sServerFacade.IsFriendlyTo(bot, target) && !FightTetherAllowsPoint(ai, bot, end.getX(), end.getY(), end.getZ())))
         return false;
 
+    return TrySwimLeg(end, site, true);
+}
+
+bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface,
+    bool playerSwim, bool fromShore)
+{
+    Map const* const map = bot->FindMap();
+    TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
+    float const lengthSq = start.sqDistance(end);
+    if (!terrain || end.GetMapId() != bot->GetMapId() || !end.isValid() || lengthSq > kSwimMaxLineYd * kSwimMaxLineYd)
+        return false;
+
+    float const bodyHeight = bot->GetCollisionHeight();
+    auto const sees = [&](float height)
+    {
+        float const startSightZ = start.getZ() + height;
+        float const endSightZ = end.getZ() + height;
+        return MapLineOfSight(map, start.getX(), start.getY(), startSightZ, end.getX(), end.getY(), endSightZ) &&
+            map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, startSightZ, end.x, end.y, endSightZ,
+                LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    };
+    if (lengthSq > 0.0f && (!sees(0.5f) || (playerSwim && !sees(bodyHeight))))
+        return false;
+    auto const waterAt = [&](float x, float y, float z)
+    {
+        return SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface, playerSwim);
+    };
+    auto const shoreAt = [&](float x, float y, float z)
+    {
+        LiquidData liquid{};
+        if (TerrainLiquidStatus(terrain, x, y, z + 0.5f, &liquid) != LIQUID_MAP_NO_WATER &&
+            (ClassicLiquidFlags(liquid.type_flags) & (kLiquidTypeMagma | kLiquidTypeSlime)))
+            return ShoreSample::Refuse;
+        return waterAt(x, y, z) ? ShoreSample::Water : ShoreSample::Dry;
+    };
     auto const liquidAt = [&](float x, float y, float z, uint32, uint32& flags)
     {
         flags = kLiquidTypeWater;
         return waterAt(x, y, z) ? kLiquidInWater : kLiquidNoWater;
     };
-    if (!SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt) ||
-        !MapLineOfSight(map, start.getX(), start.getY(), start.getZ() + 0.5f, end.getX(), end.getY(), end.getZ() + 0.5f) ||
-        RunLeadLineBlocked(ai, bot, false, start, end))
+    bool const wetLine = fromShore ? ShoreSwimLine(start, end, shoreAt) :
+        SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt);
+    return wetLine && !RunLeadLineBlocked(ai, bot, false, start, end);
+}
+
+std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface,
+    bool playerSwim, bool fromShore)
+{
+    if (!fromShore && !(playerSwim ? InSwimmableWater(bot, allowAboveSurface) : InWaterForApproach(bot)))
+        return std::nullopt;
+    if (SurfacingForBreath(ai) || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot))
+        return false;
+
+    WorldPosition const start(bot);
+    if (start.distance(end) < sPlayerbotAIConfig.targetPosRecalcDistance)
+        return false;
+    if (!SwimLegClear(start, end, allowAboveSurface, playerSwim, fromShore))
         return std::nullopt;
 
     std::vector<WorldPosition> const leg{start, end};
@@ -4832,7 +5319,36 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
-    if (target && target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
+    if (target && target->GetMap() == bot->GetMap() && ai::PlayerDungeonHasShutDoor(ai, bot))
+    {
+        WorldPosition spot(target);
+        if (distance > 0.0f)
+            StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
+        auto const read = ai::PlayerDungeonFollowSpot(ai, bot, spot, false);
+        if (read == ai::FormationSlotRead::NoSpot || read == ai::FormationSlotRead::Waiting)
+        {
+            auto& movement = AI_VALUE(LastMovement&, "last movement");
+            movement.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            movement.heldReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            return false;
+        }
+        auto& doors = AI_VALUE(LastMovement&, "last movement").playerDungeonDoors;
+        if (!bot->movespline->Finalized() && doors.splineId == bot->movespline->GetId())
+        {
+            G3D::Vector3 const& end = bot->movespline->FinalDestination();
+            if (WorldPosition(bot->GetMapId(), end.x, end.y, end.z).distance(spot) <= 1.0f)
+                return true;
+        }
+        uint32 const nowMs = WorldTimer::getMSTime();
+        if (doors.walkMs && nowMs - *doors.walkMs < ai::kFormationStationReaimMs)
+            return false;
+        doors.walkMs = nowMs;
+        bool const moved = MoveTo2(spot, false, false, false, false, nullptr, "move_follow",
+            nullptr, false, false, target);
+        SetDuration(sPlayerbotAIConfig.reactDelay);
+        return moved;
+    }
+    if (target && target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot, getName().c_str()))
     {
         float x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
         if (distance > 0.0f)
@@ -4842,13 +5358,47 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
                 false, false, false, false, nullptr, "move_follow", nullptr, false, false, target);
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
+    if (auto const result = MeshHoleUnitWalk(target, distance, 0.0f, true))
+        return *result;
     bot->GetMotionMaster()->Clear();
     if (target)
         bot->GetMotionMaster()->MoveFollow(target, distance, ChaseAngle(angle));
     return true;
 }
 
-bool MovementAction::GuardedChase(Unit* target, float distance, float angle)
+// The default 45-degree tolerance could overlap rear slots or accept a spot in front.
+static constexpr float kBehindChaseTolerance = M_PI_F / 60.0f;
+// The zero-offset chase discards the angle. This offset stays within melee reach.
+static constexpr float kBehindMeleeChaseDistance = 0.5f;
+
+std::optional<bool> MovementAction::MeshHoleUnitWalk(Unit* target, float stopDistance, float spellRange, bool follow,
+    std::function<bool()> const& inReach)
+{
+    if (bot->GetMapId() != mesh::kShadowfangKeep || !target || !target->IsInWorld() ||
+        target->FindMap() != bot->FindMap())
+        return std::nullopt;
+    if (!follow && !sServerFacade.IsHostileTo(bot, target))
+        return std::nullopt;
+
+    PullStrategy const* const pull = getName() == "reach pull" ? PullStrategy::Get(ai) : nullptr;
+    bool const body = pull && pull->GetPullActionName() == "reach pull";
+    if (pull)
+        spellRange = stopDistance = body ? 0.0f : pull->GetRange();
+    if (getName() == "reach melee")
+        spellRange = stopDistance = 0.0f;
+    WorldPosition destination(target);
+    bool redirected = false;
+    if (auto const result = PrepareMeshHoleWalk(ai, bot, destination, getName().c_str(), redirected,
+            launchGuard ? &launchGuard : nullptr, false, follow ? nullptr : target,
+            stopDistance, spellRange, pull ? std::function<bool()>{} : inReach, false))
+        return result;
+    if (!redirected)
+        return std::nullopt;
+    return MoveTo2(destination, false, false, false, false, nullptr, follow ? "move_follow" : "move_reach",
+        nullptr, false, false, nullptr, false, false, true);
+}
+
+bool MovementAction::GuardedChase(Unit* target, float distance, float angle, bool behind)
 {
     if (target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
@@ -4862,7 +5412,18 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle)
         }
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
-    MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
+    if (auto const result = MeshHoleUnitWalk(target, distance, std::max(distance, MeshHoleSpellRange())))
+        return *result;
+    if (behind)
+    {
+        bot->GetMotionMaster()->MoveChase(target, ChaseRange(distance), ChaseAngle(angle, kBehindChaseTolerance));
+        behindChaseTarget = target->GetGUID();
+    }
+    else
+    {
+        MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
+        behindChaseTarget.Clear();
+    }
     return true;
 }
 
@@ -4879,6 +5440,8 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         if (distance > 0.0f)
             StandLeashFollowDestination(target, bot, distance, angle, destX, destY, destZ);
         if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
+            return true;
+        if (ai::LeadWayWaitBeforeWalk(ai, bot))
             return true;
     }
     ai::FollowShutDoorWalkScope const doorWalk(ai, bot);
@@ -4973,7 +5536,11 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
         }
         if (!target->IsInFlight()/* || bot->GetTransport()*/)
-           return MoveTo(target, ai->GetRange("follow"), "follow");
+        {
+            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+                return GuardedFollow(target, 0.0f, angle);
+            return MoveTo(target, ai->GetRange("follow"), "follow");
+        }
     }
 
     // Handle water transition
@@ -5104,7 +5671,11 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         // to let the native generator continue; repeatedly replacing it while
         // following causes jitter and defeats the follow dead-zone.
         if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
+        {
+            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+                return GuardedFollow(target, distance, angle);
             return InWaterForApproach(bot) && WaterMovementLive(target, true);
+        }
     }
 
     // A follower stranded on a dungeon navmesh island (a dais the core follow
@@ -5495,7 +6066,8 @@ bool MovementAction::MagmaRouteResting(std::vector<ai::MagmaPoint> const& route)
     return turnBacks.Bars(nowMs, bot->GetMapId(), ahead);
 }
 
-bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, float angle)
+MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma(
+    WorldObject* target, float distance, float angle, bool behind, bool rearSlot)
 {
     // Where the guard runs at all, as above. Outside it (the open world) a melee chase still reads its route for a bot that has just walked
     // out of magma: HoldMeleeChaseRoute decides.
@@ -5503,30 +6075,26 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     {
         Unit* const chased = dynamic_cast<Unit*>(target);
         if (!chased)
-            return false;
-        if (!(distance > 0.0f))
-            return HoldMeleeChaseRoute(chased);
+            return ChaseMagmaResult::Allow;
+        if (rearSlot || !(distance > 0.0f))
+            return HoldMeleeChaseRoute(chased) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;
         // A ranged chase is stopped only by the retry cap's rest, and only where it would walk at all. The rest is asked first: this runs on every
         // chase tick, on every map, and the sight line and the route are read only while something rests.
         if (!AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Resting(WorldTimer::getMSTime()) ||
             (bot->IsWithinDistInMap(chased, distance) && bot->IsWithinLOSInMap(chased)) ||
             !MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ())))
-            return false;
+            return ChaseMagmaResult::Allow;
         ai->StopMoving();
-        return true;
+        return ChaseMagmaResult::Handled;
     }
-    // A zero-offset (melee) chase has no angle: the core sends the bot to a
-    // random attack point on the melee ring, so the whole ring decides.
+    // A free melee chase has no fixed bearing, so the whole ring decides.
     if (!(distance > 0.0f))
-        return HoldMeleeChaseOutOfMagma(target);
+        return HoldMeleeChaseOutOfMagma(target) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;
     // Chase goal: the slot MoveChase aims for, `distance` from the target at
     // `angle` off the target's facing, with the final angle ChaseTo hands to
-    // MoveChase. MoveChase places the point `distance` plus both bounding
-    // radii out (TargetedMovementGenerator's GetNearPointAroundPosition).
-    // Planning against a point on the bot's side of the target instead cleared
-    // a dry radial goal while the behind slot the core actually walks to sat
-    // in the lava.
-    float const slotDistance = distance + BoundingRadius(target) + BoundingRadius(bot);
+    // MoveChase. The rear-slot chase uses the core's combat reaches for the offset point.
+    float const slotDistance = distance + (behind ? target->ToUnit()->GetCombatReach() + bot->GetCombatReach()
+                                                   : BoundingRadius(target) + BoundingRadius(bot));
     ai::MagmaPoint const goalPoint = ai::ChaseGoalPoint(target->GetPositionX(), target->GetPositionY(),
         target->GetOrientation(), slotDistance, angle);
     // Per-tick cost: the goal point and the memo come first (a chased target
@@ -5537,13 +6105,13 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     bool const recheck = ai::MagmaRecheckDue(magmaChaseMemo.valid, goalPoint.x, goalPoint.y, magmaChaseMemo.x,
         magmaChaseMemo.y, nowMs, magmaChaseMemo.atMs);
     if (!recheck && !magmaChaseMemo.held)
-        return false;
+        return ChaseMagmaResult::Allow;
     // No tank pass: the keep-out's tank exemption is about picking up and
     // holding a mob, while lava kills a tank exactly as fast as anything else.
     // A bot already standing in magma walks out first: its own spot is no
     // reason to hold the chase.
     if (WorldPosition(bot).isInMagma())
-        return false;
+        return ChaseMagmaResult::Allow;
 
     WorldPosition magmaAt = magmaChaseMemo.hazard;
     bool held = magmaChaseMemo.held;
@@ -5579,20 +6147,22 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
         }
     }
     if (!held)
-        return false;
+        return ChaseMagmaResult::Allow;
     if (magmaChaseMemo.escape)
     {
         bool const walking = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
             sServerFacade.isMoving(bot);
         WorldPosition const escape(target->GetMapId(), magmaChaseMemo.escapeX,
             magmaChaseMemo.escapeY, magmaChaseMemo.escapeZ);
-        if (!walking && !MoveTo(escape.GetMapId(), escape.getX(), escape.getY(), escape.getZ()))
-            ai->StopMoving();
-        return true;
+        if (walking || MoveTo(escape.GetMapId(), escape.getX(), escape.getY(), escape.getZ()))
+            return ChaseMagmaResult::Handled;
     }
+    if (rearSlot)
+        return ChaseMagmaResult::RearSlotRefused;
     ai->StopMoving();
-    LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaAt, "chase goal");
-    return true;
+    if (!magmaChaseMemo.escape)
+        LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaAt, "chase goal");
+    return ChaseMagmaResult::Handled;
 }
 
 // #1265 B2: the chase's route. One path to the target per memo window (a chased target barely moves in a second); the held verdict is
@@ -5667,7 +6237,7 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
 bool MovementAction::HoldMeleeChaseOutOfMagma(WorldObject* target)
 {
     Unit* const chased = dynamic_cast<Unit*>(target);
-    if (!chased)
+    if (!chased || TortoiseBots::run::AvoidHeldTarget(bot, chased))
         return false;
     // The core's random attack point sits on a ring around the target: at
     // most the target radius plus the bot's combat reach out.
@@ -6364,8 +6934,11 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 {
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
     // not the stand-pull leash's (the party's own chases keep it).
-    Unit* const orderedUnit = dynamic_cast<Unit*>(obj);
-    ObjectGuid const orderedTarget = orderedUnit && ai::StandPullPlayerOrdered(ai, orderedUnit->GetGUID()) ? orderedUnit->GetGUID() : ObjectGuid();
+    Unit* const orderedUnit = obj ? obj->ToUnit() : nullptr;
+    if (TortoiseBots::run::AvoidHeldTarget(bot, orderedUnit))
+        return false;
+    ObjectGuid const orderedTarget = orderedUnit && ai::StandPullPlayerOrdered(ai, orderedUnit->GetGUID()) ?
+        orderedUnit->GetGUID() : ObjectGuid();
     bool const playerOrdered = !orderedTarget.IsEmpty();
     LeashOrderScope const leashOrderScope(*this, orderedTarget);
 
@@ -6383,36 +6956,44 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return true;
 
-    if (!ai->IsSafe(obj))
+    if (!orderedUnit || !ai->IsSafe(obj))
     {
         sLog.outDetail("[BOT CHASE] %s: IsSafe() blocked", (bot->GetName().c_str()));
         return false;
     }
 
-    // The angle MoveChase is handed is final before the guards plan against
-    // the chase goal: the behind strategy replaces the caller's angle, and
-    // the core treats an angle above 20 (radians) as 0.
-    bool const behind = ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
-    if (behind)
-        angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;
-    if (angle > 20)
-        angle = 0;
+    Unit* const chased = orderedUnit;
+    bool const ownSide = UsesOwnSideReach(distance);
+    bool const melee = distance <= 0.0f;
+    bool behind = !ownSide && chased->GetVictim() != bot && ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
+    auto const stopRearChase = [&]()
+    {
+        if (behindChaseTarget != obj->GetGUID())
+            return;
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+            sServerFacade.GetChaseTarget(bot) == chased)
+            ai->StopMoving();
+        behindChaseTarget.Clear();
+    };
+    if (!behind)
+        stopRearChase();
 
-    // Creature aura keep-out: never chase into a listed creature's pulse.
-    // Before every chase branch below (the far/out-of-sight walk, the hazard
-    // end-point shift and the core chase fallback, which ends in melee
-    // contact with the target whatever hazard it stands in).
+    // The keep-out sees melee reach before it becomes an offset for the core chase.
     if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))
         return true;
+
+    if (behind)
+        angle = GetBehindChaseAngle();
+    if (angle > 20)
+        angle = 0;
 
     // A live boss anchor (BossAnchorPolicy.h, Hakkar's platform): no chase to a hostile beyond its radius plus the melee
     // reach, and every chase destination stays on the circle. Without a live anchor row none of this runs.
     // The meet receiver's chase of its own meet Son inside the bounded allowance (DungeonRunSeekMeetTakeReach,
     // MeetSonChaseExempt) skips the gate and the clamps for that target only; every other chase stays anchored.
     BossAnchorCircle anchor;
-    Unit* const chased = dynamic_cast<Unit*>(obj);
-    const bool anchored = LiveBossAnchor(ai, bot, anchor) && !(chased && MeetSonChaseExempt(ai, bot, chased));
-    if (anchored && chased && bot->IsHostileTo(chased) &&
+    const bool anchored = LiveBossAnchor(ai, bot, anchor) && !MeetSonChaseExempt(ai, bot, chased);
+    if (anchored && bot->IsHostileTo(chased) &&
         !AnchorAllowsChase(anchor, obj->GetPositionX(), obj->GetPositionY(), kBossAnchorChaseReachYd))
     {
         sLog.outDetail("[BOT CHASE] %s -> %s: outside the boss anchor, held", (bot->GetName().c_str()), (obj->GetName().c_str()));
@@ -6430,18 +7011,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // Calculate the chase position
     const WorldPosition botPosition(bot);
     const WorldPosition targetPosition(obj);
-    const G3D::Vector3 botPoint = botPosition.GetVector3();
-    const G3D::Vector3 targetPoint = targetPosition.GetVector3();
 
     const float distanceToTarget = botPosition.distance(targetPosition);
 
-    bool const ownSide = UsesOwnSideReach(distance);
     if (ownSide && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
         sServerFacade.GetChaseTarget(bot) == obj)
         ai->StopMoving();
 
     // MoveTo checks the destination and route in instances. The chase's outdoor retry hold also applies to point walks.
-    if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))
+    if (ownSide && !bot->GetMap()->IsDungeon() &&
+        HoldChaseOutOfMagma(obj, distance, angle) == ChaseMagmaResult::Handled)
         return true;
 
     // A target out of line of sight is approached the way a far one is: by path to the
@@ -6457,20 +7036,68 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         if (anchored && !ClampMoveToBossAnchor(ai, bot, farX, farY, farZ))
             return false;
         // #1265: nor is a far or hidden melee target walked to through magma where its chase would wait (outdoors MoveTo reads no magma).
-        if (!(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased))
+        if (melee && HoldMeleeChaseRoute(chased))
             return true;
         return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);
     }
+
+    BossAnchorCircle const* const activeAnchor = anchored ? &anchor : nullptr;
+    if (behind && melee)
+    {
+        if (ChaseNearTarget(chased, kBehindMeleeChaseDistance, angle, ownSide, true, true, playerOrdered, activeAnchor))
+            return true;
+        // The running generator can otherwise path back to the refused spot on its next update.
+        stopRearChase();
+        distance = 0.0f;
+        angle = 0.0f;
+        behind = false;
+    }
+    return ChaseNearTarget(chased, distance, angle, ownSide, behind, false, playerOrdered, activeAnchor);
+}
+
+bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, bool ownSide, bool behind,
+    bool rearSlot, bool playerOrdered, BossAnchorCircle const* activeAnchor)
+{
+    WorldObject* const obj = chased;
+    bool const anchored = activeAnchor != nullptr;
+    BossAnchorCircle const anchor = anchored ? *activeAnchor : BossAnchorCircle{};
+    const WorldPosition botPosition(bot);
+    const WorldPosition targetPosition(obj);
+    const G3D::Vector3 botPoint = botPosition.GetVector3();
+    const G3D::Vector3 targetPoint = targetPosition.GetVector3();
+    const float distanceToTarget = botPosition.distance(targetPosition);
+
+    float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
+    if (rearSlot)
+    {
+        obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
+        if (ai::SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ) ||
+            (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)))
+            return false;
+    }
+    auto const getChaseSlot = [&](float& x, float& y, float& z)
+    {
+        if (rearSlot)
+        {
+            x = slotX;
+            y = slotY;
+            z = slotZ;
+        }
+        else
+            obj->GetNearPoint(bot, x, y, z, distance, obj->ToAbsoluteAngle(angle));
+    };
 
     auto const* clouds = CloudsForWalk();
     if (clouds && !ownSide)
     {
         float x = obj->GetPositionX(), y = obj->GetPositionY(), z = obj->GetPositionZ();
         if (distance > 0.0f)
-            obj->GetNearPoint(bot, x, y, z, distance, obj->ToAbsoluteAngle(angle));
+            getChaseSlot(x, y, z);
         CloudWalk const walk = CloudWalkVerdict(clouds, x, y, z, chased);
         if (walk != CloudWalk::Allow)
         {
+            if (rearSlot)
+                return false;
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
                 ai->StopMoving();
             return walk == CloudWalk::FindMeleePoint && MoveTo(obj->GetMapId(), x, y, z);
@@ -6500,9 +7127,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     {
         float chaseX = obj->GetPositionX(), chaseY = obj->GetPositionY(), chaseZ = obj->GetPositionZ();
         if (distance > 0.0f)
-            obj->GetNearPoint(bot, chaseX, chaseY, chaseZ, distance, obj->ToAbsoluteAngle(angle));
+            getChaseSlot(chaseX, chaseY, chaseZ);
         if (!playerOrdered && ai::StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ))
-            return StandLeashGuardedChase(obj, distance);
+            return !rearSlot && StandLeashGuardedChase(obj, std::max(0.0f, distance));
     }
 
     // Magma hold (MagmaHazardPolicy.h, RFC first-bridge deaths 2026-11-13):
@@ -6511,10 +7138,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // hand-off above (a MoveTo to the target itself, guarded by MoveTo) and
     // before the point move and core chase below; `angle` is the final one
     // MoveChase gets, so the guard plans against the slot the core walks to.
-    if (!ownSide && HoldChaseOutOfMagma(obj, distance, angle))
-        return true;
+    if (!ownSide)
+    {
+        ChaseMagmaResult const magma = HoldChaseOutOfMagma(obj, distance, angle, behind, rearSlot);
+        if (magma == ChaseMagmaResult::RearSlotRefused)
+            return false;
+        if (magma == ChaseMagmaResult::Handled)
+            return true;
+    }
 
-    Unit const* targetUnit = obj->ToUnit();
+    Unit const* targetUnit = chased;
     bool const chaseFloorExempt = bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() ||
         bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ||
         sServerFacade.IsUnderwater(bot) || obj->GetTransport() ||
@@ -6543,7 +7176,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             return false;
 
         if (!ownSide)
-            obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));
+            getChaseSlot(slot.x, slot.y, slot.z);
         auto const ringZ = [&](float bearing)
         {
             float x = target.x, y = target.y, z = target.z;
@@ -6565,7 +7198,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     const G3D::Vector3 directionToTarget = (targetPoint - botPoint).directionOrZero();
     G3D::Vector3 endPoint = botPoint + (directionToTarget * std::min(distance, distanceToTarget));
-    if (ownSide)
+    if (behind)
+        getChaseSlot(endPoint.x, endPoint.y, endPoint.z);
+    else if (ownSide)
     {
         // GetNearPoint can try other bearings for sight. A checked walk needs a point independent of the target's facing.
         ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
@@ -6602,7 +7237,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         float endX = endPosition.getX();
         float endY = endPosition.getY();
         float endZ = endPosition.getZ();
-        if (anchored && !ClampMoveToBossAnchor(ai, bot, endX, endY, endZ))
+        if (!ClampMoveToBossAnchor(ai, bot, endX, endY, endZ))
             return false;
         endPosition = WorldPosition(obj->GetMapId(), endX, endY, endZ);
         endPoint = G3D::Vector3(endX, endY, endZ);
@@ -6610,7 +7245,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     // Check if the end position is inside a hazard
     HazardPosition hazardPosition;
-    if (endValid && endPosition.isValid() && IsHazardNearPosition(endPosition, &hazardPosition))
+    bool const endInHazard = endValid && endPosition.isValid() && IsHazardNearPosition(endPosition, &hazardPosition);
+    if (endInHazard)
     {
         // Try to generate a nearby position outside the hazard
         const G3D::Vector3 hazardPoint = hazardPosition.first.GetVector3();
@@ -6730,6 +7366,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
                 (bot->GetName().c_str()), (obj->GetName().c_str()));
             return false;
         }
+        if (rearSlot && path.empty())
+            return false;
         bool const hazardPath = GeneratePathAvoidingHazards(path);
         // The hazard-avoiding path inserts sideways points; under a live boss anchor every one must stay inside, or
         // the chase is held this tick.
@@ -6748,6 +7386,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             WorldPosition const& end = path.back();
             if (CloudWalkVerdict(clouds, end.getX(), end.getY(), end.getZ(), chased) != CloudWalk::Allow)
                 return false;
+            if (auto const result = MeshHoleUnitWalk(chased, distance, std::max(distance, MeshHoleSpellRange())))
+                return *result;
             float distance = botPosition.GetPathLength(path);
             mm.Clear();
             mm.Clear(MOTION_SLOT_DEFAULT);
@@ -6769,19 +7409,21 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     }
     else
     {
+        endValid = false;
         sLog.outDetail("[BOT CHASE] %s -> %s: dist=%.1f endPos invalid, falling back", (bot->GetName().c_str()), (obj->GetName().c_str()), distanceToTarget);
     }
 
-    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+    auto const keepChasing = [&]()
     {
-        if (!bot->IsStopped() &&
-            sServerFacade.GetChaseTarget(bot) == obj)
-        {
-            bot->SetSelection(obj->GetGUID()); //Needed to keep chase going in combat.
-            bot->Attack((Unit*)obj, false); //Needed to keep chase going in combat.
-            return true;
-        }
-    }
+        if (mm.GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE || bot->IsStopped() ||
+            (behind && behindChaseTarget != obj->GetGUID()) || sServerFacade.GetChaseTarget(bot) != obj)
+            return false;
+        bot->SetSelection(obj->GetGUID());
+        bot->Attack(chased, false);
+        return true;
+    };
+    if (!rearSlot && keepChasing())
+        return true;
 
     // charge
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE && !bot->IsStopped())
@@ -6792,14 +7434,15 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (!ai->IsSafe(obj)) return false;
 
     // Find jump shortcut
-    if (ai->HasStrategy("follow chase", BotState::BOT_STATE_NON_COMBAT) && ai->AllowActivity())
+    if (!rearSlot && ai->HasStrategy("follow chase", BotState::BOT_STATE_NON_COMBAT) && ai->AllowActivity())
     {
         bool tryJump = ai->DoSpecificAction("jump::chase", Event(), true);
         if (tryJump)
             return true;
     }
 
-    if (holdForHazard) return false;
+    if (holdForHazard)
+        return false;
 
     // The core chase follows its target wherever it goes: never toward one outside a live boss anchor.
     if (anchored && !InsideAnchor(anchor, obj->GetPositionX(), obj->GetPositionY()))
@@ -6816,7 +7459,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // SideRoomGates has no player exemption: a bot never chases through a shut side-room gate.
     if (ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
         return false;
-    if (distance > 0.0f)
+    if (!rearSlot && distance > 0.0f)
     {
         float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
         obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
@@ -6827,7 +7470,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     {
         if (ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
             return false;
-        if (distance > 0.0f)
+        if (!rearSlot && distance > 0.0f)
         {
             float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
             obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
@@ -6848,11 +7491,13 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             float destZ = obj->GetPositionZ();
             if (distance > 0.0f)
             {
-                obj->GetNearPoint(bot, destX, destY, destZ, distance, obj->ToAbsoluteAngle(angle));
+                getChaseSlot(destX, destY, destZ);
                 destZ = chaseFloorWalkGoal({destX, destY, destZ}, {destX, destY, obj->GetPositionZ()}).z;
             }
             if (MoveTo(obj->GetMapId(), destX, destY, destZ))
                 return true;
+            if (rearSlot)
+                return false;
             if (ai::SideRoomWalkRefused(ai, bot, destX, destY, destZ))
                 return false;
             // #1265: a MoveTo the ledge hold refused ends the chase here; it does not fall through to the core chase below.
@@ -6862,8 +7507,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         else
         {
             // TortoiseBots.Run.ChaseSlotFloor (RangedApproachPolicy.h): the target's own spot is fine, the slot the core would walk
-            // to may not be. Read once when a chase starts (a running chase returned above). A sinking read is a walk, and its
-            // answer is returned: a refused walk keeps the target and the order, and no chase is started or left behind.
+            // to may not be. A running rear chase must check its slot again when the target turns. A refused floor walk
+            // keeps the target and the order and ends any running chase.
             ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
             ai::ApproachPoint slot = target;
             if (chaseSlotSinks(target, slot))
@@ -6889,7 +7534,12 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         }
     }
 
-    if (!GuardedChase((Unit*)obj, distance, angle))
+    if (rearSlot && (!endValid || endInHazard || (anchored && !InsideAnchor(anchor, slotX, slotY))))
+        return false;
+    if (rearSlot && keepChasing())
+        return true;
+
+    if (!GuardedChase(chased, distance, angle, behind))
         return false;
     float dist = sServerFacade.GetDistance2d(bot, obj);
     float distDiff = dist > distance ? dist - distance : 0.f;
@@ -7153,7 +7803,7 @@ static bool HealsOtherInNeed(PlayerbotAI* botAi, Player* bot)
     return false;
 }
 
-bool MovementAction::Flee(Unit *target)
+bool MovementAction::Flee(Unit *target, bool ordered)
 {
     // dmn-r10: every flee walk (the lead trail, the step away, the manager's spot, the walk to a member) is the Flee source.
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);
@@ -7169,8 +7819,9 @@ bool MovementAction::Flee(Unit *target)
 
     LastMovement& fleeMovement = AI_VALUE(LastMovement&, "last movement");
     uint32 const nowMs = WorldTimer::getMSTime();
-    // TortoiseBots.Run.HoldClearOfIdle: every way this flee can end asks the sleeping packs read once here (key off: base).
-    fleeIdleSteps = ai::ClearOfIdleStepsOn(bot);
+    // Every flee candidate shares the same sleeping-pack read.
+    bool const playerLeash = !ordered && ai::PlayerLeashPositioningApplies(ai, bot, target);
+    fleeIdleSteps = ai::ClearOfIdleStepsOn(bot) || playerLeash;
     if (fleeIdleSteps && ai::FleeClearBackedOff(fleeIdleRefusedMs, nowMs))
         return false;
     auto const fleeStop = [&]() -> bool
@@ -7179,6 +7830,8 @@ bool MovementAction::Flee(Unit *target)
         {
             fleeIdleRefusedMs = nowMs ? nowMs : 1;
             ai::IdleStepRefusedLog(bot, "flee");
+            if (playerLeash)
+                ai::TellPlayerLeashHeld(ai, bot);
         }
         return false;
     };
@@ -7219,10 +7872,23 @@ bool MovementAction::Flee(Unit *target)
         }
     }
 
+    if (mesh::FindHole(bot->GetMapId(), {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}) &&
+        MeshHoleRun(bot))
+        return false;
+    fleeMeshHoleRefused = false;
     fleeIdleRefused = false;
     fleeIdlePacks.clear();
     if (fleeIdleSteps)
         ai::CollisionIdlePacksRead(ai, bot, fleeIdlePacks);
+    FleeManager::DestinationVeto playerRouteVeto;
+    if (playerLeash && !fleeIdlePacks.empty())
+        playerRouteVeto = [&](float x, float y, float z)
+        {
+            if (!ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), fleeIdlePacks))
+                return false;
+            fleeIdleRefused = true;
+            return true;
+        };
 
     const bool isHealer = ai->IsHeal(bot);
     const bool isTank = ai->IsTank(bot);
@@ -7247,6 +7913,8 @@ bool MovementAction::Flee(Unit *target)
         IdleMobVeto const trailVeto(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, trailDistance);
         if (FleeAlongLeadTrail(target, trailDistance, trailVeto, nowMs))
             return true;
+        if (fleeMeshHoleRefused)
+            return false;
     }
 
     if (group)
@@ -7408,13 +8076,15 @@ bool MovementAction::Flee(Unit *target)
     if (fleeTarget && FleeCrossesCloud(ai, bot, fleeTarget->GetPositionX(), fleeTarget->GetPositionY()))
         fleeTarget = nullptr;
     if (fleeTarget && ai::OwnStepShutDoorPathVetoed(ai, bot, fleeTarget->GetPositionX(), fleeTarget->GetPositionY(),
-            fleeTarget->GetPositionZ(), "flee"))
+        fleeTarget->GetPositionZ(), "flee", false))
         fleeTarget = nullptr;
 
     bool succeeded = false;
     if (fleeTarget)
     {
-        succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto);
+        succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto, false, nullptr, playerRouteVeto);
+        if (fleeMeshHoleRefused)
+            return false;
         if (succeeded)
             fleeIdleRefusedMs = 0;
     }
@@ -7481,7 +8151,10 @@ bool MovementAction::Flee(Unit *target)
         IdleMobVeto const idleMobs(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, fleeDistance);
         if (FleeAlongLeadTrail(target, fleeDistance, idleMobs, nowMs))
             return true;
-        manager.SetIdleMobVeto(&idleMobs);
+        if (fleeMeshHoleRefused)
+            return false;
+        if (!playerLeash)
+            manager.SetIdleMobVeto(&idleMobs);
 
         if (!urand(0, 50) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT))
         {
@@ -7492,13 +8165,13 @@ bool MovementAction::Flee(Unit *target)
         }
 
         float rx, ry, rz;
-        if (!manager.CalculateDestination(&rx, &ry, &rz, &fleeMovement.fleeFailures, nowMs))
+        if (!manager.CalculateDestination(&rx, &ry, &rz, &fleeMovement.fleeFailures, nowMs, playerRouteVeto))
         {
             ai->TellDebug(GetMaster(), "Nowhere to flee", "debug move");
             return fleeStop();
         }
 
-        if (fleeIdleSteps && !fleeIdlePacks.empty() &&
+        if (!playerLeash && fleeIdleSteps && !fleeIdlePacks.empty() &&
             ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(target->GetMapId(), rx, ry, rz), fleeIdlePacks))
         {
             fleeIdleRefused = true;
@@ -7506,7 +8179,7 @@ bool MovementAction::Flee(Unit *target)
         }
         if (FleeCrossesCloud(ai, bot, rx, ry))
             return fleeStop();
-        if (ai::OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee"))
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee", false))
             return fleeStop();
         float const fleeHeading = WorldPosition(bot).GetAngleTo(
             WorldPosition(target->GetMapId(), rx, ry, rz));
@@ -7577,10 +8250,12 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
             ai::IdleStepRefusedLog(bot, "flee");
             continue;
         }
-        if (ai::OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee"))
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee", false))
             continue;
-        if (!MoveTo(bot->GetMapId(), point.x, point.y, point.z))
+        if (!MoveTo(bot->GetMapId(), point.x, point.y, point.z) && !fleeMeshHoleRefused)
             continue;
+        if (fleeMeshHoleRefused)
+            return false;
         NoteFleeDispatch(target, heading, startDistance, nowMs);
         return true;
     }
@@ -7693,10 +8368,12 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
         // #1049: a flee lands inside the fight tether's bound of the tank, like the lead-trail flee's leash.
         if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
             continue;
-        if (ai::OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee"))
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee", false))
             continue;
-        if (!MoveTo(bot->GetMapId(), cand.getX(), cand.getY(), cand.getZ()))
+        if (!MoveTo(bot->GetMapId(), cand.getX(), cand.getY(), cand.getZ()) && !fleeMeshHoleRefused)
             continue;
+        if (fleeMeshHoleRefused)
+            return false;
 
         NoteFleeDispatch(target, heading, startDistance, nowMs);
         lm.fleeNoSpotMs = 0;
@@ -7748,12 +8425,12 @@ bool MovementAction::IsHazardNearPosition(const WorldPosition& position, HazardP
     return false;
 }
 
-bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
+bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool clearSpellReach)
 {
     // Dungeon navmeshes have islands: raised daises and ledges the mesh does
     // not link to the floor (Uldaman's Hall of the Keepers has 17, about 4 yd
     // up). A bot summoned or teleported onto one gets only a partial path to
-    // its target that ends about a yard from it; the core's chase and follow
+    // its target that can end about a yard from it; the core's chase and follow
     // stand still on such a path in sight of the target and the reach waited
     // out the whole fight (Uldaman VM run 2026-10-12, the party on the dais
     // above the Rockchewer). Owner decision 2026-10-12: in dungeons only, the
@@ -7813,8 +8490,13 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
         partialEndDistance = std::sqrt(dx * dx + dy * dy);
     }
 
-    bool const stuck = UseLedgeStepDown(true, incomplete, partialEndDistance, beingHit);
-    if (!stuck)
+    bool const ledge = UseLedgeStepDown(true, incomplete, partialEndDistance, beingHit);
+    bool const followSideStep = incomplete && getName() == "follow" &&
+        map->IsNonRaidDungeon() && !bot->IsInCombat() &&
+        !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        target == ai::PlayerDungeonRealPlayer(ai, bot) &&
+        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed;
+    if (!ledge && !followSideStep)
     {
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
@@ -7867,9 +8549,14 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
         return result;
     };
 
-    // A run's healer: a landing whose legs or spot wake a sleeper is passed over for the next one.
-    auto const wakes = [this, clearOfSleepers, &from](LedgePoint const& edge, LedgePoint const& point)
+    std::vector<StandPullIdlePack> packs;
+    if (clearSpellReach)
+        ai::CollisionIdlePacksRead(ai, bot, packs);
+    auto const wakes = [this, clearOfSleepers, &from, &packs](LedgePoint const& edge, LedgePoint const& point)
     {
+        if (!packs.empty() && ai::WalkWakesIdlePack(bot, {{from.x, from.y, from.z}, {edge.x, edge.y, edge.z},
+            {point.x, point.y, point.z}}, packs))
+            return true;
         if (!clearOfSleepers)
             return false;
         std::vector<G3D::Vector3> const legs{ G3D::Vector3(from.x, from.y, from.z), G3D::Vector3(edge.x, edge.y, edge.z),
@@ -7877,12 +8564,20 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
         return ai::HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), &legs);
     };
 
-    LedgeStepDownChoice const choice =
-        SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);
+    bool sideStep = false;
+    LedgeStepDownChoice const choice = SelectLedgeRecovery(ledge, followSideStep,
+        [&] { return SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes); },
+        [&]
+        {
+            sideStep = true;
+            if (!clearSpellReach)
+                ai::CollisionIdlePacksRead(ai, bot, packs);
+            return SelectMeshSideStep(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);
+        });
     if (!choice.valid)
     {
-        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NoFloor);
-        ai->TellDebug(GetMaster(), "Stuck on a ledge above " + std::string(target->GetName()) + " - no floor to step down to", "debug move");
+        ledgeStepDown.Probed(nowMs, ledge ? LedgeProbeResult::NoFloor : LedgeProbeResult::NotStuck);
+        ai->TellDebug(GetMaster(), "No safe step towards " + std::string(target->GetName()), "debug move");
         return false;
     }
     // dmn-r9c: a healer's support walk under the pull window's hold does not step down into an idle pack's aggro range; the raw
@@ -7895,8 +8590,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
         if (ai::StandLeashRouteVetoed(ai, bot, leashSource, route, leashOrderedTarget))
         {
             ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
-            ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
-                " - the step down crosses an idle pack", "debug move");
+            ai->TellDebug(GetMaster(), "Holding position because the step would wake a sleeping group", "debug move");
             return false;
         }
     }
@@ -7927,8 +8621,13 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
     legs.push_back(G3D::Vector3(choice.point.x, choice.point.y, choice.point.z));
 
-    if (ai::RunWalkDoorVetoed(ai, bot, legs, getName().c_str()))
+    if ((getName() == "follow" && ai::PlayerDungeonFollowRouteBlocked(ai, bot, legs,
+            WorldPosition(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z))) ||
+        ai::RunWalkDoorVetoed(ai, bot, legs, getName().c_str()))
+    {
+        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
+    }
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
@@ -7955,9 +8654,11 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
 
     WaitForReach(std::sqrt(ex * ex + ey * ey) + std::sqrt(lx * lx + ly * ly + lz * lz));
 
-    ai->TellDebug(GetMaster(), "Stepping down off a ledge towards " + std::string(target->GetName()), "debug move");
+    ai->TellDebug(GetMaster(), (sideStep ? "Stepping sideways towards " : "Stepping down off a ledge towards ") +
+        std::string(target->GetName()), "debug move");
     sPlayerbotAIConfig.logEvent(ai, "LedgeStepDown", target->GetName(),
-        "drop=" + std::to_string((int)(from.z - choice.point.z)) + "|map=" + std::to_string(bot->GetMapId()));
+        "drop=" + std::to_string((int)(from.z - choice.point.z)) + "|map=" + std::to_string(bot->GetMapId()) +
+        (sideStep ? "|side=1" : ""));
     return true;
 }
 
@@ -8132,7 +8833,7 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
 
 bool FleeAction::Execute(Event& event)
 {
-    return Flee(AI_VALUE(Unit*, "current target"));
+    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder());
 }
 
 bool FleeAction::isUseful()
@@ -8259,9 +8960,15 @@ void AvoidAoeAction::PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector
     }
 }
 
+bool AvoidAoeAction::OwnsHazardWalk() const
+{
+    return keptStep.splineId && bot->movespline->Initialized() && !bot->movespline->Finalized() &&
+        bot->movespline->GetId() == keptStep.splineId;
+}
+
 bool AvoidAoeAction::ReactionEndsEarly() const
 {
-    if (!keptStep.splineId) // only Execute sets it, under the key
+    if (!keptStep.splineId)
         return false;
     // Still our walk: not arrived, no other movement (a player's order, a run hold, a teleport).
     bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
@@ -8314,24 +9021,35 @@ bool AvoidAoeAction::Execute(Event& event)
     // change (the CC-discipline passive gate in CanPetAttack is untouched).
     RecallPetFromHazard(radius, center);
     AoeStepOutcome outcome = AoeStepOutcome::None;
+    bool const ownedBefore = OwnsHazardWalk();
+    AoeKeptStep previousStep = std::move(keptStep);
     keptStep = AoeKeptStep{};
     ledgeStepExempt = false;
+    uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = StrafeToSafety(center, radius, &outcome);
     // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
     if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
         ai->NoteReactionHazardOrder(center.getX(), center.getY());
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
-    if (moved && TortoiseBots::aoe::KeepLandingOn(bot))
+    if (moved)
     {
-        SetDuration(sPlayerbotAIConfig.reactDelay);
-        if (fromEffect && bot->movespline->Initialized() && !bot->movespline->Finalized())
+        bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot);
+        if (keepLanding)
+            SetDuration(sPlayerbotAIConfig.reactDelay);
+        uint32 const splineId = bot->movespline->GetId();
+        bool const keptWalk = ownedBefore && splineId == splineBefore;
+        bool const newWalk = splineId != splineBefore && ((keepLanding && fromEffect) || ai->PartyReclaimHeld());
+        if ((keptWalk || newWalk) && bot->movespline->Initialized() && !bot->movespline->Finalized())
         {
+            if (keptWalk)
+                keptStep = std::move(previousStep);
             G3D::Vector3 const to = bot->movespline->FinalDestination();
-            keptStep.splineId = bot->movespline->GetId();
+            keptStep.splineId = splineId;
             keptStep.landing = { to.x, to.y, to.z };
             keptStep.last = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
             keptStep.movedMs = WorldTimer::getMSTime();
-            SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
+            if (keepLanding && fromEffect)
+                SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
         }
     }
     if (!moved && !keepoutSource.IsEmpty() && keepoutRow)
@@ -8842,7 +9560,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // cross a shut door.
     auto doorVetoed = [&](float x, float y, float z)
     {
-        return ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "avoid aoe");
+        return ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "avoid aoe", false);
     };
     // #1265 ledge hold: a landing or a mine's route over the row's line is no candidate (ai::LedgeHoldStepOutCrosses), so the
     // search finds an allowed step instead of being refused at the dispatch.
@@ -8996,7 +9714,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 bool launched = false;
                 if (!overLine)
                     launched = guardedMove(out.x, out.y, out.z, way);
-                else if (ai->CanMove() && !HealsOtherInNeed(ai, bot))
+                else if (isPossible() && !HealsOtherInNeed(ai, bot))
                 {
                     bot->InterruptNonMeleeSpells(false);
                     if (bot->IsSitState())
@@ -9506,7 +10224,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         bool const healing = pick >= 0 && HealsOtherInNeed(ai, bot);
         if (healing && (!ledgeHealMs || nowMs - ledgeHealMs > 10000))
             ledgeHealMs = nowMs ? nowMs : 1u;
-        if (pick >= 0 && ai->CanMove() && !(healing && nowMs - ledgeHealMs < 3000))
+        if (pick >= 0 && isPossible() && !(healing && nowMs - ledgeHealMs < 3000))
         {
             AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
             bot->InterruptNonMeleeSpells(false);
@@ -9543,12 +10261,12 @@ bool FleeWithPetAction::Execute(Event& event)
         }
     }
 
-    return Flee(AI_VALUE(Unit*, "current target"));
+    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder());
 }
 
 bool RunAwayAction::Execute(Event& event)
 {
-    return Flee(AI_VALUE(Unit*, "master target"));
+    return Flee(AI_VALUE(Unit*, "master target"), event.IsPlayerOrder());
 }
 
 bool RunAwayAction::isUseful()
@@ -10164,6 +10882,16 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
         WorldPosition spot(bot->GetMapId(), x, y, z);
         return ai::WalkWakesIdlePack(bot, from, spot, idlePacks);
     };
+    auto const behindDoor = [&](float x, float y, float z)
+    {
+        if (!ai::PlayerDungeonHasShutDoor(ai, bot))
+            return false;
+        WorldPosition const from(bot), to(bot->GetMapId(), x, y, z);
+        std::vector<WorldPosition> route = from.GetPathTo(to, bot);
+        if (route.size() < 2)
+            route = {from, to};
+        return ai::PlayerDungeonShutDoorOnWay(ai, bot, route);
+    };
     auto noMove = [&]()
     {
         if (wakeGuard)
@@ -10199,6 +10927,8 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             if (ai::OwnStepShutDoorPathVetoed(ai, bot, randomPoint.getX(), randomPoint.getY(), randomPoint.getZ(),
                     "move out of collision"))
                 continue;
+            if (behindDoor(randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
+                continue;
             if (MoveTo(bot->GetMapId(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
             {
                 wakeRetrySet = false;
@@ -10221,6 +10951,8 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     if (wakesPack(oldX, oldY, oldZ))
         return noMove();
     if (ai::OwnStepShutDoorPathVetoed(ai, bot, oldX, oldY, oldZ, "move out of collision"))
+        return noMove();
+    if (behindDoor(oldX, oldY, oldZ))
         return noMove();
     if (MoveTo(bot->GetMapId(), oldX, oldY, oldZ))
     {
@@ -10349,13 +11081,17 @@ static bool PointAheadOnSpline(Player* bot, float distance, float& x, float& y)
 
 bool JumpAction::Execute(ai::Event &event)
 {
+    Player* const owner = event.GetOwner();
+    if (!owner && event.HasOwner())
+        return false;
+
     // Audit fix 125: no automatic jumps inside dungeons/raids (strategies);
     // an explicit player `jump` command (event has an owner) still works.
-    if (!ai::JumpAllowedOnMap(bot->GetMap() && bot->GetMap()->IsDungeon(), event.GetOwner() != nullptr))
+    if (!ai::JumpAllowedOnMap(bot->GetMap() && bot->GetMap()->IsDungeon(), owner != nullptr))
         return false;
 
     // don't jump while casting without real player command
-    if (!event.GetOwner() && bot->IsNonMeleeSpellCast(false, false, true))
+    if (!owner && bot->IsNonMeleeSpellCast(false, false, true))
         return false;
 
     std::string param = event.GetParam();
@@ -10363,7 +11099,7 @@ bool JumpAction::Execute(ai::Event &event)
     std::string options = !param.empty() ? param : !qualify.empty() ? qualify : "";
     std::string const asked = options;
     // Any new order of a player replaces a kept one, whatever it asks for.
-    ai->HearJumpOrder(event.GetOwner() != nullptr, event.getSource() == "jump order");
+    ai->HearJumpOrder(owner != nullptr, event.getSource() == "jump order");
     bool jumpInPlace = false;
     bool jumpBackward = false;
     bool showLanding = false;
@@ -10390,7 +11126,7 @@ bool JumpAction::Execute(ai::Event &event)
     {
         jumpInPlace = !sServerFacade.isMoving(bot) && bot->movespline->Finalized() && !bot->IsMounted();
         // Disable automatic standing jumps because their landing animation can end before touchdown.
-        if (!event.GetOwner() && jumpInPlace)
+        if (!owner && jumpInPlace)
             return false;
         jumpBackward = false;
     }
@@ -10426,10 +11162,10 @@ bool JumpAction::Execute(ai::Event &event)
 
         if (options == "tome")
         {
-            if (!event.GetOwner())
+            if (!owner)
                 return false;
 
-            dest = WorldPosition(event.GetOwner());
+            dest = WorldPosition(owner);
         }
 
         if (options == "follow")
@@ -10494,7 +11230,7 @@ bool JumpAction::Execute(ai::Event &event)
         }
 
         // A bot's own wait after a failed automatic try; a player's `jump` order is never made to wait.
-        bool const automatic = !event.GetOwner();
+        bool const automatic = !owner;
         if (automatic && retryPause.Waits(WorldTimer::getMSTime(), dest.getX(), dest.getY(), dest.getZ()))
             return false;
 
@@ -10515,7 +11251,7 @@ bool JumpAction::Execute(ai::Event &event)
         }
         // A player's order that found nothing for want of time is tried again on the next turns.
         if (!automatic)
-            ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",
+            ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwnerGuid(), event.getSource() == "jump order",
                 WorldTimer::getMSTime(), bot->IsInCombat());
         // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
@@ -10623,7 +11359,7 @@ bool JumpAction::Execute(ai::Event &event)
     if (jumpLanding)
     {
         // not jump randomly in the water
-        if ((options == "r" || options == "random") && !event.GetOwner() && (jumpLanding.isInWater() || jumpLanding.isUnderWater()))
+        if ((options == "r" || options == "random") && !owner && (jumpLanding.isInWater() || jumpLanding.isUnderWater()))
         {
             sLog.outDetail("%s: Jump random fail: landing in water!", (bot->GetName().c_str()));
             return false;

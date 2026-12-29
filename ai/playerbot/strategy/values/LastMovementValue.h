@@ -15,6 +15,7 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
+#include "playerbot/policy/combat/PlayerLeashPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/SoloPackPolicy.h"
@@ -25,6 +26,7 @@
 #include "../../../../runtime/IdleClearPolicy.h"
 #include "../../../../runtime/FollowShutDoorWaitPolicy.h"
 #include "../../../../runtime/OwnStepDoorVetoPolicy.h"
+#include "../../../../runtime/MeshHolePolicy.h"
 
 namespace ai
 {
@@ -120,6 +122,17 @@ namespace ai
     class LastMovement
     {
     public:
+        struct MeshHoleMemory
+        {
+            TortoiseBots::MeshHole::Hole const* hole = nullptr;
+            TortoiseBots::MeshHole::Point from{}, end{};
+            uint32 instance = 0;
+            uint32 spline = 0;
+            bool found = false;
+            bool edge = false;
+        } meshHole;
+        std::optional<TortoiseBots::MeshHole::Point> meshHolePullExit;
+
         std::vector<AoeHazardCircle> walkClouds;
         Map const* walkCloudMap = nullptr;
         uint32 walkCloudTick = 0;
@@ -131,6 +144,8 @@ namespace ai
 
         LastMovement(LastMovement& other)
         {
+            meshHole = other.meshHole;
+            meshHolePullExit = other.meshHolePullExit;
             taxiNodes = other.taxiNodes;
             taxiMaster = other.taxiMaster;
             lastFollow = other.lastFollow;
@@ -202,12 +217,14 @@ namespace ai
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
             followShutDoor = other.followShutDoor;
+            playerDungeonDoors = other.playerDungeonDoors;
             runDoorAction = other.runDoorAction;
             ownStepDoorAsk = other.ownStepDoorAsk;
             ownStepDoorLog = other.ownStepDoorLog;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             spellReachRetry = other.spellReachRetry;
+            playerLeashHoldNotice = other.playerLeashHoldNotice;
             reachWalkSplineId = other.reachWalkSplineId;
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
@@ -455,6 +472,8 @@ namespace ai
         // TortoiseBots.Run.HoldUnreachableLead: the walk to the run lead refused last (LeadRoutePolicy.h). clear() leaves it alone:
         // the refusal's own StopMoving must not forget it.
         LeadRouteRefusal leadRoute;
+        // Bot-led run long-way refusal (LeadRoutePolicy.h); clear() leaves it alone: a move's clear must not end it.
+        LeadWayRefusal leadWay;
         // The destination refused at a shaft (RouteReplayPolicy.h): MoveTo2
         // backs off from the same origin->destination cell for kShaftRefusalMs.
         // clear() leaves it alone so StopMoving cannot erase the back-off.
@@ -484,6 +503,28 @@ namespace ai
         // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
         // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
         TortoiseBots::FollowDoorWait::Memory followShutDoor;
+        uint32 clickGateSplineId = 0;
+        ObjectGuid clickGateGuid;
+        bool clickGateCrossing = false;
+        struct PlayerDungeonDoors
+        {
+            struct SpotRead
+            {
+                uint32 ms = 0;
+                WorldPosition asked, player, result;
+                FormationSlotRead read = FormationSlotRead::Clear;
+            };
+            uint32 map = 0, instance = 0, scannedMs = 0;
+            uint32 splineId = 0, revision = 0;
+            uint64 transition = 0;
+            ObjectGuid leader, announced;
+            std::vector<TortoiseBots::DoorWatch::NearDoor> nearby;
+            std::vector<ObjectGuid> shut;
+            std::optional<SpotRead> station, follow;
+            std::optional<uint32> walkMs;
+            // The enemies whose way was last read, and whether it went through a shut door.
+            std::map<ObjectGuid, TortoiseBots::DoorVeto::EnemyWay> enemies;
+        } playerDungeonDoors;
         std::string runDoorAction = "move";
         TortoiseBots::DoorVeto::Ask ownStepDoorAsk;
         std::map<std::uint64_t, std::uint32_t> ownStepDoorLog;
@@ -494,6 +535,7 @@ namespace ai
         // clear() leaves it alone so MoveTo2 arrival clears do not wipe the retry count.
         RangedLosSearchState rangedLosSearch;
         SpellReachRetry spellReachRetry;
+        PlayerLeashHoldNotice playerLeashHoldNotice;
         Event moveEvent;
     };
 

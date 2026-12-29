@@ -269,6 +269,7 @@ struct Address
 // so (the caller knows whether the word after `party` could be the leader or is already the next argument). `allowSender` also accepts the
 // sender's own character as a single name (`MayLeadBots`); the other commands keep bots only.
 Address ResolveAddress(Words const& args, size_t& pos, Player* sender, bool leaderFollows, bool allowSender = false, bool requireControl = true);
+Address ResolveOrderAddress(Words const& args, size_t& pos, Player* sender, bool requireControl = true);
 
 // Every in-world host bot (for `party` with no leader).
 std::vector<Player*> AllHostBots();

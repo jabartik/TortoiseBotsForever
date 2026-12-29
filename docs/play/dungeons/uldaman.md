@@ -37,6 +37,26 @@ Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to en
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `uldaman` (14 legs, 141 steps, 63 pulls).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- In the entrance side rooms, fight **Baelog**, **Eric** and **Olaf** if you're Horde. Loot the Gni'kiv Medallion there.
+  Kill **Revelosh** and loot the Shaft of Tsol. Use the medallion to make the Staff of Prehistoria.
+- Use the Staff on the keystone at the **door to the inner hall**. Wait for the seal to open and clear the packs.
+  Fight **Ironaya** and stay out of her front if you aren't tanking.
+- Cross the scorpion cave to **Obsidian Sentinel** and kill its Obsidian Shards first. Continue to **Ancient Stone Keeper**.
+- Pull the forge packs back before **Galgann Firehammer**. Interrupt Flame Shock or Flame Lash and keep ranged fighters
+  back for Fire Nova. Then take the tunnel to **Grimlok** and interrupt Chain Bolt or Lightning Bolt if you can.
+- Split the last pack before the **door to the Keepers' altar** into two pulls. Open that door yourself and clear to the
+  altar. Let the healer fill up before starting the ritual there. Kill all four Stone Keepers to open the
+  **door to the descent**.
+- Clear the Stone Steward in the lane, then the other packs down the ramp. Open the **door to Archaedas's altar** and
+  start the ritual there. The bots won't start either altar ritual on their own.
+- Fight **Archaedas**. Kill Earthen Custodians before Earthen Guardians, then switch to the boss when the Vault Warders wake.
+  Wait for the **door beyond Archaedas** to open.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 Bring the party into the instance near the first step (-236.500 54.900 -46.000). The commands below are
@@ -66,9 +86,9 @@ are Horde-only boss steps.
 | 4 | `scorpid_cave` | 5 | 3 | The scorpion cave. |
 | 5 | `sentinel` | 14 | 6 | The long hall to the Obsidian Sentinel, with one straight-line hop over a navmesh gap. |
 | 6 | `ancient_stone_keeper` | 20 | 10 | Ten packs across the cave to the Ancient Stone Keeper. |
-| 7 | `galgann` | 14 | 6 | The forge hall to Galgann Firehammer; group 4 is pulled from a stand. |
+| 7 | `galgann` | 14 | 6 | The forge hall to Galgann Firehammer. The scorpid pull starts farther back on the ramp, and group 4 is pulled from a stand. |
 | 8 | `grimlok` | 15 | 7 | The tunnel to Grimlok. |
-| 9 | `keepers_door` | 15 | 6 | The Keeper's door packs; the last pack is pulled in two halves from a stand, then door 124368 opens. |
+| 9 | `keepers_door` | 15 | 6 | Two separate pulls use the closer stand before door 124368 opens. |
 | 10 | `keepers_altar` | 7 | 3 | Three packs to the altar, a full rest, then its ritual (object 130511). |
 | 11 | `keepers` | 2 | — | The hold that fights the summoned Stone Keepers (4857) on the spot until instance data 1 reads three, then door 124367. |
 | 12 | `descent` | 8 | 4 | Down the ramp: the lane Stone Steward, then three packs. |
@@ -91,9 +111,11 @@ ordinary class AI in between.
 | Ironaya (7228) | 3 | A step-behind row answers her Arcing Smash (8374) front cone within 10 yd. | Keep the tank facing her; the melee step behind is what keeps them out of the cone. |
 | Obsidian Sentinel (7023) | 5 | A kill-first row puts the Obsidian Shards (7209) it summons first; healer and ranged seats. | The level-44 run lost its tank and healer here (step 50) and carried on; a lower party dies. |
 | Ancient Stone Keeper (7206) | 6 | Healer and ranged seats at the spawn; no interrupt or avoid row. | Its own casts are class-AI work only. |
-| Galgann Firehammer (7291) | 7 | Interrupt rows on Flame Shock (8053) and Flame Lash (3356); an avoid-cast row on Fire Nova (11969) within 12 yd; healer and ranged seats. | Fire Nova is the one to watch if a member is out of position. |
+| Galgann Firehammer (7291) | 7 | Interrupt rows on Flame Shock and Flame Lash. Healer and ranged seats. | See below. |
 | Grimlok (4854) | 8 | Interrupt rows on Chain Bolt (8292) and Lightning Bolt (9532); healer, ranged and two melee seats. | Chain Bolt hits more than one member, so the interrupt is worth a manual order too. |
 | Archaedas (2748) | 13 | The event hold fights on the spot until instance data 2 reads three. | See below. |
+
+Keep healers and ranged players back for the instant Fire Nova. Heal melee players after it hits.
 
 The Lost Dwarves' healer and ranged seats are at Baelog's and Olaf's spawns. Baelog is ranged and flees at 15 percent.
 The plan gives no chase order for a fleeing dwarf.

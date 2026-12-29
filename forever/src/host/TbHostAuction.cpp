@@ -1,5 +1,6 @@
 #include "host/TbLiveKeys.h"
 #include "host/TbHostAuction.h"
+#include "host/TbHostGuildOrders.h"
 #include "host/TbPoolBags.h"
 #include "playerbot/policy/ah/AhListingPolicy.h"
 #include "playerbot/policy/ah/AhSellPolicy.h"
@@ -340,6 +341,8 @@ bool PostItem(Player* bot, Creature* auctioneer, Item* item, uint64_t minBid, ui
 
     uint32_t const itemId = item->GetEntry();
     uint64_t const deposit = GetDeposit(bot, auctioneer, item, 1, runTimeMinutes, false);
+    if (!guild_orders::MayBotSpend())
+        return fail("store-unavailable");
     if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, deposit))
         return fail("kit-money");
     ObjectGuid const itemGuid = item->GetGUID();
@@ -391,6 +394,8 @@ bool PostCommodity(Player* bot, Creature* auctioneer, Item* item, uint32_t count
     uint32_t const itemId = item->GetEntry();
     uint32_t const countBefore = item->GetCount();
     uint64_t const deposit = GetDeposit(bot, auctioneer, item, count, runTimeMinutes, true);
+    if (!guild_orders::MayBotSpend())
+        return fail("store-unavailable");
     if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, deposit))
         return fail("kit-money");
     ObjectGuid const itemGuid = item->GetGUID();
@@ -431,6 +436,8 @@ bool BuyItem(Player* bot, Creature* auctioneer, uint32_t auctionId, uint64_t buy
         return fail("invalid");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
+    if (!guild_orders::MayBotSpend())
+        return fail("store-unavailable");
     if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, buyoutPrice))
         return fail("kit-money");
 
@@ -470,6 +477,8 @@ bool BuyCommodity(Player* bot, Creature* auctioneer, uint32_t itemId, uint32_t q
 
     if (!bot || !bot->GetSession() || !itemId || !quantity)
         return fail("invalid");
+    if (!guild_orders::MayBotSpend())
+        return fail("store-unavailable");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
 

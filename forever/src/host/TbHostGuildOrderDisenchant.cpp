@@ -18,6 +18,7 @@
 //
 // World thread, from BotMgr's per-bot pass beside TickBotOrder and
 // TickGuildMail. No database call here: the store API owns every query.
+#include "host/TbSavedCharKey.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbRunLent.h"
 #include "host/TbBackpackSlots.h"
@@ -60,6 +61,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace tbhost
 {
@@ -433,7 +436,10 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox);
 // failure sets the retry gate; a clean visit clears it.
 void ServeAtMailbox(Player* bot, BotState& st, ObjectGuid const& mailbox)
 {
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     bool progress = false;
 
     for (uint32_t mailed = 0; mailed < kMaxMailsPerVisit; ++mailed)
@@ -507,7 +513,10 @@ void ServeAtMailbox(Player* bot, BotState& st, ObjectGuid const& mailbox)
 // queue goes straight back to the member instead of sitting unshielded.
 void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
 {
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     if (!IsDisenchantStoreAvailable())
     {
         LogRefused(st, bot, "no-store");
@@ -523,13 +532,20 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
     std::vector<uint64_t> emptyMails;
     bool stop = false;
     time_t const now = GameTime::GetGameTime();
-    for (Mail* mail : bot->GetMails())
+    // Ids, not the live list: a take saves the mailbox, and the core then frees and unlists every letter already marked deleted.
+    std::vector<uint64_t> mailIds;
+    for (Mail const* listed : bot->GetMails())
+        if (listed)
+            mailIds.push_back(listed->messageID);
+    for (uint64_t const mailId : mailIds)
     {
         if (stop)
             break;
-        if (!IsDisenchantServiceMail(bot, mail) || mail->deliver_time > now)
+        Mail* mail = bot->GetMail(mailId);
+        if (!mail || !IsDisenchantServiceMail(bot, mail) || mail->deliver_time > now)
             continue;
         std::vector<MailItemInfo> const attachments = mail->items;
+        uint32_t const senderLow = uint32_t(mail->sender);
         for (MailItemInfo const& info : attachments)
         {
             if (!TortoiseBots::GuildOrders::DisenchantIntakeHasRoom(freeSlots, waiting))
@@ -549,7 +565,7 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
             uint32_t const itemId = item->GetEntry();
             ItemTemplate const* proto = item->GetTemplate();
             uint64_t const itemGuid = info.item_guid;
-            if (!tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, info.item_guid))
+            if (!tbhost::town::TakeMailItem(bot, mailbox, mailId, info.item_guid))
             {
                 stop = true;
                 break;
@@ -558,13 +574,13 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
             if (!moved)
             {
                 TC_LOG_ERROR("tortoisebots", "[W9] disenchant-take bot={} mail={} attach={}: the take landed but the item is not in the bags",
-                    bot->GetName(), mail->messageID, itemGuid);
+                    bot->GetName(), mailId, itemGuid);
                 stop = true;
                 break;
             }
             DisenchantQueueEntry row;
             row.botGuidLow = botGuidLow;
-            row.senderGuidLow = uint32_t(mail->sender);
+            row.senderGuidLow = senderLow;
             row.itemGuidLow = itemGuid;
             row.itemId = itemId;
             if (proto)
@@ -586,8 +602,9 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
                 --freeSlots;
             ++waiting;
         }
-        if (!stop && mail->items.empty() && mail->money == 0)
-            emptyMails.push_back(mail->messageID);
+        mail = bot->GetMail(mailId);
+        if (!stop && mail && mail->items.empty() && mail->money == 0)
+            emptyMails.push_back(mailId);
     }
     for (uint64_t mailId : emptyMails)
         tbhost::town::DeleteMail(bot, mailId);
@@ -671,7 +688,12 @@ void TickDisenchantService(Player* bot, uint32_t diffMs)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported() || !bot->GetGuildId())
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    if (!IsDisenchantStoreAvailable())
+        return;
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     BotState& st = States()[botGuidLow];
     st.nowMs += diffMs;
     if (!bot->IsAlive())
@@ -709,7 +731,7 @@ void TickDisenchantService(Player* bot, uint32_t diffMs)
     // Another host errand or a running guild order owns this bot's walk; the
     // queued mail waits for the next free tick.
     if (tbhost::guild_mail::HasActiveErrand(bot) || tbhost::errands::HasActiveErrand(bot) ||
-        FindOrder(botGuidLow).has_value())
+        !MayBotSpend() || FindOrder(botGuidLow).has_value())
         return;
 
     if (st.castPending)
@@ -783,12 +805,19 @@ bool HasActiveDisenchantErrand(Player* bot)
 {
     if (!bot)
         return false;
-    auto const found = States().find(bot->GetGUID().GetCounter());
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    auto const found = States().find(*key);
     return found != States().end() && (found->second.walking || found->second.castPending);
 }
 
-void DisenchantForgetBot(uint32_t botGuidLow)
+void DisenchantForgetBot(uint64_t guid)
 {
+    auto const key = SavedKey(guid);
+    if (!key || !*key)
+        return;
+    uint32_t const botGuidLow = *key;
     States().erase(botGuidLow);
 }
 

@@ -23,5 +23,7 @@ bool SourceGateAllowsAtLevel(uint32 itemId, uint32 botLevel);
 // (the source index's only known source is a raid), independent of the source gate's whitelist rules.
 bool GearItemIsPvp(uint32 itemId);
 bool GearItemIsRaid(uint32 itemId);
+// Retired by the item's deprecated flag or by a test/retired name (GearNameLooksRetired). Holiday items are not asked here.
+bool GearItemIsRetired(uint32 itemId);
 } // namespace gear
 } // namespace TortoiseBots

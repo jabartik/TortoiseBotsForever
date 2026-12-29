@@ -130,6 +130,35 @@ void TestSteadyShutTable()
     CHECK(!DoorTypeCounts(6));
 }
 
+void TestFightBehindGateTable()
+{
+    CHECK(kGateFightMs == 1500);
+    CHECK(kGateFightLeadYd == 10.0f);
+    CHECK(kGateFightFoeYd == 15.0f);
+    struct Row { GateFight fight; bool want; };
+    Row const rows[] = {
+        {{true, true, 1, 0, 2.0f}, true},
+        {{false, true, 1, 0, 2.0f}, false},
+        {{true, false, 1, 0, 2.0f}, false},
+        {{true, true, 0, 0, 2.0f}, false},
+        {{true, true, 1, 1, 2.0f}, false},
+        {{true, true, 2, 0, 10.0f}, true},
+        {{true, true, 1, 0, 10.01f}, false},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        CHECK(FightBehindGate(row.fight) == row.want);
+    }
+
+    DoorBox box;
+    box.low[1] = -3;
+    box.high[1] = 3;
+    ++cases;
+    CHECK(GatePlaneDistance(box, At(15.0f, 0, 0)) <= kGateFightFoeYd);
+    CHECK(GatePlaneDistance(box, At(15.01f, 0, 0)) > kGateFightFoeYd);
+}
+
 void TestSpotTakenSinceShutTable()
 {
     struct Row { const char* name; std::uint32_t spotTakenMs; std::uint32_t shutSinceMs; bool want; };
@@ -250,6 +279,112 @@ Spot Off(DoorBox const& box, float along, float side, float up = 0.0f)
         box.y + box.toLocal[1] * along + box.toLocal[4] * side, box.z + up);
 }
 
+void TestLeaderApproachPoint()
+{
+    DoorBox const gate = Gate(3624.91f, -3642.16f, 138.445f, -2.68781f);
+    Spot const start = Off(gate, 34.0f, 0.0f);
+    Spot const beyond = Off(gate, -12.0f, 0.0f);
+    Spot point;
+    CHECK(LeadDoorApproachPoint(gate, start, start, beyond, 25.0f, point));
+    CHECK(std::hypot(point.x - gate.x, point.y - gate.y) < 25.0f);
+    CHECK(DoorPlaneOffset(gate, point.x, point.y, point.z) >= gate.high[0] + 5.0f);
+    CHECK(!PlaneCrossed(gate, start, point));
+    CHECK(!LeadDoorApproachPoint(gate, start, Off(gate, -30.0f, 0.0f), beyond, 25.0f, point));
+    // Shut again: the range is 10 yd along the walk, also for a walk that passes 6.5 yd beside the door's middle.
+    for (float const side : {0.0f, 6.5f, -6.5f})
+        for (float const yd : {34.0f, 20.0f, 18.0f, 16.0f})
+        {
+            Spot const from = Off(gate, yd, side);
+            CHECK(LeadDoorApproachPoint(gate, from, from, Off(gate, -12.0f, side), 10.0f, point));
+            float const off = DoorPlaneOffset(gate, point.x, point.y, point.z);
+            CHECK(off >= gate.high[0] + 5.0f && off < 9.0f);
+        }
+    // A walk that meets the door's plane far beside the door is no walk up to it.
+    CHECK(!LeadDoorApproachPoint(gate, Off(gate, 18.0f, 30.0f), Off(gate, 18.0f, 30.0f), Off(gate, -12.0f, 30.0f),
+        10.0f, point));
+    ++cases;
+}
+
+bool RayTouches(DoorBox const& box, Spot const& from, Spot const& to);
+
+// The walk made to open a shut door (live: gate 175353, the leader beside it on the far side): it ends before the leaf
+// on the side the bot stands on, within reach, and never touches it.
+void TestDoorOpenStand()
+{
+    DoorBox const gate = Gate(3555.83f, -3434.89f, 136.357f, 2.31256f);
+    Spot const live = At(3553.4f, -3418.2f, gate.z);
+    // The old stand, 1.5 yd from the door's position toward the bot, lies in the leaf.
+    float const len = std::hypot(live.x - gate.x, live.y - gate.y);
+    Spot const old = At(gate.x + (live.x - gate.x) * 1.5f / len, gate.y + (live.y - gate.y) * 1.5f / len, gate.z);
+    CHECK(RayTouches(gate, live, old));
+    std::vector<Spot> bots{live};
+    for (float const along : {8.0f, -8.0f, 12.0f, -12.0f})
+        for (float const side : {0.0f, 9.0f, -9.0f})
+            bots.push_back(Off(gate, along, side));
+    for (Spot const& bot : bots)
+    {
+        Spot stand;
+        CHECK(DoorOpenStand(gate, bot, 1.5f, stand));
+        float const botOff = DoorPlaneOffset(gate, bot.x, bot.y, bot.z);
+        float const standOff = DoorPlaneOffset(gate, stand.x, stand.y, stand.z);
+        CHECK(botOff * standOff > 0.0f);
+        CHECK(std::fabs(standOff) > gate.high[0]);
+        CHECK(std::hypot(stand.x - gate.x, stand.y - gate.y) < 2.5f);
+        CHECK(!PlaneCrossed(gate, bot, stand));
+        CHECK(!RayTouches(gate, bot, stand));
+    }
+    Spot stand;
+    CHECK(!DoorOpenStand(DoorBox{}, live, 1.5f, stand));
+    ++cases;
+}
+
+// Gnomeregan 142207 (live 28 December, step 180): the gate box is 4.01 yd thick, 24.96 yd wide and 20.52 yd high,
+// turned 165 degrees. The old stand, 1.5 yd from the gate's position toward the bot at -647.59 696.65 -326.70,
+// lies inside the leaf, so the walk to it hit the gate at both heights. The stand before the leaf is within reach.
+void TestThickGateOpenStand()
+{
+    float const deg = 3.14159265358979323846f / 180.0f;
+    float const thick = 4.01f, width = 24.96f, height = 20.52f;
+    DoorBox const gate = Door(-618.608f, 691.118f, -327.049f, 165.0f * deg,
+        -thick / 2.0f, -width / 2.0f, -2.0f, thick / 2.0f, width / 2.0f, height - 2.0f);
+    CHECK(!PlaneUsable(gate)); // the watch keeps the two rays for this thick gate
+    CHECK(OpenStandBoxUsable(gate));
+    Spot const bot = At(-647.59f, 696.65f, -326.70f);
+    float const len = std::hypot(bot.x - gate.x, bot.y - gate.y);
+    Spot const old = At(gate.x + (bot.x - gate.x) * 1.5f / len,
+        gate.y + (bot.y - gate.y) * 1.5f / len, gate.z);
+    CHECK(RayTouches(gate, bot, old));
+    Spot stand;
+    CHECK(DoorOpenStand(gate, bot, 1.5f, stand, 4.5f));
+    float const botOff = DoorPlaneOffset(gate, bot.x, bot.y, bot.z);
+    float const standOff = DoorPlaneOffset(gate, stand.x, stand.y, stand.z);
+    CHECK(botOff * standOff > 0.0f);
+    CHECK(std::fabs(standOff) > thick / 2.0f);
+    CHECK(std::hypot(stand.x - gate.x, stand.y - gate.y) <= 4.5f + 0.001f);
+    CHECK(!PlaneCrossed(gate, bot, stand));
+    CHECK(!RayTouches(gate, bot, stand));
+    // A gate whose near face is beyond the reach gives no stand: never one inside or across the leaf.
+    DoorBox const deep = Door(0.0f, 0.0f, 0.0f, 0.0f, -6.0f, -12.0f, -2.0f, 6.0f, 12.0f, 16.0f);
+    Spot const sideBot = At(20.0f, 0.0f, 0.0f);
+    Spot reachStand;
+    CHECK(!DoorOpenStand(deep, sideBot, 1.5f, reachStand, 4.5f));
+    // A leaf standing off the object's origin (local x 5 to 7): the stand is on the bot's side before the near face,
+    // and when the reach cannot be kept there it gives no stand rather than one across the leaf.
+    DoorBox const offset = Door(0.0f, 0.0f, 0.0f, 0.0f, 5.0f, -10.0f, -2.0f, 7.0f, 10.0f, 16.0f);
+    Spot const farBot = At(20.0f, 0.0f, 0.0f);
+    Spot offsetStand;
+    CHECK(DoorOpenStand(offset, farBot, 1.5f, offsetStand, 8.0f));
+    float local[3];
+    ToDoorLocal(offset, offsetStand.x, offsetStand.y, offsetStand.z, local);
+    CHECK(local[0] > offset.high[0] && local[0] <= 8.0f + 0.001f);
+    CHECK(DoorPlaneOffset(offset, offsetStand.x, offsetStand.y, offsetStand.z) > 0.0f);
+    CHECK(!PlaneCrossed(offset, farBot, offsetStand));
+    CHECK(!RayTouches(offset, farBot, offsetStand));
+    Spot noStand;
+    CHECK(!DoorOpenStand(offset, farBot, 1.5f, noStand, 4.5f));
+    ++cases;
+}
+
 // Stands for the host's two rays: a segment that touches the model box, its near face too.
 bool RayTouches(DoorBox const& box, Spot const& from, Spot const& to)
 {
@@ -289,12 +424,13 @@ int Replay(DoorBox const& judged, DoorBox const& model, std::vector<Sample> cons
     std::uint32_t shutSince = 0, nowMs = 1000;
     int reports = 0;
     auto const rays = [&model](Spot const& a, Spot const& b) { return RayTouches(model, a, b); };
+    int touchSide = 0;
     for (Sample const& sample : samples)
     {
         Steps const steps = TakeSample(track, sample.at, nowMs);
         std::uint32_t const since = sample.shut ? (shutPrevious ? shutSince : nowMs) : 0;
         Spot from;
-        if (CrossedShutDoor(judged, sample.shut, shutPrevious, since, steps, rays, from))
+        if (CrossedShutDoor(judged, sample.shut, shutPrevious, since, steps, rays, from, touchSide))
             ++reports;
         shutPrevious = sample.shut;
         shutSince = since;
@@ -399,6 +535,19 @@ void TestPlaneSampleTable()
     CHECK(Replay(gate, {{off(0.2f), true}, {off(0.1f), true}, {off(-0.1f), true}}) == 1);
     ++cases;
     CHECK(Replay(gate, {{off(0.3f), true}, {off(0.1f), true}, {off(0.1f), true}}) == 0);
+
+    DoorBox const leaf = Gate(0.0f, 0.0f, 0.0f, 0.0f);
+    Spot const contact = At(0.0f, 0.0f, 0.0f);
+    for (float x : {-1.0f, 1.0f})
+    {
+        Spot const approach = At(x, 0.0f, 0.0f), opposite = At(-x, 0.0f, 0.0f);
+        ++cases;
+        CHECK(Replay(leaf, {{approach, true}, {contact, true}, {contact, true}, {approach, true}}) == 0);
+        ++cases;
+        CHECK(Replay(leaf, {{approach, true}, {contact, true}, {contact, true}, {opposite, true}}) == 1);
+        ++cases;
+        CHECK(Replay(leaf, {{approach, true}, {contact, true}, {contact, false}, {opposite, true}}) == 0);
+    }
 
     // Not on foot: 12 yd or more over the door, another instance, a gap of 3 s.
     ++cases;
@@ -523,11 +672,15 @@ int main()
     TestBothHeightsTable();
     TestDoorModelTable();
     TestSteadyShutTable();
+    TestFightBehindGateTable();
     TestSpotTakenSinceShutTable();
     TestStopAndGoTrackTable();
     TestWatchSetAndReopenTable();
     TestSegmentDistanceTable();
     TestOncePerMemberAndDoor();
+    TestLeaderApproachPoint();
+    TestDoorOpenStand();
+    TestThickGateOpenStand();
     TestRealEventsTable();
     TestPlaneSampleTable();
     TestSideBySideAndBoxShapes();

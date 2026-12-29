@@ -1450,6 +1450,27 @@ int main()
             CHECK(p(same) == same);
     }
 
+    // case: player_run_reason
+    {
+        CHECK(c::PlayerRunReason("stand pull step 4: 644 0x0000000000000010 at -10.0 20.0 30.0 could not be pulled") ==
+              "stand pull step 5: 644 at that point could not be pulled");
+        CHECK(c::PlayerRunReason("step 0: move unreachable 3 times: 40.0 0.0 0.0") ==
+              "step 1: move unreachable 3 times: that point");
+        CHECK(c::PlayerRunReason("respawned-pack-cleared step=71 spawn=4416 entry=644 guid=0x0000000000000010") ==
+              "respawned-pack-cleared step=72 entry=644");
+        CHECK(c::PlayerRunReason("stand pull step 5: spawn 4416 (644) left to later row 1:9", false) ==
+              "stand pull step 5: entry 644 left to later row 1:9");
+        CHECK(c::PlayerRunReason("start: pack-spawns 644 spawn 4416; fight-units 644 0x0000000000000010") ==
+              "start: pack-spawns 644; fight-units 644");
+        CHECK(c::PlayerRunReason("pack left alive: 644 spawn 4416 0x0000000000000010 (its own spawn is alive)") ==
+              "pack left alive: 644 (its own spawn is alive)");
+        CHECK(c::PlayerRunReason("step 2 at -10.0 20.0 30.0: entry 644 guid 16 hp 85% at 7.0 yd") ==
+              "step 2 at that point: entry 644 hp 85% at 7.0 yd");
+        CHECK(c::PlayerRunReason("verb=pull target=00000000000000000000000000000010") == "verb=pull");
+        CHECK(c::PlayerRunReason("source=pull end=(-10.0, 20.0, 30.0)") == "source=pull");
+        CHECK(c::PlayerRunReason("waiting for a door") == "waiting for a door");
+    }
+
     // case: run_status_says_why -- a stop's reason, a pause's reason with the verbs, a player-led run's wait note.
     {
         CHECK(c::RunStatusWhy("stopped", false, "by .bot run stop", "old note") == "by .bot run stop");

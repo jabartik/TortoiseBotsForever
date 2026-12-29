@@ -8,6 +8,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I forever/tools/guild_disenchant_store_fakes -I forever/src -I .
 //       forever/tools/guild_disenchant_store_check.cpp
 //       forever/src/host/TbHostGuildOrderDisenchantStore.cpp -o /tmp/guild_disenchant_store_check
+#include "saved_char_key_fake.h"
 #include "DatabaseEnv.h"
 
 #include "host/TbCharStore.h"
@@ -17,6 +18,10 @@
 #include <string>
 #include <vector>
 
+namespace TortoiseBots::charrows
+{
+bool SweepPending() { return false; }
+}
 namespace G = tbhost::guild_orders;
 using Entry = TortoiseBots::GuildOrders::DisenchantQueueEntry;
 
@@ -82,6 +87,8 @@ int main()
         CHECK(rows.size() == 1 && rows[0].senderGuidLow == 20);
         CHECK(rows.size() == 1 && rows[0].itemName == "Copper Axe");
         CHECK(rows.size() == 1 && !rows[0].pendingResults);
+        CHECK(G::DisenchantQueued((1ull << 32) + 10).empty());
+        CHECK(!G::DisenchantProtectsItem((1ull << 32) + 10, 5191));
     }
 
     // 3. A write lands, is read back and shows up in memory and in the table.
@@ -162,6 +169,19 @@ int main()
         CHECK(!G::SaveDisenchantRow(Make(10, 20, 30, 0)));
         CHECK(CharacterDatabase.writes == before);
     }
+
+    CharacterDatabase.failNextQueueRead = true;
+    G::LoadDisenchantQueue();
+    int const writesBefore = CharacterDatabase.writes;
+    int const readsBefore = CharacterDatabase.selects;
+    CHECK(!G::IsDisenchantStoreAvailable());
+    CHECK(G::DisenchantProtectsItem(14, 2589));
+    CHECK(!G::SaveDisenchantRow(Make(14, 24, 5000000006ULL, 2590)));
+    CHECK(CharacterDatabase.writes == writesBefore && CharacterDatabase.selects == readsBefore);
+    G::LoadDisenchantQueue();
+    CHECK(G::IsDisenchantStoreAvailable() && Has(14, 5000000004ULL));
+    CHECK(G::SaveDisenchantRow(Make(14, 24, 5000000006ULL, 2590)));
+    CHECK(Has(14, 5000000004ULL) && Has(14, 5000000006ULL));
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;

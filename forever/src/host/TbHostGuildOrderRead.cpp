@@ -1,3 +1,4 @@
+#include "host/TbSavedCharKey.h"
 #include "host/TbHostGuildOrderRead.h"
 
 #include "TbBotMgr.h"
@@ -52,6 +53,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace TortoiseBots
 {
@@ -1093,8 +1096,14 @@ bool HandlePreview(ChatHandler* handler, Words const& words, Player* sender)
     uint32_t const mail = MailItemCount(bot, itemId);
     uint32_t const held = bags + mail;
     uint32_t const shortfall = held >= amount ? 0 : amount - held;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
-    uint32_t const giverGuidLow = sender ? sender->GetGUID().GetCounter() : botGuidLow;
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return Fail(handler, words, "guildorder", "invalid", "Character number is too large.");
+    uint32_t const botGuidLow = *key;
+    auto const giverKey = sender ? SavedKey(sender->GetGUID().GetCounter()) : key;
+    if (!giverKey)
+        return Fail(handler, words, "guildorder", "invalid", "Character number is too large.");
+    uint32_t const giverGuidLow = *giverKey;
 
     ItemRow const* indexed = IndexedItem(itemId);
     BotVerdict verdict;
@@ -1231,7 +1240,7 @@ uint32_t ResolveBotGuidLow(std::string const& name, std::string& outName)
         return 0;
     std::string stored;
     outName = sCharacterCache->GetCharacterNameByGuid(guid, stored) ? stored : normalized;
-    return guid.GetCounter();
+    return SavedKey(guid.GetCounter()).value_or(0);
 }
 
 bool HandleSteps(ChatHandler* handler, Words const& words, Player* sender)
@@ -1245,7 +1254,9 @@ bool HandleSteps(ChatHandler* handler, Words const& words, Player* sender)
     uint32_t guildId = 0;
     if (bot && IsHostBot(bot))
     {
-        botGuidLow = bot->GetGUID().GetCounter();
+        botGuidLow = SavedKey(bot->GetGUID().GetCounter()).value_or(0);
+        if (!botGuidLow)
+            return Fail(handler, words, "guildorder", "invalid", "Character number is too large.");
         botName = bot->GetName();
         guildId = uint32_t(tbhost::guild::GetGuildId(bot));
     }

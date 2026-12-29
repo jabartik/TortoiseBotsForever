@@ -60,7 +60,12 @@ class MoveFloorLevelWiringTest(unittest.TestCase):
         self.assertIn("lastMove.shaftRefusal = ai::ShaftRefusalFor(endPos.GetMapId()", mto2)
 
     def test_chase_and_follow_guard_against_floor_sink(self):
-        chase = body(MOVE, "bool MovementAction::ChaseTo(")
+        entry = body(MOVE, "bool MovementAction::ChaseTo(")
+        self.assertIn("return ChaseNearTarget(chased, distance, angle, ownSide, behind, false, playerOrdered, activeAnchor);",
+                      entry)
+        self.assertNotIn("ai::FirstAirborneIndex(", entry)
+        chase = body(MOVE, "bool MovementAction::ChaseNearTarget(")
+        self.assertIn("WorldObject* const obj = chased;", chase)
         self.assertIn("SameLevelFloorHeight(bot->GetMap(), endPoint.x, endPoint.y, endPoint.z,", chase)
         self.assertIn("chaseFloorExempt", chase)
         self.assertIn("bool endValid =", chase)
@@ -68,7 +73,11 @@ class MoveFloorLevelWiringTest(unittest.TestCase):
         self.assertIn("ai::FirstShaftIndex(path.size(),", chase)
         self.assertNotIn("ai::FirstAirborneIndex(", chase)
         self.assertIn("obj->GetPositionZ() - clampedTargetZ > kMaxWaypointDrop", chase)
-        self.assertIn("obj->GetNearPoint(bot, destX, destY, destZ, distance, obj->ToAbsoluteAngle(angle));", chase)
+        # the sinking-floor walk goes to the chase's slot: the near point, or the rear slot already worked out
+        slot = body(chase, "auto const getChaseSlot = ", "\n    };")
+        self.assertIn("else\n            obj->GetNearPoint(bot, x, y, z, distance, obj->ToAbsoluteAngle(angle));", slot)
+        sink = chase[chase.index("if (targetChaseFloorSinks())"):]
+        self.assertIn("getChaseSlot(destX, destY, destZ);\n                destZ = chaseFloorWalkGoal(", sink)
 
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertIn("SameLevelFloorHeight(bot->GetMap(), outFx, outFy, target->GetPositionZ(),", follow)
@@ -79,7 +88,7 @@ class MoveFloorLevelWiringTest(unittest.TestCase):
         for fn_sig in (
             "bool MovementAction::MoveNear(uint32 mapId,",
             "bool MovementAction::MoveNear(WorldObject* target,",
-            "bool MovementAction::HoldChaseOutOfMagma(",
+            "MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma(",
             "bool MovementAction::HoldMeleeChaseOutOfMagma(",
             "bool MovementAction::HoldOutsideKeepout(",
             "bool MovementAction::FleeStepAway(",
@@ -114,8 +123,12 @@ class MoveFloorLevelWiringTest(unittest.TestCase):
         self.assertIn("ResolveFloorHeight(", DRUID)
         self.assertIn("ai::FloorHeightOnSameLevel(", POSITION)
         self.assertIn("z = returnPos.z;", POSITION)
-        self.assertIn("ai::FloorHeightOnSameLevel(", AOE)
-        self.assertIn("return WorldPosition();", AOE[AOE.index("WorldPosition AoePositionValue::Calculate()"):])
+        snap = body(AOE, "bool SnapAreaPointToFloor(Player* bot, AreaPackPoint& point)")
+        self.assertIn("WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), point.x, point.y, refZ, point.z)", snap)
+        self.assertIn("if (!FloorHeightOnSameLevel(refZ, probedZ))\n        return false;", snap)
+        value = body(AOE, "WorldPosition AoePositionValue::Calculate()")
+        self.assertIn("if (!SnapAreaPointToFloor(bot, point))\n        return WorldPosition();\n"
+                      "    return WorldPosition(bot->GetMapId(), point.x, point.y, point.z, 0);", value)
         self.assertIn("firingPosition.ResolveFloorHeight(", REACH)
 
 

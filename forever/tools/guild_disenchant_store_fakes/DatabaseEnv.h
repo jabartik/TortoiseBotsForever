@@ -60,6 +60,7 @@ private:
 };
 
 using QueryResult = std::shared_ptr<ResultSet>;
+struct QueryCallback {};
 
 class FakeTransaction
 {
@@ -85,6 +86,7 @@ public:
 
     std::vector<Row> rows;
     int columns = 8;           // what information_schema reports for the eight required columns
+    bool failNextQueueRead = false;
     bool failWrites = false;   // a REPLACE/DELETE that does not land
     int selects = 0;
     int writes = 0;
@@ -109,9 +111,27 @@ public:
             }
             return MakeResult({ { Num(std::min<uint64>(uint64(columns), requested)) } });
         }
+        if (sql == "SELECT COUNT(*) FROM `tortoise_bots_guild_disenchant`")
+            return MakeResult({ { Num(rows.size()) } });
+        std::string const countKey = "SELECT COUNT(*) FROM `tortoise_bots_guild_disenchant` WHERE `bot_guid` = ";
+        if (sql.rfind(countKey, 0) == 0)
+        {
+            std::size_t at = countKey.size();
+            uint64 const bot = Number(sql, at);
+            at = sql.find(" AND `item_guid` = ", at) + std::string(" AND `item_guid` = ").size();
+            uint64 const guid = Number(sql, at);
+            uint64 const count = std::count_if(rows.begin(), rows.end(),
+                [bot, guid](Row const& row) { return row.bot == bot && row.itemGuid == guid; });
+            return MakeResult({ { Num(count) } });
+        }
         if (sql.rfind("SELECT `bot_guid`, `sender_guid`, `item_guid`, `item_entry`, `item_name`, `pending`, `results` "
                       "FROM `tortoise_bots_guild_disenchant`", 0) == 0)
         {
+            if (failNextQueueRead)
+            {
+                failNextQueueRead = false;
+                return nullptr;
+            }
             uint64 filter = 0;
             bool const filtered = sql.find("WHERE `bot_guid` = ") != std::string::npos;
             if (filtered)
@@ -133,6 +153,7 @@ public:
     }
 
     void Execute(char const* text) { DirectExecute(text); }
+    QueryCallback AsyncQuery(char const*) { return {}; }
 
     void DirectExecute(char const* text)
     {

@@ -24,12 +24,35 @@ def read(rel):
 
 
 class BenchWiringTest(unittest.TestCase):
+    def test_named_targets_report_the_lookup_refusal(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        resolve = engine.split("Player* ResolveBot(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("GetCharacterGuidByName(", resolve)
+        self.assertIn("BotRefusal(", resolve)
+        for command, name in (("HandleGroupBench", "name"), ("HandleArena", "parsed.bot"),
+                              ("HandleSpellCheck", "args.bot")):
+            with self.subTest(command=command):
+                body = engine.split(f"bool {command}(", 1)[1].split("\n}", 1)[0]
+                self.assertIn(f"ResolveBot({name}, refusal)", body)
+                self.assertIn(f"Refuse(handler, {name}, refusal)", body)
+        check = engine.split("char const* CheckFight(", 1)[1].split("\n}", 1)[0]
+        self.assertIn('return "not-in-world";', check)
+
+    def test_group_bench_keeps_bots_that_were_claimed_during_the_test(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        for name, end in (("ReturnCancelledMembers", "bool AtBench"), ("FinishGroupBench", "void TickGroupBench")):
+            with self.subTest(name=name):
+                cleanup = engine.split(f"void {name}(", 1)[1].split(end, 1)[0]
+                self.assertIn("claimed", cleanup)
+                self.assertIn("TakenByOtherPlayer(bot, ObjectGuid::Empty)", cleanup)
+                self.assertRegex(cleanup, r"fight\.movedAway = (?:claimed \|\||[^;]+\bclaimed\b)")
+
     def test_group_cancellation_leaves_bots_moved_away_from_the_slot(self):
         engine = read("forever/src/host/cmd/TbArena.cpp")
         cancel = engine.split("void ReturnCancelledMembers(", 1)[1].split("\n}", 1)[0]
         self.assertIn("AtSlot(bot, fight, kDummyLeashYd)", cancel)
         self.assertIn("bot->GetMapId() == fight.home.mapId", cancel)
-        self.assertIn("fight.movedAway = !bench::CanReturnCancelledMember(", cancel)
+        self.assertIn("fight.movedAway = claimed || !bench::CanReturnCancelledMember(", cancel)
 
     def test_group_cancellation_uses_the_return_that_revives_dead_bots(self):
         engine = read("forever/src/host/cmd/TbArena.cpp")
@@ -74,8 +97,7 @@ class BenchWiringTest(unittest.TestCase):
         distant = finish[finish.index("fight.movedAway ="):finish.index("CloseBenchParty(group)")]
         self.assertIn("if (bot && !nearArena && !group.dummy.IsEmpty())", distant)
         self.assertIn('"[BENCH] group bot={} was left where it is", fight.botName', distant)
-        self.assertRegex(distant, r"if \(!TakenByOtherPlayer\(bot, ObjectGuid::Empty\).*\)\s+"
-                                  r"ClearDummyOrder\(bot, group.dummy\)")
+        self.assertRegex(distant, r"if \(!claimed && !inRun\)\s+ClearDummyOrder\(bot, group.dummy\)")
         clear = engine[engine.index("void ClearDummyOrder("):engine.index("std::vector<Slot>& Slots(")]
         self.assertIn('ctx->GetValue<ObjectGuid>("explicit attack target")->Get() != target', clear)
         self.assertLess(clear.index("!= target"), clear.index("CombatStopWithPets("))
@@ -182,7 +204,7 @@ class BenchWiringTest(unittest.TestCase):
     def test_catch_up_leaves_an_arena_bot_alone(self):
         mgr = read("forever/src/TbBotMgr.cpp")
         think = mgr[mgr.index("void BotMgr::Think("):]
-        gate = "!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID()))"
+        gate = "AutomaticCatchUp(me, bot.entry.portal)"
         self.assertIn(gate, think)
         # Before every branch that teleports: the portal follow and the landing beside the master.
         self.assertLess(think.index(gate), think.index("FollowThroughPortal(bot, me, master)"))
@@ -190,6 +212,17 @@ class BenchWiringTest(unittest.TestCase):
         engine, stubs = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")
         self.assertIn("bool Holds(ObjectGuid bot)", engine)
         self.assertIn("bool Holds(ObjectGuid /*bot*/)", stubs)
+
+    def test_catch_up_does_not_walk_to_the_portal_during_a_fight(self):
+        mgr = read("forever/src/TbBotMgr.cpp")
+        update = mgr.split("bot.landing.pending = false;\n        }", 1)[1].split("bot.thinkMs +=", 1)[0]
+        think = mgr.split("void BotMgr::Think(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(update, r"if \(bot\.entry\.active && !bot\.entry\.portal\)\s*\{[^}]*UpdateEntry\(")
+        shared_gate = mgr.split("BotMgr::AutomaticCatchUp(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("bot->InBattleground() || bot->GetMap()->IsBattlegroundOrArena()", shared_gate)
+        self.assertIn("TortoiseBots::arena::Holds(bot->GetGUID())", shared_gate)
+        gate = think[think.index("AutomaticCatchUp(me, bot.entry.portal)"):think.index("UpdateEntry(")]
+        self.assertIn("return;\n    }", gate)
 
     def test_the_ready_slot_is_checked_before_the_dummy_spawns(self):
         arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
@@ -250,7 +283,10 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
         for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
             self.assertIn(".tb spellcheck <bot>", read(rel), rel)
-            self.assertIn(".tb spellcheck all [casts=5]", read(rel), rel)
+        self.assertIn("\n| `.tb spellcheck <bot> [spell] [casts=<1-60>]`, `.tb spellcheck all [casts=<1-60>]`, "
+                      "`.tb spellcheck <bot> export [spell]` | Defaults to 5 casts. ",
+                      read("docs/server/admin-commands.md"))
+        self.assertIn(".tb spellcheck all [casts=5]", read("forever/docs/TB-COMMANDS.md"))
 
     def test_spell_check_takes_only_free_pool_bots_and_ends_when_a_player_takes_one(self):
         engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]

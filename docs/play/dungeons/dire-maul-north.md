@@ -19,7 +19,7 @@ level: 60
 proof: "full run"
 proof_date: "2026-12-25"
 proof_note: >-
-  passed once on core 0.1.44: 195 of 195 steps in 1 hour 38 minutes, bots only,
+  earlier route on core 0.1.44: 195 of 195 steps in 1 hour 38 minutes, bots only,
   four boss steps including Cho'Rush with King Gordok, 0 deaths, 0 wipes, 0 pauses, 0 outside help.
   Guard Slip'kik left alone. One pull corrected live
 reference_bosses: "Guard Mol'dar (14326), Guard Fengus (14321), Captain Kromcrush (14325), King Gordok (11501, with Cho'Rush the Observer 14324)"
@@ -31,13 +31,29 @@ guide_blurb: "five legs and four boss steps, proven once at level 60"
 
 **PROOF.** On 25 December 2026, five level-60 bots finished Dire Maul North on ForeverCore 0.1.44 in 1 hour 38 minutes.
 The run report records 195 of 195 steps, with no deaths, wipes, pauses or outside help. One pull was corrected live,
-and the run continued from that step.
+and the run continued from that step. The full run used the earlier 195-step route.
 
 Dire Maul North is a five-man wing of map 429. The shipped `dire_maul_north` plan contains five legs, 196 step rows,
 75 pull rows and four boss steps.
 
 - **Level** is 60.
 - **Party** is one tank, one healer and three damage dealers, all host bots.
+
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Pull both Mastiff patrols separately before clearing the opening hall. Clear the ogres before Guard Mol'dar. His
+  Enrage calls nearby ogres. Take the Gordok Inner Door Key from him for later.
+- Pull Guard Fengus away from the camps where his patrol passes. His Enrage can call those ogres too. Take the
+  Gordok Courtyard Door Key from Fengus's Chest and use it at the *Gordok Courtyard Door*.
+- Walk past Guard Slip'kik. Let the healer drink before the two Warlocks and wait for the Wandering Eyes to pass.
+  Rest before the large pulls on the way up. Open the *Gordok Inner Door* with your key or Lockpicking 200.
+- Rest before Captain Kromcrush. Stay out of his Mortal Cleave if you aren't tanking and watch for his fear. Focus
+  on him when the Reavers join. King Gordok can join his fight.
+- Pull the wanderers in the inner court separately. Fight King Gordok with Cho'Rush the Observer and watch for
+  Cho'Rush's heals on the King. The bots won't fetch the keys or open the doors on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## How to start the run
 
@@ -115,7 +131,7 @@ Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a 
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| 2026-12-25, ForeverCore 0.1.44 | Five level-60 bots | 195 of 195 steps reported in 1 hour 38 minutes. Guard Mol'dar, Guard Fengus, Captain Kromcrush, Cho'Rush the Observer and King Gordok killed. No deaths, wipes, pauses or outside help. Two units were removed from leg 2 seq 17 live, and the run continued from that step. |
+| 2026-12-25, ForeverCore 0.1.44, earlier 195-step route | Five level-60 bots | 195 of 195 steps reported in 1 hour 38 minutes. Guard Mol'dar, Guard Fengus, Captain Kromcrush, Cho'Rush the Observer and King Gordok killed. No deaths, wipes, pauses or outside help. Two units were removed from leg 2 seq 17 live, and the run continued from that step. |
 
 ## If the run stops
 

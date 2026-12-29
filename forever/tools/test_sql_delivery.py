@@ -65,6 +65,12 @@ class TestSqlDelivery(unittest.TestCase):
         self.assertIn("$/sql/tortoisebots/hotfixes", readme)
         self.assertIn("hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql", readme)
 
+    def test_readme_lists_every_characters_sql_file(self):
+        with open(os.path.join(SQL_ROOT, "README.md"), encoding="utf-8") as f:
+            listed = re.findall(r"^\| `characters/([^`]+\.sql)` \|", f.read(), re.MULTILINE)
+        shipped = [name for name in os.listdir(os.path.join(SQL_ROOT, "characters")) if name.endswith(".sql")]
+        self.assertCountEqual(listed, shipped)
+
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:

@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildOrders.h"
+#include "saved_char_key_fake.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -78,9 +79,12 @@ namespace tbhost
 namespace guild_orders
 {
 
-std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
+std::optional<OrderRecord> FindOrder(uint64_t guid)
 {
-    auto const it = Store().orders.find(botGuidLow);
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    if (!key || !*key)
+        return std::nullopt;
+    auto const it = Store().orders.find(*key);
     if (it == Store().orders.end())
         return std::nullopt;
     return it->second;

@@ -27,10 +27,10 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         self.assertIn("SharedUnits(rangeCheck, targets);", on)
         self.assertNotIn("ShouldReuseSpatialScan", on)
         self.assertNotIn("FindPossibleTargets", on)
-        self.assertIn("if (ai->ShouldReuseSpatialScan())", off)
+        self.assertIn("if (!raiseRoute && ai->ShouldReuseSpatialScan())", off)
         self.assertIn("FindPossibleTargets(bot, targets, rangeCheck);", off)
-        # The clock of the key-off path is not set by a shared read.
-        self.assertRegex(calculate, r"if \(!sPlayerbotAIConfig\.sharedEnemyScan\)\s+ai->NoteSpatialScan\(\);")
+        # A shared read and the raise route leave the ordinary attack-list clock alone.
+        self.assertRegex(calculate, r"if \(!sPlayerbotAIConfig\.sharedEnemyScan && !raiseRoute\)\s+ai->NoteSpatialScan\(\);")
         shared = body(TARGETS, "void PossibleTargetsValue::SharedUnits(")
         self.assertIn("PlanEnemyScan(store.stamp, read, sharedRange)", shared)
         self.assertIn("FilterStoredEnemies(store.guids,", shared)
@@ -51,8 +51,9 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         refresh = body(TARGETS, "void PossibleTargetsValue::Refresh()")
         self.assertIn("if (sPlayerbotAIConfig.sharedEnemyScan)", refresh)
         self.assertIn("PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),", refresh)
-        self.assertIn("EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ? AI_VALUE_LAZY(",
-                      read("ai/playerbot/TravelNode.cpp"))
+        clip = body(read("ai/playerbot/TravelNode.cpp"), "void TravelPath::ClipBeforePack(")
+        self.assertRegex(clip, r"EnemyScanReadsCached\(reuseTargets, sPlayerbotAIConfig\.sharedEnemyScan\)\s*"
+                               r"\?\s*AI_VALUE_LAZY\(")
 
     def test_every_direct_acknowledgement_forgets_the_scan(self):
         sites = {}
@@ -68,8 +69,9 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         # TbAiHelpers: the two helpers' own bodies, with no caller.
         self.assertEqual(sites, {"PlayerbotAI.cpp": 2, "ReleaseSpiritAction.h": 1, "TbBotSession.cpp": 2, "TbAiHelpers.h": 2})
         release = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
-        self.assertRegex(release, r"HandleMoveTeleportAck\(ack\);\s+if \(EnemyScanForgetsAtDirectAck\(sPlayerbotAIConfig\.sharedEnemyScan\)\)"
-                                  r"\s+ai->NoteTeleportAcked\(\);")
+        self.assertRegex(release, r"HandleMoveTeleportAck\(ack\);\s+"
+                                  r"if \(ai && EnemyScanForgetsAtDirectAck\(sPlayerbotAIConfig\.sharedEnemyScan\)\)\s+"
+                                  r"ai->NoteTeleportAcked\(\);")
 
     def test_no_search_possible_drops_an_old_result(self):
         calculate = body(TARGETS, "std::list<ObjectGuid> PossibleTargetsValue::Calculate()")

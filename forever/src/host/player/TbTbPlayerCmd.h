@@ -1,12 +1,18 @@
-// Player-level `.tb` entry (TBF #1292): a PlayerScript::OnCommand hook claims `.tb` words for sessions below
-// SEC_GAMEMASTER, checks the addressed bots with the `.bot` ownership rule (host/player/TbTbPlayerScopePure.h), then
-// calls the existing `.tb` handler unchanged. GM and console keep the core command table path.
+// The PlayerScript hook routes player-level `.tb` commands. Order and role check the resolved targets in their handlers.
 #pragma once
+
+#include <string_view>
+
+class ChatHandler;
+class Player;
 
 namespace TortoiseBots
 {
+namespace h3 { struct Address; }
+namespace player { enum class Tier; }
 namespace tbplayer
 {
 void AddScripts();
+bool ScopeOrderTargets(Player* sender, ChatHandler& handler, std::string_view word, h3::Address& who, player::Tier tier);
 }
 }

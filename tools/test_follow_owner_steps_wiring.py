@@ -106,6 +106,7 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertTrue(free)
         for name in sorted(stubbed | free):
             self.assertNotRegex(step, r"(?<![\w])" + re.escape(name) + r"\(", name + " is a slice stand-in")
+        self.assertIn("bot->TeleportTo(bot->GetMapId(), x, y, z", step)
         self.assertIn("TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET", step)
         # the catch-up waits for the movement permission (a run's revive hold, a root, a stun) and the walk for the pack hold
         self.assertIn("CanMove();", step)
@@ -174,12 +175,6 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertIn("Fleet/OwnerTrail.h", read("docs/developers/licensing-audit.md"))
         self.assertIn("OwnerCatchUp.h", read("docs/developers/licensing-audit.md"))
         self.assertIn("OwnerTrail.h", read("NOTICE.md"))
-        changelog = read("CHANGELOG.md")
-        # Both strings must sit on the #956 entry, not anywhere in the file.
-        entry = [line for line in changelog.splitlines() if "/issues/956)" in line]
-        self.assertEqual(len(entry), 1, "the #956 changelog entry")
-        self.assertIn("FollowOwnerSteps", entry[0])
-        self.assertIn("Karrz", entry[0])
 
 
 if __name__ == "__main__":

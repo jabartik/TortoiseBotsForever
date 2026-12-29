@@ -171,10 +171,21 @@ struct ItemTemplate
     uint32 GetBonding() const { return bonding; }
 };
 
+struct GameObjectTemplate
+{
+    std::string name;
+};
+
 struct FakeObjectMgr
 {
     std::map<uint32, ItemTemplate> special;   // entries that are not a plain stacking consumable
     std::map<uint32, Quest> quests;
+    std::map<uint32, GameObjectTemplate> gameObjects;
+    GameObjectTemplate const* GetGameObjectTemplate(uint32 entry) const
+    {
+        auto const it = gameObjects.find(entry);
+        return it == gameObjects.end() ? nullptr : &it->second;
+    }
     Quest const* GetQuestTemplate(uint32 id) const
     {
         auto const it = quests.find(id);
@@ -286,6 +297,8 @@ struct GameObject
     GOState state = GO_STATE_READY;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     uint32 lockpickSkill = 0;     // what tasks::LockpickingNeeded reads from the object's lock row
+    uint32 GetEntry() const { return entry; }
+    GameObjectTemplate const* GetGOInfo() const { return sObjectMgr->GetGameObjectTemplate(entry); }
     bool IsInWorld() const { return inWorld; }
     GOState GetGoState() const { return state; }
     float GetPositionX() const { return x; }
@@ -1000,13 +1013,21 @@ struct Run
     struct { sneak::Phase phase = sneak::Phase::Off; } sneakState;
 };
 enum class DoorRead { Unread, Closed, Open };   // the real one: runtime/DungeonRunApi.h
+struct PlayerFact
+{
+    std::string name;
+};
+
 struct Facts
 {
+    std::vector<PlayerFact> players;
     bool botKeysForPlayers = false;
     bool doorNeedRead = false;
-    int doorNeedState = 0;
+    std::string doorNeedName;
+    uint32 doorNeedState = 0;
     float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
     std::string doorNeedPicker;
+    std::string doorNeedCarrier;
     struct LegDoor
     {
         uint32 object = 0;
@@ -1032,7 +1053,12 @@ inline std::string LockPicker(std::vector<LockBot> const& bots, std::uint32_t re
     return std::string();
 }
 inline ai::PlanLegNeed const*& LegDoorNeedStore() { static ai::PlanLegNeed const* door = nullptr; return door; }
-inline ai::PlanLegNeed const* LegDoorNeed(Run const&) { return LegDoorNeedStore(); }
+// As the real one: an asked object answers only with its own need.
+inline ai::PlanLegNeed const* LegDoorNeed(Run const&, std::uint32_t object = 0)
+{
+    ai::PlanLegNeed const* const door = LegDoorNeedStore();
+    return object && door && door->object != object ? nullptr : door;
+}
 inline std::vector<uint32>& LegWatchedDoorsStore() { static std::vector<uint32> doors; return doors; }
 inline std::vector<uint32> LegWatchedDoors(Run const&) { return LegWatchedDoorsStore(); }
 struct RunTuning
@@ -1095,7 +1121,12 @@ namespace RunItemNeed
 {
 inline std::vector<uint32>& LegNeedItemsStore() { static std::vector<uint32> items; return items; }
 inline std::vector<uint32> LegNeedItems(DungeonRun::Run const&) { return LegNeedItemsStore(); }
-inline void FillLegNeedFacts(DungeonRun::Run const&, std::vector<Member> const&, DungeonRun::Facts&) {}
+inline std::uint32_t& FilledDoorObject() { static std::uint32_t object = 0; return object; }
+inline void FillLegNeedFacts(DungeonRun::Run const&, std::vector<Member> const&, DungeonRun::Facts&,
+    std::uint32_t doorObject = 0)
+{
+    FilledDoorObject() = doorObject;
+}
 }
 namespace run
 {
@@ -1208,4 +1239,5 @@ inline void ResetWorld()
     TortoiseBots::DungeonRun::LegDoorNeedStore() = nullptr;
     TortoiseBots::DungeonRun::LegWatchedDoorsStore().clear();
     TortoiseBots::RunItemNeed::LegNeedItemsStore().clear();
+    TortoiseBots::RunItemNeed::FilledDoorObject() = 0;
 }

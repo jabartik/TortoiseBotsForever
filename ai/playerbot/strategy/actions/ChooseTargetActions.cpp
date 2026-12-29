@@ -12,12 +12,45 @@
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
 #include "playerbot/GuildOrderSources.h"
 #include "playerbot/strategy/values/WorldPvpSeekChecks.h"
 #include "playerbot/strategy/values/WorldPvpSeekLog.h"
+#include "playerbot/strategy/warrior/WarriorGapCloser.h"
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
 #include <map>
+
+bool TankAssistAction::Execute(Event& event)
+{
+    Unit* const target = TankPlayerRescueTarget(ai);
+    if (!target)
+        return AttackAction::Execute(event);
+
+    bool const changed = AI_VALUE(Unit*, "current target") != target;
+    if (changed && !AttackAction::Execute(event))
+        return false;
+    if (bot->IsWithinMeleeRange(target) || !ai->CanMove() || BossOwnerHoldsMeleeReach(ai, bot, target))
+        return changed;
+    // A player's dungeon group: no walk through a shut door, and the enemy behind it is set aside for another.
+    if (ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))
+        return changed;
+
+    if (bot->GetClass() == CLASS_WARRIOR && TryWarriorRescueGapCloser(ai, target, event))
+        return true;
+
+    float x, y, z;
+    target->GetNearPoint(bot, x, y, z, 0.0f, target->GetAbsoluteAngle(bot));
+    WorldPosition const end(bot->GetMapId(), x, y, z);
+    launchGuard = [&](std::vector<G3D::Vector3> const& path) { return !HealSightWalkWakes(ai, bot, end, &path); };
+    bool const moved = MoveTo(end, false, false, false, false, "tank assist");
+    launchGuard = {};
+    // Let the next combat turn check spell range while the spline is still moving.
+    if (moved)
+        SetDuration(std::max(sPlayerbotAIConfig.reactDelay, 250u));
+    return changed || moved;
+}
 
 bool DpsAssistAction::isUseful()
 {

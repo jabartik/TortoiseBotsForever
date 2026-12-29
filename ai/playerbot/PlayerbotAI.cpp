@@ -12,14 +12,17 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/TransportSnapPolicy.h"
 #include "playerbot/CharmYieldPolicy.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/ReactionCastGuardPolicy.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/combat/ReachArrivalPolicy.h"
+#include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
+#include "Corpse.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbOnyxiaGround.h"
 #include "host/TbPerfGuard.h"
@@ -44,7 +47,9 @@
 #include <iomanip>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <utility>
 
 #include "playerbot/AiFactory.h"
 #include "playerbot/BotAreaTriggers.h"
@@ -76,12 +81,14 @@
 #include "GridNotifiersImpl.h"
 #include "CellImpl.h"
 #include "strategy/values/LastMovementValue.h"
+#include "strategy/actions/ChooseTargetActions.h"
 #include "strategy/actions/LogLevelAction.h"
 #include "strategy/actions/EmoteAction.h"
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/TargetValue.h"
 #include "LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "strategy/generic/CombatStrategy.h"
 #include "strategy/generic/ThreatStrategy.h"
 #include "PlayerbotAI.h"
 #include "BotAreaTriggers.h"
@@ -170,6 +177,7 @@
 #include "PlayerbotAIPackets.h"
 #include "host/TbPetActionHelpers.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/TbChatLinkPure.h"
 #include "playerbot/strategy/values/AttackerOfNonTankTargetValue.h"
 
@@ -192,7 +200,6 @@ uint64 extractGuid(WorldPacket& packet);
 std::string &trim(std::string &s);
 bool istarts_with(std::string_view text, std::string_view prefix); // Helpers.cpp
 
-std::set<std::string> PlayerbotAI::unsecuredCommands;
 
 // A quest id typed in chat: a bare decimal number. The chat link forms have no reader here.
 static uint32 QuestIdFromText(std::string str)
@@ -233,21 +240,22 @@ void PacketHandlingHelper::Handle(ExternalEventHelper &helper)
 {
     if (!m_botPacketMutex.try_lock()) //Packets do not have to be handled now. Handle them later.
         return;
+    std::lock_guard<std::mutex> const unlock(m_botPacketMutex, std::adopt_lock);
 
     // queue holds unique_ptr<WorldPacket> due to Penqle's move-only WorldPacket.
     std::stack<std::unique_ptr<WorldPacket>> delayed;
 
     while (!queue.empty())
     {
-        if (!helper.HandlePacket(handlers, *queue.top()))
-            if (delay[queue.top()->GetOpcode()])
-                delayed.push(std::move(queue.top()));
+        // Taken off the queue before it is handled: a packet that throws is not handled again.
+        std::unique_ptr<WorldPacket> packet = std::move(queue.top());
         queue.pop();
+        if (!helper.HandlePacket(handlers, *packet))
+            if (delay[packet->GetOpcode()])
+                delayed.push(std::move(packet));
     }
 
     queue = std::move(delayed);
-
-    m_botPacketMutex.unlock();
 }
 
 bool PlayerbotAI::HandlesBotOutgoingOpcode(uint16 opcode)
@@ -533,7 +541,7 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         return;
     }
     staleCombatCheckMs = ai::kStaleCombatCheckMs;
-    if (!bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat())
+    if (!bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat() || TortoiseBots::run::WalkingPastHeldFight(bot))
     {
         staleCombatNoVictimSince.clear();
         return;
@@ -613,6 +621,15 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
 
 void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 {
+    if (!groupStrategyChanges.empty())
+    {
+        Group* group = bot->GetGroup();
+        Group* original = bot->GetOriginalGroup();
+        if ((!group || group->GetGUID() != groupStrategyGroup) &&
+            (!original || original->GetGUID() != groupStrategyGroup))
+            ClearGroupStrategyChanges();
+    }
+
     // The fight scan's one-slot cache lives for this update only: an explicit command runs outside it, on the same
     // thread and the same tick, after the maps may have despawned an add of the cached scan.
     ai::BossTacticsScanScope bossTacticsScan;
@@ -671,7 +688,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         if (!owner)
             keptJumpOrder.armed = false;
         else if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight())
+        {
+            // A jump that throws is not tried again.
+            bool returned = false;
+            TortoiseBots::orderguard::AtExit const drop([this, &returned] { if (!returned) keptJumpOrder.armed = false; });
             DoSpecificAction("jump", ai::Event("jump order", keptJumpAsked, owner), true);
+            returned = true;
+        }
     }
 
     // The next jump of a series of random running jumps (JumpAction::Execute), once the previous one has landed. A bot that
@@ -733,6 +756,15 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             master = nullptr;
         }
     }
+
+    // A bound master whose player is between maps is still connected but out of
+    // the world, so the check above dropped the pointer; put it back for every
+    // bot once the player is in the world again. Never keep an out-of-world
+    // pointer.
+    Player* const boundMaster = masterGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(masterGuid);
+    bool const boundMasterBetweenMaps = boundMaster && !boundMaster->IsInWorld();
+    if (!master && boundMaster && !boundMasterBetweenMaps)
+        master = boundMaster;
 
     // Issue #846: after the master check, so the gate sees the live master.
     PublishChatGate();
@@ -867,10 +899,15 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // not called while the core follow runs: a straggler needs the points from
     // before it fell behind, and a back-off needs the ground the group came from.
     UpdateLeadTrail();
+    UpdatePlayerSwimTrail();
+    UpdateOwnerShoreTrail();
     UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
-    UpdateOwnerSteps();
+    if (OwnerShoreReady())
+        ownerSteps.ResetWalk();
+    else
+        UpdateOwnerSteps();
 
     if(aiInternalUpdateDelay > elapsed)
     {
@@ -1071,11 +1108,18 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
 
     // force stop if moving but should not
-    // #1265: the way out of a damaging liquid is not stopped by the run's revive hold either (the same override as the leave-magma action's).
-    if (!bot->IsStopped() && !IsJumping() && !CanMove() && !ai::ExitLatchBlocks(this, bot) && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) && !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
+    // The magma latch can outlive its spline. During the reclaim wait, the escape itself is checked by spline ID.
+    if (!bot->IsStopped() && !IsJumping() && !CanMove(false, CurrentReclaimWalkPurpose()) &&
+        (!ai::ExitLatchBlocks(this, bot) || PartyReclaimHeld()) &&
+        !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) &&
+        !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
     {
         StopMoving();
     }
+
+    // The dungeon strategy does not run the breath watchdog for a companion reclaiming outdoors.
+    if (partyReclaimHold_.Started() && reclaimBreath_.NeedsUpdate(bot->IsUnderWater()) && PartyReclaimHeld())
+        ai::SurfaceForBreath(this, bot);
 
     // land after knockback/jump
     uint32 curTime = WorldTimer::getMSTime();
@@ -1356,6 +1400,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
     }
 
+    UpdatePlayerPull();
+    StartPlayerPullSwing();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA
@@ -1421,7 +1467,8 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
         ObjectGuid const charmer = bot->GetCharmerGUID();
         bool const damageBreakCharm = !charmer.IsEmpty() && !charmer.IsPlayer() &&
             ai::HeldCharmBreakBelowPct([this](std::uint32_t spellId) { return bot->HasAura(spellId); }) != 0;
-        if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield, !charmer.IsEmpty(),
+        if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield ||
+                (charmer.IsCreatureOrVehicle() && PlayerLedCharmProtection()), !charmer.IsEmpty(),
                 charmer.IsPlayer(), damageBreakCharm))
         {
             reactionEngine->Reset();
@@ -1516,6 +1563,144 @@ void PlayerbotAI::UpdateLeadTrail()
         return;
     if (!bot->IsInCombat() && !followTarget->IsInCombat())
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+}
+
+ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target)
+{
+    if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
+        playerSwimInstance != bot->GetInstanceId())
+        return nullptr;
+    return &playerSwimTrail;
+}
+
+void PlayerbotAI::UpdatePlayerSwimTrail()
+{
+    Map const* const map = bot->FindMap();
+    if (!map || !map->IsDungeon() || map->IsRaid())
+    {
+        if (!playerSwimTarget.IsEmpty())
+        {
+            playerSwimTrail.Clear();
+            playerSwimTarget = ObjectGuid();
+        }
+        return;
+    }
+
+    Unit* const target = aiObjectContext->GetValue<Unit*>("follow target")->Get();
+    Player* const leader = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
+    if (!leader || !bot->IsAlive() || !leader->IsAlive() || !leader->IsInWorld() || leader->GetVehicle() ||
+        bot->IsBeingTeleported() || leader->IsBeingTeleported() || bot->FindMap() != leader->FindMap() ||
+        !ai::InSwimmableWater(leader) || TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+    {
+        playerSwimTrail.Clear();
+        playerSwimTarget = ObjectGuid();
+        return;
+    }
+
+    if (!GetPlayerSwimTrail(leader))
+    {
+        playerSwimTrail.Clear();
+        playerSwimTarget = leader->GetGUID();
+        playerSwimMap = bot->GetMapId();
+        playerSwimInstance = bot->GetInstanceId();
+    }
+    playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()});
+    // A shore leg owns its spline before the bot reaches swimmable water.
+    if (playerSwimTrail.failedSince &&
+        (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) || leader->IsInCombat() ||
+            HasStrategy("stay", GetState()) || !CanMove() ||
+            (!ai::InSwimmableWater(bot, true) && !bot->movespline->Finalized() &&
+                playerSwimTrail.swimSpline != bot->movespline->GetId())))
+        playerSwimTrail.ResetProgress();
+}
+
+void PlayerbotAI::UpdateOwnerShoreTrail()
+{
+    if (!sPlayerbotAIConfig.followPlayerWaterTrack && !ownerShoreMap)
+        return;
+    Map const* const map = bot->FindMap();
+    bool const dungeon = map && map->IsDungeon() && !map->IsRaid();
+    bool const watch = dungeon && ai::DungeonRunSwimOn(bot->GetMapId()) && HasStrategy("dungeon", BOT_STATE_NON_COMBAT);
+    Unit* const target = watch ? aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
+    Player* const guide = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
+    bool const grouped = guide && !IsRealPlayer() && bot->GetGroup() && guide->GetGroup() == bot->GetGroup() &&
+        guide->FindMap() == map;
+    bool const live = ownerShore.spline == bot->movespline->GetId() && !bot->movespline->Finalized();
+    bool const escaping = LiquidEscapeRunning();
+    auto const stop = [&]
+    {
+        if (live && !escaping)
+            StopMoving();
+    };
+    if (!ai::OwnerShoreEnabled(sPlayerbotAIConfig.followPlayerWaterTrack, dungeon, watch, grouped) ||
+        !bot->IsAlive() || !guide->IsAlive() || !guide->IsInWorld() || !bot->IsInWorld() ||
+        guide->IsBeingTeleported() || bot->IsBeingTeleported() || guide->GetTransport() || guide->GetVehicle() ||
+        guide->IsFlying() || guide->IsInFlight() || !ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot)))
+    {
+        stop();
+        if (ownerShoreMap)
+        {
+            ownerShore = {};
+            ownerShoreMap = nullptr;
+        }
+        return;
+    }
+    if (map != ownerShoreMap || guide->GetGUID() != ownerShorePlayer)
+    {
+        stop();
+        ownerShore = {};
+        ownerShoreMap = map;
+        ownerShorePlayer = guide->GetGUID();
+    }
+
+    bool const wet = ai::InWaterForApproach(guide);
+    uint32 const now = WorldTimer::getMSTime();
+    if (ownerShore.Record({guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()}, wet, now))
+    {
+        stop();
+        return;
+    }
+    ai::FollowTrailPoint const position{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    if (escaping)
+    {
+        ownerShore.resume |= ownerShore.spline && ownerShore.Distance(ownerShore.goal, position) > 1.0f;
+        ownerShore.surfaces = 0;
+        ownerShore.spline.reset();
+        ownerShore.ready = false;
+        ownerShore.UpdateStall(now, position);
+        return;
+    }
+    bool const botWet = bot->IsInWater() || bot->IsUnderWater() || ai::InSwimmableWater(bot, wet);
+    bool const following = HasStrategy("follow", BOT_STATE_NON_COMBAT) && !HasStrategy("stay", BOT_STATE_NON_COMBAT);
+    bool const fighting = bot->IsInCombat() || guide->IsInCombat();
+    bool const blocked = !CanMove() || bot->GetTransport() || bot->GetVehicle() || bot->IsFlying() ||
+        PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
+        !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+    ownerShore.Interrupt(following, fighting, blocked, live, stop);
+    if (!following || fighting || blocked)
+    {
+        ownerShore.UpdateStall(now, position);
+        return;
+    }
+
+    bool const breath = ai::SurfacingForBreath(this);
+    if (wet && breath)
+    {
+        if (ownerShore.spline)
+            stop();
+        ownerShore.lastProbe.reset();
+        ownerShore.fallbackSince.reset();
+    }
+    if (ownerShore.spline && (!live || (wet && breath)))
+    {
+        ownerShore.resume |= ownerShore.Distance(ownerShore.goal, position) > 1.0f;
+        ownerShore.spline.reset();
+    }
+    ownerShore.ready = ownerShore.Ready(botWet, now, position);
+    if (wet && breath)
+        ownerShore.ResetStall();
+    else
+        ownerShore.UpdateStall(now, position);
 }
 
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
@@ -1726,7 +1911,8 @@ void PlayerbotAI::UpdateOwnerSteps()
                 float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
                 bot->GetMotionMaster()->Clear();
                 // A rescue, not a fight change: the core's same-map teleport drops combat and the pet unless told not to.
-                bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(),
+                    TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
                 if (moved)
                 {
                     TortoiseBots::BotCommands::NoteRunBotMoved(bot, "catch-up", fromX, fromY, fromZ, x, y, z,
@@ -2159,8 +2345,113 @@ void PlayerbotAI::ObserveMageFightClock()
         mageFightClock_.Touch(time(0));
 }
 
+void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
+{
+    if (isWaiting || !bot->IsAlive() || !IsTank(bot) || !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance) ||
+        !bot->IsValidAttackTarget(target) || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty() ||
+        PlayerPullTarget() || playerPullTarget_ == target->GetGUID())
+        return;
+
+    playerPullLeader_ = leader->GetGUID();
+    playerPullTarget_ = target->GetGUID();
+    playerPullStartedMs_ = WorldTimer::getMSTime();
+    playerPullChanged_ = true;
+}
+
+void PlayerbotAI::NotePlayerPullHit(Unit* target)
+{
+    if (playerPullTarget_ == target->GetGUID())
+    {
+        playerPullTarget_.Clear();
+        playerPullChanged_ = true;
+    }
+}
+
+Unit* PlayerbotAI::PlayerPullTarget()
+{
+    if (playerPullTarget_.IsEmpty())
+        return nullptr;
+
+    Group* const group = bot->GetGroup();
+    Unit* const unit = GetUnit(playerPullTarget_);
+    Creature* const target = unit ? unit->ToCreature() : nullptr;
+    if (!group || !group->IsLeader(playerPullLeader_) || !bot->IsAlive() || !target || !target->IsAlive() ||
+        !target->IsInCombat() || target->IsInEvadeMode() ||
+        !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance))
+    {
+        playerPullTarget_.Clear();
+        return nullptr;
+    }
+
+    // Keep the expired target so another hit on it cannot restart its priority.
+    if (!ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))
+        return nullptr;
+
+    ai::TankWatchFacts watch;
+    watch.tank = IsTank(bot);
+    watch.stay = HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("stay", BotState::BOT_STATE_COMBAT);
+    watch.passive = HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
+        HasStrategy("passive", BotState::BOT_STATE_COMBAT) || HasStrategy("passive", BotState::BOT_STATE_REACTION);
+    watch.botLedRun = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+    return !isWaiting && ai::TankWatchesPlayers(watch) ? target : nullptr;
+}
+
+void PlayerbotAI::UpdatePlayerPull()
+{
+    if (!playerPullChanged_)
+        return;
+
+    playerPullChanged_ = false;
+    aiObjectContext->GetValue<Unit*>("tank target")->Reset();
+    if (!PlayerPullTarget())
+        return;
+
+    aiObjectContext->GetValue<std::list<ObjectGuid>>("attackers")->Reset();
+    aiObjectContext->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
+    aiObjectContext->GetValue<bool>("has attackers")->Reset();
+    aiObjectContext->GetValue<std::list<ObjectGuid>>("possible attack targets")->Reset();
+    // The tank's core combat flag may stay off until it reaches the player's enemy.
+    if (!isWaiting && !bot->IsNonMeleeSpellCast(true))
+        ResetAIInternalUpdateDelay();
+}
+
+Unit* PlayerbotAI::PlayerPullPriorityTarget()
+{
+    Unit* const opened = PlayerPullTarget();
+    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened ? opened : nullptr;
+}
+
+void PlayerbotAI::StartPlayerPullSwing()
+{
+    Unit* const target = PlayerPullTarget();
+    if (!target || !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) ||
+        WaitForAttackStrategy::ShouldWait(this))
+        return;
+
+    bool const facing = sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT);
+    if (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && facing &&
+        aiObjectContext->GetValue<Unit*>("current target")->Get() == target)
+        return;
+
+    // A spell turn can take the first decision after a reach, even though it never starts the swing.
+    TankAssistAction attack(this);
+    if (!attack.isPossible() || PlayerPullPriorityTarget() != target)
+        return;
+
+    Event event("player pull arrival");
+    if (!attack.AttackAction::Execute(event) || bot->GetVictim() != target ||
+        !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+        return;
+
+    if (!facing && CanMove(true))
+        sServerFacade.SetFacingTo(bot, target, true);
+    aiObjectContext->GetValue<bool>("invalid target", "current target")->Reset();
+}
+
 void PlayerbotAI::OnCombatStarted()
 {
+    if (TortoiseBots::run::WalkingPastHeldFight(bot) && !SelfDefenceTarget())
+        return;
     AbandonCamp("combat");
     if(!IsStateActive(BotState::BOT_STATE_COMBAT))
     {
@@ -2657,11 +2948,45 @@ bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
 {
     if (!bot || !target)
         return false;
+    if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+        return true;
     if (!TortoiseBots::DungeonRun::Tuning().ignoreUnattackable)
         return false;
     if (!TortoiseBots::BotCommands::IsInRunWalk(bot))
         return false;
     return !ai::SelfDefenceTargetAllowed(true, true, bot->IsValidAttackTarget(target));
+}
+
+bool PlayerbotAI::AvoidsHeldTarget(Unit const* target)
+{
+    return TortoiseBots::run::AvoidHeldTarget(bot, target);
+}
+
+bool PlayerbotAI::HeldRunTargetNear(float x, float y, float z, float radius)
+{
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+        return false;
+    auto const& possible = aiObjectContext->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+    for (ObjectGuid const& guid : possible)
+        if (Unit* unit = GetUnit(guid); unit && unit->IsAlive() && unit->GetDistance(x, y, z) <= radius &&
+            TortoiseBots::run::AvoidHeldTarget(bot, unit))
+            return true;
+    return false;
+}
+
+static bool IdleRunBoss(Player* bot, Unit* unit)
+{
+    // A passive aura can hurt the party before the boss starts fighting.
+    if (!unit->IsCreature() || unit->GetVictim() || unit->IsInCombat() ||
+        !TortoiseBots::BotCommands::IsInRunningDungeonRun(bot))
+        return false;
+    if (unit->ToCreature()->IsDungeonBoss() || unit->ToCreature()->isWorldBoss())
+        return true;
+    ai::DungeonPlan const* const plan = TortoiseBots::run::PlanOfMember(bot);
+    return plan && std::any_of(plan->steps.begin(), plan->steps.end(), [entry = unit->GetEntry()](const ai::PlanStep& s)
+    {
+        return s.kind == ai::PlanStepKind::Boss && s.entry == entry;
+    });
 }
 
 bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
@@ -2673,7 +2998,7 @@ bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
     {
         if (!damager.guid.IsEmpty() && damager.guid == unit->GetGUID() &&
             ai::AttackedBotRecently(WorldTimer::getMSTimeDiff(damager.ms, now)))
-            return true;
+            return !IdleRunBoss(bot, unit);
     }
     return false;
 }
@@ -2695,7 +3020,7 @@ Unit* PlayerbotAI::RecentHostileDamager()
         if (!unit || unit == bot || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
             !unit->IsAlive() || sServerFacade.IsFriendlyTo(bot, unit))
             continue;
-        if (WalkIgnoresUnattackable(unit))
+        if (WalkIgnoresUnattackable(unit) || IdleRunBoss(bot, unit) || AttackersValue::PlayerLedCharmedAlly(unit, bot))
             continue;
         return unit;
     }
@@ -2715,7 +3040,7 @@ Unit* PlayerbotAI::SelfDefenceTarget()
             attacker->GetMapId() != bot->GetMapId() || !attacker->IsAlive() ||
             sServerFacade.IsFriendlyTo(bot, attacker))
             continue;
-        if (WalkIgnoresUnattackable(attacker))
+        if (WalkIgnoresUnattackable(attacker) || AttackersValue::PlayerLedCharmedAlly(attacker, bot))
             continue;
         if (attacker->GetVictim() == bot)
             return attacker;
@@ -2745,7 +3070,7 @@ Unit* PlayerbotAI::SelfDefenceTarget()
                 continue;
             if (!bot->IsWithinDistInMap(attacker, sPlayerbotAIConfig.reactDistance))
                 continue;
-            if (WalkIgnoresUnattackable(attacker))
+            if (WalkIgnoresUnattackable(attacker) || AttackersValue::PlayerLedCharmedAlly(attacker, bot))
                 continue;
             controlledFight = attacker;
             return;
@@ -2972,6 +3297,7 @@ void PlayerbotAI::OnDeath()
 {
     if (!IsStateActive(BotState::BOT_STATE_DEAD) && !sServerFacade.IsAlive(bot))
     {
+        playerPullTarget_.Clear();
         // A bot that already has a corpse AND the ghost flag did not just die — it died
         // earlier and is corpse-running. The engine transiently leaves DEAD state during
         // the corpse run (e.g. on the graveyard teleport), so DeathTrigger
@@ -3402,8 +3728,10 @@ void PlayerbotAI::OnResurrected()
     }
 }
 
-ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time)
-    : command(command), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time)
+ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time, bool linked,
+    bool playerOrder)
+    : command(std::move(command)), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time),
+      linked(linked), playerOrder(playerOrder)
 {
 }
 
@@ -3411,14 +3739,26 @@ void PlayerbotAI::HandleCommands()
 {
     ExternalEventHelper helper(aiObjectContext);
     std::list<ChatCommandHolder> delayed;
+    // The delayed orders go back on every way out, a throw included.
+    struct Requeue
+    {
+        decltype(chatCommands)& to;
+        std::list<ChatCommandHolder>& held;
+        ~Requeue()
+        {
+            for (ChatCommandHolder const& order : held)
+                to.push(order);
+        }
+    } const requeue{ chatCommands, delayed };
     while (!chatCommands.empty())
     {
+        // Taken off the queue before it runs: an order that throws does not come again.
         ChatCommandHolder holder = chatCommands.front();
+        chatCommands.pop();
         time_t checkTime = holder.GetTime();
         if (checkTime && time(0) < checkTime)
         {
             delayed.push_back(holder);
-            chatCommands.pop();
             continue;
         }
 
@@ -3427,13 +3767,26 @@ void PlayerbotAI::HandleCommands()
         ObjectGuid const ownerGuid = holder.GetOwnerGuid();
         Player* owner = ownerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(ownerGuid);
         if (!ownerGuid.IsEmpty() && !owner)
-        {
-            chatCommands.pop();
             continue;
-        }
 
-        bool const realSender = owner && owner != bot && IsRealPlayer(owner);
-        if (helper.ParseChatCommand(command, owner))
+        auto* const session = owner ? owner->GetSession() : nullptr;
+        bool const realSender = owner && owner != bot && session && !session->IsBot();
+        if (realSender && holder.IsPlayerOrder() && !CheckQueuedChatCommand(*owner, command, holder.GetType()))
+            continue;
+
+        lastOrderWord = TortoiseBots::orderguard::FirstWord(command);
+        if (realSender && holder.IsPlayerOrder() && !groupStrategyChanges.empty() &&
+            command.find_first_of("+-~") != std::string::npos &&
+            (lastOrderWord == "co" || lastOrderWord == "nc" || lastOrderWord == "de" ||
+             lastOrderWord == "react" || lastOrderWord == "all"))
+            ClearGroupStrategyChanges();
+        if (holder.IsLinked() && command.compare(0, 3, "do ") == 0)
+        {
+            if (realSender)
+                ClearPartyReclaimHold();
+            DoSpecificAction(command.substr(3), Event("do", "", owner));
+        }
+        else if (helper.ParseChatCommand(command, owner, holder.IsLinked()))
         {
             if (realSender && (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning"))
                 ClearPartyReclaimHold();
@@ -3445,13 +3798,6 @@ void PlayerbotAI::HandleCommands()
             if (realSender)
                 TellPlayer(owner, "I do not understand that command.");
         }
-
-        chatCommands.pop();
-    }
-
-    for (std::list<ChatCommandHolder>::iterator i = delayed.begin(); i != delayed.end(); ++i)
-    {
-        chatCommands.push(*i);
     }
 }
 
@@ -3469,9 +3815,41 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     ObjectGuid const charmer = bot->GetCharmerGUID();
     bool const damageBreakCharm = !charmer.IsEmpty() && !charmer.IsPlayer() &&
         ai::HeldCharmBreakBelowPct([this](std::uint32_t spellId) { return bot->HasAura(spellId); }) != 0;
-    if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield, !charmer.IsEmpty(),
+    if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield ||
+            (charmer.IsCreatureOrVehicle() && PlayerLedCharmProtection()), !charmer.IsEmpty(),
             charmer.IsPlayer(), damageBreakCharm))
         return;
+
+    if (!partyRaiseWalkGoal_.IsEmpty())
+    {
+        Player* const member = ObjectAccessor::FindPlayer(partyRaiseWalkGoal_);
+        if (!bot->IsAlive() || bot->IsInCombat() || !InPlayerLedDungeon() || !member ||
+            member->GetGroup() != bot->GetGroup() || member->IsAlive() || member->IsResurrectRequested() ||
+            !PartyRaiseBody(member))
+            ClearPartyRaiseWalkGoal();
+    }
+
+    if (raiseCompanyOrder_.first || raiseCompanyBody_.first || raiseCompanyWait_.Started() || partyRaiseSpline_)
+    {
+        if (Player* const player = GetLiveMaster(); player && player->IsAlive())
+        {
+            NotePartyRaiseMemberState(player);
+            raiseCompanyBody_ = raiseCompanyOrder_ = {};
+            raiseCompanyWait_.Reset();
+        }
+        // A dead healer holds no claim, also one who releases and is gone from the map when another takes over.
+        if (!bot->IsAlive())
+            raiseCompanyBody_ = {};
+        PartyRaiseStallCheck();
+        if (partyRaiseSpline_)
+        {
+            Player* const player = PartyRaiseCompanyPlayer();
+            bool const solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player);
+            if (bot->movespline->GetId() != partyRaiseSpline_ || bot->movespline->Finalized() || bot->IsInCombat() ||
+                (partyRaiseWalkGoal_.IsEmpty() && !InPlayerLedOutdoors() && !solo && !PartyRaiseCompanyHealer()))
+                StopPartyRaiseMove();
+        }
+    }
 
     // Observation only (see BotDiagnostics.h): no action, value or movement is touched.
     UpdateEvadeProbe();
@@ -3598,6 +3976,8 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
+    playerSwimTrail.Clear();
+    ownerShore = {};
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
     // ordered counts apart as a teleport.
     if (sPlayerbotAIConfig.reactionMetrics)
@@ -3832,52 +4212,58 @@ void PlayerbotAI::Reset(bool full)
 
 std::map<std::string,ChatMsg> chatMap;
 
-bool PlayerbotAI::IsAllowedCommand(std::string text)
+bool PlayerbotAI::IsAllowedCommand(std::string const& text)
 {
-    if (unsecuredCommands.empty())
-    {
-        unsecuredCommands.insert("who");
-        unsecuredCommands.insert("where");
-        unsecuredCommands.insert("wts");
-        unsecuredCommands.insert("sendmail");
-        unsecuredCommands.insert("invite");
-        unsecuredCommands.insert("leave");
-        unsecuredCommands.insert("join");
-        unsecuredCommands.insert("lfg");
-        unsecuredCommands.insert("guild invite");
-        unsecuredCommands.insert("guild leave");
-    }
-
-    for (std::set<std::string>::iterator i = unsecuredCommands.begin(); i != unsecuredCommands.end(); ++i)
-    {
-        if (text.find(*i) == 0)
-        {
+    constexpr std::string_view allowed[] = {
+        "who", "where", "wts", "sendmail", "invite", "leave", "join", "lfg", "guild invite", "guild leave",
+    };
+    for (std::string_view word : allowed)
+        if (text.compare(0, word.size(), word) == 0 &&
+            (text.size() == word.size() || std::isspace(static_cast<unsigned char>(text[word.size()]))))
             return true;
-        }
-    }
 
     return false;
 }
 
-// Issue #294: tiered bot command authorization. Single choke point keyed by
-// the command's first word. GM = sender session security > SEC_PLAYER (this
-// core has no separate GM rank: SEC_GAMEMASTER aliases SEC_DEVELOPER,
-// so `> SEC_PLAYER` is the documented "any elevated account" check). Owner =
-// sender account == the bot's durable owner account (BotManager ownership
-// record, falling back to the character account for pre-ownership records).
-// Random bots grouped with a player are group members, never owners.
 namespace
 {
-std::string BotCommandFirstWordLower(std::string const& command)
+struct ChatOrder
 {
-    size_t begin = command.find_first_not_of(" \t");
-    if (begin == std::string::npos)
-        return {};
-    size_t end = command.find_first_of(" \t", begin);
-    std::string word = command.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
-    for (char& c : word)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return word;
+    std::string text;
+    bool queued = false;
+    bool linked = false;
+};
+
+std::optional<ChatOrder> ResolveChatOrder(std::string text, uint32 type)
+{
+    ChatOrder order;
+    for (;;)
+    {
+        text = trim(text);
+        if (text.empty() || text == "queue")
+            return std::nullopt;
+        if (text.compare(0, 6, "queue ") == 0)
+        {
+            if (type == CHAT_MSG_WHISPER)
+                return std::nullopt;
+            order.queued = true;
+            text.erase(0, 6);
+        }
+        else if (size_t const link = text.find("Hvalue:command:"); link != std::string::npos)
+        {
+            size_t const close = text.find('|', link);
+            if (link == 0 || text[link - 1] != '|' || close == std::string::npos ||
+                text.compare(close, 2, "|h") != 0 || text.find("|h", close + 2) == std::string::npos)
+                return std::nullopt;
+            text = ChatHelper::parseValue("command", text);
+            order.linked = true;
+        }
+        else
+        {
+            order.text = std::move(text);
+            return order;
+        }
+    }
 }
 }
 PlayerbotAI::BotCommandAuthTier PlayerbotAI::AuthTierForCommand(std::string const& command) const
@@ -3943,7 +4329,7 @@ PlayerbotAI::BotCommandAuthTier PlayerbotAI::AuthTierForCommand(std::string cons
         word == "c" || word == "items" || word == "inv" || word == "inventory" ||
         word == "spells" || word == "hire" ||
         word == "emote" || word == "help" || word == "warning" || word == "ready" || word == "rebuff" ||
-        word == "queue" || word == "los" ||
+        word == "los" ||
         word == "wait" || word == "jump")
         return BotCommandAuthTier::Tactical;
     // Unknown commands default to owner-or-GM so new debug/economy surface
@@ -3955,7 +4341,7 @@ bool PlayerbotAI::IsBotOwnerOrGm(Player& fromPlayer) const
     WorldSession const* session = fromPlayer.GetSession();
     if (!session)
         return false;
-    if (session->GetSecurity() > SEC_PLAYER)
+    if (TortoiseBots::player::CallerIsGameMaster(&fromPlayer))
         return true;
     // A guild bot the sender claimed, or one of the sender's guild whose rank may edit officer notes: `.bot` and
     // PlayerbotSecurity::LevelFor already grant that player the same control, so the whisper tier reads it too.
@@ -3990,11 +4376,9 @@ bool PlayerbotAI::CheckBotCommandAuth(Player& fromPlayer, std::string const& com
     BotCommandAuthTier tier = AuthTierForCommand(command);
     if (tier == BotCommandAuthTier::Tactical)
         return true;
-    WorldSession const* session = fromPlayer.GetSession();
-    bool isGm = session && session->GetSecurity() > SEC_PLAYER;
     if (tier == BotCommandAuthTier::GmOnly)
     {
-        if (isGm)
+        if (TortoiseBots::player::CallerIsGameMaster(&fromPlayer))
             return true;
         if (!silentDeny)
             TellPlayer(&fromPlayer, "That command is restricted to GameMasters.");
@@ -4015,13 +4399,25 @@ bool PlayerbotAI::CheckBotCommandAuth(Player& fromPlayer, std::string const& com
     return false;
 }
 
+bool PlayerbotAI::CheckQueuedChatCommand(Player& sender, std::string const& command, uint32 type)
+{
+    if (type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER)
+    {
+        Group* group = bot->GetGroup();
+        Group* original = bot->GetOriginalGroup();
+        if (!(group && group->SameSubGroup(sender.GetGUID(), bot->GetGUID())) &&
+            !(original && original->SameSubGroup(sender.GetGUID(), bot->GetGUID())))
+            return false;
+    }
+    bool const silent = type != CHAT_MSG_WHISPER;
+    return CheckBotCommandAuth(sender, command, silent) && (IsAllowedCommand(command) ||
+        GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, silent, &sender));
+}
+
 void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang)
 {
     std::string filtered = text;
     StripGmBadgeColor(filtered);
-
-    if (!IsAllowedCommand(filtered) && !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE, type != CHAT_MSG_WHISPER, &fromPlayer))
-        return;
 
     if (type == CHAT_MSG_ADDON)
         return;
@@ -4038,7 +4434,8 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // run-leader or commander included), recorded for the trace.
     TortoiseBots::WhyTraceService::Instance().NoteOrder(this, &fromPlayer, filtered);
 
-    if (filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
+    if (!sPlayerbotAIConfig.commandSeparator.empty() &&
+        filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
     {
         std::vector<std::string> commands;
         split(commands, filtered, sPlayerbotAIConfig.commandSeparator.c_str());
@@ -4077,12 +4474,21 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     }
 
     filtered = chatFilter.Filter(trim((std::string&)filtered));
-    if (filtered.empty())
+    auto order = ResolveChatOrder(std::move(filtered), type);
+    if (!order)
+        return;
+    filtered = std::move(order->text);
+    if (!order->queued && !order->linked && type == CHAT_MSG_RAID_WARNING &&
+        filtered.find(bot->GetName()) != std::string::npos && filtered.find("award") == std::string::npos)
+        filtered = "warning";
+    bool const silentDeny = type != CHAT_MSG_WHISPER;
+    if (!IsAllowedCommand(filtered) &&
+        !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE, silentDeny, &fromPlayer))
         return;
 
     // R2 wipe override: a dead bot waits for the player only when he types a
     // stay or wait word saying that he is coming to raise them.
-    if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
+    if (!order->queued && &fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
         bot && !bot->IsAlive() && InPlayerLedDungeon() &&
         TortoiseBots::player::CallerVerdict(&fromPlayer, bot, TortoiseBots::player::Tier::Tactical) ==
             TortoiseBots::player::Verdict::Allowed)
@@ -4102,21 +4508,12 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
         errorTells.clear();
     }
 
-    if (filtered.substr(0, 6) == "debug " && &fromPlayer != bot)
+    if (!order->queued && !order->linked && filtered.compare(0, 6, "debug ") == 0)
     {
         // `debug <remote>` diagnostics stay GM-only; refusals keep the exact
         // addon packet shape so TBM parsers never see a second line.
-        WorldSession const* session = fromPlayer.GetSession();
-        if (!session || session->GetSecurity() <= SEC_PLAYER)
-        {
-            TellPlayer(&fromPlayer, "That command is restricted to GameMasters.");
+        if (&fromPlayer != bot && !CheckBotCommandAuth(fromPlayer, filtered, false))
             return;
-        }
-        HandleRemoteCommand(filtered.substr(6));
-        return;
-    }
-    if (filtered.substr(0, 6) == "debug ")
-    {
         HandleRemoteCommand(filtered.substr(6));
         return;
     }
@@ -4129,7 +4526,6 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     bool const fromRealPlayer = &fromPlayer != bot && fromSession && !fromSession->IsBot();
     if (fromRealPlayer)
     {
-        bool silentDeny = type != CHAT_MSG_WHISPER;
         if (!CheckBotCommandAuth(fromPlayer, filtered, silentDeny))
         {
             return;
@@ -4140,35 +4536,11 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
             return;
         HearJumpOrder(true, false); // a newer order: a kept jump is not tried again (a new `jump` keeps itself when it runs)
     }
-    if (!IsAllowedCommand(filtered) && !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, type != CHAT_MSG_WHISPER, &fromPlayer))
+    if (!IsAllowedCommand(filtered) &&
+        !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, silentDeny, &fromPlayer))
         return;
-    if (type == CHAT_MSG_RAID_WARNING && filtered.find(bot->GetName()) != std::string::npos && filtered.find("award") == std::string::npos)
+    if (order->queued)
     {
-        ChatCommandHolder cmd("warning", &fromPlayer, type);
-        chatCommands.push(cmd);
-        return;
-    }
-
-    if ((filtered.size() > 2 && filtered.substr(0, 2) == "d ") || (filtered.size() > 3 && filtered.substr(0, 3) == "do "))
-    {
-        if (fromRealPlayer)
-            ClearPartyReclaimHold();
-        Event event("do", "", &fromPlayer);
-        std::string action = filtered.substr(filtered.find(" ") + 1);
-        DoSpecificAction(action, event);
-    }
-    if (ChatHelper::parseValue("command", filtered).substr(0, 3) == "do ")
-    {
-        if (fromRealPlayer)
-            ClearPartyReclaimHold();
-        Event event("do", "", &fromPlayer);
-        std::string action = ChatHelper::parseValue("command", filtered);
-        action = action.substr(3);
-        DoSpecificAction(action, event);
-    }
-    else if (type != CHAT_MSG_WHISPER && filtered.size() > 6 && filtered.substr(0, 6) == "queue ")
-    {
-        std::string remaining = filtered.substr(filtered.find(" ") + 1);
         int index = 1;
         Group* group = bot->GetGroup();
         if (group)
@@ -4184,9 +4556,21 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
                 index++;
             }
         }
-        ChatCommandHolder cmd(remaining, &fromPlayer, type, time(0) + index);
+        ChatCommandHolder cmd(filtered, &fromPlayer, type, time(0) + index, order->linked);
         chatCommands.push(cmd);
+        return;
     }
+
+    if (filtered.compare(0, 3, "do ") == 0 || (!order->linked && filtered.compare(0, 2, "d ") == 0))
+    {
+        if (fromRealPlayer)
+            ClearPartyReclaimHold();
+        DoSpecificAction(filtered.substr(filtered.find(' ') + 1), Event("do", "", &fromPlayer));
+        if (order->linked)
+            return;
+    }
+    if (order->linked)
+        chatCommands.emplace(filtered, &fromPlayer, type, 0, true);
     else if (filtered == "reset")
     {
         if (fromRealPlayer)
@@ -4301,7 +4685,7 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
         {
             ObjectGuid const guid = pet->GetGUID();
             if ((standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid) ||
-                pullHoldPetStance_ != kNoSavedStance ||
+                PullHoldOwnsPet(pet) ||
                 (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid) ||
                 TortoiseBots::onyxia::GroundPetStance(bot, pet, this) != kNoSavedStance)
             {
@@ -4421,6 +4805,10 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     TortoiseBots::WhyTraceService::TickScope whyScope(this);
     const bool previousActivityOverride = explicitActivityOverride;
     explicitActivityOverride = previousActivityOverride || forceActivity;
+    TortoiseBots::orderguard::AtExit const restoreActivity([this, previousActivityOverride]
+    {
+        explicitActivityOverride = previousActivityOverride;
+    });
 
     if (!bot->IsInWorld() || bot->IsBeingTeleported() || (GetMaster() && GetMaster()->IsBeingTeleported()))
     {
@@ -4448,7 +4836,8 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
 
     // if in combat but stuck with old data - clear targets
     SC_PHASE("DoNextAction.staleTargetCheck", bot ? bot->GetName().c_str() : "(null)");
-    if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && sServerFacade.IsInCombat(bot))
+    if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && sServerFacade.IsInCombat(bot) &&
+        !TortoiseBots::run::WalkingPastHeldFight(bot))
     {
         if (aiObjectContext->GetValue<Unit*>("current target")->Get() != NULL ||
             aiObjectContext->GetValue<ObjectGuid>("attack target")->Get() != ObjectGuid() ||
@@ -4611,24 +5000,21 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     bool const commanded = TortoiseBots::BotCommands::IsInCommandedGroup(bot);
 
     // Issue #1014: a hire keeps its hirer. While the hirer changes maps it is out
-    // of the world (FindPlayer misses it, so UpdateAI dropped the pointer) but
-    // still exists (the not-in-world lookup finds it); the binding stays and the
-    // pointer comes back once the hirer is in the world again. Non-hires skip it.
+    // of the world; UpdateAI restores the master pointer once it is in the world
+    // again, for any bot. The hire rule below still refuses adoption while the
+    // hirer or a bound master is between maps.
     bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     ObjectGuid const hirerGuid = hired ? TortoiseBots::HireLifecycle::Instance().GetMaster(bot->GetGUID()) : ObjectGuid();
     Player* const hirer = hirerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(hirerGuid);
     bool const hirerBetweenMaps = hirer && !hirer->IsInWorld();
-    if (hired && !dungeonCrew)
-    {
-        TortoiseBots::BotRecord const* record = TortoiseBots::BotManager::Instance().FindBot(bot->GetGUID());
-        bool const boundToHirer = !hirerGuid.IsEmpty() && masterGuid == hirerGuid &&
-            record && record->masterGuid == hirerGuid;
-        if (TortoiseBots::HireRestoresHirer(hired, boundToHirer, master != nullptr, hirer && hirer->IsInWorld()))
-            master = hirer;
-    }
+    // A bound master between maps is still connected but out of the world: the
+    // bot keeps that master, with no strip and no adoption to another player.
+    Player* const boundMaster = masterGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(masterGuid);
+    bool const boundMasterBetweenMaps = boundMaster && !boundMaster->IsInWorld();
 
     //Remove bot masters not in our group.
-    if (!dungeonCrew && !commanded && master && master != bot && !HasActivePlayerMaster() && (!group || group->GetLeaderGUID() != master->GetGUID()))
+    if (!dungeonCrew && !commanded && !boundMasterBetweenMaps && master && master != bot && !HasActivePlayerMaster() &&
+        (!group || group->GetLeaderGUID() != master->GetGUID()))
     {
         Player* replacementMaster = IsRealPlayer() ? bot : nullptr;
         if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
@@ -4714,44 +5100,55 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                 }
 
         // Issue #1014: never hand a hire to a bot, nor to anyone while its hirer
-        // is only between maps.
+        // is only between maps. A bot whose bound master is between maps keeps
+        // that master and adopts nobody.
         // A commanded bot never takes a real player of its group as master (see `commanded`).
         if (newMaster && (!master || master != newMaster) && bot != newMaster &&
             !(commanded && IsRealPlayer(newMaster)) && !commanded &&
-            TortoiseBots::HireAllowsMasterAdoption(hired, hirerBetweenMaps, IsRealPlayer(newMaster)))
+            TortoiseBots::BoundMasterAllowsAdoption(boundMasterBetweenMaps, hired, hirerBetweenMaps,
+                IsRealPlayer(newMaster)))
         {
-            bool masterChanged = true;
-            if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
-            {
-                masterChanged = TortoiseBots::BotManager::Instance().BindBotMaster(
-                    bot->GetGUID(), newMaster->GetGUID());
-                if (!masterChanged)
-                    sLog.outError("TortoiseBots: durable master adoption failed for bot %s; leaving its current master unchanged",
-                        bot->GetName().c_str());
-            }
-            else
+            bool const restored = !masterGuid.IsEmpty() && masterGuid == newMaster->GetGUID();
+            if (restored)
                 SetMaster(newMaster);
+            bool masterChanged = true;
+            if (!restored)
+            {
+                if (TortoiseBots::BotManager::Instance().IsBot(bot->GetGUID()))
+                {
+                    masterChanged = TortoiseBots::BotManager::Instance().BindBotMaster(
+                        bot->GetGUID(), newMaster->GetGUID());
+                    if (!masterChanged)
+                        sLog.outError("TortoiseBots: durable master adoption failed for bot %s; "
+                            "leaving its current master unchanged", bot->GetName().c_str());
+                }
+                else
+                    SetMaster(newMaster);
+            }
 
             if (masterChanged)
             {
                 master = newMaster;
-                // Bot members were skipped above, so a changed master here is a
-                // real player taking ownership: halt autonomous loops now. Full
-                // reset purges travel/grind targets; StopMoving cancels the
-                // current path so the bot tethers to its owner immediately.
-                Reset(true);
-                bot->StopMoving();
-                ResetStrategies();
-
-                if (sRandomBotFacade.IsFreeBot(bot))
+                if (!restored)
                 {
-                    std::string defaultMovementStrategy = GetDefaultMovementStrategy();
-                    ChangeStrategy("+" + defaultMovementStrategy, BotState::BOT_STATE_NON_COMBAT);
-                }
+                    // Bot members were skipped above, so a changed master here is a
+                    // real player taking ownership: halt autonomous loops now. Full
+                    // reset purges travel/grind targets; StopMoving cancels the
+                    // current path so the bot tethers to its owner immediately.
+                    Reset(true);
+                    bot->StopMoving();
+                    ResetStrategies();
 
-                if (GetMaster() != GetGroupMaster())
-                    if (std::string const text = BOT_TEXT("hello"); !text.empty())
-                        TellPlayer(master, text);
+                    if (sRandomBotFacade.IsFreeBot(bot))
+                    {
+                        std::string defaultMovementStrategy = GetDefaultMovementStrategy();
+                        ChangeStrategy("+" + defaultMovementStrategy, BotState::BOT_STATE_NON_COMBAT);
+                    }
+
+                    if (GetMaster() != GetGroupMaster())
+                        if (std::string const text = BOT_TEXT("hello"); !text.empty())
+                            TellPlayer(master, text);
+                }
             }
         }
     }
@@ -4799,10 +5196,15 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         // bot cannot path to a master on another map, so it would wait outside
         // forever (first entry, or after reviving outside from a wipe).
         // Bring it in like the summon on leaving a dungeon brings it out.
-        if (!runLeadHeld && group && group == master->GetGroup() && master->GetMap()->IsDungeon() &&
+        bool const exitHeld = bot->GetMap()->IsDungeon() && bot->GetMap() != master->GetMap() &&
+            TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot);
+        // A bot the player just added and has not placed yet is brought in by BotMgr::Think once per login (with its own
+        // refusal line and party-fight/bench checks): the engine's 20 s retry stays out of it.
+        if (!runLeadHeld && !exitHeld && group && group == master->GetGroup() && master->GetMap()->IsDungeon() &&
             bot->GetMapId() != master->GetMapId() && HasActivePlayerMaster() &&
             HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
-            time(nullptr) >= m_dungeonCatchUpAt)
+            time(nullptr) >= m_dungeonCatchUpAt && TortoiseBots::BotMgr::AutomaticCatchUp(bot).allowCatchUp &&
+            !TortoiseBots::BotMgr::Instance().AddedBotNotPlaced(bot->GetGUID()))
         {
             m_dungeonCatchUpAt = time(nullptr) + 20;
             if (TortoiseBots::PlayerConvenience::Instance().RequestSummon(master, bot))
@@ -4810,8 +5212,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                     bot->GetName().c_str(), master->GetName().c_str());
         }
 
-        if (!runLeadHeld && !(bot->GetMap()->IsDungeon() && bot->GetMap() != master->GetMap() &&
-            TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot)))
+        if (!runLeadHeld && !exitHeld)
         {
             UpdatePortalFollow(master, group);
             UpdatePartyFlight(master, group);
@@ -5274,6 +5675,94 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
         SyncPullWindow(type);
 }
 
+bool PlayerbotAI::ChangeGroupStrategy(std::string const& change)
+{
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+    if (groupStrategyGroup != group->GetGUID())
+        ClearGroupStrategyChanges();
+    groupStrategyGroup = group->GetGUID();
+
+    std::vector<std::string> before[static_cast<uint8>(BotState::BOT_STATE_ALL)];
+    for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL); ++i)
+    {
+        BotState const state = static_cast<BotState>(i);
+        auto const live = GetStrategies(state);
+        before[i].assign(live.begin(), live.end());
+        GroupStrategySnapshot(state, before[i]);
+    }
+
+    auto const rememberChanges = [this, &before]
+    {
+        std::vector<GroupStrategyChange> changes;
+        for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL); ++i)
+        {
+            BotState const state = static_cast<BotState>(i);
+            auto const live = GetStrategies(state);
+            for (std::string const& name : before[i])
+                if (std::find(live.begin(), live.end(), name) == live.end())
+                    changes.push_back({state, name, true});
+            for (std::string_view name : live)
+                if (std::find(before[i].begin(), before[i].end(), name) == before[i].end())
+                    changes.push_back({state, std::string(name), false});
+        }
+        groupStrategyChanges = std::move(changes);
+    };
+    try
+    {
+        ChangeStrategy(change, BotState::BOT_STATE_ALL);
+    }
+    catch (...)
+    {
+        rememberChanges();
+        throw;
+    }
+    rememberChanges();
+    return true;
+}
+
+void PlayerbotAI::GroupStrategySnapshot(BotState state, std::vector<std::string>& names) const
+{
+    for (GroupStrategyChange const& change : groupStrategyChanges)
+    {
+        if (change.state != state)
+            continue;
+        auto const found = std::find(names.begin(), names.end(), change.name);
+        if (change.wasEnabled && found == names.end())
+            names.push_back(change.name);
+        else if (!change.wasEnabled && found != names.end())
+            names.erase(found);
+    }
+    if (!groupStrategyChanges.empty())
+        std::sort(names.begin(), names.end());
+}
+
+void PlayerbotAI::ClearGroupStrategyChanges()
+{
+    for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL) && !groupStrategyChanges.empty(); ++i)
+    {
+        BotState const state = static_cast<BotState>(i);
+        std::string edit;
+        for (bool const restore : {false, true})
+        {
+            for (GroupStrategyChange const& change : groupStrategyChanges)
+            {
+                if (change.state != state || change.wasEnabled != restore || HasStrategy(change.name, state) == restore)
+                    continue;
+                if (!edit.empty())
+                    edit += ',';
+                edit += restore ? '+' : '-';
+                edit += change.name;
+            }
+        }
+        if (!edit.empty())
+            ChangeStrategy(edit, state);
+    }
+    groupStrategyChanges.clear();
+    groupStrategyGroup = ObjectGuid::Empty;
+}
+
 void PlayerbotAI::ChangeStrategyWithoutStayStop(std::string const& names, BotState type)
 {
     // Engine::addStrategy calls the strategy's OnStrategyAdded, whose stop cancels any motion generator (a point move, a chase) the hold must leave
@@ -5517,6 +6006,8 @@ bool PlayerbotAI::CanDoSpecificAction(const std::string& name, bool isUseful, bo
 bool PlayerbotAI::DoSpecificAction(const std::string& name, Event event, bool silent)
 {
     Player* requester = event.getOwner();
+    if (!requester && event.HasOwner())
+        return false;
     // `.bot why`: an action somebody ordered (chat, commander or run leader)
     // is an order the trace shows. Internal callers pass the bot as owner.
     if (requester && bot && requester->GetGUID() != bot->GetGUID())
@@ -5669,6 +6160,8 @@ bool PlayerbotAI::HasStrategy(const std::string& name, BotState type)
 
 void PlayerbotAI::ResetStrategies(bool autoLoad)
 {
+    groupStrategyChanges.clear();
+    groupStrategyGroup = ObjectGuid::Empty;
     CloseCastEvents();
 
     // The wipe below bypasses ChangeStrategy, so it would leave a pull's
@@ -5686,12 +6179,25 @@ void PlayerbotAI::ResetStrategies(bool autoLoad)
         engines[i]->initMode = true;
         engines[i]->removeAllStrategies();
     }
+    // A stored strategy that cannot be read must not leave the engines closed to every later rebuild.
+    TortoiseBots::orderguard::AtExit const openEngines([this]
+    {
+        for (uint8 i = 0; i < (uint8)BotState::BOT_STATE_ALL; i++)
+            engines[i]->initMode = false;
+    });
 
     AiFactory::AddDefaultCombatStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_COMBAT]);
     AiFactory::AddDefaultNonCombatStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_NON_COMBAT]);
     AiFactory::AddDefaultDeadStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_DEAD]);
     AiFactory::AddDefaultReactionStrategies(bot, this, reactionEngine);
-    if (autoLoad && HasPlayerRelation()) sPlayerbotDbStore.Load(this);
+    // A load that fails as a whole (a single bad row never gets here) ends the load only: the rebuild goes on, so the bot
+    // keeps working triggers.
+    if (autoLoad && HasPlayerRelation() && !TortoiseBots::orderguard::Run([this] { sPlayerbotDbStore.Load(this); },
+        [this](char const* what)
+        {
+            sLog.outError("TortoiseBots: the stored settings of %s could not be loaded, the bot goes on without the rest: %s", bot->GetName().c_str(), what);
+        }))
+        ReleasePullHold();   // the load did not reach its own release of a stored pull anchor
 
     // A role handed out by the dungeon finder wins over both the talent spec
     // and the stored strategy set - hence applied last. addStrategy() drops the
@@ -6786,6 +7292,25 @@ void PlayerbotAI::ParkPetForPullHold()
         pet->SetReactState(REACT_PASSIVE);
 }
 
+bool PlayerbotAI::PullHoldOwnsPet(Pet* pet) const
+{
+    return ai::PullHoldOwnsPet(pullHoldPetStance_ != kNoSavedStance, pullHoldPetNumber_, PetNumberOf(pet));
+}
+
+bool PlayerbotAI::CanDirectHeldGuardPet(ObjectGuid const& pet) const
+{
+    if (!heldBystanderPetGuard_)
+        return false;
+    Pet* const present = bot ? bot->GetPet() : nullptr;
+    if (!present || present->GetGUID() != pet)
+        return false;
+    // A hold noted for an earlier pet (dismissed, another demon) does not count.
+    return ai::HeldGuardPetTakesOrder(heldBystanderPetGuard_, charmHoldPetGuid_ == pet,
+        charmHoldPetStance_ > REACT_PASSIVE, PullHoldOwnsPet(present),
+        standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet,
+        idlePetHold_.held && idlePetHoldGuid_ == pet);
+}
+
 void PlayerbotAI::ParkPetForStandLeash()
 {
     if (!bot)
@@ -6799,7 +7324,7 @@ void PlayerbotAI::ParkPetForStandLeash()
     if (standLeashPetStance_ == kNoSavedStance || standLeashPetGuid_ != guid)
     {
         int const charmSaved = charmHoldPetGuid_ == guid ? charmHoldPetStance_ : kNoSavedStance;
-        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_
+        int const pullSaved = PullHoldOwnsPet(pet) ? pullHoldPetStance_
             : (idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid ? idlePetHoldStance_ : kNoSavedStance);
         standLeashPetStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
             pet->GetReactState() == REACT_PASSIVE, pullSaved, charmSaved, kNoSavedStance);
@@ -6832,7 +7357,7 @@ void PlayerbotAI::RestoreStandLeashPet()
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
     // Another hold still owns the pet: hand it the stance it should put back, never restore under it.
-    if (pullHoldPetStance_ != kNoSavedStance)
+    if (PullHoldOwnsPet(pet))
         return;
     if (idlePetHold_.held)
         return;
@@ -6861,7 +7386,7 @@ void PlayerbotAI::ParkPetForIdleHold()
     {
         int const standSaved = standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid
             ? standLeashPetStance_ : kNoSavedStance;
-        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_ : standSaved;
+        int const pullSaved = PullHoldOwnsPet(pet) ? pullHoldPetStance_ : standSaved;
         int const charmSaved = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid
             ? charmHoldPetStance_ : kNoSavedStance;
         idlePetHoldStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
@@ -6891,7 +7416,7 @@ void PlayerbotAI::ReleaseIdlePetHoldStance()
     // Only undo our own park: a stance the player (or another hold) set meanwhile is theirs.
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
-    if (pullHoldPetStance_ != kNoSavedStance)
+    if (PullHoldOwnsPet(pet))
         return;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         return;
@@ -6963,18 +7488,19 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
     }
     ObjectGuid const guid = pet->GetGUID();
     int const groundStance = TortoiseBots::onyxia::GroundPetStance(bot, pet, this);
+    bool const pullHeld = PullHoldOwnsPet(pet);
     bool const charmHeld = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid;
     bool const idleHeld = idlePetHold_.held && idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid;
     // The core saves the live stance. The ground hold recognises the save and parks the pet again on its next tick.
     if (groundStance == kNoSavedStance && keepLiveHold &&
-        (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld) || idleHeld))
+        (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHeld, charmHeld) || idleHeld))
         return;
     int stance = kNoSavedStance;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         stance = standLeashPetStance_;
     else if (charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid)
         stance = charmHoldPetStance_;
-    else if (pullHoldPetStance_ != kNoSavedStance)
+    else if (pullHeld)
         stance = pullHoldPetStance_;
     else if (idleHeld)
         stance = idlePetHoldStance_;
@@ -7017,14 +7543,20 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
 
 void PlayerbotAI::YieldPetStanceHolds()
 {
-    ++petStanceOrders_;
+    std::uint32_t const petNumber = PetNumberOf(bot ? bot->GetPet() : nullptr);
+    petStanceOrders_.Record(petNumber);
+    // A hold that saved the stance of another pet than the ordered one still owes it to that pet.
+    ai::YieldPetHoldStance(owedPetStance_, pullHoldPetNumber_, petNumber, pullHoldPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, standLeashPetNumber_, petNumber, standLeashPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, charmHoldPetNumber_, petNumber, charmHoldPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, idlePetHoldNumber_, petNumber, idlePetHoldStance_);
     standLeashPetStance_ = kNoSavedStance;
     standLeashPetGuid_.Clear();
     pullHoldPetStance_ = kNoSavedStance;
     charmHoldPetStance_ = kNoSavedStance;
     charmHoldPetGuid_.Clear();
     ClearIdlePetHold(false);
-    owedPetStance_.Forget(PetNumberOf(bot ? bot->GetPet() : nullptr));   // the ordered pet; another pet's debt stays
+    owedPetStance_.Forget(petNumber);
 }
 
 // A hold whose pet is not the owner's pet any more (dismissed, dead, mounted away, another pet) ends here and owes that pet its stance,
@@ -7081,11 +7613,21 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
     };
     // The bot itself counts: when a creature charms this bot, its own pet and guardians must stand down too.
     noteMember(bot, true);
+    bool const playerLed = PlayerLedCharmProtection();
     if (bot->GetGroup())
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
             noteMember(member, member && member->GetMap() == bot->GetMap());
+            if (playerLed && member && AttackersValue::PlayerLedCharmedAlly(member->GetPet(), bot))
+                charmedAllyUp = true;
+        }
 
-    if (!CharmedAllyParksPet(sPlayerbotAIConfig.dungeonRunCharmYield, charmedAllyUp, damageBreakAllyUp))
+    bool const charmParksPet = CharmedAllyParksPet(
+        sPlayerbotAIConfig.dungeonRunCharmYield || playerLed, charmedAllyUp, damageBreakAllyUp);
+    // Defensive core pets retaliate without asking the bot's target selector.
+    heldBystanderPetGuard_ = !charmParksPet && bot->GetPet() && HeldRunTargetNear(
+        bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), sPlayerbotAIConfig.sightDistance);
+    if (!charmParksPet && !heldBystanderPetGuard_)
     {
         if (!charmHoldActive_)
             return;
@@ -7096,7 +7638,7 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         {
             Pet* pet = bot->GetPet();
             if (pet && pet->GetGUID() == charmHoldPetGuid_ && pet->GetReactState() == REACT_PASSIVE &&
-                !ai::PetHoldKeepsOtherPark(pullHoldPetStance_ != kNoSavedStance,
+                !ai::PetHoldKeepsOtherPark(PullHoldOwnsPet(pet),
                     standLeashPetStance_ != kNoSavedStance,
                     idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()))
                 pet->SetReactState(static_cast<ReactStates>(charmHoldPetStance_));
@@ -7160,7 +7702,17 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         pet->SetReactState(REACT_PASSIVE);
         // The stance keeps the core's PetAI from re-acquiring the member after this update; the stop takes the
         // attack already under way now. Both are needed: AttackStop does not reset the strike timer.
-        pet->AttackStop();
+        if (charmParksPet || TortoiseBots::run::AvoidHeldTarget(bot, pet->GetVictim()))
+            pet->AttackStop();
+        if (playerLed && charmParksPet)
+        {
+            if (CharmInfo* const charm = pet->GetCharmInfo())
+                charm->SetIsCommandAttack(false);
+            for (CurrentSpellTypes const slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+                if (Spell* const spell = pet->GetCurrentSpell(slot);
+                    spell && AttackersValue::PlayerLedCharmedAlly(GetUnit(spell->m_targets.GetUnitTargetGUID()), bot))
+                    pet->InterruptSpell(slot);
+        }
     }
 
     struct ParkGuardian
@@ -7178,11 +7730,20 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
             creature->AttackStop();
         }
     };
+    if (charmParksPet)
     {
         std::vector<Unit*> const snapshot(bot->m_Controlled.begin(), bot->m_Controlled.end());
         for (Unit* unit : snapshot)
             if (unit && unit->HasUnitTypeMask(UNIT_MASK_GUARDIAN) && !unit->IsPet() && !unit->IsTotem())
                 ParkGuardian{charmHoldGuardianStances_}(unit);
+    }
+    else if (!charmHoldGuardianStances_.empty())
+    {
+        for (Unit* unit : bot->m_Controlled)
+            if (Creature* creature = unit->ToCreature(); creature && creature->GetReactState() == REACT_PASSIVE)
+                if (auto saved = charmHoldGuardianStances_.find(unit->GetGUID()); saved != charmHoldGuardianStances_.end())
+                    creature->SetReactState(static_cast<ReactStates>(saved->second));
+        charmHoldGuardianStances_.clear();
     }
 }
 
@@ -7213,28 +7774,39 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
         return;
     }
 
-    if (Unit* const victim = bot->GetVictim())
-    {
-        if (victim->IsPlayer() && AttackersValue::CharmedAllyShouldStopAttack(victim, bot, true))
-            bot->AttackStop();
-    }
+    Unit* const victim = bot->GetVictim();
+    bool const protectedVictim = AttackersValue::PlayerLedCharmedAlly(victim, bot);
+    if (protectedVictim || (victim && victim->IsPlayer() && AttackersValue::CharmedAllyShouldStopAttack(victim, bot, true)))
+        bot->AttackStop();
 
+    bool const playerLed = PlayerLedCharmProtection();
     bool const hasSweeping = bot->HasAura(12292u) || HasAura("sweeping strikes", bot);
     bool const hasBladeFlurry = bot->HasAura(13877u) || HasAura("blade flurry", bot);
     if (hasSweeping || hasBladeFlurry)
     {
-        bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield;
+        if (HeldRunTargetNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), 10.0f))
+        {
+            if (hasSweeping)
+                RemoveAura("sweeping strikes");
+            if (hasBladeFlurry)
+                RemoveAura("blade flurry");
+        }
+        bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield || playerLed;
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
             if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
-                member->GetMapId() != bot->GetMapId())
+                member->GetMapId() != bot->GetMapId() || (playerLed && member->FindMap() != bot->FindMap()))
                 continue;
             ObjectGuid const charmer = member->GetCharmerGUID();
-            if (charmer.IsEmpty() || charmer.IsPlayer())
+            Pet* const pet = playerLed ? member->GetPet() : nullptr;
+            bool const petInReach = AttackersValue::PlayerLedCharmedAlly(pet, bot) &&
+                bot->GetDistance(pet) <= ai::kCharmedAllyAreaYd;
+            if (!petInReach && (charmer.IsEmpty() || charmer.IsPlayer()))
                 continue;
             std::uint32_t const breakBelowPct = ai::HeldCharmBreakBelowPct(
                 [member](std::uint32_t spellId) { return member->HasAura(spellId); });
-            if (ai::CharmedAllyShouldCancelCleaveBuff(keyOn, breakBelowPct != 0, true, bot->GetDistance(member)))
+            if (petInReach ||
+                ai::CharmedAllyShouldCancelCleaveBuff(keyOn, breakBelowPct != 0, true, bot->GetDistance(member)))
             {
                 if (hasSweeping)
                 {
@@ -7257,9 +7829,13 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
         Spell* const spell = bot->GetCurrentSpell(slot);
         if (!spell || !spell->m_spellInfo)
             continue;
-        bool stop = false;
         ObjectGuid const targetGuid = spell->m_targets.GetUnitTargetGUID();
-        if (targetGuid.IsPlayer())
+        bool const melee = slot == CURRENT_MELEE_SPELL;
+        bool const repeat = slot == CURRENT_AUTOREPEAT_SPELL;
+        bool stop = protectedVictim && (melee || (repeat && targetGuid.IsEmpty()));
+        if (playerLed && !stop)
+            stop = ai::PlayerLedCharmBlocksRunningSpell(this, spell, melee || repeat);
+        if (!playerLed && targetGuid.IsPlayer())
         {
             if (Unit* const target = ObjectAccessor::GetUnit(*bot, targetGuid))
             {
@@ -7269,7 +7845,7 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
                 stop = AttackersValue::CharmedAllyShouldStopAttack(target, bot, autoAttack, harmful);
             }
         }
-        if (!stop && slot == CURRENT_AUTOREPEAT_SPELL && spell->m_spellInfo->IsAutoRepeatRangedSpell())
+        if (!playerLed && !stop && slot == CURRENT_AUTOREPEAT_SPELL && spell->m_spellInfo->IsAutoRepeatRangedSpell())
         {
             for (Player* member : LiveGroupMembers(bot->GetGroup()))
             {
@@ -7298,7 +7874,7 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
         }
         bool atTarget = false;
         float radius = 0.0f;
-        if (!stop && ai::EnemyAreaOf(spell->m_spellInfo, atTarget, radius) && radius > 0.0f)
+        if (!playerLed && !stop && ai::EnemyAreaOf(spell->m_spellInfo, atTarget, radius) && radius > 0.0f)
         {
             float x = bot->GetPositionX();
             float y = bot->GetPositionY();
@@ -7822,9 +8398,33 @@ bool PlayerbotAI::ReturnHeld()
         WorldTimer::getMSTime());
 }
 
-bool PlayerbotAI::CanMove(bool ignoreReturnHold)
+PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()
 {
-    if (!ignoreReturnHold && PartyReclaimHeld() && !PartyRaiseOwnsWalk())
+    if (!partyReclaimHold_.Started() || bot->movespline->Finalized())
+        return MovePurpose::Ordinary;
+    G3D::Vector3 const end = bot->movespline->FinalDestination();
+    if (reclaimBreath_.OwnsSwim(end.x, end.y, end.z))
+        return MovePurpose::Breath;
+    uint32 const splineId = bot->movespline->GetId();
+    if (reclaimMagmaWalk_.Owns(splineId, true))
+        return MovePurpose::Hazard;
+    if (partyRaiseSpline_ && bot->movespline->GetId() == partyRaiseSpline_)
+        return MovePurpose::PartyRaise;
+    auto const* avoid = dynamic_cast<AvoidAoeAction*>(aiObjectContext->GetAction("avoid aoe"));
+    return avoid && avoid->OwnsHazardWalk() ? MovePurpose::Hazard : MovePurpose::Ordinary;
+}
+
+bool PlayerbotAI::CanSurfaceForBreath()
+{
+    bool const reclaimHeld = PartyReclaimHeld();
+    return CanMove(!reclaimHeld, MovePurpose::Breath) &&
+        !(reclaimHeld && reclaimMagmaWalk_.Owns(bot->movespline->GetId(), !bot->movespline->Finalized()));
+}
+
+bool PlayerbotAI::CanMove(bool ignoreReturnHold, MovePurpose purpose)
+{
+    if (!ignoreReturnHold && PartyReclaimHeld() && purpose != MovePurpose::Hazard && purpose != MovePurpose::Breath &&
+        !(purpose == MovePurpose::PartyRaise && !reclaimBreath_.surfaceSinceMs && PartyRaiseOwnsWalk()))
         return false;
 
     // No follow, walk, chase or pull while the run brings the bot back: it fights from where it stands. The mark is
@@ -8009,6 +8609,46 @@ bool PlayerbotAI::InPlayerLedDungeon() const
     return PlayerPartyRaiseScope() == TortoiseBots::partyraise::RaiseScope::Dungeon;
 }
 
+bool PlayerbotAI::PlayerLedCharmProtection() const
+{
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group || bot->duel || !bot->IsInWorld() || bot->InBattleground() || bot->GetCharmerGUID().IsPlayer())
+        return false;
+    Map* const map = bot->FindMap();
+    auto const readParty = [&]
+    {
+        ai::PlayerLedCharmParty party;
+        ObjectGuid const leaderGuid = group->GetLeaderGUID();
+        Player* const leader = ObjectAccessor::FindPlayer(leaderGuid);
+        Map* const leaderMap = leader && leader->IsInWorld() ? leader->FindMap() : nullptr;
+        bool const leaderOutside = leaderMap && !leaderMap->Instanceable() &&
+            HasNetworkTransportCompat(leader->GetSession());
+        auto const& manager = TortoiseBots::BotMgr::Instance();
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member->IsInWorld() || member->FindMap() != map)
+                continue;
+            // Casts in flight and pet holds also need the party-wide damage-break exception.
+            if (member->IsAlive() && member->GetCharmerGUID().IsCreatureOrVehicle() &&
+                ai::HeldCharmBreakBelowPct([member](std::uint32_t spellId) { return member->HasAura(spellId); }) != 0)
+            {
+                party.damageBreakCharm = true;
+                return party;
+            }
+            party.playerInCopy = party.playerInCopy || HasNetworkTransportCompat(member->GetSession());
+            if (leaderOutside && !party.playerInCopy && !party.leaderReturning)
+                party.leaderReturning = manager.HoldsDungeonExit(member, leaderGuid);
+        }
+        if (leaderOutside && !party.playerInCopy && !party.leaderReturning)
+            party.leaderReturning = static_cast<bool>(manager.DungeonReleaseCopy(leader, map));
+        return party;
+    };
+    return ai::PlayerLedCharmProtectionFor(map && map->IsNonRaidDungeon(), readParty, [&]
+    {
+        return !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+    });
+}
+
 bool PlayerbotAI::InPlayerLedOutdoors() const
 {
     return PlayerPartyRaiseScope() == TortoiseBots::partyraise::RaiseScope::Outdoors;
@@ -8022,9 +8662,17 @@ bool PlayerbotAI::PartyRaiseCanRaise() const
     return name && HasSpell(name);
 }
 
+WorldObject* PlayerbotAI::PartyRaiseBody(Unit* target) const
+{
+    if (Player* const member = target ? target->ToPlayer() : nullptr;
+        member && member->HasPlayerFlag(PLAYER_FLAGS_GHOST) && InPlayerLedDungeon())
+        return nullptr;
+    return target && target->IsInWorld() && target->FindMap() == bot->FindMap() ? target : nullptr;
+}
+
 bool PlayerbotAI::PartyRaiseManaShort(Unit* target) const
 {
-    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+    if (!bot || !PartyRaiseBody(target))
         return false;
     if (!InPlayerLedDungeon() && !InPlayerLedOutdoors())
         return false;
@@ -8054,15 +8702,26 @@ void PlayerbotAI::PartyRaiseManaHoldReset()
 void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs,
     bool stoppedWalk)
 {
-    if (target)
-        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
-            PartyRaiseScene(target, packs), stoppedWalk);
+    if (!target)
+        return;
+    raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
+        PartyRaiseScene(target, packs), stoppedWalk);
+    if (partyRaiseWalkGoal_ == target->GetGUID())
+        ClearPartyRaiseWalkGoal();
+    // A refused way releases the claim at once, so a second healer can go. The others follow this one until then.
+    if (target == PartyRaiseCompanyPlayer())
+    {
+        raiseCompanyBody_ = PartyRaiseDeathKey(target);
+        raiseClaimLocation_ = std::make_pair(bot->GetMapId(), bot->GetInstanceId());
+        raiseCompanyRefused_ = true;
+    }
 }
 
 TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
 {
     TortoiseBots::partyraise::RaiseScene scene;
-    scene.body = { target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() };
+    if (WorldObject* const body = PartyRaiseBody(target))
+        scene.body = { body->GetPositionX(), body->GetPositionY(), body->GetPositionZ() };
     if (Player* const master = GetLiveMaster())
         scene.player = { master->GetPositionX(), master->GetPositionY(), master->GetPositionZ() };
     for (ObjectGuid const& guid : packs)
@@ -8072,16 +8731,22 @@ TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, 
             seen = { { unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() }, unit->IsAlive(), unit->IsInCombat() };
         scene.packs.push_back(seen);
     }
+    // A door that opens changes the scene, so a body behind it is read again soon.
+    ai::PlayerDungeonHasShutDoor(this, bot, &scene.doors);
     return scene;
 }
 
 bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
 {
-    if (!target || !bot)
+    WorldObject* const body = bot ? PartyRaiseBody(target) : nullptr;
+    if (!body)
         return false;
-    auto seen = [this, target]() { return bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS); };
+    auto const scope = target == PartyRaiseCompanyPlayer() ? TortoiseBots::partyraise::RaiseScope::Dungeon
+                                                           : TortoiseBots::partyraise::RaiseScope::None;
+    uint32 const retryMs = TortoiseBots::partyraise::RaiseRetryMs(scope);
+    auto seen = [this, body]() { return bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS); };
     return raiseBlocks_.Blocked(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
-        [&](float rangeYd) { return bot->GetDistance(target) <= rangeYd && seen(); },
+        [&](float rangeYd) { return bot->GetDistance(body) <= rangeYd && seen(); },
         [&](std::vector<ObjectGuid> const& packs) { return PartyRaiseScene(target, packs); },
         [&](float rangeYd, std::vector<ObjectGuid>& packs)
         {
@@ -8092,11 +8757,20 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
                 TortoiseBots::partyraise::kSearchesKeptForWalk);
             if (way.pending) // out of searches this tick: the next tick goes on; else a second later
                 raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
-                    way.deferred ? 0 : TortoiseBots::partyraise::kPendingReadMs);
+                    way.deferred ? 0 : TortoiseBots::partyraise::kPendingReadMs, retryMs);
             if (!way.deferred || partyWays_.Left() < searches)
                 raiseBlocks_.MarkRead(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
+            if (way.blocked && scope == TortoiseBots::partyraise::RaiseScope::Dungeon)
+            {
+                if (way.shutDoor)
+                    PartyRaiseSayNoWayOnce(target, false, true);
+                else
+                    PartyRaiseSayEnemiesOnce(target, packs);
+            }
+            if (way.unreachable && scope == TortoiseBots::partyraise::RaiseScope::Dungeon)
+                PartyRaiseSayNoWayOnce(target);
             return way.blocked || way.unreachable || way.pending;
-        });
+        }, retryMs);
 }
 
 std::uint32_t PlayerbotAI::PartyRaiseUnreadMs(Unit* target)
@@ -8184,12 +8858,38 @@ void PlayerbotAI::PartyRaiseSayManaOnce(Unit* target)
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
-void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
+void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs)
 {
     if (!target)
         return;
     TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
-    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, 2))
+    std::string line = TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName());
+    if (target == PartyRaiseCompanyPlayer())
+    {
+        if (raiseEnemyLineDeath_ != key)
+        {
+            raiseEnemyLineDeath_ = key;
+            raiseEnemyLinePlaces_.clear();
+        }
+        TortoiseBots::partyraise::RaiseSpot const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+        for (auto const& place : raiseEnemyLinePlaces_)
+            if (!TortoiseBots::partyraise::RaiseSpotMoved(place, here))
+                return;
+        raiseEnemyLinePlaces_.push_back(here);
+        Unit* nearest = nullptr;
+        float distance = std::numeric_limits<float>::max();
+        for (ObjectGuid const& guid : packs)
+            if (Unit* const enemy = GetUnit(guid))
+                if (float const yd = bot->GetExactDist(enemy); yd < distance)
+                {
+                    nearest = enemy;
+                    distance = yd;
+                }
+        if (nearest)
+            line = TortoiseBots::partyraise::RaiseBlockerLine(target->GetName(), nearest->GetName(),
+                static_cast<unsigned>(std::lround(distance)));
+    }
+    else if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, 2))
         return;
     if (Player* master = GetLiveMaster())
     {
@@ -8197,17 +8897,18 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
         std::string_view advice;
         if (reader && InPlayerLedDungeon())
             advice = TortoiseBots::partyraise::kRaiseReleaseAdvice;
-        TellPlayer(reader ? reader : master, TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName()),
+        TellPlayer(reader ? reader : master, line,
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false, advice);
     }
 }
 
-void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled)
+void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled, bool shutDoor)
 {
     if (!target)
         return;
     TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
-    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, TortoiseBots::partyraise::kRaiseNoWaySaid))
+    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key,
+            shutDoor ? TortoiseBots::partyraise::kRaiseShutDoorSaid : TortoiseBots::partyraise::kRaiseNoWaySaid))
         return;
     if (Player* master = GetLiveMaster())
     {
@@ -8217,7 +8918,9 @@ void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled)
             advice = TortoiseBots::partyraise::kRaiseReleaseAdvice;
         else if (reader && stalled)
             advice = TortoiseBots::partyraise::kRaiseStallAdvice;
-        TellPlayer(reader ? reader : master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName(), stalled),
+        TellPlayer(reader ? reader : master,
+            shutDoor ? TortoiseBots::partyraise::RaiseShutDoorLine(target->GetName())
+                     : TortoiseBots::partyraise::RaiseNoWayLine(target->GetName(), stalled),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false, advice);
     }
 }
@@ -8289,7 +8992,7 @@ bool PlayerbotAI::PartyRaiserOnWay()
             member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId();
         PlayerbotAI* const other = candidate ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
         if (!other || (!other->InPlayerLedDungeon() && !other->InPlayerLedOutdoors()) ||
-            !other->PartyRaiseCanRaise() || !other->GetAiObjectContext())
+            !other->PartyRaiseCanRaise() || !other->GetAiObjectContext() || other->PartyReturnWaitMarked())
         {
             raiserApproachYd_.erase(memberKey);
             continue;
@@ -8331,9 +9034,29 @@ void PlayerbotAI::StartPartyReclaimHold()
 {
     if (TortoiseBots::partyghost::Applies(PlayerPartyRaiseScope()))
     {
+        reclaimBreath_ = {};
+        reclaimMagmaWalk_ = {};
         partyReclaimHold_.Start(WorldTimer::getMSTime());
         PartyReclaimHeld();
     }
+}
+
+void PlayerbotAI::NoteReclaimMagmaMove(uint32 splineBefore)
+{
+    if (PartyReclaimHeld())
+        reclaimMagmaWalk_.Note(splineBefore, bot->movespline->GetId(), !bot->movespline->Finalized());
+}
+
+void PlayerbotAI::NoteLiquidEscape()
+{
+    if (!bot->movespline->Finalized())
+        liquidEscapeSpline = bot->movespline->GetId();
+}
+
+bool PlayerbotAI::LiquidEscapeRunning()
+{
+    return !bot->movespline->Finalized() &&
+        (liquidEscapeSpline == bot->movespline->GetId() || ai::ExitLatchBlocks(this, bot));
 }
 
 bool PlayerbotAI::PartyReclaimHeld()
@@ -8348,6 +9071,217 @@ bool PlayerbotAI::PartyReclaimHeld()
         bot->IsAlive(), playerAlive, playerNear);
 }
 
+Player* PlayerbotAI::PartyRaiseCompanyPlayer()
+{
+    if (raiseClaimLocation_ &&
+        (raiseClaimLocation_->first != bot->GetMapId() || raiseClaimLocation_->second != bot->GetInstanceId()))
+    {
+        raiseCompanyBody_ = {};
+        raiseCompanyRefused_ = false;
+        raiseClaimStall_.Reset();
+        raiseClaimLocation_.reset();
+    }
+
+    Player* const player = GetLiveMaster();
+    if (!player || !player->IsInWorld() || player->IsAlive() || player->HasPlayerFlag(PLAYER_FLAGS_GHOST) ||
+        sServerFacade.getDeathState(player) != CORPSE || !InPlayerLedDungeon() ||
+        player->GetMapId() != bot->GetMapId() || player->GetInstanceId() != bot->GetInstanceId())
+        return nullptr;
+    return player;
+}
+
+Player* PlayerbotAI::PartyRaiseCompanyHealer(bool claimOnly)
+{
+    using namespace TortoiseBots;
+    Player* const player = PartyRaiseCompanyPlayer();
+    if (!player || !bot->IsAlive() || bot->IsInCombat())
+        return nullptr;
+    bool const ordered = raiseCompanyOrder_.first && raiseCompanyOrder_ == PartyRaiseDeathKey(player);
+    bool const raisingOther = !claimOnly && !partyRaiseWalkGoal_.IsEmpty() && partyRaiseWalkGoal_ != player->GetGUID();
+    Player* refused = nullptr;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported() || member->IsInCombat())
+            continue;
+        if (raisingOther && member != bot)
+            continue;
+        bool const sameInstance = member->FindMap() == bot->FindMap();
+        PlayerbotAI* const other = sameInstance ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
+        bool const hasRaiser = other && other->raiseCompanyBody_.first && other->GetLiveMaster() == player &&
+            other->raiseCompanyBody_ == other->PartyRaiseDeathKey(player) && other->PartyRaiseCanRaise() &&
+            !other->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
+        if (!partyreturn::RaiseCompanyApplies(partyraise::RaiseScope::Dungeon, true, sameInstance, ordered, hasRaiser))
+            continue;
+        if (!other->raiseCompanyRefused_)
+            return member;
+        if (!refused)
+            refused = member;
+    }
+    return claimOnly ? nullptr : refused;
+}
+
+bool PlayerbotAI::PartyRaiseCompanyFollowNeeded(Player const* healer) const
+{
+    return healer != bot && (bot->GetExactDist(healer) > TortoiseBots::partyreturn::kRaiseCompanyFollowYd ||
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE);
+}
+
+bool PlayerbotAI::UsesPartyRaiseRoute(Unit* target)
+{
+    return target && target->IsPlayer() && !target->IsAlive() && InPlayerLedDungeon();
+}
+
+bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
+{
+    Player* const player = PartyRaiseCompanyPlayer();
+    if (!player)
+        return true;
+    if (target != player)
+    {
+        Player* const healer = PartyRaiseCompanyHealer();
+        return partyRaiseWalkGoal_ == target->GetGUID() || !healer || (healer == bot && PartyRaiseBlocked(player));
+    }
+    if (!PartyRaiseCanRaise() || HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+        return false;
+    auto const death = PartyRaiseDeathKey(target);
+    if (raiseCompanyOrder_ == death)
+        return true;
+    if (Player* const healer = PartyRaiseCompanyHealer(true); healer && healer != bot)
+        return false;
+    // A body she gave back after a stall is not taken again for a while, unless nobody else can go.
+    if (PartyRaiseYields(death) && PartyRaiseOtherCanGo(player))
+        return false;
+    if (!claim)
+        return true;
+    bool const fresh = raiseCompanyBody_ != death || raiseCompanyRefused_;
+    raiseCompanyRefused_ = false;
+    if (fresh)
+    {
+        raiseCompanyBody_ = death;
+        raiseClaimLocation_ = std::make_pair(bot->GetMapId(), bot->GetInstanceId());
+        raiseClaimStall_.Reset();
+        uint32 const now = WorldTimer::getMSTime();
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            if (member && member->IsInWorld() && member->FindMap() == bot->FindMap())
+                if (PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member))
+                {
+                    // A takeover ends the older claim for good: a healer who died or fought meanwhile claims anew.
+                    if (other != this && !other->raiseCompanyRefused_)
+                    {
+                        other->raiseCompanyBody_ = {};
+                        if (other->PartyRaiseWalkGoal() == player->GetGUID())
+                            other->ClearPartyRaiseWalkGoal();
+                    }
+                    other->raiseCompanyWait_.Start(other->PartyRaiseDeathKey(target), now);
+                }
+    }
+    return true;
+}
+
+bool PlayerbotAI::PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const
+{
+    return raiseYieldBody_ == death &&
+        static_cast<uint32>(WorldTimer::getMSTime() - raiseYieldMs_) < TortoiseBots::partyraise::kClaimYieldMs;
+}
+
+bool PlayerbotAI::PartyRaiseOtherCanGo(Player* player)
+{
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported() ||
+            member->IsInCombat() || member->FindMap() != bot->FindMap())
+            continue;
+        PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member);
+        if (!other || other->GetLiveMaster() != player || !other->PartyRaiseCanRaise() ||
+            other->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || other->PartyRaiseManaShort(player))
+            continue;
+        auto const death = other->PartyRaiseDeathKey(player);
+        if (!other->raiseBlocks_.Has(death) && !other->PartyRaiseYields(death))
+            return true;
+    }
+    return false;
+}
+
+void PlayerbotAI::PartyRaiseStallCheck()
+{
+    Player* const player = PartyRaiseCompanyPlayer();
+    if (!player)
+        return;
+    auto const death = PartyRaiseDeathKey(player);
+    if (raiseCompanyBody_ != death || raiseCompanyRefused_ || raiseCompanyOrder_ == death)
+        return;
+    // Fighting, casting and an offered raise are no stall.
+    bool const stands = bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || player->IsResurrectRequested();
+    uint32 const now = WorldTimer::getMSTime();
+    TortoiseBots::partyraise::RaiseSpot const at{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    if (!raiseClaimStall_.Stalled(death, at, raiseClaimWay_, stands, now) || !PartyRaiseOtherCanGo(player))
+        return;
+    // No claim, as after a refused way: the others follow her until somebody claims.
+    raiseCompanyRefused_ = true;
+    raiseYieldBody_ = death;
+    raiseYieldMs_ = now;
+    ClearPartyRaiseWalkGoal();
+    StopPartyRaiseMove();
+}
+
+bool PlayerbotAI::PartyRaiseCompanyWait(Unit* target)
+{
+    if (!target || target != PartyRaiseCompanyPlayer())
+        return false;
+    auto const death = PartyRaiseDeathKey(target);
+    if (raiseCompanyOrder_ == death || partyRaiseWalkGoal_ == target->GetGUID())
+        return false;
+    float farthestYd = 0.0f;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        if (member && member != bot && member->IsAlive() && member->IsInWorld() && member->FindMap() == bot->FindMap() &&
+            PlayerbotAIStorage::Instance().GetAI(member))
+            farthestYd = std::max(farthestYd, bot->GetExactDist(member));
+    bool const waiting = raiseCompanyWait_.Waiting(death, WorldTimer::getMSTime(), farthestYd);
+    if (waiting)
+    {
+        raiseClaimStall_.Stand(WorldTimer::getMSTime());
+        StopPartyRaiseMove();
+    }
+    return waiting;
+}
+
+void PlayerbotAI::StopPartyRaiseMove()
+{
+    if (partyRaiseSpline_ && bot->movespline->GetId() == partyRaiseSpline_ && !bot->movespline->Finalized())
+        StopMoving();
+    partyRaiseSpline_ = 0;
+}
+
+void PlayerbotAI::ClearPartyRaiseWalkGoal()
+{
+    if (partyRaiseWalkGoal_.IsEmpty())
+        return;
+    partyRaiseWalkGoal_.Clear();
+    StopPartyRaiseMove();
+}
+
+bool PlayerbotAI::PartyRaiseLegDue() const
+{
+    return !partyRaiseWalkGoal_.IsEmpty() &&
+        (!partyRaiseSpline_ || bot->movespline->GetId() != partyRaiseSpline_ || bot->movespline->Finalized());
+}
+
+void PlayerbotAI::NotePartyRaiseCompanyOrder()
+{
+    ClearPartyRaiseWalkGoal();
+    Player* const player = PartyRaiseCompanyPlayer();
+    if (!player)
+        return;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        if (member && member->IsInWorld() && member->FindMap() == bot->FindMap())
+            if (PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member))
+            {
+                other->raiseCompanyOrder_ = other->PartyRaiseDeathKey(player);
+                other->ForgetPartyRaiseBlocks();
+                other->StopPartyRaiseMove();
+            }
+}
+
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
 {
     // The first look after the revive, before a raise can take the bot elsewhere: it still stands where it came back.
@@ -8358,8 +9292,10 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         partyReturnY_ = bot->GetPositionY();
         partyReturnZ_ = bot->GetPositionZ();
     }
-    bool hold = PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement() ||
-        (bot && bot->FindMap() && bot->GetMap()->IsDungeon() && TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
+    bool hold = !partyRaiseWalkGoal_.IsEmpty() || PartyRaiseCompanyHealer() || PartyRaiseShouldSuppressFollow() ||
+        PartyReturnHoldsMovement() ||
+        (bot && followTarget && followTarget->FindMap() != bot->FindMap() && bot->FindMap() &&
+            TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
         !followTarget->IsAlive())
     {
@@ -8404,13 +9340,13 @@ bool PlayerbotAI::PartyReturnWayWakes(Unit* target)
     return ai::PartyWayWakes(this, bot, target);
 }
 
-bool PlayerbotAI::PartyReturnHoldsMovement()
+bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)
 {
     if (!PartyReturnMarkActive())
         return false;
     Player* const master = GetLiveMaster();
     if (!master || !master->IsAlive() || master->HasPlayerFlag(PLAYER_FLAGS_GHOST))
-        return true;
+        return TortoiseBots::partyreturn::Hold(true, false, false, withRaiser);
     bool const wayFree = !PartyReturnWayWakes(master);
     if (!TortoiseBots::partyreturn::Hold(true, true, wayFree))
         return false;
@@ -8444,12 +9380,14 @@ void PlayerbotAI::SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId)
 
 void PlayerbotAI::NotePartyReturnOrder()
 {
+    NotePartyRaiseCompanyOrder();
     if (partyReturnWait_)
         partyReturnOrdered_ = true;
 }
 
 void PlayerbotAI::NotePlayerOrder(std::string const& verb)
 {
+    NotePartyRaiseCompanyOrder();
     ClearPartyReclaimHold();
     if (ai::FollowDrinkHoldClearsOrder(verb))
     {

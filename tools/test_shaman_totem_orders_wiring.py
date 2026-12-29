@@ -68,7 +68,7 @@ class ShamanTotemFixWiring(unittest.TestCase):
         # CanExecuteAction takes the player-order flag the drop checks.
         self.assertIn("bool playerOrder = false", ENGINE_H)
         can = ENGINE[ENGINE.index("bool Engine::CanExecuteAction"):]
-        self.assertIn("action->SetPlayerOrder(playerOrder)", can[:can.index("\n}\n")])
+        self.assertIn("check.Mark(action, playerOrder)", can[:can.index("\n}\n")])
         # Saved slot orders run the chosen totem as a player order.
         ordered = class_body(ACTIONS, "CastOrderedTotemAction")
         self.assertIn('Event order("totem order"', ordered)
@@ -119,7 +119,7 @@ class ShamanTotemFixWiring(unittest.TestCase):
         run = function_body(ENGINE, "bool Engine::DoNextAction(")
         self.assertNotIn("PlayerOrderedEvent", run)
         self.assertNotIn("getOwner", run)
-        self.assertIn("action->SetPlayerOrder(event.IsPlayerOrder())", run)
+        self.assertIn("check.Mark(action, event.IsPlayerOrder())", run)
         # The decision is made once, where the action is queued, while the owner
         # is still valid; a re-push (retry, prerequisite, continuer) copies it.
         decide = function_body(ENGINE, "bool PlayerOrderedEvent(")

@@ -32,6 +32,8 @@ enum class Tier
     None,
     Tactical,
     Owner,
+    OwnerOrHirer,
+    OwnedMaster,
 };
 
 inline std::string LowerWord(std::string_view word)
@@ -120,21 +122,25 @@ inline bool OwnsBnet(std::uint32_t callerBnet, std::uint32_t botBnet)
     return callerBnet != 0 && botBnet != 0 && callerBnet == botBnet;
 }
 
-inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
+// Ownership is independent of whether the bot can take an order now. A GM is authorized separately.
+inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
+{
+    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
+        return true;
+    return bot.hirer != 0 && bot.hirer == caller.guid;
+}
+
+inline Verdict DecideScope(Caller const& caller, BotFacts const& bot, Tier tier)
 {
     if (tier == Tier::None)
         return Verdict::Allowed;                 // nothing is addressed, so no bot rule applies
     if (!bot.isBot)
         return Verdict::NotABot;
-    // A running dungeon run refuses every caller, GMs included (`.tb run pause` is the GM's way). With AiPlayerbot.DungeonRunBotKeysForPlayers
-    // on (the player bot-key switch), a TACTICAL order is let through instead and the run sees it as an outside order and pauses itself;
-    // owner verbs stay refused.
-    if (bot.inRun && !(bot.runOrders && tier == Tier::Tactical))
-        return Verdict::InRun;
-    if (caller.gm)
-        return Verdict::Allowed;
-    // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.
-    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
+    if (tier == Tier::OwnedMaster)
+        tier = bot.owned ? Tier::OwnerOrHirer : Tier::Tactical;
+    bool const owner = tier == Tier::OwnerOrHirer ? OwnsBot(caller, bot) :
+        OwnsBnet(caller.account, bot.account) || bot.guildControl;
+    if (caller.gm || owner)
         return Verdict::Allowed;
     if (tier == Tier::Tactical)
     {
@@ -148,24 +154,19 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
     return Verdict::NotYours;
 }
 
-// The owner half of the rule on its own, with no answer about acting now: the bot's own Battle.net account (two game accounts
-// of one Battle.net account own the same bots) or the recorded hirer of a hire. A guid of 0 is never an owner and account 0 is
-// "unknown", never a match; a GameMaster's way in is Decide's, and `.bot revive all` asks `boundToCaller` for a GM instead.
-inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
+inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
 {
-    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
-        return true;
-    return bot.hirer != 0 && bot.hirer == caller.guid;
+    Verdict const scope = DecideScope(caller, bot, tier);
+    // OwnedMaster restricts who may give a normally tactical order. Standalone owner commands keep their run gate.
+    bool const runOrder = tier == Tier::Tactical || tier == Tier::OwnedMaster;
+    if (tier != Tier::None && bot.isBot && bot.inRun && !(bot.runOrders && runOrder))
+        return Verdict::InRun;
+    return scope;
 }
 
-// A hired companion lives on a hire account, not on its hirer's Battle.net account, so `Decide` alone answers `not-yours` to the
-// player who hired it. This is `OwnsBot` before the codes `Decide` reports; `Decide` itself is unchanged, so every other verb keeps
-// its behaviour until a ticket widens it, and a run still refuses its owner.
 inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
 {
-    if (bot.isBot && !bot.inRun && OwnsBot(caller, bot))
-        return Verdict::Allowed;
-    return Decide(caller, bot, Tier::Owner);
+    return Decide(caller, bot, Tier::OwnerOrHirer);
 }
 
 // The game's own party invite aimed at a bot: a bot nobody owns goes with anybody the engine's rules let in; somebody's bot
@@ -216,17 +217,19 @@ inline std::string SummonUsageText(std::vector<SummonRosterBot> const& bots)
     if (bots.empty())
         return text;
 
-    std::size_t listed = 0;
+    std::size_t away = 0;
     for (SummonRosterBot const& bot : bots)
     {
         if (bot.sameMap && bot.distance <= 40.0f)
             continue;
-        text += listed == 0 ? ". Your bots that are not with you: " : ", ";
+        if (away++ >= 8)
+            continue;
+        text += away == 1 ? ". Your bots that are not with you: " : ", ";
         text += bot.name;
-        if (++listed == 8)
-            break;
     }
-    return text + (listed == 0 ? ". All your bots are with you." : ".");
+    if (away > 8)
+        text += ", and " + std::to_string(away - 8) + " more";
+    return text + (away == 0 ? ". All your bots are with you." : ".");
 }
 
 inline SummonRight DecideSummon(Caller const& caller, BotFacts const& bot, bool inCallersParty)

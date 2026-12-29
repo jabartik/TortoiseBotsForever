@@ -131,6 +131,9 @@ def event_arguments(words):
                 start += 4
                 yield start, end_of_expression(words, start, {",", "}"}), "EventNote"
                 continue
+            if words[start:start + 1] == ["{"]:  # the same record written as a bare brace list
+                yield start + 1, end_of_expression(words, start + 1, {",", "}"}), "EventNote"
+                continue
             if words[start:start + 4] == ["std", "::", "move", "("]:
                 start += 4
             yield from notes.pop(words[start], ())

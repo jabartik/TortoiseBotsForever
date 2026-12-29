@@ -15,6 +15,10 @@ TARGET = (AI / "strategy/values/TargetValue.cpp").read_text()
 AOE = (AI / "strategy/values/AoeValues.cpp").read_text()
 TRIGGERS = (AI / "strategy/triggers/GenericTriggers.cpp").read_text()
 POLICY = (AI / "policy/combat/AreaSpellSafetyPolicy.h").read_text()
+CHARM = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
+# The definition, not the forward declaration above the action veto.
+CHARM_AREA_VETO = ("bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, bool explicitDst,\n"
+                   "    float dstX, float dstY, float dstZ)\n{")
 CHANNELS = {
     "mage": (AI / "strategy/mage/MageTriggers.cpp").read_text(),
     "hunter": (AI / "strategy/hunter/HunterTriggers.cpp").read_text(),
@@ -99,25 +103,95 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
             self.assertIn("atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);",
                           body(GENERIC, guard), guard)
 
+    def test_the_charm_veto_judges_fire_nova_at_the_fire_totem(self):
+        # A mind-controlled ally beside the totem, the shaman 18 yd away: the blast comes from the totem.
+        veto = body(CHARM, CHARM_AREA_VETO)
+        self.assertIn("bool const totemBlast = FiresFromFireTotem(info->Id);", veto)
+        # The spell is a dummy with no area in its data, so it is named an area, in a bot-led run too.
+        self.assertIn("bool const area = totemBlast || scripted ||", veto)
+        centre = veto[veto.index("else if (totemBlast)"):veto.index("else if (info->Targets & TARGET_FLAG_DEST_LOCATION)")]
+        self.assertIn("OwnAreaCentre(bot, info)", centre)
+        self.assertNotIn("selfCentred = true", centre)    # else a bot-led run measures from the shaman again
+        # One helper for the charmed ally and the held bystander: no second reading of the totem slot.
+        self.assertIn("OwnAreaCentre(bot, info)", body(CHARM, "bool HeldBystanderBlocksSpell("))
+        self.assertNotIn("SUMMON_SLOT_TOTEM", CHARM)
+        self.assertIn("WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* spellInfo);", ENEMY_AREA)
+
+    def test_the_charm_veto_judges_a_totem_or_trap_at_the_caster(self):
+        # Magma Totem and Explosive Trap only summon, so no spell data shows their area. A bot-led group asks by the
+        # caster's place; a player-led group keeps GuardedAreaOf, which knows them.
+        helper = body(CHARM, "bool StandingAreaReachesCharmed(")
+        self.assertIn("CharmedAllyStandingAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, spellId,", helper)
+        self.assertIn("bot->GetDistance(member)", helper)
+        self.assertIn("member->GetMapId() == bot->GetMapId()", helper)
+        veto = body(CHARM, CHARM_AREA_VETO)
+        self.assertIn("if (!charmed.playerLed && CharmedAllyStandingAreaYd(info->Id) > 0.0f)", veto)
+        ask = veto.index("return StandingAreaReachesCharmed(bot, charmed, keyOn, info->Id);")
+        self.assertLess(veto.index("if (charmed.count == 0)"), ask)
+        self.assertLess(ask, veto.index("ai::AreaSpellGroundPoint("))
+
+    def test_the_charm_hold_refuses_the_totem_action_itself(self):
+        # The action aims at the shaman, so neither the area test nor the aimed test would refuse it, and the shaman would
+        # try the refused cast again and again.
+        action = body(CHARM, "bool CharmedAllyVeto(")
+        read = 'uint32 const spellId = AI_VALUE2(uint32, "spell id", cast->GetSpellName());'
+        ask = action.index("StandingAreaReachesCharmed(bot, charmed, keyOn, spellId)")
+        player_led_end = action.index("bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield;")
+        self.assertLess(player_led_end, ask)
+        self.assertIn(read, action[player_led_end:ask])
+        self.assertLess(ask, action.index("if (!cleave && !area)", player_led_end))
+
+    def test_the_guide_hold_reads_the_area_action_as_before(self):
+        # The guide's hold reads IsAreaDamageAction too: the totem and trap are not added there.
+        self.assertNotIn("StandingArea", body(CHARM, "bool IsAreaDamageAction("))
+        self.assertNotIn("StandingArea", body(CHARM, "bool GuideHoldVeto("))
+
+    def test_the_charm_veto_counts_every_jump_of_a_chain(self):
+        # Chain Lightning and a mind-controlled ally two jumps from the target.
+        helper = body(ENEMY_AREA, "inline float ChainJumpsReach(", "\n    }\n")
+        self.assertIn("if (IsChainSpell(spellInfo))", helper)
+        self.assertIn("reach + radius * static_cast<float>(effect.ChainTargets - 2)", helper)
+        veto = body(CHARM, CHARM_AREA_VETO)
+        self.assertIn("reach = ChainJumpsReach(info, areaRadius, reach);", veto)    # a player leads
+        self.assertIn("ChainJumpsReach(info, areaRadius, kCharmedAllyAreaYd) - kCharmedAllyAreaYd;", veto)
+        self.assertIn("member->GetDistance(x, y, z) - jumpsYd;", veto)            # a bot leads
+        self.assertIn("bot->GetDistance(member) - jumpsYd, selfCentred);", veto)
+        bystander = body(CHARM, "bool HeldBystanderBlocksSpell(")
+        self.assertIn("ChainJumpsReach(info, radius,", bystander)
+        self.assertNotIn("ChainTargets", bystander)
+
     def test_a_players_order_reaches_the_veto(self):
         # `do blizzard`: PlayerbotAI chat -> DoSpecificAction -> Engine::ExecuteAction -> isUseful
-        self.assertIn('Event event("do", "", &fromPlayer);', CHAT)
-        self.assertIn("engine->ExecuteAction(name, event)", CHAT)
+        self.assertIn('DoSpecificAction(filtered.substr(filtered.find(\' \') + 1), Event("do", "", &fromPlayer));',
+                      body(CHAT, "void PlayerbotAI::HandleCommand("))
+        queued = body(CHAT, "void PlayerbotAI::HandleCommands()")
+        self.assertIn("ObjectGuid const ownerGuid = holder.GetOwnerGuid();", queued)
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(ownerGuid)", queued)
+        self.assertRegex(queued, r"if \(!ownerGuid.IsEmpty\(\) && !owner\)\s+continue;")
+        self.assertIn('DoSpecificAction(command.substr(3), Event("do", "", owner));', queued)
+        action = body(CHAT, "bool PlayerbotAI::DoSpecificAction(")
+        self.assertIn("engine->ExecuteAction(name, event)", action)
+        self.assertLess(action.index("Player* requester = event.getOwner();"), action.index("engine->ExecuteAction("))
+        event = (AI / "strategy/Event.cpp").read_text()
+        construct = body(event, "Event::Event(std::string source, std::string param, Player* owner)")
+        self.assertIn("ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty)", construct)
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(ownerGuid)", body(event, "Player* Event::getOwner() const"))
         run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
         self.assertIn("bool const ordered = PlayerOrderedEvent(ai, event);", run)
         self.assertIn("ai::IsPlayerOrder(", ENGINE)
-        self.assertLess(run.index("action->SetPlayerOrder(ordered)"), run.index("action->isUseful()"))
-        self.assertIn("action->SetPlayerOrder(false);", run)
+        self.assertLess(run.index("check.Mark(action, ordered);"), run.index("action->isUseful()"))
+        self.assertIn("check.Unmark();", run)
+        self.assertIn("marked->SetPlayerOrder(false);", ENGINE)
         useful = body(GENERIC, "bool CastSpellAction::isUseful()")
         self.assertIn("!playerOrder && ai::AreaSafetyVetoes(playerOrder,", useful)
         for path in ("rogue/RogueActions.h", "warrior/WarriorActions.h"):
             self.assertIn("!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach()", (AI / "strategy" / path).read_text())
 
     def test_a_players_order_skips_the_fight_clock_of_blizzard(self):
-        # The bot's own Blizzard waits ten seconds into a fight; `do blizzard` outside one or right at its start does not.
+        # A player's order can skip the opener wait even while the fight is fresh.
         useful = body((AI / "strategy/mage/MageActions.h").read_text(), "class CastBlizzardAction", "\n\t};")
-        self.assertRegex(useful, r"CastSpellAction::isUseful\(\) &&\s*\(playerOrder \|\|",
-                         "a player's direct order is still held by the fight clock")
+        self.assertIn("if (!CastSpellAction::isUseful())", useful)
+        self.assertIn("if (playerOrder || ai->MageAreaOpenerOver())", useful)
 
     def test_a_players_channel_outlives_the_target_count_at_its_start(self):
         # An ordered Volley or Blizzard on an idle pack has pulled nothing yet: the count of targets does not stop it.

@@ -19,8 +19,14 @@
 #define AI_VALUE_EXISTS(type, name, emptyval) (HAS_AI_VALUE(name) ? AI_VALUE(type, name) : emptyval)
 #define AI_VALUE2_EXISTS(type, name, param, emptyval) (HAS_AI_VALUE2(name, param) ? AI_VALUE2(type, name, param) : emptyval)
 
-#define SET_AI_VALUE(type, name, value) context->GetValue<type>(name)->Set(value)
-#define SET_AI_VALUE2(type, name, param, value) context->GetValue<type>(name, param)->Set(value)
+#define SET_AI_VALUE(type, name, value) do { \
+    if (auto* setAiValueTarget = context->GetValue<type>(name)) \
+        setAiValueTarget->Set(value); \
+} while (0)
+#define SET_AI_VALUE2(type, name, param, value) do { \
+    if (auto* setAiValueTarget = context->GetValue<type>(name, param)) \
+        setAiValueTarget->Set(value); \
+} while (0)
 #define RESET_AI_VALUE(type, name) do { \
     if (auto* resetValue = context->GetValue<type>(name)) \
         resetValue->Reset(); \

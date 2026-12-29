@@ -2,6 +2,7 @@
 // (argument forms, refusal codes, rate bucket, access rule) are core-free in host/TbLosQueryPure.h and tested by
 // forever/tools/test_los_query.cpp; this file reads the world and sends the one line.
 #include "host/TbLosQuery.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbH3.h"
 #include "host/TbLosQueryPure.h"
 
@@ -33,6 +34,7 @@ public:
     tortoisebots_los_player() : PlayerScript("tortoisebots_los_player") { }
 
     bool OnCommand(Player* player, std::string_view command) override
+    try
     {
         if (!player || !player->GetSession() || player->GetSession()->GetSecurity() >= SEC_GAMEMASTER)
             return false;
@@ -46,6 +48,11 @@ public:
         // option-OFF build's engine-not-built). Returning its result would let ParseCommands fall through and say the line
         // as chat after that answer.
         HandleLos(&handler, args);
+        return true;
+    }
+    catch (std::exception const& e)
+    {
+        engine::NoteDroppedOrder(player, command, e.what());
         return true;
     }
 };

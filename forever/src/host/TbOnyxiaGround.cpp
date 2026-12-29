@@ -87,7 +87,7 @@ void RestorePet(Player* bot,GroundState& state)
     state.petHeld=false;
     PlayerbotAI* ai=PlayerbotAIStorage::Instance().GetAI(bot);
     // The player's own pet order since the park is the stance now: nothing goes back.
-    if (ai && ai->PetStanceOrderCount()!=state.petOrders) return;
+    if (ai && ai->PetStanceOrderCount(state.petNumber) != state.petOrders) return;
     if (Pet* pet=bot->GetPet(); pet && PetNumber(pet)==state.petNumber)
     {
         if (pet->GetReactState()==REACT_PASSIVE) pet->SetReactState(state.petReact);
@@ -301,7 +301,7 @@ std::string ConfigureGround(Player* bot,ObjectGuid boss,Player* tank)
 int GroundPetStance(Player* bot, Pet* pet, PlayerbotAI const* ai)
 {
     GroundState const* state = State(bot);
-    if (!state || !state->petHeld || ai->PetStanceOrderCount() != state->petOrders ||
+    if (!state || !state->petHeld || ai->PetStanceOrderCount(state->petNumber) != state->petOrders ||
         PetNumber(pet) != state->petNumber)
         return -1;
     return static_cast<int>(state->petReact);
@@ -356,12 +356,17 @@ void GroundTick(Player* bot,PlayerbotAI* ai)
                 return;
             }
             uint32 const number=PetNumber(pet);
-            if (state->petHeld && (ai->PetStanceOrderCount()!=state->petOrders ||
+            if (state->petHeld && (ai->PetStanceOrderCount(state->petNumber) != state->petOrders ||
                 (state->pet==pet->GetGUID() && pet->GetReactState()!=REACT_PASSIVE && !ai->WasPetStanceWritten(number))))
             { ForgetGround(bot->GetGUID());return; }
             if (state->petHeld && state->petNumber!=number) RestorePet(bot,*state);
             if (!state->petHeld)
-            { state->petNumber=number;state->petReact=pet->GetReactState();state->petOrders=ai->PetStanceOrderCount();state->petHeld=true; }
+            {
+                state->petNumber = number;
+                state->petReact = pet->GetReactState();
+                state->petOrders = ai->PetStanceOrderCount(number);
+                state->petHeld = true;
+            }
             state->pet=pet->GetGUID();
             ai->NoteOutsidePetPark(number);
             pet->SetReactState(REACT_PASSIVE);

@@ -115,6 +115,14 @@ class MetricsTest(unittest.TestCase):
         if box == "spellcheck" and verdict == "FAIL":
             self.assertIn("0.857 -> 0.429", output)
 
+    def test_trap_capture_with_a_missing_record_is_not_seen(self):
+        def drop_third(paths):
+            lines = paths[3].read_text(encoding="utf-8").splitlines(keepends=True)
+            paths[3].write_text("".join(lines[:2] + lines[3:]), encoding="utf-8")
+        code, output = self.run_case("freezing", "PASS", change=drop_third)
+        self.assertEqual(code, 3, output)
+        self.assertIn("BOX freezing NOT SEEN empty or cut trap combat capture ", output)
+
     def test_spellcheck_pass(self):
         self.assert_box("spellcheck", "PASS")
 

@@ -236,17 +236,6 @@ static void TestBankSetupAndSharedGate()
     }
     CHECK(!access::PlanBotGuildBankSetup(true, access::GuildBankTabExists(0, true), 0).buyFirstTab);
     CHECK(access::PlanBotGuildBankSetup(true, access::GuildBankTabExists(0, true), 0).depositCopper == 0);
-    {
-        std::vector<access::BankTabState> const tabs = access::BankTabsToGrant({}, true);
-        CHECK(tabs.size() == 1);
-        CHECK(tabs[0].tabId == 0 && tabs[0].rights == 0 && tabs[0].slots == 0);
-    }
-    CHECK(access::BankTabsToGrant({}, false).empty());
-    {
-        std::vector<access::BankTabState> const tabs =
-            access::BankTabsToGrant({ { 0, access::kBankRightDepositItem, 5 } }, true);
-        CHECK(tabs.size() == 1 && tabs[0].rights == access::kBankRightDepositItem && tabs[0].slots == 5);
-    }
 
     // The shared delivery/craft gate: deposit needs VIEW|PUT, withdrawal VIEW
     // and a positive budget, and the master passes on a bought tab alone.

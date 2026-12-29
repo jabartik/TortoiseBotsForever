@@ -31,7 +31,9 @@ have no shipped boss rows.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
-- **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
+- **Charmed ally**: bots protect allies under ordinary charm when a player is in the same instance or the player leader
+  is returning in a [five-player dungeon outside a bot-led run](dungeons-and-raids.md#crowd-control).
+  In other groups, while a creature charms a party member, the party's area spells and harmful bolts skip that member
   (`AiPlayerbot.DungeonRunCharmYield`). A member possessed by a damage-breaking possess (Baroness Anastari's Possess)
   is the exception: damage dealers hit it with direct single-target damage only (no area damage, crowd control,
   interrupts, damage-over-time, channels or big finishers; a snare on a damage spell such as Frostbolt still counts
@@ -66,11 +68,11 @@ have no shipped boss rows.
 |:---|:---|:---|:---|
 | Ragefire Chasm | 389 | 9 | 1 (tank) |
 | Wailing Caverns | 43 | 20 | — |
-| The Deadmines | 36 | 7 | 45 |
+| The Deadmines | 36 | 6 | 45 |
 | The Stockade | 34 | 1 | — |
 | Shadowfang Keep | 33 | 1 | — |
 | Blackfathom Deeps | 48 | 2 | — |
-| Uldaman | 70 | 19 | 22 |
+| Uldaman | 70 | 18 | 22 |
 | Gnomeregan | 90 | 2 | — |
 | Sunken Temple | 109 | 1 | — |
 | Zul'Farrak | 209 | 9 | 9 |
@@ -78,9 +80,11 @@ have no shipped boss rows.
 | Scholomance | 289 | 11 | 30 |
 | Stratholme | 329 | 9 | 19 |
 | Dire Maul | 429 | 6 | — |
-| Hall of Thanes | 3065 | 4 | — |
+| Hall of Thanes | 3065 | 4 (not run: map 3065 is not a boss-tactics map) | — |
 | Ahn'Qiraj Temple | 531 | 7 | 28 |
 | Naxxramas | 533 | 24 | 27 |
+
+Rows run only on the maps in `BossTacticsFiveManPolicy.h` (`FiveManMap` and `RaidTacticsMap`); the four map 3065 rows ship but never arm the strategy.
 
 A map without a row plays exactly as before. Most of the five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations, and later migrations add and change rows.
@@ -126,7 +130,7 @@ Naxxramas' base rows are `forever/sql/world/2026_11_30_00_tortoisebots_boss_tact
 
 | Column | Meaning |
 |:---|:---|
-| `kind` | `interrupt`, `kill_first`, `behind`, `avoid_cast` or `dispel_priority` |
+| `kind` | The five-man kinds are `interrupt`, `kill_first`, `behind`, `avoid_cast` or `dispel_priority`. Raid rows also use the kinds listed in [Raids](#raids) and in `RaidKind` (`BossTacticsFiveManPolicy.h`); `FiveManMap` and `RaidTacticsMap` there give the exact maps each set runs on. |
 | `target_entry` | the add or caster the rule is about; 0 = the boss itself |
 | `spell_id` | interrupt/avoid_cast: the spell; dispel_priority: the aura to cleanse |
 | `priority` | kill_first and dispel_priority: lower comes first |
@@ -194,8 +198,7 @@ A change or a reset works at once, also in combat. If the preferred target canno
 
 No raid is proven by a live run with these rules yet; raids come after 1.0. The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
-`heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
-`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
+`heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. The general switch, `AiPlayerbot.DungeonTactics`, is on by default. Commanded groups can also use the rules when that general switch is off. The raid rule kinds keep their own
 keys, off by default except the first: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window; on by default
 since 1.0 in five-man dungeons only: in a raid it also needs `AiPlayerbot.DungeonRunRaidAuraTactics = 1`, off by default
 because the raid behaviour is unproven),
@@ -224,7 +227,7 @@ Viscidus spread is a fallback for unseated ranged bots: a valid 18-yard stand se
 
 Naxxramas supplies add priorities, Loatheb's spore gather, Patchwerk threat roles, Gluth tank swaps, Grobbulus runout, Sapphiron spread, Kel'Thuzad add/post/runout rules and never-dispel Horsemen marks. It does not supply Heigan dance/platform seats, Thaddius polarity/platform/pet routing, Sapphiron ice-block hide seats, Horsemen corner seats or Razuvious mind control.
 
-**Part of #537**: those omitted rules/seats and encounter-wide live acceptance remain outstanding; these rows do not close the raid parity issue. Movement ownership is inactive when all five ownership feature keys are off, which is the case in a raid with the shipped defaults (`DungeonRunAuraTactics` counts there only with `DungeonRunRaidAuraTactics`).
+The shipped raid settings leave the rules that take over a bot's movement off. The aura rules need `AiPlayerbot.DungeonRunRaidAuraTactics = 1` in a raid.
 
 The rows do not move a bot along a scripted path or pick a side from a charge. Heigan's section walk, Thaddius' polarity
 side by charge and balcony descent, Sapphiron hiding behind an ice block, Razuvious' mind control of an understudy, and

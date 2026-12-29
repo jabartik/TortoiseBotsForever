@@ -15,11 +15,13 @@
 //   - for the two rays a kept last spot is used only when it was taken after the door shut; else nothing is reported
 //   - every near shut DOOR with a collision model within 60 yd of a member is cached once a second for the own-step veto
 // Plain data and arithmetic only (no core types); tools/test_run_door_watch_policy.cpp runs the table test.
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -174,6 +176,19 @@ inline int ThinAxis(DoorBox const& box)
     return box.high[0] - box.low[0] <= box.high[1] - box.low[1] ? 0 : 1;
 }
 
+inline float DoorPlane(DoorBox const& box, int thin)
+{
+    return box.low[thin] <= 0.0f && box.high[thin] >= 0.0f ? 0.0f : (box.low[thin] + box.high[thin]) * 0.5f;
+}
+
+inline float DoorPlaneOffset(DoorBox const& box, float x, float y, float z)
+{
+    float local[3];
+    ToDoorLocal(box, x, y, z, local);
+    int const thin = ThinAxis(box);
+    return local[thin] - DoorPlane(box, thin);
+}
+
 // True when the door's plane may be judged; false keeps the two rays, never "no report".
 inline bool PlaneUsable(DoorBox const& box)
 {
@@ -187,24 +202,201 @@ inline bool PlaneUsable(DoorBox const& box)
         box.toLocal[8] >= kPlaneMinUpright;
 }
 
+inline bool InDoorLeaf(DoorBox const& box, Spot const& at)
+{
+    float local[3];
+    ToDoorLocal(box, at.x, at.y, at.z, local);
+    for (int axis = 0; axis < 2; ++axis)
+        if (local[axis] < box.low[axis] - 0.5f || local[axis] > box.high[axis] + 0.5f)
+            return false;
+    return local[2] + kHighHeightYd >= box.low[2] && local[2] <= box.high[2];
+}
+
+inline bool PlainTimedDoor(bool door, bool locked, bool scripted, bool selectable, bool timed)
+{
+    return door && !locked && !scripted && selectable && timed;
+}
+
+inline float GatePlaneDistance(DoorBox const& box, Spot const& at)
+{
+    float local[3];
+    ToDoorLocal(box, at.x, at.y, at.z, local);
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    return std::hypot(local[thin] - DoorPlane(box, thin),
+        local[wide] - std::clamp(local[wide], box.low[wide], box.high[wide]),
+        local[2] - std::clamp(local[2], box.low[2] - kPlaneHeightYd, box.high[2]));
+}
+
+inline constexpr float kGateFightLeadYd = 10.0f;
+inline constexpr float kGateFightFoeYd = 15.0f;
+inline constexpr std::uint32_t kGateFightMs = 1500;
+
+struct GateFight
+{
+    bool shut, partyOneSide;
+    int foesBehind, foesHere;
+    float leadGateYd;
+};
+
+inline bool FightBehindGate(GateFight const& f)
+{
+    return f.shut && f.partyOneSide && f.foesBehind > 0 && f.foesHere == 0 && f.leadGateYd <= kGateFightLeadYd;
+}
+
+inline Spot GatePoint(DoorBox const& box, Spot const& at, float offset, float lane)
+{
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    float const along = (box.low[wide] + box.high[wide]) * 0.5f + lane;
+    float const normal = DoorPlane(box, thin) + offset;
+    Spot point = at;
+    point.x = box.x + box.toLocal[thin * 3] * normal + box.toLocal[wide * 3] * along;
+    point.y = box.y + box.toLocal[thin * 3 + 1] * normal + box.toLocal[wide * 3 + 1] * along;
+    // Keep the normal offset when the model is slightly tilted and the bot stands above its origin.
+    float local[3];
+    ToDoorLocal(box, point.x, point.y, point.z, local);
+    float const correction = (normal - local[thin]) /
+        (box.toLocal[thin * 3] * box.toLocal[thin * 3] + box.toLocal[thin * 3 + 1] * box.toLocal[thin * 3 + 1]);
+    point.x += box.toLocal[thin * 3] * correction;
+    point.y += box.toLocal[thin * 3 + 1] * correction;
+    return point;
+}
+
+// This far off the leaf's face the open stand stands.
+inline constexpr float kDoorOpenGapYd = 0.5f;
+
+// A box that can place an open stand: a standing leaf with a clear thin side. Unlike PlaneUsable it has no
+// thickness limit, since the open walk needs only the face and the bot's side, never the crossing plane test.
+inline bool OpenStandBoxUsable(DoorBox const& box)
+{
+    if (!box.known)
+        return false;
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    float const thick = box.high[thin] - box.low[thin];
+    float const width = box.high[wide] - box.low[wide];
+    float const height = box.high[2] - box.low[2];
+    return thick > 0.0f && width >= kPlaneMinWidePerThick * thick && height >= thick &&
+        box.toLocal[8] >= kPlaneMinUpright;
+}
+
+// Where a bot stands to open a door: before the near face of the leaf, on the side it is on, this far off the leaf's
+// face and never nearer the door's position than `minYd`. With `maxYd` above 0 the stand is never farther from the
+// door's position than `maxYd`: when the stand before the leaf on the bot's side cannot be kept there, there is no
+// stand (false), never one inside or across the leaf.
+inline bool DoorOpenStand(DoorBox const& box, Spot const& bot, float minYd, Spot& stand, float maxYd = 0.0f)
+{
+    if (!OpenStandBoxUsable(box))
+        return false;
+    int const thin = ThinAxis(box);
+    float const side = DoorPlaneOffset(box, bot.x, bot.y, bot.z);
+    if (side == 0.0f)
+        return false;
+    float along = side < 0.0f ? box.low[thin] - kDoorOpenGapYd : box.high[thin] + kDoorOpenGapYd;
+    if (std::fabs(along) < minYd)
+        along = side < 0.0f ? -minYd : minYd;
+    if (maxYd > 0.0f)
+    {
+        along = along < 0.0f ? std::max(along, -maxYd) : std::min(along, maxYd);
+        if (side < 0.0f ? along > box.low[thin] - kDoorOpenGapYd : along < box.high[thin] + kDoorOpenGapYd)
+            return false;
+    }
+    stand = bot;
+    stand.x = box.x + box.toLocal[thin * 3] * along;
+    stand.y = box.y + box.toLocal[thin * 3 + 1] * along;
+    stand.z = box.z + box.toLocal[thin * 3 + 2] * along;
+    return true;
+}
+
+// Where the leader's refused walk may end, on its own piece `from`-`to`, at least 5 yd from the leaf. A range over 10 yd
+// is measured to the door's position. A shorter one (a door that shut again) is counted along the walk (DoorAheadYd),
+// so the point is the one 5.5 yd off the leaf, anywhere across the door's width.
+inline bool LeadDoorApproachPoint(DoorBox const& box, Spot const& start, Spot const& from, Spot const& to,
+    float openingYd, Spot& point)
+{
+    if (!PlaneUsable(box) || openingYd <= 7.0f)
+        return false;
+    bool const alongWalk = openingYd <= 10.0f;
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    bool const below = DoorPlaneOffset(box, start.x, start.y, start.z) < 0.0f;
+    float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    float local[3];
+    float t = -1.0f;
+    if (alongWalk)
+    {
+        float end[3];
+        ToDoorLocal(box, from.x, from.y, from.z, local);
+        ToDoorLocal(box, to.x, to.y, to.z, end);
+        float const goal = below ? box.low[thin] - 5.5f : box.high[thin] + 5.5f;
+        if (end[thin] != local[thin])
+            t = (goal - local[thin]) / (end[thin] - local[thin]);
+    }
+    else
+    {
+        // Leave room for the run tick to see the lead in range before the shortened walk ends.
+        float const range = openingYd - 7.0f;
+        float const x = from.x - box.x, y = from.y - box.y, z = from.z - box.z;
+        float const a = dx * dx + dy * dy + dz * dz;
+        float const b = x * dx + y * dy + z * dz;
+        float const c = x * x + y * y + z * z - range * range;
+        float const disc = b * b - a * c;
+        if (a <= 0.0f || disc < 0.0f)
+            return false;
+        t = c <= 0.0f ? 0.0f : (-b - std::sqrt(disc)) / a;
+    }
+    if (t < 0.0f || t > 1.0f)
+        return false;
+    point = from;
+    point.x += t * dx;
+    point.y += t * dy;
+    point.z += t * dz;
+    ToDoorLocal(box, point.x, point.y, point.z, local);
+    if (alongWalk)
+    {
+        float const flat = std::hypot(dx, dy);
+        if (local[wide] < box.low[wide] || local[wide] > box.high[wide] || flat < 0.1f ||
+            ((box.x - point.x) * dx + (box.y - point.y) * dy) / flat > openingYd - 1.0f)
+            return false;
+    }
+    return below ? local[thin] <= box.low[thin] - 5.0f : local[thin] >= box.high[thin] + 5.0f;
+}
+
 // True when the step changes the side of the door's plane and meets it inside the door's width and height. The plane
 // goes through the door's position when that lies inside the box on the thin axis, else through the box's middle. No
 // tolerance at the plane: 0.1 yd before it is not crossed, 0.1 yd beyond it is.
-inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to)
+inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to, int& sideBeforeContact)
 {
     float a[3], b[3];
     ToDoorLocal(box, from.x, from.y, from.z, a);
     ToDoorLocal(box, to.x, to.y, to.z, b);
     int const thin = ThinAxis(box), wide = 1 - thin;
-    float const plane = box.low[thin] <= 0.0f && box.high[thin] >= 0.0f ? 0.0f : (box.low[thin] + box.high[thin]) * 0.5f;
+    float const plane = DoorPlane(box, thin);
     float const before = a[thin] - plane, after = b[thin] - plane;
+    auto const withinLeaf = [&](float side, float height)
+    {
+        return side >= box.low[wide] - kPlaneSideYd && side <= box.high[wide] + kPlaneSideYd &&
+            height >= box.low[2] - kPlaneHeightYd && height <= box.high[2] + kPlaneHeightYd;
+    };
+    if (after == 0.0f)
+    {
+        if (!withinLeaf(b[wide], b[2]))
+            sideBeforeContact = 0;
+        else if (before != 0.0f)
+            sideBeforeContact = before > 0.0f ? 1 : -1;
+        return false;
+    }
+    int const entrySide = sideBeforeContact;
+    sideBeforeContact = 0;
+    if (before == 0.0f)
+        return entrySide * after < 0.0f && withinLeaf(a[wide], a[2]);
     if ((before > 0.0f) == (after > 0.0f))
         return false;
     float const t = before / (before - after);
-    float const side = a[wide] + (b[wide] - a[wide]) * t;
-    float const height = a[2] + (b[2] - a[2]) * t;
-    return side >= box.low[wide] - kPlaneSideYd && side <= box.high[wide] + kPlaneSideYd &&
-        height >= box.low[2] - kPlaneHeightYd && height <= box.high[2] + kPlaneHeightYd;
+    return withinLeaf(a[wide] + (b[wide] - a[wide]) * t, a[2] + (b[2] - a[2]) * t);
+}
+
+inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to)
+{
+    int sideBeforeContact = 0;
+    return PlaneCrossed(box, from, to, sideBeforeContact);
 }
 
 struct DoorSeen
@@ -215,6 +407,13 @@ struct DoorSeen
     std::set<MemberId> members;
 };
 
+struct DoorKey
+{
+    std::uint64_t hi = 0, lo = 0;
+    bool operator<(DoorKey const& other) const { return hi != other.hi ? hi < other.hi : lo < other.lo; }
+    bool operator==(DoorKey const& other) const { return hi == other.hi && lo == other.lo; }
+};
+
 // One member's position tracker: a small step keeps the old spot until the sum is over kMinMoveYd.
 struct Track
 {
@@ -223,6 +422,7 @@ struct Track
     std::uint32_t lastSampleMs = 0;
     std::uint32_t lastTakenMs = 0; // when `last` was first taken
     bool has = false;
+    std::map<DoorKey, int> planeTouches;
 };
 
 // A shut DOOR with a collision model near the run (the door watch caches these once a second).
@@ -233,13 +433,6 @@ struct NearDoor
     std::uint32_t map = 0, instance = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     DoorBox box;
-};
-
-struct DoorKey
-{
-    std::uint64_t hi = 0, lo = 0;
-    bool operator<(DoorKey const& other) const { return hi != other.hi ? hi < other.hi : lo < other.lo; }
-    bool operator==(DoorKey const& other) const { return hi == other.hi && lo == other.lo; }
 };
 
 struct State
@@ -334,18 +527,21 @@ inline Steps TakeSample(Track& track, Spot const& now, std::uint32_t nowMs)
 // and is used only when the door's plane cannot be judged.
 template <class Rays>
 inline bool CrossedShutDoor(DoorBox const& box, bool shutNow, bool shutPrevious, std::uint32_t shutSinceMs,
-    Steps const& steps, Rays const& rays, Spot& from)
+    Steps const& steps, Rays const& rays, Spot& from, int& touchSide)
 {
-    if (!SteadyShut(shutNow, shutPrevious))
-        return false;
+    bool const shut = SteadyShut(shutNow, shutPrevious);
     if (PlaneUsable(box))
     {
         from = steps.previous;
-        return steps.raw && PlaneCrossed(box, steps.previous, steps.now);
+        if (shut && steps.raw)
+            return PlaneCrossed(box, steps.previous, steps.now, touchSide);
+        touchSide = 0;
+        return false;
     }
+    touchSide = 0;
     // A kept spot from before the shut could have crossed while the door was open.
     from = steps.kept;
-    return steps.walked && SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs) && rays(steps.kept, steps.now);
+    return shut && steps.walked && SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs) && rays(steps.kept, steps.now);
 }
 
 // The watch notes a walked-through door in its own set only (ReopenCrossedDoors reads doorsWalkedThrough). True when

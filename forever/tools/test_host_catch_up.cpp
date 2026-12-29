@@ -38,6 +38,17 @@ int main()
     CHECK(CatchUpMayPullBot(false, false, false));
     CHECK(!CatchUpMayPullBot(true, true, false));
 
+    auto const battleground = PlanCatchUpMovement(false, true, false);
+    CHECK(!battleground.cancelPortal && !battleground.allowCatchUp);
+    auto const testArena = PlanCatchUpMovement(false, false, true);
+    CHECK(!testArena.cancelPortal && !testArena.allowCatchUp);
+    auto const portaledToBattleground = PlanCatchUpMovement(true, true, false);
+    CHECK(portaledToBattleground.cancelPortal && !portaledToBattleground.allowCatchUp);
+    auto const portaledToTestArena = PlanCatchUpMovement(true, false, true);
+    CHECK(portaledToTestArena.cancelPortal && !portaledToTestArena.allowCatchUp);
+    auto const outsideFight = PlanCatchUpMovement(true, false, false);
+    CHECK(!outsideFight.cancelPortal && outsideFight.allowCatchUp);
+
     // The landing candidates: the master's own spot first, then a ring beside it.
     {
         float dx = 1.0f, dy = 1.0f;

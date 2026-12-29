@@ -20,13 +20,16 @@ namespace ai
     // fallback has to stay available for that hunter.
     bool HunterHasLoadedRangedWeapon(PlayerbotAI* ai);
 
-    // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: on only in a
-    // bot-led dungeon run (never a raid). Read on use so `.reload config` applies.
+    // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: on in a bot-led dungeon run; both are also on in a
+    // dungeon group a player leads with TortoiseBots.Player.HunterDeadZone. Never a raid. Read on use so
+    // `.reload config` applies.
     bool HunterStepOutRealRangeEnabled(Player* bot);
     bool HunterStuckMeleeEnabled(Player* bot);
     // The stuck-melee row: the mob is held by the tank/party, in melee reach,
     // the dead-zone step is Stuck, and the key and its run gate are on.
     bool HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target);
+    // A player-led group only: the player's stay, hold position or attack order, or a mob on the hunter himself.
+    bool HunterPlayerStepStandsBack(PlayerbotAI* ai, Unit* target);
 
     // [Turtle] Steady Shot weave gate: true when a Steady Shot started now
     // ends early enough that the next Auto Shot is not delayed. Shared by the
@@ -61,8 +64,8 @@ namespace ai
 
     // Trades no kit and walks nowhere: when the hunter is stuck in the shot's
     // dead zone with no safe step left, faces the tank-held mob in melee reach
-    // and arms the auto-attack swing (the pet is never ordered). Only in a
-    // bot-led dungeon run, key TortoiseBots.Run.HunterStuckMelee.
+    // and arms the auto-attack swing (the pet is never ordered). Only where
+    // HunterStuckMeleeEnabled answers yes.
     class HunterStuckMeleeAction : public Action
     {
     public:
@@ -79,7 +82,7 @@ namespace ai
         {
             (void)event;
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!ai::HunterStuckMeleeActive(ai, target))
+            if (!ai::HunterStuckMeleeActive(ai, target) || ai->AvoidsHeldTarget(target))
                 return false;
             if (!sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
                 sServerFacade.SetFacingTo(bot, target);
@@ -182,7 +185,12 @@ public:
     END_SPELL_ACTION()
 
     BEGIN_RANGED_SPELL_ACTION(CastVolleyAction, "volley")
-        virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
+        virtual bool isUseful() override
+        {
+            if (!HunterHasRangedAmmo(ai))
+                return RefuseArea("ammo");
+            return CastSpellAction::isUseful();
+        }
         // Hits every mob in the area, loose adds included: the party threat back-off
         // checks it against the "aoe" threat (mod-playerbots types it Aoe too).
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
@@ -564,12 +572,19 @@ public:
         }
     };
 
+    // The one question of the walk onto a freezing trap's CC target (HunterTrapCcChoice), asked by the trap row, its
+    // step and the walk's supervision. A walk it grants to the bot's own pick is noted, so the supervision can end it.
+    HunterTrapChoice HunterTrapWalkChoice(PlayerbotAI* ai, Player* bot, Unit* target, bool catchesNow);
+
     class TrapOnTargetAction : public CastSpellAction
     {
     public:
         // The trap itself is cast, in combat too: no Feign Death first. All four
         // traps share one cooldown; the rows' relevance says which one wins.
         TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
+
+        // A trap laid where the hunter stands catches this enemy.
+        static bool Catches(Player* bot, Unit* enemy);
 
     protected:
         // Traps don't really have target for the spell
@@ -604,6 +619,11 @@ public:
             const std::string spellName = GetSpellName();
             const std::string targetName = GetTrapTargetName();
 
+            // The bot's own pick that a trap catches from here is laid without a walk (player-led dungeon).
+            Unit* const target = AI_VALUE2(Unit*, targetName, GetTrapSpellName());
+            if (target && HasCatch() && HunterTrapWalkChoice(ai, bot, target, true) == HunterTrapChoice::LayHere)
+                return Action::getPrerequisites();
+
             // Generate the reach action with qualifiers
             std::vector<std::string> qualifiers = { spellName, targetName, GetTrapSpellName() };
             const std::string qualifiersStr = Qualified::MultiQualify(qualifiers, "::");
@@ -613,8 +633,6 @@ public:
         }
 
     private:
-        // A trap laid where the hunter stands catches this enemy.
-        bool Catches(Unit* enemy);
         // The party is hitting it (or it is bleeding): a freeze would break at once.
         bool PartyHits(Unit* enemy);
         // A trap laid now catches its target, and a freezing one nothing the party hits.

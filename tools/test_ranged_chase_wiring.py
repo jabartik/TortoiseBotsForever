@@ -62,7 +62,8 @@ class OwnSideReviewRegressions(unittest.TestCase):
         self.assertEqual(CHASE.count("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,"), 1)
 
     def test_05_outdoor_magma_hold_runs_before_the_fixed_walk(self):
-        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))", CHASE)
+        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() &&\n"
+                      "        HoldChaseOutOfMagma(obj, distance, angle) == ChaseMagmaResult::Handled)", CHASE)
         self.assertLess(CHASE.index("if (ownSide && !bot->GetMap()->IsDungeon()"),
                         CHASE.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);"))
 
@@ -109,10 +110,57 @@ class RangedChaseWiring(unittest.TestCase):
         self.assertLess(CHASE.index("HoldChaseOutsideKeepout(obj, distance)"), CHASE.index("if (ownSide)"))
 
     def test_core_walks_to_the_slot_the_guards_judged(self):
-        # One `angle` for the leash gate, the magma guard and the core chase: no launch without it at a distance.
         self.assertNotIn("ChaseRange(", CHASE)
-        self.assertIn("GuardedChase((Unit*)obj, distance, angle)", CHASE)
-        self.assertIn("angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;", CHASE)
+        self.assertIn("angle = GetBehindChaseAngle();", CHASE)
+        pick = CHASE.index("angle = GetBehindChaseAngle();")
+        self.assertNotIn("GetOrientation()", CHASE[pick:CHASE.index("if (angle > 20)")])
+        for check in ("CloudWalkVerdict(clouds, x, y, z, chased)", "StandLeashCoreChaseHeld(",
+                      "chaseSlotSinks =", "SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ)",
+                      "LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)",
+                      "destZ = chaseFloorWalkGoal(", "GuardedChase(chased, distance, angle, behind)"):
+            self.assertGreater(CHASE.index(check), pick)
+        self.assertIn("HoldChaseOutOfMagma(obj, distance, angle, behind, rearSlot)", CHASE)
+
+    def test_behind_chase_yields_to_the_targets_victim(self):
+        self.assertIn("chased->GetVictim() != bot", CHASE)
+        before = CHASE[:CHASE.index("angle = GetBehindChaseAngle();")]
+        self.assertIn("if (!behind)\n        stopRearChase();", before)
+        self.assertIn("ai->StopMoving();", before)
+
+    def test_melee_behind_chase_passes_an_angle_to_the_core(self):
+        self.assertIn("ChaseNearTarget(chased, kBehindMeleeChaseDistance, angle,", CHASE)
+        launch = MOVES.split("bool MovementAction::GuardedChase(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("ChaseAngle(angle, kBehindChaseTolerance)", launch)
+        self.assertIn("MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle)", launch)
+        slots = MOVES.split("float MovementAction::GetBehindChaseAngle()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("BehindChaseAngle(index, slots.size())", slots)
+        self.assertIn("BehindChaseAngle(0, 1)", slots)
+
+    def test_refused_rear_slot_retries_normal_melee_in_the_same_action(self):
+        signature = "bool MovementAction::ChaseNearTarget("
+        self.assertIn(signature, CHASE)
+        entry, attempt = CHASE.split(signature, 1)
+        self.assertRegex(entry, r"if \(ChaseNearTarget\(chased, kBehindMeleeChaseDistance, angle,[^\n]+\)\)\s+return true;")
+        self.assertRegex(entry, r"distance = 0\.0f;\s+angle = 0\.0f;\s+behind = false;")
+        self.assertIn("return ChaseNearTarget(chased, distance, angle,", entry)
+        self.assertNotIn("ChaseNearTarget(", attempt)
+        self.assertNotIn("return ChaseTo(", attempt)
+        for refusal in ("SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ)",
+                        "LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)",
+                        "if (magma == ChaseMagmaResult::RearSlotRefused)",
+                        "if (!ClampMoveToBossAnchor(ai, bot, endX, endY, endZ))",
+                        "dodgeX, dodgeY, accept) < 0)", "chase path crosses shaft, held",
+                        "hazard path leaves the boss anchor, held", "if (holdForHazard)"):
+            with self.subTest(refusal=refusal):
+                i = attempt.index(refusal)
+                self.assertIn("return false;", attempt[i:i + 250])
+        magma = MOVES.split("MovementAction::HoldChaseOutOfMagma(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!(distance > 0.0f))\n        return HoldMeleeChaseOutOfMagma(target)", magma)
+        self.assertIn("if (rearSlot)\n        return ChaseMagmaResult::RearSlotRefused;", magma)
+        ring = MOVES.split("bool MovementAction::HoldMeleeChaseOutOfMagma(", 1)[1].split("\n}", 1)[0]
+        hold = ring.split("if (plan.step == ai::MeleeRingStep::Hold)", 1)[1].split("\n    }", 1)[0]
+        self.assertRegex(hold, r'ai->StopMoving\(\);\s+LogMagmaRefusal\([^\n]+\);\s+return true;')
+        self.assertIn("GuardedChase(chased, offset, chaseAngle)", ring)
 
     def test_old_chase_is_cleared_before_an_own_side_walk(self):
         start = CHASE.index("if (ownSide && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE")
@@ -148,7 +196,7 @@ class ChaseSlotFloorWiring(unittest.TestCase):
 
     def setUp(self):
         self.start = CHASE.index("if (chaseSlotSinks(target, slot))")
-        self.launch = CHASE.index("GuardedChase((Unit*)obj, distance, angle)")
+        self.launch = CHASE.index("GuardedChase(chased, distance, angle, behind)")
         self.block = CHASE[self.start:self.launch]
         start = CHASE.index("auto const chaseSlotSinks")
         self.rule = CHASE[start:CHASE.index("const G3D::Vector3 directionToTarget", start)]
@@ -164,6 +212,8 @@ class ChaseSlotFloorWiring(unittest.TestCase):
     def test_the_read_is_before_the_core_chase_and_after_a_running_one(self):
         running = CHASE.index("sServerFacade.GetChaseTarget(bot) == obj")
         self.assertLess(running, self.start)
+        self.assertLess(CHASE.index("if (!rearSlot && keepChasing())"), self.start)
+        self.assertGreater(CHASE.index("if (rearSlot && keepChasing())"), self.start)
         self.assertLess(self.start, self.launch)
 
     def test_scope(self):
@@ -172,7 +222,10 @@ class ChaseSlotFloorWiring(unittest.TestCase):
             self.assertIn(fact, self.rule)
 
     def test_slot_and_ring_are_the_cores_own_near_points(self):
-        self.assertIn("obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));", self.rule)
+        self.assertIn("getChaseSlot(slot.x, slot.y, slot.z);", self.rule)
+        slot = CHASE[CHASE.index("float slotX"):CHASE.index("auto const* clouds")]
+        near_point = "obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));"
+        self.assertEqual(slot.count(near_point), 1)
         self.assertIn("obj->GetNearPoint(bot, x, y, z, distance, bearing);", self.rule)
         self.assertIn("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,", self.rule)
 

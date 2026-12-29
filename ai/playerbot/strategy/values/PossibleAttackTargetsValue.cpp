@@ -16,6 +16,7 @@
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
 #include "playerbot/policy/combat/ImmuneTargetPolicy.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "host/TbIgnore.h"
 #include "runtime/BossPlanQuery.h"
 
@@ -337,6 +338,10 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is no target for any pick that bypasses
     // the attackers list either (the explicit order, the raid mark, the tank's victim).
     if (target && player && AttackersValue::CharmedAllyOffLimits(target, player))
+        return false;
+
+    // A player's dungeon group: an enemy whose way goes through a shut door is no pick until the bot can get at it.
+    if (target && viewerAi && ai::PlayerDungeonEnemyBehindDoor(viewerAi, player, target, true))
         return false;
 
     // `.tb ignore`: a mob the bot's commander listed is no pick of any target tournament (dps, tank, assist, pull,

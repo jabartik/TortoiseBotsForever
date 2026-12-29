@@ -3,6 +3,7 @@
 #include "ResetAiAction.h"
 #include "playerbot/PlayerbotDbStore.h"
 #include "host/TbQuestLogHelpers.h"
+#include "host/TbSavedCharKey.h"
 
 using namespace ai;
 
@@ -12,6 +13,8 @@ std::string& trim(std::string& s);
 bool ResetAiAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
+    if (fullReset && !TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        return false;
     ResetValues();
     ResetStrategies();
 
@@ -30,7 +33,7 @@ void ResetAiAction::ResetStrategies()
     ai->ResetStrategies(loadStrats);
 
     if (fullReset)
-        sPlayerbotDbStore.Save(ai);
+        sPlayerbotDbStore.SaveExplicit(ai);
 }
 
 void ResetAiAction::ResetValues()
@@ -69,6 +72,8 @@ void ResetAiAction::ResetValues()
 
 bool SaveAiAction::Execute(Event& event)
 {
+   if (!TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+      return false;
    std::string preset = event.GetParam();
    trim(preset);
 
@@ -78,7 +83,7 @@ bool SaveAiAction::Execute(Event& event)
       trim(preset);
    }
 
-   sPlayerbotDbStore.Save(ai, preset);
+   sPlayerbotDbStore.SaveExplicit(ai, preset);
 
    if (Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster())
    {
@@ -90,6 +95,8 @@ bool SaveAiAction::Execute(Event& event)
 
 bool LoadAiAction::Execute(Event& event)
 {
+   if (!TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+      return false;
    std::string preset = event.GetParam();
    trim(preset);
 
@@ -136,6 +143,8 @@ bool ListAiAction::Execute(Event& event)
 
 bool ResetStratsAction::Execute(Event& event)
 {
+    if (fullReset && !TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        return false;
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     ResetStrategies();
 
@@ -149,6 +158,8 @@ bool ResetStratsAction::Execute(Event& event)
 
 bool ResetValuesAction::Execute(Event& event)
 {
+    if (fullReset && !TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        return false;
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     ResetValues();
 

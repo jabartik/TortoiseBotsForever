@@ -11,10 +11,13 @@
 #include "playerbot/policy/travel/TravelZonePolicy.h"
 #include "playerbot/policy/travel/TravelWalkLegCachePolicy.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
+#include "playerbot/policy/world/CapitalErrandPolicy.h"
 #include "playerbot/policy/world/PoolCompositionPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
+#include "playerbot/PullAggroEstimatePolicy.h"
 
 #include <chrono>
+#include <cmath>
 #include <iomanip>
 #include <mutex>
 #include <memory>
@@ -22,6 +25,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <regex>
 
 #include "ObjectMgr.h"
@@ -52,6 +56,8 @@ namespace
 {
     // Stored type 3 predates dock-to-dock links and may route through a ship's centre.
     constexpr uint8 kStoredDockRide = 7;
+    // The database returns positions with six digits, so a saved dock reads a few hundredths off.
+    constexpr float kSavedDockReach = 0.2f;
 }
 
 // Penqle's Singleton<> requires an explicit instantiation in a .cpp file.
@@ -102,6 +108,8 @@ void TravelNodePath::calculateCost(bool distanceOnly)
                     if (cInfo)
                     {
                         FactionTemplateEntry const* factionEntry = sFactionTemplateStore.LookupEntry(cInfo->faction);
+                        if (!factionEntry)
+                            continue;
 
                         if (aReact.find(factionEntry) == aReact.end())
                             aReact.insert(std::make_pair(factionEntry, PlayerbotAI::friendToAlliance(factionEntry)));
@@ -650,6 +658,9 @@ bool TravelNode::cropUselessLinks(std::function<void()> const& reportProgress)
         reportProgress();
         TravelNode* farNode = firstLink.first;
         if (!farNode)
+            continue;
+        // Pruning removes links in both directions, even when only one direction is a walk.
+        if (hasTransportLinkTo(farNode) || farNode->hasTransportLinkTo(this))
             continue;
         if (this->hasLinkTo(farNode) && this->IsUselessLink(farNode))
         {
@@ -1311,7 +1322,8 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
 // a bot once it is already in the pack. Reads the cached "possible targets" list
 // (recalculated at most once a second by its own cache; the pull and step-out code
 // read the same list), so this adds no grid search of its own.
-void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold)
+void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold,
+    bool alongRoute)
 {
     bool const reuseTargets = packHold.reuseTargets;
     packHold = PackHoldResult();
@@ -1331,13 +1343,18 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
     // (dead, gone or pulled shows on the units themselves); refresh the list
     // only while walking, where a new pack can come into sight. With
     // SharedEnemyScan it refreshes standing too, to see a patrol arrive.
-    std::list<ObjectGuid> nearby = EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ? AI_VALUE_LAZY(std::list<ObjectGuid>, "possible targets")
-                                                : AI_VALUE(std::list<ObjectGuid>, "possible targets");
+    std::list<ObjectGuid> nearby;
+    if (alongRoute)
+        nearby = AI_VALUE2(std::list<ObjectGuid>, "possible targets no los", std::to_string(
+            static_cast<int>(sPlayerbotAIConfig.sightDistance)) + ":1");
+    else
+        nearby = EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ?
+            AI_VALUE_LAZY(std::list<ObjectGuid>, "possible targets") : AI_VALUE(std::list<ObjectGuid>, "possible targets");
     if (nearby.empty())
         return;
 
     std::vector<FollowHoldPack> packs;
-    std::vector<ObjectGuid> packGuids;
+    std::vector<Creature*> packUnits;
     for (ObjectGuid const& guid : nearby)
     {
         if (!guid.IsCreature())
@@ -1352,23 +1369,29 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         // another member: the gate keeps the bot out of combat). Not held for: in a
         // dungeon such a creature also pulls a passer-by, but that fight is
         // already on and the bot joining it is acceptable.
-        if (creature->IsInCombat() || creature->GetVictim())
+        if (creature->IsInCombat() || creature->GetVictim() || !creature->IsHostileTo(mover))
             continue;
 
-        if (!creature->IsHostileTo(mover) || !creature->CanStartAttack(mover, false))
+        // The bot can be below the bank now and only enter the pack's range and sight on the route.
+        bool const canAggro = alongRoute ? creature->HasReactState(REACT_AGGRESSIVE) && !creature->IsNeutralToAll() &&
+            !creature->IsInEvadeMode() && creature->IsValidAttackTarget(mover) && mover->IsValidAttackTarget(creature) :
+            creature->CanStartAttack(mover, false);
+        if (!canAggro)
             continue;
 
-        float const radius = creature->GetAttackDistance(mover);
-        if (radius <= 0.0f)
+        float const attackDistance = creature->GetAttackDistance(mover);
+        if (attackDistance <= 0.0f)
             continue;
+        float const radius = alongRoute ? AggroWakeRangeYd(attackDistance, creature->m_CombatDistance,
+            creature->GetCombatReach(), mover->GetCombatReach()) : attackDistance;
 
-        // Core vertical gate: GetDistanceZ(who) > CREATURE_Z_ATTACK_RANGE, where
-        // GetDistanceZ subtracts both bounding radii, so the band is 3 yd plus both.
+        float const reach = alongRoute ? creature->m_CombatDistance + creature->GetCombatReach() + mover->GetCombatReach() :
+            creature->GetBoundingRadius() + mover->GetBoundingRadius();
         float const zRange = creature->CanFly() ? 0.0f :
-            kDungeonFollowHoldZRangeYd + creature->GetBoundingRadius() + mover->GetBoundingRadius();
+            kDungeonFollowHoldZRangeYd + reach;
         packs.push_back(FollowHoldPack{ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
             radius, zRange });
-        packGuids.push_back(guid);
+        packUnits.push_back(creature);
     }
 
     if (packs.empty())
@@ -1387,15 +1410,32 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         route.push_back(FollowHoldPoint{ p.point.getX(), p.point.getY(), p.point.getZ() });
     }
 
+    auto const visible = [&](std::size_t index, FollowHoldPoint const& a, FollowHoldPoint const& b, float enter, float exit)
+    {
+        if (!alongRoute)
+            return true;
+        Creature* const creature = packUnits[index];
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        // The join leg can be long, so sight at either recorded end can miss a pack it passes.
+        int const steps = std::max(1, static_cast<int>(std::ceil(std::hypot(dx, dy, dz) * (exit - enter) / 1.5f)));
+        for (int i = 0; i <= steps; ++i)
+        {
+            float const t = enter + (exit - enter) * static_cast<float>(i) / steps;
+            FollowHoldPoint const point{a.x + dx * t, a.y + dy * t, a.z + dz * t};
+            if (creature->IsWithinLOS(point.x, point.y, point.z, LINEOFSIGHT_ALL_CHECKS))
+                return true;
+        }
+        return false;
+    };
     FollowHoldResult const hold = FindFollowHoldPoint(route.data(), route.size(), packs.data(), packs.size(),
-        kDungeonFollowHoldMarginYd);
+        kDungeonFollowHoldMarginYd, visible);
     if (!hold.hold)
         return;
 
     WorldPosition const holdPoint(mover->GetMapId(), hold.point.x, hold.point.y, hold.point.z);
 
     packHold.hold = true;
-    packHold.pack = packGuids[hold.pack];
+    packHold.pack = packUnits[hold.pack]->GetGUID();
     packHold.point = holdPoint;
 
     // Keep the points before the hold segment, then end on the hold point.
@@ -2778,6 +2818,7 @@ void TravelNodeMap::generateNpcNodes()
 void TravelNodeMap::generateStartNodes(bool countSkipped)
 {
     m_startNodes.clear();
+    m_startSides.clear();
 
     // Every race with a character-creation row: the core's own range (custom Tortoise races included) plus every race the
     // pool can roll. The Skyborne pair is playable at 95/96 but past MAX_RACES, so a count to MAX_RACES missed it.
@@ -2810,6 +2851,9 @@ void TravelNodeMap::generateStartNodes(bool countSkipped)
 
             if (node && !isStartNode(node))
                 m_startNodes.push_back(node);
+            std::pair<TravelNode*, bool> const side{node, Player::TeamForRace(uint8(race)) == ALLIANCE};
+            if (node && std::find(m_startSides.begin(), m_startSides.end(), side) == m_startSides.end())
+                m_startSides.push_back(side);
 
             break;
         }
@@ -2947,6 +2991,8 @@ void TravelNodeMap::generatePortalNodes()
 
         TravelNode* inNode = sTravelNodeMap.addNode(inPos, data->name, true, true);
         TravelNode* outNode = sTravelNodeMap.addNode(outPos, data->name, true, true);
+        if (inNode->hasTransportLinkTo(outNode))
+            outNode = sTravelNodeMap.addNode(outPos, data->name, true, false);
 
         TravelNodePath travelPath(0.1f, 3.0f, (uint8)TravelNodePathType::staticPortal, go.GetEntry(), true);
         travelPath.setPath({ *inNode->getPosition(), *outNode->getPosition() });
@@ -2989,8 +3035,9 @@ void TravelNodeMap::generatePortalNodes()
     });
 }
 
-void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
+void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly, TransportShips* ships)
 {
+    ShipRouteDocks dockStats;
     for (auto const& [entry, data] : sObjectMgr->GetGameObjectTemplates())
     {
         if (data.type != GAMEOBJECT_TYPE_MAP_OBJ_TRANSPORT || data.displayId == 808)
@@ -3003,6 +3050,7 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
 
         uint32 const pathId = data.moTransport.taxiPathID;
         float const moveSpeed = data.moTransport.moveSpeed;
+        dockStats.hasPaths |= pathId < sTaxiPathNodesByPath.size() && !sTaxiPathNodesByPath[pathId].empty();
         if (pathId >= sTaxiPathNodesByPath.size() || moveSpeed <= 0.0f)
         {
             sLog.outDebug("TortoiseBots: transport %u has no usable path %u", entry, pathId);
@@ -3052,7 +3100,7 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
 
         sLog.outDebug("TortoiseBots: transport %u path %u has %u delayed points", entry, pathId, delayPointCount);
         docks.resize(points.size());
-        std::size_t dockCount = 0;
+        std::size_t dockCount = 0, stopCount = 0;
         for (std::size_t i = 0; i < points.size(); ++i)
         {
             std::size_t const prev = (i + points.size() - 1) % points.size();
@@ -3062,7 +3110,9 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
 
             if (!points[i].delaySeconds)
                 continue;
+            ++stopCount;
 
+            ++dockStats.possible;
             WorldPosition dock = pos;
             if (data.displayId == 3015)
                 dock.setZ(dock.getZ() + 6.0f);
@@ -3072,7 +3122,9 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
                 dock.setZ(dock.getZ() + 4.88f);
 
             dock.loadMapAndVMaps(dock, 0);
-            if (!dock.ClosestCorrectPoint(20.0f, 1.0f, 0) || dock.fDist(pos) > 20.0f)
+            // The mesh tiles can be ready before the core has an instance query.
+            tbhost::travel::NavMeshQueryScope dockMesh(dock.GetMapId(), 0);
+            if (!dockMesh.Ready() || !dock.ClosestCorrectPoint(20.0f, 1.0f, *dockMesh.Query()) || dock.fDist(pos) > 20.0f)
             {
                 sLog.outDebug("TortoiseBots: transport %u path %u map %u has no walkable dock at (%.1f, %.1f)",
                     entry, pathId, pos.GetMapId(), pos.getX(), pos.getY());
@@ -3085,9 +3137,26 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
             points[i].hasDock = true;
             ++dockCount;
         }
+        dockStats.found += dockCount;
         if (delayPointCount > 2)
             sLog.outDebug("TortoiseBots: transport %u path %u has %u delayed points and " SIZEFMTD " walkable docks",
                 entry, pathId, delayPointCount, dockCount);
+        TransportShip* ship = nullptr;
+        std::vector<std::size_t> shipPoints;
+        if (ships)
+        {
+            ship = &(*ships)[entry];
+            ship->name = data.name;
+            for (std::size_t i = 0; i < points.size(); ++i)
+            {
+                if (!points[i].delaySeconds)
+                    continue;
+                ship->stops.push_back({positions[i].GetMapId(), positions[i].getX(), positions[i].getY(),
+                    positions[i].getZ(), docks[i].has_value()});
+                shipPoints.push_back(i);
+            }
+            ship->docks.resize(shipPoints.size(), nullptr);
+        }
         if (dockCount < 2)
             continue;
 
@@ -3159,6 +3228,9 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
 
             stops[i] = node;
         }
+        if (ship)
+            for (std::size_t i = 0; i < shipPoints.size(); ++i)
+                ship->docks[i] = stops[shipPoints[i]];
 
         ai::ForEachTransportRide(points, moveSpeed, lapMs, [&](ai::TransportRide ride)
         {
@@ -3186,6 +3258,37 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
             hasToSave = true;
         });
     }
+    if (!allowedCustomOnly)
+        shipRouteDocks = dockStats;
+}
+
+void TravelNodeMap::reportShipRoutes() const
+{
+    if (!shipRouteDocks)
+        return;
+
+    std::size_t links = 0;
+    std::size_t legacyLinks = 0;
+    for (TravelNode* node : m_nodes)
+        for (auto const& link : *node->GetLinks())
+            if (auto* path = link.second; path && path->getPathType() == TravelNodePathType::transport)
+            {
+                ++links;
+                legacyLinks += path->isLegacyTransport();
+            }
+
+    if (legacyLinks)
+        sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks ("
+            SIZEFMTD " old links kept)", links, shipRouteDocks->found, shipRouteDocks->possible, legacyLinks);
+    else
+        sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks",
+            links, shipRouteDocks->found, shipRouteDocks->possible);
+
+    if (!links && shipRouteDocks->hasPaths)
+        sLog.outError("TortoiseBots: bots will not use boats in their travel routes. "
+            "Check the extracted navigation data (mmaps). %s",
+            transportUpgradeFailed ? "Check the upgrade error above before restarting to retry." :
+            "Restart with AiPlayerbot.UpgradeStoredShipRoutes = 1 to retry.");
 }
 
 void TravelNodeMap::generateZoneMeanNodes()
@@ -3279,7 +3382,8 @@ struct TravelDetourPath
     std::vector<WorldPosition> points;
 };
 
-TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, WorldPosition const& end)
+TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, WorldPosition const& end,
+    bool groundOnly = false)
 {
     TravelDetourPath out;
 
@@ -3295,8 +3399,8 @@ TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, Wo
     dtNavMeshQuery const* query = navMeshHolder.Query();
 
     dtQueryFilter filter;
-    filter.setIncludeFlags(NAV_GROUND | NAV_WATER);
-    filter.setExcludeFlags(0);
+    filter.setIncludeFlags(groundOnly ? NAV_GROUND | NAV_ROAD : NAV_GROUND | NAV_WATER);
+    filter.setExcludeFlags(groundOnly ? NAV_WATER | NAV_MAGMA_SLIME : 0);
 
     float startPt[VERTEX_SIZE] = { start.getY(), start.getZ(), start.getX() };
     float endPt[VERTEX_SIZE] = { end.getY(), end.getZ(), end.getX() };
@@ -3325,8 +3429,9 @@ TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, Wo
         return out;
 
     dtPolyRef polyPath[MAX_PATH_LENGTH];
-    uint32 polyCount = 0;
-    dtStatus pathStatus = query->findPath(startPoly, endPoly, closestStart, closestEnd, &filter, polyPath, (int*)&polyCount, MAX_PATH_LENGTH);
+    int polyCount = 0;
+    dtStatus const pathStatus = query->findPath(startPoly, endPoly, closestStart, closestEnd, &filter,
+        polyPath, &polyCount, MAX_PATH_LENGTH);
     if (dtStatusFailed(pathStatus) || !polyCount)
         return out;
 
@@ -3336,8 +3441,26 @@ TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, Wo
     uint8 flags[MAX_POINT_PATH_LENGTH];
     dtPolyRef straightPolys[MAX_POINT_PATH_LENGTH];
     int straightCount = 0;
-    if (dtStatusFailed(query->findStraightPath(closestStart, closestEnd, polyPath, polyCount, straight, flags, straightPolys, &straightCount, MAX_POINT_PATH_LENGTH)) || straightCount < 2)
+    // Heights at polygon crossings let the grade check see steep ground between corners of the route.
+    int const straightOptions = groundOnly ? DT_STRAIGHTPATH_ALL_CROSSINGS : 0;
+    dtStatus const straightStatus = query->findStraightPath(closestStart, closestEnd, polyPath, polyCount, straight,
+        flags, straightPolys, &straightCount, MAX_POINT_PATH_LENGTH, straightOptions);
+    if (dtStatusFailed(straightStatus) || straightCount < 2)
         return out;
+
+    if (groundOnly)
+    {
+        if (std::any_of(flags, flags + straightCount,
+            [](uint8 flag) { return flag & DT_STRAIGHTPATH_OFFMESH_CONNECTION; }))
+            return {};
+
+        bool const atEnd = out.type == PATHFIND_NORMAL && (flags[straightCount - 1] & DT_STRAIGHTPATH_END);
+        bool const hitLimit = dtStatusDetail(pathStatus, DT_OUT_OF_NODES) ||
+            dtStatusDetail(pathStatus, DT_BUFFER_TOO_SMALL) || dtStatusDetail(straightStatus, DT_BUFFER_TOO_SMALL);
+        if (!atEnd && !hitLimit)
+            return {};
+        out.type = atEnd ? PATHFIND_NORMAL : PATHFIND_INCOMPLETE;
+    }
 
     out.points.reserve(straightCount);
     for (int i = 0; i < straightCount; ++i)
@@ -3460,6 +3583,46 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
         forward->calculateCost(true);
 
     return canPath;
+}
+
+bool LinkOutdoorWalkBridge(TravelNode* from, TravelNode* to, std::chrono::steady_clock::time_point deadline)
+{
+    WorldPosition const& start = *from->getPosition();
+    WorldPosition const& end = *to->getPosition();
+    WorldPosition current = start;
+    std::vector<WorldPosition> path;
+    constexpr uint8 maxSteps = 8;
+    for (uint8 step = 0; step < maxSteps && std::chrono::steady_clock::now() < deadline; ++step)
+    {
+        TravelDetourPath leg = FindTravelWalkPath(start.GetMapId(), current, end, true);
+        if (leg.points.size() < 2 || leg.points.front().sqDistance(current) > (path.empty() ? 4.0f : 0.25f) ||
+            leg.points.back().sqDistance(current) <= 0.01f)
+            return false;
+
+        path.insert(path.end(), path.empty() ? leg.points.begin() : std::next(leg.points.begin()), leg.points.end());
+        current = path.back();
+        if (leg.type != PATHFIND_NORMAL)
+            continue;
+        if (!end.isPathTo(path, 2.0f) ||
+            ai::TravelGenCheckWalkPath(path, start, end) != ai::TravelGenWalkPathIssue::None ||
+            !WorldPosition::PermissivePathWalkable(path))
+            return false;
+
+        std::vector<WorldPosition> const reversed(path.rbegin(), path.rend());
+        if (!WorldPosition::PermissivePathWalkable(reversed) || std::chrono::steady_clock::now() >= deadline)
+            return false;
+
+        TravelNodePath forward;
+        forward.setPath(path);
+        forward.setComplete(true);
+        forward.calculateCost();
+        TravelNodePath back = forward;
+        back.setPath(reversed);
+        from->setPathTo(to, forward);
+        to->setPathTo(from, back);
+        return true;
+    }
+    return false;
 }
 } // namespace
 
@@ -4212,7 +4375,7 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
         // GetNode above may have added a node at the far end: re-resolve both ends against the final graph.
         startNode = sTravelNodeMap.GetNode(startPos, nullptr, 15.0f);
         endNode = sTravelNodeMap.GetNode(endPos, nullptr, 15.0f);
-        if (!startNode || !endNode || startNode == endNode)
+        if (!startNode || !endNode || startNode == endNode || startNode->hasTransportLinkTo(endNode))
             continue;
 
         TravelNodePath travelPath(0.1f, totalTime, (uint8)TravelNodePathType::flightPath, i, true);
@@ -4222,13 +4385,29 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
     }
 }
 
-void TravelNodeMap::removeLowNodes()
+void TravelNodeMap::removeLowNodes(std::optional<uint32> onlyMap)
 {
+    auto const mayPrune = [&](TravelNode* node)
+    {
+        return (!onlyMap || node->GetMapId() == *onlyMap) && !pendingOutdoorWalkRepair.count(node->GetMapId());
+    };
+    std::unordered_set<TravelNode*> dockNodes;
+    for (TravelNode* node : m_nodes)
+    {
+        for (auto const& [target, path] : *node->GetLinks())
+        {
+            if (path->getPathType() != TravelNodePathType::transport)
+                continue;
+            dockNodes.insert(node);
+            dockNodes.insert(target);
+        }
+    }
+
     std::vector<TravelNode*> goodNodes;
     std::vector<TravelNode*> remNodes;
     for (auto& node : sTravelNodeMap.GetNodes())
     {
-        if (!node->getPosition()->IsOverworld())
+        if (!node->getPosition()->IsOverworld() || !mayPrune(node))
             continue;
 
         if (std::find(goodNodes.begin(), goodNodes.end(), node) != goodNodes.end())
@@ -4242,7 +4421,7 @@ void TravelNodeMap::removeLowNodes()
         if (nodes.size() < ai::kTravelGenPruneComponentSize)
         {
             std::vector<TravelNode*> removable = ai::TravelGenPrunableComponentMembers(nodes,
-                [this](TravelNode* member) { return isStartNode(member); });
+                [&](TravelNode* member) { return !mayPrune(member) || isStartNode(member) || dockNodes.count(member); });
             ai::TravelGenAppendUniqueRemovals(remNodes, removable);
         }
         else
@@ -4338,6 +4517,252 @@ void TravelNodeMap::calculatePathCosts()
         sLog.outString(">> Calculated cost for %u paths.", calculated);
 }
 
+void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs, bool building)
+{
+    if (filteredSavedMaps || transportWriteUnconfirmed)
+        return;
+
+    using Clock = std::chrono::steady_clock;
+    using Edge = std::pair<std::size_t, std::size_t>;
+    struct MapWork
+    {
+        std::vector<TravelNode*> nodes;
+        std::vector<bool> capitals, allianceCapitals, startAlliance;
+        std::vector<std::size_t> starts, stuck;
+        std::vector<Edge> walks;
+        std::set<Edge> failed;
+        bool deferred = false;
+    };
+
+    auto const started = Clock::now();
+    auto const deadline = started + std::chrono::milliseconds(budgetMs);
+    auto const previous = std::exchange(pendingOutdoorWalkRepair, {});
+    std::map<uint32, MapWork> maps;
+    std::set<uint32> exclusionMaps;
+    for (uint32 areaId : sPlayerbotAIConfig.excludedZoneIds)
+        if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId))
+            exclusionMaps.insert(area->ContinentID);
+
+    auto const findStuck = [](MapWork const& work)
+    {
+        return ai::TravelGenStuckStarts(work.nodes.size(), work.walks, work.starts,
+            [&](std::size_t which, std::size_t node)
+            {
+                return work.capitals[node] && work.allianceCapitals[node] == work.startAlliance[which];
+            });
+    };
+
+    for (auto const& [mapId, mapNodes] : m_map_nodes)
+    {
+        MapEntry const* map = sMapStore.LookupEntry(mapId);
+        if (!map || !map->IsContinent() || map->Instanceable() ||
+            (!building && !previous.empty() && !previous.count(mapId)))
+            continue;
+
+        MapWork& work = maps[mapId];
+        std::unordered_map<TravelNode*, std::size_t> index;
+        {
+            tbhost::travel::TerrainHoldScope terrains(std::vector<uint32>{mapId});
+            for (TravelNode* node : mapNodes)
+            {
+                if (node->isTransport() || (exclusionMaps.count(mapId) && isExcludedZoneNode(node)))
+                    continue;
+                AreaTableEntry const* area = node->getPosition()->GetArea();
+                index.emplace(node, work.nodes.size());
+                work.nodes.push_back(node);
+                uint32 const zoneId = !area ? 0 : area->ParentAreaID ? area->ParentAreaID : area->ID;
+                work.capitals.push_back(TortoiseBots::world::IsCapitalZoneId(zoneId));
+                work.allianceCapitals.push_back(TortoiseBots::world::IsAllianceCapitalZoneId(zoneId));
+            }
+        }
+
+        for (std::size_t from = 0; from < work.nodes.size(); ++from)
+            for (auto const& [target, path] : *work.nodes[from]->GetLinks())
+            {
+                if (!path || path->getPathType() != TravelNodePathType::walk || !path->getComplete() ||
+                    path->getPathView().size() < 2)
+                    continue;
+                if (auto const to = index.find(target); to != index.end())
+                    work.walks.emplace_back(from, to->second);
+            }
+
+        for (auto const& [node, alliance] : m_startSides)
+            if (auto const found = index.find(node); found != index.end())
+            {
+                work.starts.push_back(found->second);
+                work.startAlliance.push_back(alliance);
+            }
+
+        if (auto const prior = previous.find(mapId); prior != previous.end())
+            for (auto const& [a, b] : prior->second.failed)
+            {
+                auto const from = index.find(a), to = index.find(b);
+                if (from != index.end() && to != index.end())
+                    work.failed.emplace(std::minmax(from->second, to->second));
+            }
+        work.stuck = findStuck(work);
+        WorldPosition::unloadMapAndVMaps(mapId);
+        tbhost::travel::GenCollectTerrain();
+    }
+
+    auto const hasOtherLink = [](TravelNode* from, TravelNode* to)
+    {
+        return from->hasLinkTo(to) && from->getPathTo(to)->getPathType() != TravelNodePathType::walk;
+    };
+    auto const distanceSq = [](MapWork const& work, std::size_t from, std::size_t to)
+    {
+        return work.nodes[from]->getPosition()->sqDistance(*work.nodes[to]->getPosition());
+    };
+    enum class Pass { Priority, All, StartExits };
+    uint32 joined = 0, tried = 0, isolated = 0;
+    auto const runPass = [&](Pass pass, Clock::time_point end)
+    {
+        std::size_t remaining = std::count_if(maps.begin(), maps.end(), [&](auto const& map)
+            { return pass != Pass::StartExits || !map.second.stuck.empty(); });
+        for (auto& [mapId, work] : maps)
+        {
+            bool const extra = pass == Pass::StartExits;
+            if (extra && work.stuck.empty())
+                continue;
+
+            auto const now = Clock::now();
+            auto const mapDeadline = now + (end - now) / std::ptrdiff_t(remaining--);
+            bool expired = false;
+            auto const overBudget = [&]
+            {
+                expired = Clock::now() >= mapDeadline;
+                return expired;
+            };
+            auto const distance = [&](std::size_t from, std::size_t to) { return distanceSq(work, from, to); };
+            auto const ownCapital = [&](std::size_t which, std::size_t node)
+            {
+                return work.capitals[node] && work.allianceCapitals[node] == work.startAlliance[which];
+            };
+            auto const canBridge = [&](std::size_t from, std::size_t to)
+            {
+                return !work.failed.count(std::minmax(from, to)) && !hasOtherLink(work.nodes[from], work.nodes[to]) &&
+                    !hasOtherLink(work.nodes[to], work.nodes[from]);
+            };
+            auto const bridge = [&](std::size_t from, std::size_t to)
+            {
+                ++tried;
+                if (!LinkOutdoorWalkBridge(work.nodes[from], work.nodes[to], mapDeadline))
+                {
+                    if (!overBudget())
+                        work.failed.emplace(std::minmax(from, to));
+                    return false;
+                }
+                ++joined;
+                hasToSave = true;
+                work.walks.emplace_back(from, to);
+                work.walks.emplace_back(to, from);
+                return true;
+            };
+
+            uint32 before;
+            do
+            {
+                before = tried;
+                ai::TravelGenRepairStartExits(work.nodes.size(), work.walks, work.starts, distance,
+                    ownCapital, canBridge, bridge, overBudget);
+                work.stuck = findStuck(work);
+                if (extra && work.stuck.empty())
+                    break;
+
+                std::vector<bool> priority(work.nodes.size());
+                if (extra)
+                {
+                    for (std::size_t which : work.stuck)
+                    {
+                        priority[work.starts[which]] = true;
+                        for (std::size_t node = 0; node < work.nodes.size(); ++node)
+                            if (ownCapital(which, node))
+                                priority[node] = true;
+                    }
+                }
+                else
+                {
+                    priority = work.capitals;
+                    for (std::size_t node : work.starts)
+                        priority[node] = true;
+                }
+
+                uint32 const joinedBefore = joined;
+                auto const stop = [&] { return overBudget() || (extra && joined != joinedBefore); };
+                ai::TravelGenRepairWalkGroups(work.nodes.size(), work.walks, distance,
+                    [&](std::size_t node) { return bool(work.capitals[node]); }, canBridge, bridge, stop, nullptr,
+                    priority, pass != Pass::All);
+                work.stuck = findStuck(work);
+            } while (extra && !work.stuck.empty() && tried != before && !overBudget());
+
+            if (pass == Pass::All)
+                work.deferred = expired;
+            else if (extra)
+                work.deferred |= expired && !work.stuck.empty();
+            WorldPosition::unloadMapAndVMaps(mapId);
+            tbhost::travel::GenCollectTerrain();
+        }
+    };
+
+    runPass(Pass::Priority, deadline);
+    runPass(Pass::All, deadline);
+    bool const timedOut = std::any_of(maps.begin(), maps.end(), [](auto const& map) { return map.second.deferred; });
+    bool const startsStuck = std::any_of(maps.begin(), maps.end(), [](auto const& map)
+        { return !map.second.stuck.empty(); });
+    if (timedOut && startsStuck)
+    {
+        sLog.outString("TortoiseBots: outdoor walk repair will spend up to 120 more seconds on start areas.");
+        runPass(Pass::StartExits, Clock::now() + std::chrono::seconds(120));
+    }
+
+    std::vector<uint32> prune;
+    for (auto const& [mapId, work] : maps)
+    {
+        auto const prior = previous.find(mapId);
+        bool const needsPrune = building || (prior != previous.end() && prior->second.prune);
+        if (work.deferred)
+        {
+            auto& saved = pendingOutdoorWalkRepair[mapId];
+            saved.prune = needsPrune;
+            for (auto const& [from, to] : work.failed)
+                saved.failed.emplace_back(work.nodes[from], work.nodes[to]);
+        }
+        else if (needsPrune && !building)
+            prune.push_back(mapId);
+
+        ai::TravelGenRepairWalkGroups(work.nodes.size(), work.walks,
+            [&](std::size_t from, std::size_t to) { return distanceSq(work, from, to); },
+            [&](std::size_t node) { return bool(work.capitals[node]); },
+            [](auto, auto) { return false; }, [](auto, auto) { return false; }, [] { return true; },
+            [&](std::vector<std::size_t> const& group, float nearestSq)
+            {
+                if (group.size() < ai::kTravelGenPruneComponentSize &&
+                    std::none_of(group.begin(), group.end(),
+                        [&](std::size_t node) { return isStartNode(work.nodes[node]); }))
+                    return;
+                ++isolated;
+                std::string names;
+                for (std::size_t node : group)
+                    names += (names.empty() ? "" : ", ") + work.nodes[node]->getName();
+                sLog.outString("TortoiseBots: separate outdoor walk group on map %u, nearest other group %.1f yd: %s",
+                    mapId, std::sqrt(nearestSq), names.c_str());
+            });
+        for (std::size_t which : work.stuck)
+            sLog.outString("TortoiseBots: no walk from %s on map %u to a capital of its side.",
+                work.nodes[work.starts[which]]->getName().c_str(), mapId);
+    }
+
+    if (joined)
+        for (TravelNode* node : m_nodes)
+            node->clearRoutes();
+    for (uint32 mapId : prune)
+        removeLowNodes(mapId);
+
+    auto const elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started);
+    sLog.outString("TortoiseBots: outdoor walk repair added %u bridges from %u pairs, %u groups remain "
+        "(%lld ms, budget %u ms).", joined, tried, isolated, static_cast<long long>(elapsed.count()), budgetMs);
+}
+
 void TravelNodeMap::generatePaths(bool helpers)
 {
     (void)helpers;
@@ -4371,17 +4796,22 @@ void TravelNodeMap::generatePaths(bool helpers)
         tbhost::travel::GenCollectTerrain();
     }
 
+    uint32 const walkMs = WorldTimer::getMSTime() - startMs;
     sLog.outString("TortoiseBots: travel walk links done: %u of %u nodes, %u pairs tried, %u linked (%us).",
-        doneNodes, totalNodes, donePairs, linkedPairs, (WorldTimer::getMSTime() - startMs) / 1000);
+        doneNodes, totalNodes, donePairs, linkedPairs, walkMs / 1000);
 
     // Taxi links run before removeLowNodes so flight-master nodes stay linked when components are counted.
     sLog.outString("-Generating taxi paths");
     generateTaxiPaths(false);
 
-    sLog.outString("-Removing useless nodes");
-    removeLowNodes();
     sLog.outString("-Removing useless paths");
     removeUselessPaths();
+
+    // Path pruning can substitute a ride for a walk. Repair after it, while all the small groups still have nodes.
+    repairOutdoorWalkGroups(walkMs / 10, true);
+
+    sLog.outString("-Removing useless nodes");
+    removeLowNodes();
 
     printMap();
 
@@ -4428,6 +4858,7 @@ void TravelNodeMap::generateAll()
         hasToFullGen = false;
     }
 
+    bool const generateWalkGraph = sPlayerbotAIConfig.generateTravelNodes && (hasToGen || hasToFullGen);
     if (hasToGen || hasToFullGen)
     {
         if (!sPlayerbotAIConfig.generateTravelNodes)
@@ -4448,6 +4879,9 @@ void TravelNodeMap::generateAll()
         classifyTravelZoneNodes();
         bridgeWalkZoneNodes();
         ensureStartNodes();
+        if (!generateWalkGraph &&
+            (sPlayerbotAIConfig.upgradeStoredShipRoutes || !pendingOutdoorWalkRepair.empty()))
+            repairOutdoorWalkGroups(30000);
         calculatePathCosts();
     }
     else
@@ -4472,6 +4906,7 @@ void TravelNodeMap::generateAll()
     sLog.outString("-Calculating coverage"); // This prevents crashes when bots from multiple maps try to calculate this on the fly.
     for (auto& node : GetNodes())
         node->hasRouteTo(node);
+    reportShipRoutes();
 }
 
 bool TravelNodeMap::acceptTravelMap(uint32 mapId, bool countSkipped)
@@ -4638,6 +5073,32 @@ void SaveTravelNodeLink(TravelStoreRows& rows, uint32 from, uint32 to, TravelNod
             "VALUES (%u,%u,%u,%u,%.9g,%.9g,%.9g)", from, to, index++, map, x, y, z);
     }
 }
+
+void LogShipUpgrade(TransportShips const& ships, std::size_t added, std::size_t kept, std::size_t replacedRides,
+    bool changed)
+{
+    std::string missing;
+    std::size_t count = 0;
+    for (auto const& [entry, ship] : ships)
+    {
+        for (ShipStop const& stop : ship.stops)
+        {
+            if (stop.hasDock || ++count > 10)
+                continue;
+            char place[64];
+            std::snprintf(place, sizeof(place), " map %u (%.0f, %.0f)", stop.mapId, stop.x, stop.y);
+            missing += (missing.empty() ? " Stops without a walkable dock: " : ", ") + ship.name + place;
+        }
+    }
+    if (count > 10)
+        missing += " and " + std::to_string(count - 10) + " more";
+    if (!missing.empty())
+        missing += ".";
+    // Saved full rides that were written again are part of the new links: tools/start_verdict.py tells them apart.
+    std::string const replaced = replacedRides ? " " + std::to_string(replacedRides) + " full rides replaced." : "";
+    sLog.outString("TortoiseBots: stored ship routes: " SIZEFMTD " new links, " SIZEFMTD " old links kept.%s%s%s",
+        added, kept, replaced.c_str(), changed ? "" : " Nothing to change.", missing.c_str());
+}
 }
 
 bool TravelNodeMap::upgradeStoredTransportLinks()
@@ -4645,7 +5106,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     auto const fail = [](char const* reason)
     {
         sLog.outError("TortoiseBots: could not upgrade the stored ship routes: %s. "
-            "The travel map will keep the old ship links.", reason);
+            "The travel map will keep any existing ship links.", reason);
         return false;
     };
     if (filteredSavedMaps)
@@ -4654,7 +5115,9 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         return fail("the travel tables are missing or incomplete");
 
     TravelNodeMap staged;
-    staged.generateTransportNodes();
+    TransportShips ships;
+    staged.generateTransportNodes(false, &ships);
+    shipRouteDocks = staged.shipRouteDocks;
     std::vector<std::unique_ptr<TravelNode>> stagedNodes;
     for (TravelNode* node : staged.m_nodes)
         stagedNodes.emplace_back(node);
@@ -4670,52 +5133,92 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         TravelNode* to;
         TravelNodePath path;
     };
-    std::vector<Link> rides;
-    std::vector<Link> dockWalks;
-    std::vector<std::pair<TravelNode*, TravelNode*>> oldRides;
-    std::unordered_set<uint64> remainingShips;
-    for (TravelNode* node : m_nodes)
-    {
-        for (auto const& [to, path] : *node->GetLinks())
-        {
-            if (path->getPathType() != TravelNodePathType::transport)
-                continue;
-            oldRides.emplace_back(node, to);
-            remainingShips.insert(path->getPathObject());
-        }
-    }
 
-    auto const hasWalkLink = [](TravelNode* node)
+    // The route search's baseline cost tells us whether a walk or ride has a positive cost at startup.
+    auto const usableWalk = [](TravelNodePath& path)
+    {
+        return path.getPathType() == TravelNodePathType::walk && path.getCost() > 0;
+    };
+    auto const hasWalkLink = [&](TravelNode* node)
     {
         auto const& links = *node->GetLinks();
-        return std::any_of(links.begin(), links.end(), [](auto const& link)
-            { return link.second->getPathType() == TravelNodePathType::walk; });
+        return std::any_of(links.begin(), links.end(), [&](auto const& link) { return usableWalk(*link.second); });
+    };
+    auto const carriesDockRide = [](TravelNode* node, uint64 entry)
+    {
+        auto const& links = *node->GetLinks();
+        return std::any_of(links.begin(), links.end(), [entry](auto const& link)
+        {
+            return link.second->getPathType() == TravelNodePathType::transport &&
+                !link.second->isLegacyTransport() && link.second->getPathObject() == entry;
+        });
     };
 
     std::unordered_map<TravelNode*, TravelNode*> dockNodes;
     std::unordered_set<TravelNode*> reusedNodes;
+    auto const reuse = [&](TravelNode* dock, auto const& fits)
+    {
+        if (dockNodes.count(dock))
+            return;
+        for (TravelNode* candidate : getNodes(*dock->getPosition(), kSavedDockReach))
+        {
+            if (reusedNodes.count(candidate) || !fits(candidate))
+                continue;
+            reusedNodes.insert(candidate);
+            dockNodes.emplace(dock, candidate);
+            return;
+        }
+    };
+    // First the docks an earlier upgrade saved, so that a second run picks the same nodes again.
     for (TravelNode* dock : staged.m_nodes)
     {
-        TravelNode* existing = nullptr;
-        for (TravelNode* candidate : getNodes(*dock->getPosition(), 0.01f))
+        uint64 const entry = dock->GetTransportId();
+        reuse(dock, [&](TravelNode* node) { return carriesDockRide(node, entry); });
+    }
+    std::unordered_set<TravelNode*> docks;
+    for (TravelNode* dock : staged.m_nodes)
+    {
+        reuse(dock, [&](TravelNode* node) { return hasWalkLink(node); });
+        if (!dockNodes.count(dock))
         {
-            if (!hasWalkLink(candidate) || !reusedNodes.insert(candidate).second)
-                continue;
-            existing = candidate;
-            break;
+            if (nextId > 0xffffff)
+                return fail("there are no free travel node IDs");
+            ids.emplace(dock, nextId++);
+            dockNodes.emplace(dock, dock);
         }
-        dockNodes.emplace(dock, existing ? existing : dock);
-        if (existing)
-            continue;
+        docks.insert(dockNodes.at(dock));
+    }
 
-        // The stored walk graph needs an edge to a new boarding point even when all its old nodes are linked.
-        if (nextId > 0xffffff)
-            return fail("there are no free travel node IDs");
-        ids.emplace(dock, nextId++);
+    // The saved walk links by their start and by their end.
+    ai::WalkMap<TravelNode*> walksFrom;
+    ai::WalkMap<TravelNode*> walksTo;
+    for (TravelNode* node : m_nodes)
+        for (auto const& [target, path] : *node->GetLinks())
+            if (usableWalk(*path))
+            {
+                walksFrom[node].push_back(target);
+                walksTo[target].push_back(node);
+            }
+    auto const isDock = [&](TravelNode* node) { return docks.count(node) != 0; };
+
+    std::vector<Link> dockWalks;
+    std::unordered_map<TravelNode*, ai::DockWays> ways;
+    for (TravelNode* dock : staged.m_nodes)
+    {
+        if (dockNodes.at(dock) != dock)
+        {
+            // A dock saved earlier can have lost a walk. Its rides wait for a later start that finds one.
+            TravelNode* node = dockNodes.at(dock);
+            ways[dock] = {ai::WalkReachesLand(walksTo, node, isDock), ai::WalkReachesLand(walksFrom, node, isDock)};
+            continue;
+        }
+        bool joined = false;
         uint32 attempts = 0;
         for (TravelNode* candidate : getNodes(*dock->getPosition(), 4000.0f))
         {
-            if (!hasWalkLink(candidate))
+            // Not another dock: one added by this run would be a new anchor for the next run. A walk must lead to
+            // the anchor too, or nobody gets from it to the dock.
+            if (!hasWalkLink(candidate) || !walksTo.count(candidate) || docks.count(candidate))
                 continue;
             if (++attempts > 8)
                 break;
@@ -4725,48 +5228,140 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             if (!LinkTravelNodesDetour(&dockProbe, &anchorProbe) || !anchorProbe.hasLinkTo(&dockProbe))
                 continue;
 
-            dockWalks.push_back({dock, candidate, *dockProbe.getPathTo(&anchorProbe)});
-            dockWalks.push_back({candidate, dock, *anchorProbe.getPathTo(&dockProbe)});
+            TravelNodePath& fromDock = *dockProbe.getPathTo(&anchorProbe);
+            TravelNodePath& toDock = *anchorProbe.getPathTo(&dockProbe);
+            if (!usableWalk(fromDock) || !usableWalk(toDock))
+                continue;
+            dockWalks.push_back({dock, candidate, fromDock});
+            dockWalks.push_back({candidate, dock, toDock});
+            joined = true;
             break;
         }
-        if (dockWalks.empty() || dockWalks.back().to != dock)
-            return fail("a new dock could not be joined to the saved walking routes");
+        ways[dock] = {joined, joined};
+        if (!joined)
+        {
+            sLog.outDebug("TortoiseBots: the new dock on map %u at (%.1f, %.1f) has no walking route to it",
+                dock->GetMapId(), dock->getX(), dock->getY());
+        }
     }
 
+    // Stops that share a dock node count as the first of them.
+    auto const stopOfDock = [](TransportShip const& ship, TravelNode* dock)
+    {
+        return std::size_t(std::find(ship.docks.begin(), ship.docks.end(), dock) - ship.docks.begin());
+    };
+
+    std::vector<Link> rides;
+    std::vector<ai::NewShipRide> newRides;
     for (TravelNode* dock : staged.m_nodes)
     {
         TravelNode* from = dockNodes.at(dock);
         for (auto const& [target, path] : *dock->GetLinks())
         {
             TravelNode* to = dockNodes.at(target);
-            if (from != dock && to != target && from->hasPathTo(to) &&
-                from->getPathTo(to)->getPathType() != TravelNodePathType::transport)
-                return fail("a new ship link would replace a non-ship link");
-
+            uint64 const entry = path->getPathObject();
+            TransportShip const& ship = ships.at(entry);
+            bool const usable = path->getCost() > 0 && ai::CanRide(ways.at(dock), ways.at(target)) &&
+                (!from->hasLinkTo(to) || from->getPathTo(to)->getPathType() == TravelNodePathType::transport);
+            newRides.push_back({ids.at(from), ids.at(to), entry, stopOfDock(ship, dock), stopOfDock(ship, target), usable});
             TravelNodePath ride = *path;
             ride.setPath({*from->getPosition(), path->GetPath().back()});
             rides.push_back({from, to, std::move(ride)});
-            remainingShips.erase(path->getPathObject());
         }
     }
     if (rides.empty())
         return fail("no usable ship routes were found");
-    if (!remainingShips.empty())
-        return fail("at least one saved ship has no replacement route");
+
+    auto const savedStop = [&](uint64 entry, TravelNode* node) -> std::optional<std::size_t>
+    {
+        auto const ship = ships.find(entry);
+        if (ship == ships.end())
+            return std::nullopt;
+        std::optional<std::size_t> const stop = ai::FindShipStop(ship->second.stops, node->GetMapId(),
+            node->getX(), node->getY(), node->getZ());
+        if (stop && ship->second.docks[*stop])
+            return stopOfDock(ship->second, ship->second.docks[*stop]);
+        return stop;
+    };
+    auto const mapPoint = [](WorldPosition const& point)
+    {
+        return ai::MapPoint{point.GetMapId(), point.getX(), point.getY(), point.getZ()};
+    };
+    // A saved ride has its route: it starts at its own dock, and the point the rider leaves by is where this ship
+    // stops for that ride, which is where the new ride ends.
+    auto const hasRoute = [&](TravelNode* from, TravelNode* to, uint64 entry, TravelNodePath& path)
+    {
+        if (!(path.getCost() > 0))
+            return false;
+        auto const& points = path.getPathView();
+        if (points.empty() || points.front().GetMapId() != from->GetMapId() ||
+            points.front().distance(*from->getPosition()) > kSavedDockReach)
+            return false;
+        return std::any_of(rides.begin(), rides.end(), [&](Link& ride)
+        {
+            return ride.from == from && ride.to == to && ride.path.getPathObject() == entry &&
+                ai::RideReachesShipStop(points, mapPoint(ride.path.getPathView().back()), mapPoint);
+        });
+    };
+    std::vector<std::pair<TravelNode*, TravelNode*>> oldLinks;
+    std::vector<ai::SavedShipLink> saved;
+    for (TravelNode* node : m_nodes)
+    {
+        for (auto const& [to, path] : *node->GetLinks())
+        {
+            if (path->getPathType() != TravelNodePathType::transport)
+                continue;
+            uint64 const entry = path->getPathObject();
+            saved.push_back({ids.at(node), ids.at(to), entry, savedStop(entry, node), savedStop(entry, to),
+                !path->isLegacyTransport(), hasRoute(node, to, entry, *path)});
+            oldLinks.emplace_back(node, to);
+        }
+    }
+
+    ai::ShipUpgradePlan const plan = ai::PlanShipUpgrade(saved, newRides);
+    std::vector<Link> writes;
+    for (std::size_t i = 0; i < rides.size(); ++i)
+        if (plan.write[i])
+            writes.push_back(std::move(rides[i]));
+    if (writes.empty() && !plan.rideSaved)
+        return fail("no usable ship routes were found");
+
+    // The node pairs whose rows are taken out: the replaced links, and rows left under a new ride by a link
+    // that was dropped while loading.
+    std::unordered_set<TravelStoreKey, ai::TravelStoreKeyHash> removed;
+    for (std::size_t i = 0; i < saved.size(); ++i)
+        if (plan.replace[i])
+            removed.insert(TravelStoreKey{saved[i].from, saved[i].to, 0});
+    std::unordered_set<TravelNode*> used;
+    for (Link const& ride : writes)
+    {
+        TravelStoreKey const key{ids.at(ride.from), ids.at(ride.to), 0};
+        if (storedRows.links.count(key) || storedRows.points.count(key))
+            removed.insert(key);
+        used.insert(ride.from);
+        used.insert(ride.to);
+    }
+    if (writes.empty() && removed.empty())
+    {
+        LogShipUpgrade(ships, 0, plan.keptOld, 0, false);
+        return true;
+    }
+    // A new dock is added only with a ride that is written.
+    auto const added = [&](TravelNode* dock) { return dockNodes.at(dock) == dock && used.count(dock) != 0; };
 
     TravelStoreRows upgradedRows;
     tbhost::travel::DbBegin();
-    tbhost::travel::NodeExecute(
-        "DELETE FROM ai_playerbot_travelnode_path WHERE EXISTS (SELECT 1 FROM ai_playerbot_travelnode_link "
-        "WHERE ai_playerbot_travelnode_link.node_id = ai_playerbot_travelnode_path.node_id "
-        "AND ai_playerbot_travelnode_link.to_node_id = ai_playerbot_travelnode_path.to_node_id AND type IN (%u,%u))",
-        unsigned(TravelNodePathType::transport), unsigned(kStoredDockRide));
-    tbhost::travel::NodeExecute("DELETE FROM ai_playerbot_travelnode_link WHERE type IN (%u,%u)",
-        unsigned(TravelNodePathType::transport), unsigned(kStoredDockRide));
+    for (TravelStoreKey const& key : removed)
+    {
+        tbhost::travel::NodeExecute(
+            "DELETE FROM ai_playerbot_travelnode_path WHERE node_id=%u AND to_node_id=%u", key[0], key[1]);
+        tbhost::travel::NodeExecute(
+            "DELETE FROM ai_playerbot_travelnode_link WHERE node_id=%u AND to_node_id=%u", key[0], key[1]);
+    }
 
     for (TravelNode* dock : staged.m_nodes)
     {
-        if (dockNodes.at(dock) != dock)
+        if (!added(dock))
             continue;
         uint32 const id = ids.at(dock);
         auto const& [name, map, x, y, z, linked] = upgradedRows.nodes.emplace(TravelStoreKey{id, 0, 0},
@@ -4776,57 +5371,65 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             "INSERT INTO ai_playerbot_travelnode (id,name,map_id,x,y,z,linked) VALUES (%u,'%s',%u,%.9g,%.9g,%.9g,%d)",
             id, escapedName.c_str(), map, x, y, z, linked);
     }
+    // One walk end of each pair is the new dock.
+    dockWalks.erase(std::remove_if(dockWalks.begin(), dockWalks.end(),
+        [&](Link const& link) { return !used.count(link.from) && !used.count(link.to); }), dockWalks.end());
     for (Link& link : dockWalks)
         SaveTravelNodeLink(upgradedRows, ids.at(link.from), ids.at(link.to), link.path);
-    for (Link& ride : rides)
+    for (Link& ride : writes)
         SaveTravelNodeLink(upgradedRows, ids.at(ride.from), ids.at(ride.to), ride.path);
     tbhost::travel::DbCommit();
     transportWriteUnconfirmed = true;
 
     auto stored = tbhost::travel::NodeQuery(
-        "SELECT `type` FROM `ai_playerbot_travelnode_link` WHERE `type` IN (3,7)");
-    if (!stored || stored->GetRowCount() != rides.size())
-        return fail("the database did not confirm the expected number of ship links");
+        "SELECT `type`, `node_id`, `to_node_id` FROM `ai_playerbot_travelnode_link` WHERE `type` IN (3,7)");
+    if (!stored)
+        return fail("the database did not confirm the new ship links");
+    std::unordered_map<TravelStoreKey, uint8, ai::TravelStoreKeyHash> shipRows;
     do
     {
-        if (stored->Fetch()[0].GetUInt8() != kStoredDockRide)
-            return fail("the database still reports old ship links after the write");
+        Field* fields = stored->Fetch();
+        shipRows.emplace(TravelStoreKey{fields[1].GetUInt32(), fields[2].GetUInt32(), 0}, fields[0].GetUInt8());
     } while (stored->NextRow());
-
-    auto const isShipRow = [](TravelStoreRows::Link const& row)
+    std::unordered_set<TravelStoreKey, ai::TravelStoreKeyHash> written;
+    for (Link const& ride : writes)
     {
-        uint8 const type = std::get<0>(row);
-        return type == uint8(TravelNodePathType::transport) || type == kStoredDockRide;
-    };
+        TravelStoreKey const key{ids.at(ride.from), ids.at(ride.to), 0};
+        auto const row = shipRows.find(key);
+        if (row == shipRows.end() || row->second != kStoredDockRide)
+            return fail("the database did not confirm the new ship links");
+        written.insert(key);
+    }
+    for (TravelStoreKey const& key : removed)
+        if (!written.count(key) && shipRows.count(key))
+            return fail("the database still reports old ship links after the write");
+
     for (auto point = storedRows.points.begin(); point != storedRows.points.end();)
     {
-        auto const& key = point->first;
-        auto const link = storedRows.links.find({key[0], key[1], 0});
-        if (link != storedRows.links.end() && isShipRow(link->second))
+        if (removed.count({point->first[0], point->first[1], 0}))
             point = storedRows.points.erase(point);
         else
             ++point;
     }
-    for (auto link = storedRows.links.begin(); link != storedRows.links.end();)
-    {
-        if (isShipRow(link->second))
-            link = storedRows.links.erase(link);
-        else
-            ++link;
-    }
+    for (TravelStoreKey const& key : removed)
+        storedRows.links.erase(key);
+    for (TravelNode* dock : staged.m_nodes)
+        if (dockNodes.at(dock) == dock && !used.count(dock))
+            ids.erase(dock);
     storedRows.nodes.merge(upgradedRows.nodes);
     storedRows.links.merge(upgradedRows.links);
     storedRows.points.merge(upgradedRows.points);
     storedNodeIds = std::move(ids);
     transportWriteUnconfirmed = false;
 
-    for (auto const& [from, to] : oldRides)
-        from->removeLinkTo(to, true);
+    for (std::size_t i = 0; i < saved.size(); ++i)
+        if (plan.replace[i])
+            oldLinks[i].first->removeLinkTo(oldLinks[i].second, true);
 
     for (auto& stagedNode : stagedNodes)
     {
         TravelNode* dock = stagedNode.get();
-        if (dockNodes.at(dock) != dock)
+        if (!added(dock))
             continue;
         dock->GetLinks()->clear();
         dock->GetPaths()->clear();
@@ -4838,11 +5441,11 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
 
     for (Link& link : dockWalks)
         link.from->setPathTo(link.to, std::move(link.path));
-    for (Link& ride : rides)
+    for (Link& ride : writes)
         ride.from->setPathTo(ride.to, std::move(ride.path));
 
     m_mapIsolated.clear();
-    sLog.outInfo("TortoiseBots: upgraded the stored ship routes (" SIZEFMTD " links).", rides.size());
+    LogShipUpgrade(ships, writes.size(), plan.keptOld, plan.replacedRides, true);
     return true;
 }
 
@@ -4851,6 +5454,15 @@ void TravelNodeMap::saveNodeStore()
     // An unconfirmed ship write may already have used IDs beyond the loaded snapshot.
     if (filteredSavedMaps || transportWriteUnconfirmed)
         return;
+
+    if (!outdoorWalkRepairTable && !pendingOutdoorWalkRepair.empty())
+    {
+        tbhost::travel::NodeExecute("CREATE TABLE IF NOT EXISTS ai_playerbot_travelnode_repair ("
+            "map_id int unsigned NOT NULL, node_id mediumint unsigned NOT NULL, to_node_id mediumint unsigned NOT NULL, "
+            "`prune` tinyint unsigned NOT NULL, PRIMARY KEY (map_id, node_id, to_node_id)) ENGINE=InnoDB");
+        outdoorWalkRepairTable = WorldSchemaHasCompat("ai_playerbot_travelnode_repair",
+            {"map_id", "node_id", "to_node_id", "prune"});
+    }
 
     TravelStoreRows current;
     current.nodes.reserve(m_nodes.size());
@@ -4956,12 +5568,37 @@ void TravelNodeMap::saveNodeStore()
                 "VALUES (%u,%u,%u,%u,%.9g,%.9g,%.9g)", key[0], key[1], key[2], map, x, y, z);
         });
 
+    bool const saveRepair = outdoorWalkRepairTable && (outdoorWalkRepairStored || !pendingOutdoorWalkRepair.empty());
+    if (saveRepair)
+    {
+        execute("DELETE FROM ai_playerbot_travelnode_repair");
+        char const* const insert = "INSERT INTO ai_playerbot_travelnode_repair (map_id, node_id, to_node_id, `prune`) "
+            "VALUES (%u,%u,%u,%u)";
+        for (auto const& [mapId, repair] : pendingOutdoorWalkRepair)
+        {
+            // Equal IDs mark the map as pending even when time ran out before its first search.
+            execute(insert, mapId, 0u, 0u, unsigned(repair.prune));
+            for (auto const& [from, to] : repair.failed)
+            {
+                auto const a = storedNodeIds.find(from), b = storedNodeIds.find(to);
+                if (a != storedNodeIds.end() && b != storedNodeIds.end())
+                    execute(insert, mapId, a->second, b->second, 0u);
+            }
+        }
+    }
+
     if (writing)
     {
         tbhost::travel::DbCommit();
         storedRows = std::move(current);
         sLog.outString(">> Saved changes to " SIZEFMTD " travel nodes, " SIZEFMTD " links and " SIZEFMTD " points.",
             nodes, links, points);
+        if (saveRepair)
+        {
+            outdoorWalkRepairStored = !pendingOutdoorWalkRepair.empty();
+            if (outdoorWalkRepairStored)
+                sLog.outString("TortoiseBots: outdoor walk repair saved its progress and will continue at the next start.");
+        }
     }
 
     switch (ai::DecideTravelGenPersistNotice(builtFromEmptyStore, writable, m_nodes.size()))
@@ -5001,6 +5638,10 @@ void TravelNodeMap::loadNodeStore()
     filteredSavedMaps = false;
     transportUpgradeFailed = false;
     transportWriteUnconfirmed = false;
+    pendingOutdoorWalkRepair.clear();
+    outdoorWalkRepairStored = false;
+    outdoorWalkRepairTable = false;
+    shipRouteDocks.reset();
     skippedMaps.clear();
     auto const clearGraph = [this]
     {
@@ -5026,13 +5667,17 @@ void TravelNodeMap::loadNodeStore()
         clearGraph();
         sLog.outInfo("TortoiseBots: %s; the travel graph stays empty and travel does nothing", why);
     };
+    // A failed SELECT and an empty result both return null.
+    auto const confirmedEmpty = [](char const* sql)
+    {
+        auto const count = tbhost::travel::NodeQuery(sql);
+        return count && count->Fetch()[0].GetUInt64() == 0;
+    };
 
     std::string query = "SELECT `id`, `name`, `map_id`, `x`, `y`, `z`, `linked` "
         "FROM `ai_playerbot_travelnode` ORDER BY `id`";
 
     std::unordered_map<uint32, TravelNode*> saveNodes;
-    bool hasLegacyRides = false;
-    bool hasDockRides = false;
 
     {
         auto result = tbhost::travel::NodeQuery(query.c_str(), &missing);
@@ -5076,6 +5721,11 @@ void TravelNodeMap::loadNodeStore()
             } while (result->NextRow());
 
             sLog.outString(">> Loaded " SIZEFMTD " travelNodes.", saveNodes.size());
+        }
+        else if (!confirmedEmpty("SELECT COUNT(*) FROM `ai_playerbot_travelnode`"))
+        {
+            emptyGraph("the travel nodes could not be read");
+            return;
         }
         else
         {
@@ -5127,8 +5777,6 @@ void TravelNodeMap::loadNodeStore()
                 TravelNode* endNode = endIt->second;
 
                 bool const legacyRide = storedType == uint8(TravelNodePathType::transport);
-                hasLegacyRides |= legacyRide;
-                hasDockRides |= storedType == kStoredDockRide;
                 uint8 const type = storedType == kStoredDockRide ? uint8(TravelNodePathType::transport) : storedType;
                 if (!ai::travel_graph::LinkTypeKnown(type) || (type == uint8(TravelNodePathType::transport) && !object))
                 {
@@ -5156,10 +5804,10 @@ void TravelNodeMap::loadNodeStore()
                 sLog.outString(">> Skipped %u travelNode links to an unknown node and %u walk links between two maps.",
                     skippedUnknownNode, skippedCrossMapWalk);
         }
-        else
+        else if (!confirmedEmpty("SELECT COUNT(*) FROM `ai_playerbot_travelnode_link`"))
         {
-            sLog.outString();
-            sLog.outErrorDb(">> Error loading travelNode links.");
+            emptyGraph("the travel links could not be read");
+            return;
         }
     }
 
@@ -5229,10 +5877,10 @@ void TravelNodeMap::loadNodeStore()
             if (droppedCrossMapPath)
                 sLog.outString(">> Dropped %u walk links whose path runs through another map.", droppedCrossMapPath);
         }
-        else
+        else if (!confirmedEmpty("SELECT COUNT(*) FROM `ai_playerbot_travelnode_path`"))
         {
-            sLog.outString();
-            sLog.outErrorDb(">> Error loading travelNode paths.");
+            emptyGraph("the travel path points could not be read");
+            return;
         }
 
         uint32 droppedSinglePointWalk = 0, droppedWalkEndpointGap = 0;
@@ -5292,8 +5940,37 @@ void TravelNodeMap::loadNodeStore()
             }
         }
     }
-    if (sPlayerbotAIConfig.upgradeStoredShipRoutes && sPlayerbotAIConfig.generateTravelNodes &&
-        !saveNodes.empty() && (hasLegacyRides || !hasDockRides))
+    if (sPlayerbotAIConfig.generateTravelNodes)
+    {
+        outdoorWalkRepairTable = WorldSchemaHasCompat("ai_playerbot_travelnode_repair",
+            {"map_id", "node_id", "to_node_id", "prune"});
+        if (outdoorWalkRepairTable)
+            if (auto result = tbhost::travel::NodeQuery("SELECT `map_id`, `node_id`, `to_node_id`, `prune` "
+                "FROM `ai_playerbot_travelnode_repair` ORDER BY `map_id`, `node_id`, `to_node_id`"))
+            {
+                outdoorWalkRepairStored = true;
+                do
+                {
+                    Field* fields = result->Fetch();
+                    uint32 const mapId = fields[0].GetUInt32();
+                    uint32 const a = fields[1].GetUInt32(), b = fields[2].GetUInt32();
+                    if (!a && !b)
+                    {
+                        if (m_map_nodes.count(mapId))
+                            pendingOutdoorWalkRepair[mapId].prune = fields[3].GetBool();
+                        continue;
+                    }
+                    auto const map = pendingOutdoorWalkRepair.find(mapId);
+                    auto const from = saveNodes.find(a), to = saveNodes.find(b);
+                    if (a != b && map != pendingOutdoorWalkRepair.end() && from != saveNodes.end() &&
+                        to != saveNodes.end() && from->second->GetMapId() == mapId && to->second->GetMapId() == mapId)
+                        map->second.failed.emplace_back(from->second, to->second);
+                } while (result->NextRow());
+            }
+    }
+    // Runs at every start with the setting on: a saved ride says nothing about the others. With nothing left to do it
+    // builds the ship docks in memory, finds the saved ones again and returns before any database write.
+    if (sPlayerbotAIConfig.upgradeStoredShipRoutes && sPlayerbotAIConfig.generateTravelNodes && !saveNodes.empty())
         transportUpgradeFailed = !upgradeStoredTransportLinks();
 }
 

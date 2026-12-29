@@ -50,6 +50,14 @@ class TestW5FlightsWiring(unittest.TestCase):
         self.assertIn("RemovePassenger", host)
         self.assertIn("DecideTransportWait", host)
 
+    def test_ride_approach_uses_spline_completion(self):
+        host = read("forever/src/host/TbHostTransport.cpp")
+        approach = host.split("case ai::TransportWaitStep::Approach:", 1)[1].split(
+            "case ai::TransportWaitStep::Leave:", 1
+        )[0]
+        self.assertIn("if (found.obj && (!bot->movespline || bot->movespline->Finalized()))", approach)
+        self.assertNotIn("bot->isMoving()", approach)
+
     def test_ride_fixes_215(self):
         """#215: deck check with the model's collision on, a deck boarding point (not the origin), lost-transport fail,
         and the ride holding the engine tick and the catch-up teleport."""

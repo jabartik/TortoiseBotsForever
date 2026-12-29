@@ -12,6 +12,8 @@
 // The glue owns the world reads (master, group, map, spells, packs).
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -41,6 +43,10 @@ namespace partyraise
     // A refused way (a pack on it, or no way at all) is read again when the body, the player or one of those creatures
     // has moved, and after kBlockedMs when nothing has; never sooner than kBlockedReadMs after the last read.
     inline constexpr std::uint32_t kBlockedMs = 20000;
+    inline constexpr std::uint32_t RaiseRetryMs(RaiseScope scope)
+    {
+        return scope == RaiseScope::Dungeon ? 15000 : kBlockedMs;
+    }
     inline constexpr std::uint32_t kBlockedReadMs = 1000;
     // A refusal that stopped a walk already begun holds this long, so a wandering creature does not send her out,
     // stop her and send her out again; only the death of a creature on the way (or the player's order) ends it sooner.
@@ -203,6 +209,100 @@ namespace partyraise
         void Reset() { *this = {}; }
     };
 
+    struct RaiseSpot
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+
+    inline float RaiseSpotYd(RaiseSpot const& a, RaiseSpot const& b)
+    {
+        float const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
+        return std::sqrt(x * x + y * y + z * z);
+    }
+
+    // How far along `way` its point nearest to `at` lies. False: `at` is more than offYd from the way.
+    inline bool RaiseAlongWay(std::vector<RaiseSpot> const& way, RaiseSpot const& at, float offYd, float& alongYd)
+    {
+        float walked = 0.0f, best = offYd;
+        bool on = false;
+        for (std::size_t i = 1; i < way.size(); ++i)
+        {
+            RaiseSpot const& a = way[i - 1];
+            float const x = way[i].x - a.x, y = way[i].y - a.y, z = way[i].z - a.z;
+            float const length = x * x + y * y + z * z;
+            float t = length > 0.0f ? ((at.x - a.x) * x + (at.y - a.y) * y + (at.z - a.z) * z) / length : 0.0f;
+            t = std::clamp(t, 0.0f, 1.0f);
+            float const off = RaiseSpotYd(at, RaiseSpot{ a.x + x * t, a.y + y * t, a.z + z * t });
+            if (off < best || (!on && off <= best))
+            {
+                best = off;
+                alongYd = walked + std::sqrt(length) * t;
+                on = true;
+            }
+            walked += std::sqrt(length);
+        }
+        return on;
+    }
+
+    // A claimed walk that gets no step closer for this long gives the body to another healer, and she does not take it
+    // again for a while.
+    inline constexpr std::uint32_t kClaimStallMs = 8000;
+    inline constexpr std::uint32_t kClaimYieldMs = 15000;
+
+    inline constexpr float kClaimStepYd = 2.0f;
+    inline constexpr float kClaimOffWayYd = 3.0f;
+
+    // Only her own steps start the clock again: she has gone kClaimStepYd along her way since it last started. A way
+    // read anew, a new part, another stop distance or a change of sight does not.
+    struct RaiseClaimStall
+    {
+        RaiseTargetKey key{};
+        RaiseSpot mark;
+        std::vector<RaiseSpot> way; // the one the steps from the mark are measured on
+        std::uint32_t sinceMs = 0;
+        std::uint32_t lastMs = 0;
+
+        // at: where she stands; ahead: her way to the body as last read, empty when none was. A long gap between checks
+        // starts anew.
+        bool Stalled(RaiseTargetKey const& body, RaiseSpot const& at, std::vector<RaiseSpot> const& ahead, bool stands,
+            std::uint32_t nowMs)
+        {
+            if (key != body || stands || nowMs - lastMs > RaiseStallWatch::kMaxCheckGapMs)
+            {
+                key = body;
+                mark = at;
+                way = ahead;
+                sinceMs = nowMs;
+            }
+            else
+            {
+                float here = 0.0f, then = 0.0f;
+                if (RaiseAlongWay(way, at, kClaimOffWayYd, here) && RaiseAlongWay(way, mark, kClaimOffWayYd, then))
+                {
+                    if (here - then >= kClaimStepYd && RaiseSpotYd(mark, at) >= kClaimStepYd)
+                    {
+                        mark = at;
+                        way = ahead;
+                        sinceMs = nowMs;
+                    }
+                }
+                // Off that way: the next steps are measured from here, the clock goes on. Not when the mark still lies
+                // ahead of her: she went back, and has those steps to make up first.
+                else if (!RaiseAlongWay(ahead, mark, kClaimOffWayYd, then) || then <= kClaimOffWayYd)
+                {
+                    mark = at;
+                    way = ahead;
+                }
+            }
+            lastMs = nowMs;
+            return nowMs - sinceMs >= kClaimStallMs;
+        }
+
+        // A wait on purpose: no stall.
+        void Stand(std::uint32_t nowMs) { sinceMs = nowMs; }
+        void Reset() { *this = {}; }
+    };
+
     // Whether a way that ends near a body lets her raise it. A path that stops short of it (the far side of a thin wall)
     // counts only when the body is in sight from there or from where she stands; a close body out of sight counts only
     // with a path that arrives on it and is short.
@@ -218,11 +318,6 @@ namespace partyraise
         return seesFromEnd;
     }
 
-    struct RaiseSpot
-    {
-        float x = 0.0f, y = 0.0f, z = 0.0f;
-    };
-
     struct RaisePackSeen
     {
         RaiseSpot at;
@@ -235,6 +330,7 @@ namespace partyraise
     {
         RaiseSpot body, player;
         std::vector<RaisePackSeen> packs;
+        std::uint32_t doors = 0; // which doors near her are shut; 0: none
     };
 
     inline bool RaiseSpotMoved(RaiseSpot const& then, RaiseSpot const& now)
@@ -246,7 +342,7 @@ namespace partyraise
     inline bool RaiseSceneChanged(RaiseScene const& then, RaiseScene const& now)
     {
         if (RaiseSpotMoved(then.body, now.body) || RaiseSpotMoved(then.player, now.player) ||
-            then.packs.size() != now.packs.size())
+            then.packs.size() != now.packs.size() || then.doors != now.doors)
             return true;
         for (std::size_t i = 0; i < then.packs.size(); ++i)
             if (then.packs[i].alive != now.packs[i].alive || then.packs[i].fighting != now.packs[i].fighting ||
@@ -279,11 +375,18 @@ namespace partyraise
             blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs, nowMs };
         }
 
+        // A refusal of this death is held: no read has found the way free since.
+        bool Has(RaiseTargetKey const& key) const
+        {
+            auto const itr = blocks_.find(key.first);
+            return itr != blocks_.end() && itr->second.death == key.second;
+        }
+
         // inReach(rangeYd): she sees the body from within reach. sceneNow(packs): what the refusal is judged on, now.
         // stillBlocked(rangeYd, packs): the whole way, read now.
         template <class InReach, class SceneNow, class StillBlocked>
         bool Blocked(RaiseTargetKey const& key, std::uint32_t nowMs, InReach inReach, SceneNow sceneNow,
-            StillBlocked stillBlocked)
+            StillBlocked stillBlocked, std::uint32_t retryMs = kBlockedMs)
         {
             auto const itr = blocks_.find(key.first);
             if (itr == blocks_.end())
@@ -295,7 +398,7 @@ namespace partyraise
                 if (block.stoppedWalk && static_cast<std::uint32_t>(nowMs - block.refusedMs) < kStoppedWalkHoldMs &&
                     !RaiseBlockerDied(block.scene, sceneNow(block.packs)))
                     return true;
-                if (age < kBlockedReadMs || (age < kBlockedMs && !RaiseSceneChanged(block.scene, sceneNow(block.packs))))
+                if (age < kBlockedReadMs || (age < retryMs && !RaiseSceneChanged(block.scene, sceneNow(block.packs))))
                     return true;
                 block.judgedMs = nowMs;
                 if (stillBlocked(block.rangeYd, block.packs))
@@ -310,12 +413,13 @@ namespace partyraise
 
         // The read just made is not done: read again after inMs, not after kBlockedMs. 0: the tick had no search left
         // for it, so the next one goes on, past a broken-off walk's hold that had already ended.
-        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs, std::uint32_t inMs = kPendingReadMs)
+        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs, std::uint32_t inMs = kPendingReadMs,
+            std::uint32_t retryMs = kBlockedMs)
         {
             auto const itr = blocks_.find(key.first);
             if (itr == blocks_.end())
                 return;
-            itr->second.judgedMs = nowMs - (kBlockedMs - inMs);
+            itr->second.judgedMs = nowMs - (retryMs - inMs);
             if (!inMs)
                 itr->second.stoppedWalk = false;
         }
@@ -364,6 +468,14 @@ namespace partyraise
 
     // A stalled or missing route has its own bit, so enemies found later can still be reported.
     inline constexpr std::uint8_t kRaiseNoWaySaid = 4;
+
+    // Its own bit too: an enemy or a missing way may be reported for the same death.
+    inline constexpr std::uint8_t kRaiseShutDoorSaid = 8;
+
+    inline std::string RaiseShutDoorLine(std::string const& bodyName)
+    {
+        return "I cannot reach " + bodyName + ", a shut door is in between.";
+    }
 
     inline constexpr char kRaiseReleaseAdvice[] = " You can wait, or release and come back in.";
     inline constexpr char kRaiseStallAdvice[] = " You can wait while I keep trying.";
@@ -471,6 +583,11 @@ namespace partyraise
     inline std::string RaiseEnemiesLine(std::string const& bodyName)
     {
         return "I cannot reach " + bodyName + ", there are enemies in between.";
+    }
+
+    inline std::string RaiseBlockerLine(std::string const& bodyName, std::string const& enemy, unsigned distanceYd)
+    {
+        return RaiseEnemiesLine(bodyName) + " " + enemy + " is " + std::to_string(distanceYd) + " yd away.";
     }
 }
 }

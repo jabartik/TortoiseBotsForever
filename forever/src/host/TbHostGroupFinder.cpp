@@ -809,7 +809,9 @@ public:
         LoadConfig();
     }
 
-    void OnWorldInitialized() override
+    // Asked in OnStartup: the main script reads the engine's settings in its OnWorldInitialized, which can run after ours.
+    // The core calls OnStartup after every OnWorldInitialized (Main.cpp:382, then Main.cpp:460).
+    void OnStartup() override
     {
         if (!engine::Built() || !BotMgr::Instance().Enabled())
             return;

@@ -15,19 +15,44 @@ dungeon: "Blackrock Depths"
 order: 30
 reference_order: 5
 level: 60
-status: "Not proven yet: the full run of 2026-12-24 at level 60 does not count (the bots crossed a shut door); to be repeated"
+proof: "full run"
+proof_date: "2026-12-26"
+proof_note: "passed once on core 0.1.44: 965 of 965 steps in 4 hours 3 minutes, 247 planned pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, no shut-door crossings; one pack at step 27 skipped as out of reach"
 players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
 guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
 
 # Blackrock Depths Guide
 
-**Not proven yet.** A full run on 24 December 2026, at level 60 on core 0.1.44, reached the end of the plan of that day
-(959 steps, 248 pulls, all eleven bosses) in 4 hours and 23 minutes. It does not count: the bots crossed a door that was
-shut. The run is to be repeated. It used a resting limit of 120 seconds, and the lowest health in it was 33 %.
+**Proven.** On 26 December 2026, level-60 bots completed 965 of 965 steps and killed all 11 bosses on core 0.1.44
+in 4 hours 3 minutes. They had no deaths, wipes, pauses or crossings through a shut door. They skipped one pack
+at step 27 because it was out of reach.
 
-Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 965 steps
-and 248 pulls. The 24 December run played the earlier 959-step rows.
+Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The shipped route is the one from
+that run, with ten parts, 965 steps and 247 pulls.
+
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Bring the Shadowforge Key or Lockpicking 250. Open the *Supply Room Door* in the first hall and fight High
+  Interrogator Gerstahn. Pull the walking guards separately where you can and rest before the larger groups.
+- Rest outside the Ring of Law. Walk in to start it, finish the waves and wait for the *arena gate* to open. Use your
+  key or Lockpicking at the *East Garrison Door* and the *first Shadowforge Gate* in the halls on this part of the route.
+  Fight Houndmaster Grebmar, then go back through the gate where needed and fight Bael'Gar.
+- Take the highway to Lord Incendius and Fineous Darkvire. Along the way, open the *second Shadowforge Gate* and
+  reopen the garrison door if needed. After Fineous, go back to the highway and use the Shadowforge Lock. Wait for
+  the *bridge gate* to open before crossing to General Angerforge and Golem Lord Argelmach.
+- In the bar, buy six mugs of Dark Iron Ale from Plugger and turn in Rocknot's Ale three times. Rest before the event.
+  Wait by Phalanx, away from the guests, and fight him when he turns hostile. Go on to Ambassador Flamelash.
+- In the Tomb of the Seven, talk to Doomrel and choose his first reply. Defeat the Seven and wait for the *Seven's exit*
+  to open. Use your key or Lockpicking at the *Lyceum door*.
+- Loot a torch from a Flame Keeper and light both braziers in the Lyceum. Get a fresh torch if it expires. Wait for
+  the *east and west golem doors* to open. Fight Magmus, then wait for the *throne door* to open.
+- Fight Emperor Dagran Thaurissan. Watch the nearby dwarves and keep the fight away from the next group. If you need
+  Princess Moira alive for The Royal Rescue, keep an eye on your bots. They may attack her.
+- Open the doors and start the bar and tomb events yourself. The bots won't do those jobs or light the braziers on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## Level and party
 
@@ -92,6 +117,8 @@ Angerforge and Golem Lord Argelmach.
 ### Patrols in the first halls
 
 Guards walk around in the first halls. Sometimes two groups join one fight. The bots rest before the big groups.
+
+The optional [hub trial](../../../forever/data/plans/tries/brd-hub.sql) adds a full rest between groups 23 and 22.
 
 ### The Shadowforge Lock and the stone bridge
 

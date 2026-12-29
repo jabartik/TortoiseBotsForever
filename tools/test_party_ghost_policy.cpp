@@ -65,6 +65,27 @@ int main()
     CHECK(!EnemyWakesAt(Spot{}, walker));
     CHECK(EnemyWakesAt(Spot{ 40.0f, 0.0f, 0.0f }, walker));
 
+    EnemyMovement patrol{};
+    patrol.waypoints = { { -60.0f, 0.0f, 0.0f }, { 60.0f, 0.0f, 0.0f } };
+    Spot const revive{ 0.0f, 25.0f, 0.0f };
+    Spot const leader{ 60.0f, 0.0f, 0.0f };
+    Spot const nearMember{ 60.0f, 6.0f, 0.0f };
+    Spot const farMember{ 60.0f, 30.0f, 0.0f };
+    CHECK(EnemyWakesAt({}, EnemyOnPath(patrol, nearMember, kPullYd, 6.0f)));
+    CHECK(PartySpotClear(revive, { EnemyOnPath(patrol, leader, kPullYd, 0.0f) }));
+    CHECK(!PartySpotClear(revive, { EnemyOnPath(patrol, leader, kPullYd, 0.0f),
+        EnemyOnPath(patrol, nearMember, kPullYd, 6.0f), EnemyOnPath(patrol, farMember, kPullYd, 30.0f) }));
+    CHECK(!EnemyWakesAt({ 0.0f, 36.0f, 0.0f }, EnemyOnPath(patrol, farMember, kPullYd, 30.0f)));
+    // With the leader dead, both members use their own movement.
+    CHECK(PartySpotClear({}, { EnemyOnPath({}, nearMember, kPullYd, 0.0f),
+        EnemyOnPath({}, farMember, kPullYd, 0.0f) }));
+    // A creature outside a formation still checks its own path.
+    CHECK(EnemyWakesAt({}, EnemyOnPath(patrol, leader, kPullYd, 0.0f)));
+    patrol.waypoints.clear();
+    patrol.home = {};
+    patrol.wanderYd = 10.0f;
+    CHECK(EnemyWakesAt({ 0.0f, 35.0f, 0.0f }, EnemyOnPath(patrol, nearMember, kPullYd, 6.0f)));
+
     using Scope = partyraise::RaiseScope;
     ReclaimHold hold;
     CHECK(!hold.Update(100, Scope::Outdoors, true, true, false));

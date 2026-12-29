@@ -23,6 +23,22 @@ inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bo
     return alive && ((inInstance && partyHere) || rideHoldsMove || (!inInstance && inCombat));
 }
 
+// A DEAD bot outside its master's map keeps (or gets) its dead engine inside an instance its own party stands in (the
+// dead kit answers a resurrection offered by a living member of the group) and outdoors too while its master is a real
+// player still in the bot's group: the dead kit releases the body by the normal rule and accepts the party's
+// resurrection. A bot master, a commander outside the group or a bot without a master passes false.
+inline bool DeadEngineKeptOnOtherMap(bool dead, bool inInstance, bool partyHere, bool realMasterInGroup)
+{
+    return dead && ((inInstance && partyHere) || realMasterInGroup);
+}
+
+// An ALIVE bot left alone in an instance copy while its player already stands outside (another, non-instance map) keeps its
+// controller there (defence, the dead kit's raise, a later summon); the usual exit wait and catch-up still take it out.
+inline bool AloneInOldCopyKeepsController(bool alive, bool inInstance, bool partyHere, bool masterInInstance)
+{
+    return alive && inInstance && !partyHere && !masterInInstance;
+}
+
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in
 // the world, not between maps, on the bot's exact map (the same Map object, so the same instance of it). The bot's own member row (a bot can lead its own
 // group: ObjectAccessor::FindPlayer answers the bot itself) never counts, so a lone leader has no party; who leads the group says nothing about it, and a
@@ -178,9 +194,12 @@ inline std::string PortalOutsideLine(std::vector<std::string> const& names)
     std::string list = names.front();
     for (std::size_t i = 1; i < names.size(); ++i)
         list += (i + 1 == names.size() ? " and " : ", ") + names[i];
-    if (names.size() == 1)
-        return list + " is still outside. Bring it with .bot summon " + names.front() + ".";
-    return list + " are still outside. Bring them with .bot summon " + names.front() + " (one name at a time).";
+    bool const one = names.size() == 1;
+    list += one ? " is" : " are";
+    list += " still outside because no entrance is within " +
+        std::to_string(static_cast<int>(kPortalFollowYd)) + " yd. ";
+    return list + (one ? "Bring it" : "Bring them") + " with .bot summon " + names.front() +
+        (one ? "." : " (one name at a time).");
 }
 
 // Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the

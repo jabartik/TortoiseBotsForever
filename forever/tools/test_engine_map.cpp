@@ -1,6 +1,7 @@
 // Standalone check of host/TbEngineMapPure.h: the engine rule for a bot that stands on another map than its master. No game types, no server.
 //   cd <worktree> && clang++ -std=c++20 -I forever/src forever/tools/test_engine_map.cpp -o /tmp/test_engine_map && /tmp/test_engine_map
 #include "host/TbEngineMapPure.h"
+#include "host/TbEnterPure.h"
 #include "host/MovementOrderPure.h"
 
 #include <cstdio>
@@ -8,6 +9,8 @@
 #include <vector>
 
 using TortoiseBots::EngineKeptOnOtherMap;
+using TortoiseBots::DeadEngineKeptOnOtherMap;
+using TortoiseBots::AloneInOldCopyKeepsController;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
@@ -125,6 +128,9 @@ void TestThePlayersMovementOrder()
             { "follow", " +stay", "follow" },           // a space is no sign either
             { "stay", ",,+food,", "stay" },
             { "follow", "", "follow" },
+            { "", "-follow", "" },                      // switching follow off is no follow order
+            { "", "+a,-follow", "" },                   // judged entry by entry
+            { "stay", "-follow", "stay" },              // another hold stays
         };
         for (Row const& row : rows)
         {
@@ -145,6 +151,14 @@ void TestThePlayersMovementOrder()
             order.Given(EditedMovement(row.list, [&mode](std::string const& name) { return name == mode; }), 0, 1.0f, 2.0f, 3.0f);
             Check(order.word == row.after, row.list);
         }
+        Check(EditedMovement("-follow", [](std::string const&) { return false; }).empty(),
+            "switching follow off is no order to follow");
+        Check(EditedMovement("~follow", [](std::string const&) { return false; }).empty(),
+            "a follow toggle switched off is no order to follow");
+        Check(EditedMovement("+a,-follow", [](std::string const&) { return false; }).empty(),
+            "a list is judged entry by entry: +a then -follow is no order to follow");
+        Check(EditedMovement("~follow", [](std::string const& name) { return name == "follow"; }) == "follow",
+            "a follow toggle switched on is an order to follow");
     }
     {   // Review 1: giving a role back undid a newer stay; it ends on the one value.
         Host h;
@@ -278,6 +292,33 @@ int main()
     // A body has its own dead-engine rule; this one never keeps an engine for a dead bot.
     Check(!EngineKeptOnOtherMap(false, true, true), "dead, in an instance with its party: not this rule");
 
+    // A dead bot of a party in its dungeon keeps its dead engine while its master is on another map (a released ghost, or
+    // the walk back in): the dead kit answers a party member's resurrection offered to the body while the player is away.
+    Check(DeadEngineKeptOnOtherMap(true, true, true, false), "dead, in its party's instance: the dead engine stays");
+    Check(DeadEngineKeptOnOtherMap(true, true, true, true),
+        "dead, in its party's instance, real master in group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, true, false, false),
+        "dead, alone in the instance: no party to raise it, the engine goes");
+    Check(DeadEngineKeptOnOtherMap(true, true, false, true),
+        "dead, alone in another copy, real master in its group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, false, true, false), "dead, open world with the party there: not this rule");
+    // A dead bot of a real player's own party keeps its dead engine outdoors too, when the player is on another map:
+    // the dead kit releases it by the normal rule and accepts the party's resurrection.
+    Check(DeadEngineKeptOnOtherMap(true, false, false, true),
+        "dead, open world, master a real player in its group: the dead engine stays");
+    Check(!DeadEngineKeptOnOtherMap(true, false, false, false),
+        "dead, open world, no real master in its group (or a bot master / outside commander passed as false): goes");
+    Check(!DeadEngineKeptOnOtherMap(false, true, true, true), "alive, instance, real master: not the dead-engine rule");
+    Check(!DeadEngineKeptOnOtherMap(false, false, false, true), "alive, open world, real master: not the dead-engine rule");
+    Check(!DeadEngineKeptOnOtherMap(false, true, true, false), "alive: not the dead-engine rule");
+
+    // An alive bot left alone in an old instance copy while its player already stands outside keeps its controller there.
+    Check(AloneInOldCopyKeepsController(true, true, false, false), "alive, alone in the old copy, player outside: keeps it");
+    Check(!AloneInOldCopyKeepsController(true, true, false, true), "player in another instance: not this rule");
+    Check(!AloneInOldCopyKeepsController(true, true, true, false), "party on the bot's map: EngineKeptOnOtherMap's case");
+    Check(!AloneInOldCopyKeepsController(false, true, false, false), "dead: not this rule");
+    Check(!AloneInOldCopyKeepsController(true, false, false, false), "open world: not this rule");
+
     // A ride order holds the bot's movement across the map flip: the engine stays so the ride's own dock end runs
     // (the ride is ticked by the bot pass, but the brain must not be dropped while the bot is still aboard).
     Check(EngineKeptOnOtherMap(true, false, false, true), "alive, another map, riding: the engine stays for the ride");
@@ -313,6 +354,26 @@ int main()
     Check(!FollowsThroughPortal(true, true, true, false, true, true, false, false, 3.0f), "in combat");
     Check(!FollowsThroughPortal(true, true, true, false, true, false, true, false, 3.0f), "told to stay: stays outside");
     Check(!FollowsThroughPortal(true, true, true, false, true, false, false, true, 3.0f), "refused once for this copy: not asked every pass");
+
+    {
+        using namespace TortoiseBots::enterpure;
+        auto const startsEntry = [](bool alive, bool fighting, bool tried)
+        {
+            return FollowsThroughPortal(true, true, true, false, alive, fighting, false, tried, 12.0f);
+        };
+        Check(!startsEntry(true, true, false) && startsEntry(true, false, false),
+            "a bot fighting outside can start once combat ends");
+        Check(!startsEntry(false, false, false), "a dead bot at the entrance stays outside");
+
+        AtLeader leader{true, false, true, true, 7, 7, false};
+        Check(FollowState(true, leader) == Follow::Ready, "the copy match releases the walking bot");
+        leader.onTargetMap = false;
+        Check(FollowState(true, leader) == Follow::LeaderRefused, "the player stepped back outside during the walk");
+
+        bool const firstStarted = startsEntry(true, false, false);
+        Check(firstStarted && !startsEntry(true, false, firstStarted) && startsEntry(true, false, false),
+            "one bot starting its walk does not spend the resting bot's attempt");
+    }
 
     using TortoiseBots::PortalReturnAllowed;
     auto followsFromRoad = [](bool returning, bool fighting = false, bool stays = false)
@@ -426,10 +487,12 @@ int main()
         missedDoor(8, 17000, {4, false, false});
         Check(!batch.Due(8, 19000), "returning to a copy does not reset its limit");
         Check(PortalOutsideLine({}).empty(), "an empty batch has no line");
-        Check(PortalOutsideLine({"Bot1"}) == "Bot1 is still outside. Bring it with .bot summon Bot1.",
+        Check(PortalOutsideLine({"Bot1"}) == "Bot1 is still outside because no entrance is within 40 yd. "
+            "Bring it with .bot summon Bot1.",
             "one bot gets its own name");
         Check(PortalOutsideLine({"Bot1", "Bot2", "Bot3"}) ==
-            "Bot1, Bot2 and Bot3 are still outside. Bring them with .bot summon Bot1 (one name at a time).",
+            "Bot1, Bot2 and Bot3 are still outside because no entrance is within 40 yd. "
+            "Bring them with .bot summon Bot1 (one name at a time).",
             "one line names the bots and takes one name in the example command");
     }
 

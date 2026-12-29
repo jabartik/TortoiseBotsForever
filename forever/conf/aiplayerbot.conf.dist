@@ -5,7 +5,7 @@
 # Install as aiplayerbot.conf next to worldserver.conf, or set AiPlayerbot.ConfigFile in worldserver.conf.
 # Most settings need a restart. Keys marked for .reload config are read again by that command.
 # The GameMaster command .tb ahbot reload re-reads the auction-house cycle, item pool and price settings.
-# 698 keys, 686 with a literal default, 12 computed; 18 reads build the key name in the code.
+# 699 keys, 687 with a literal default, 12 computed; 18 reads build the key name in the code.
 # The world buff examples and the gear progression table below show keys of this kind.
 # The loader reads 78 additional settings. See docs/server/config-keys.md for their names and status.
 
@@ -1575,6 +1575,7 @@ AiPlayerbot.GroupFinderMaxBotListings = 2
 AiPlayerbot.HireEnabled = 1
 
 # AiPlayerbot.HireMinAccountSecurity  (int, PlayerbotAIConfig.cpp:1094)
+#   0 lets every player hire. Higher values set the minimum account security level.
 AiPlayerbot.HireMinAccountSecurity = 0
 
 # AiPlayerbot.HireMaxBotsPerPlayer  (int, PlayerbotAIConfig.cpp:1097)
@@ -1584,6 +1585,7 @@ AiPlayerbot.HireMaxBotsPerPlayer = 4
 AiPlayerbot.HireMaxLevelAboveHirer = 0
 
 # AiPlayerbot.HireFreeMinSecurity  (int, PlayerbotAIConfig.cpp:1106)
+#   0 turns off free hiring. Higher values set the minimum account security level for free hiring.
 AiPlayerbot.HireFreeMinSecurity = 0
 
 # AiPlayerbot.HireAnywhere  (bool, PlayerbotAIConfig.cpp:1107)
@@ -2024,6 +2026,8 @@ AiPlayerbot.GearScoreCheck = 0
 AiPlayerbot.LevelCheck = 30
 
 # AiPlayerbot.PoolBotTradeMode  (int, PlayerbotAIConfig.cpp:1527)
+#   Trade with strangers: 0 off, 1 trusted only, 2 buy-only, 3 sell-only, 4 both directions. Group members can still trade
+#   with a masterless pool bot in every mode.
 AiPlayerbot.PoolBotTradeMode = 0
 
 # AiPlayerbot.RandomBotInvitePlayer  (bool, PlayerbotAIConfig.cpp:1529)
@@ -2097,208 +2101,211 @@ AiPlayerbot.RaidFollowWedge = 0
 # AiPlayerbot.FollowOwnerSteps  (bool, PlayerbotAIConfig.cpp:1570)
 AiPlayerbot.FollowOwnerSteps = 0
 
-# AiPlayerbot.CatchUpToOwner  (bool, PlayerbotAIConfig.cpp:1571)
+# AiPlayerbot.FollowPlayerWaterTrack  (bool, PlayerbotAIConfig.cpp:1571)
+AiPlayerbot.FollowPlayerWaterTrack = 0
+
+# AiPlayerbot.CatchUpToOwner  (bool, PlayerbotAIConfig.cpp:1572)
 AiPlayerbot.CatchUpToOwner = 0
 
-# AiPlayerbot.DungeonFollowHoldBeforePacks  (bool, PlayerbotAIConfig.cpp:1572)
+# AiPlayerbot.DungeonFollowHoldBeforePacks  (bool, PlayerbotAIConfig.cpp:1573)
 AiPlayerbot.DungeonFollowHoldBeforePacks = 0
 
-# AiPlayerbot.WarlockPetBySpec  (bool, PlayerbotAIConfig.cpp:1573)
+# AiPlayerbot.WarlockPetBySpec  (bool, PlayerbotAIConfig.cpp:1574)
 AiPlayerbot.WarlockPetBySpec = 1
 
-# AiPlayerbot.WarlockRaidRotation  (bool, PlayerbotAIConfig.cpp:1574)
+# AiPlayerbot.WarlockRaidRotation  (bool, PlayerbotAIConfig.cpp:1575)
 AiPlayerbot.WarlockRaidRotation = 0
 
-# AiPlayerbot.RogueDungeonThreatDrops  (bool, PlayerbotAIConfig.cpp:1575)
+# AiPlayerbot.RogueDungeonThreatDrops  (bool, PlayerbotAIConfig.cpp:1576)
 AiPlayerbot.RogueDungeonThreatDrops = 1
 
-# AiPlayerbot.SapApproachAvoidPack  (bool, PlayerbotAIConfig.cpp:1576)
+# AiPlayerbot.SapApproachAvoidPack  (bool, PlayerbotAIConfig.cpp:1577)
 AiPlayerbot.SapApproachAvoidPack = 0
 
-# AiPlayerbot.WarriorGapCloser  (bool, PlayerbotAIConfig.cpp:1577)
+# AiPlayerbot.WarriorGapCloser  (bool, PlayerbotAIConfig.cpp:1578)
 AiPlayerbot.WarriorGapCloser = 0
 
-# AiPlayerbot.AnnounceSunderStacks  (bool, PlayerbotAIConfig.cpp:1578)
+# AiPlayerbot.AnnounceSunderStacks  (bool, PlayerbotAIConfig.cpp:1579)
 AiPlayerbot.AnnounceSunderStacks = 0
 
-# AiPlayerbot.WarriorTankKeptRage  (bool, PlayerbotAIConfig.cpp:1579)
+# AiPlayerbot.WarriorTankKeptRage  (bool, PlayerbotAIConfig.cpp:1580)
 AiPlayerbot.WarriorTankKeptRage = 0
 
-# AiPlayerbot.HunterViperOnLowMana  (bool, PlayerbotAIConfig.cpp:1580)
+# AiPlayerbot.HunterViperOnLowMana  (bool, PlayerbotAIConfig.cpp:1581)
 AiPlayerbot.HunterViperOnLowMana = 1
 
-# AiPlayerbot.HunterCarveInReachOnly  (bool, PlayerbotAIConfig.cpp:1581)
+# AiPlayerbot.HunterCarveInReachOnly  (bool, PlayerbotAIConfig.cpp:1582)
 AiPlayerbot.HunterCarveInReachOnly = 0
 
-# AiPlayerbot.HunterSummonHawk  (bool, PlayerbotAIConfig.cpp:1582)
+# AiPlayerbot.HunterSummonHawk  (bool, PlayerbotAIConfig.cpp:1583)
 #   off until the core checks that the hawk's target is still in the world; it can stop the server.
 AiPlayerbot.HunterSummonHawk = 0
 
-# AiPlayerbot.PaladinJudgementUpkeep  (bool, PlayerbotAIConfig.cpp:1583)
+# AiPlayerbot.PaladinJudgementUpkeep  (bool, PlayerbotAIConfig.cpp:1584)
 AiPlayerbot.PaladinJudgementUpkeep = 1
 
-# AiPlayerbot.ProtPaladinDungeonWisdom  (bool, PlayerbotAIConfig.cpp:1584)
+# AiPlayerbot.ProtPaladinDungeonWisdom  (bool, PlayerbotAIConfig.cpp:1585)
 AiPlayerbot.ProtPaladinDungeonWisdom = 1
 
-# AiPlayerbot.HolyPaladinMeleeWeave  (bool, PlayerbotAIConfig.cpp:1585)
+# AiPlayerbot.HolyPaladinMeleeWeave  (bool, PlayerbotAIConfig.cpp:1586)
 AiPlayerbot.HolyPaladinMeleeWeave = 1
 
-# AiPlayerbot.DungeonTactics  (bool, PlayerbotAIConfig.cpp:1587)
+# AiPlayerbot.DungeonTactics  (bool, PlayerbotAIConfig.cpp:1588)
 AiPlayerbot.DungeonTactics = 1
 
-# AiPlayerbot.RaidReactions  (bool, PlayerbotAIConfig.cpp:1590)
+# AiPlayerbot.RaidReactions  (bool, PlayerbotAIConfig.cpp:1591)
 AiPlayerbot.RaidReactions = 0
 
-# AiPlayerbot.MagmaChaseRouteGuard  (bool, PlayerbotAIConfig.cpp:1591)
+# AiPlayerbot.MagmaChaseRouteGuard  (bool, PlayerbotAIConfig.cpp:1592)
 AiPlayerbot.MagmaChaseRouteGuard = 0
 
-# AiPlayerbot.AvoidCreatureAuras  (bool, PlayerbotAIConfig.cpp:1593)
+# AiPlayerbot.AvoidCreatureAuras  (bool, PlayerbotAIConfig.cpp:1594)
 AiPlayerbot.AvoidCreatureAuras = 1
 
-# AiPlayerbot.AvoidAoePackGuard  (bool, PlayerbotAIConfig.cpp:1594)
+# AiPlayerbot.AvoidAoePackGuard  (bool, PlayerbotAIConfig.cpp:1595)
 AiPlayerbot.AvoidAoePackGuard = 0
 
-# AiPlayerbot.AvoidAoeKeepLanding  (bool, PlayerbotAIConfig.cpp:1595)
+# AiPlayerbot.AvoidAoeKeepLanding  (bool, PlayerbotAIConfig.cpp:1596)
 #   default is computed in the code: on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere
 # AiPlayerbot.AvoidAoeKeepLanding =
 
-# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1596)
+# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1597)
 AiPlayerbot.AllowRepairedTaxiPaths = 0
 
-# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1597)
+# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1598)
 #   TBF: no effect on ForeverCore: the instant-arrival hook leaves the bot on its normal flight.
 AiPlayerbot.BotInstantFlight = 0
 
-# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1598)
+# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1599)
 AiPlayerbot.TurnInRpg = 0
 
-# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1599)
+# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1600)
 AiPlayerbot.ShareTargets = 1
 
-# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1600)
+# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1601)
 AiPlayerbot.GlobalSoundEffects = 0
 
-# AiPlayerbot.NonGmFreeSummon  (bool, PlayerbotAIConfig.cpp:1601)
+# AiPlayerbot.NonGmFreeSummon  (bool, PlayerbotAIConfig.cpp:1602)
 AiPlayerbot.NonGmFreeSummon = 0
 
-# AiPlayerbot.AutoPickReward  (string, PlayerbotAIConfig.cpp:1604)
+# AiPlayerbot.AutoPickReward  (string, PlayerbotAIConfig.cpp:1605)
 AiPlayerbot.AutoPickReward = yes
 
-# AiPlayerbot.AutoEquipUpgradeLoot  (bool, PlayerbotAIConfig.cpp:1605)
+# AiPlayerbot.AutoEquipUpgradeLoot  (bool, PlayerbotAIConfig.cpp:1606)
 AiPlayerbot.AutoEquipUpgradeLoot = 1
 
-# AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel  (bool, PlayerbotAIConfig.cpp:1606)
+# AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel  (bool, PlayerbotAIConfig.cpp:1607)
 AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel = 1
 
-# AiPlayerbot.DungeonRunBetweenRunsVendor  (bool, PlayerbotAIConfig.cpp:1607)
+# AiPlayerbot.DungeonRunBetweenRunsVendor  (bool, PlayerbotAIConfig.cpp:1608)
 #   off: no bot sells between runs. 1 lets a bot sell grey and unneeded gear to a vendor between dungeon runs; it never sells
 #   the copies a quest in its log still awaits a turn-in for (unfinished or ready to turn in), a quest-starting item,
 #   soulbound gear, or stock the other keep rules protect.
 AiPlayerbot.DungeonRunBetweenRunsVendor = 0
 
-# AiPlayerbot.ClaimedBotSelfEquip  (bool, PlayerbotAIConfig.cpp:1608)
+# AiPlayerbot.ClaimedBotSelfEquip  (bool, PlayerbotAIConfig.cpp:1609)
 AiPlayerbot.ClaimedBotSelfEquip = 1
 
-# AiPlayerbot.EquipUpgradeThreshold  (float, PlayerbotAIConfig.cpp:1609)
+# AiPlayerbot.EquipUpgradeThreshold  (float, PlayerbotAIConfig.cpp:1610)
 AiPlayerbot.EquipUpgradeThreshold = 1.1
 
-# AiPlayerbot.SyncQuestWithPlayer  (bool, PlayerbotAIConfig.cpp:1610)
+# AiPlayerbot.SyncQuestWithPlayer  (bool, PlayerbotAIConfig.cpp:1611)
 AiPlayerbot.SyncQuestWithPlayer = 0
 
-# AiPlayerbot.SyncQuestForPlayer  (bool, PlayerbotAIConfig.cpp:1611)
+# AiPlayerbot.SyncQuestForPlayer  (bool, PlayerbotAIConfig.cpp:1612)
 AiPlayerbot.SyncQuestForPlayer = 0
 
-# AiPlayerbot.AutoTrainSpells  (string, PlayerbotAIConfig.cpp:1612)
+# AiPlayerbot.AutoTrainSpells  (string, PlayerbotAIConfig.cpp:1613)
 AiPlayerbot.AutoTrainSpells = yes
 
-# AiPlayerbot.AutoLearnTrainerSpells  (bool, PlayerbotAIConfig.cpp:1614)
+# AiPlayerbot.AutoLearnTrainerSpells  (bool, PlayerbotAIConfig.cpp:1615)
 AiPlayerbot.AutoLearnTrainerSpells = 1
 
-# AiPlayerbot.AutoLearnQuestSpells  (bool, PlayerbotAIConfig.cpp:1615)
+# AiPlayerbot.AutoLearnQuestSpells  (bool, PlayerbotAIConfig.cpp:1616)
 AiPlayerbot.AutoLearnQuestSpells = 1
 
-# AiPlayerbot.AutoLearnQuestSpellsAlts  (bool, PlayerbotAIConfig.cpp:1616)
+# AiPlayerbot.AutoLearnQuestSpellsAlts  (bool, PlayerbotAIConfig.cpp:1617)
 AiPlayerbot.AutoLearnQuestSpellsAlts = 0
 
-# AiPlayerbot.AutoLearnDroppedSpells  (bool, PlayerbotAIConfig.cpp:1617)
+# AiPlayerbot.AutoLearnDroppedSpells  (bool, PlayerbotAIConfig.cpp:1618)
 AiPlayerbot.AutoLearnDroppedSpells = 0
 
-# AiPlayerbot.PetAutoTrain  (bool, PlayerbotAIConfig.cpp:1618)
+# AiPlayerbot.PetAutoTrain  (bool, PlayerbotAIConfig.cpp:1619)
 AiPlayerbot.PetAutoTrain = 1
 
-# AiPlayerbot.AutoDoQuests  (bool, PlayerbotAIConfig.cpp:1620)
+# AiPlayerbot.AutoDoQuests  (bool, PlayerbotAIConfig.cpp:1621)
 AiPlayerbot.AutoDoQuests = 1
 
-# AiPlayerbot.AutoShareConjuredOnTrade  (bool, PlayerbotAIConfig.cpp:1621)
+# AiPlayerbot.AutoShareConjuredOnTrade  (bool, PlayerbotAIConfig.cpp:1622)
 AiPlayerbot.AutoShareConjuredOnTrade = 1
 
-# AiPlayerbot.PartyHealthstones  (bool, PlayerbotAIConfig.cpp:1622)
+# AiPlayerbot.PartyHealthstones  (bool, PlayerbotAIConfig.cpp:1623)
 AiPlayerbot.PartyHealthstones = 1
 
-# AiPlayerbot.GenerateTravelNodes  (bool, PlayerbotAIConfig.cpp:1623)
+# AiPlayerbot.GenerateTravelNodes  (bool, PlayerbotAIConfig.cpp:1624)
 AiPlayerbot.GenerateTravelNodes = 1
 
-# AiPlayerbot.UpgradeStoredShipRoutes  (bool, PlayerbotAIConfig.cpp:1624)
+# AiPlayerbot.UpgradeStoredShipRoutes  (bool, PlayerbotAIConfig.cpp:1625)
 AiPlayerbot.UpgradeStoredShipRoutes = 0
 
-# AiPlayerbot.TravelGraphBuildPause  (int, PlayerbotAIConfig.cpp:1625)
+# AiPlayerbot.TravelGraphBuildPause  (int, PlayerbotAIConfig.cpp:1626)
 AiPlayerbot.TravelGraphBuildPause = 5
 
-# AiPlayerbot.AsyncTravelPartitions  (bool, PlayerbotAIConfig.cpp:1626)
+# AiPlayerbot.AsyncTravelPartitions  (bool, PlayerbotAIConfig.cpp:1627)
 AiPlayerbot.AsyncTravelPartitions = 0
 
-# AiPlayerbot.TravelPathWorkers  (int, PlayerbotAIConfig.cpp:1627)
+# AiPlayerbot.TravelPathWorkers  (int, PlayerbotAIConfig.cpp:1628)
 #   -1 (default): from the CPU count (one less than the cores, at most 4). Threads that search a bot's long travel route
 #   while the world is still, at the start of the bot pass; the bot waits for its route instead of the whole server waiting
 #   for it. 0: the route is searched in the bot's own turn, as before. Range -1 to 16.
 AiPlayerbot.TravelPathWorkers = -1
 
-# AiPlayerbot.TravelPathSliceUs  (int, PlayerbotAIConfig.cpp:1628)
+# AiPlayerbot.TravelPathSliceUs  (int, PlayerbotAIConfig.cpp:1629)
 #   the time in microseconds one bot pass gives the travel path workers (8000 by default); the slice ends early once no route
 #   is waiting, and it counts against the pool budget. Range 1000 to 50000.
 AiPlayerbot.TravelPathSliceUs = 8000
 
-# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1629)
+# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1630)
 AiPlayerbot.SyncAltLevelToMaster = 0
 
-# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1630)
+# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1631)
 AiPlayerbot.TalentsInPublicNote = 1
 
-# AiPlayerbot.TankFaceAway  (bool, PlayerbotAIConfig.cpp:1632)
+# AiPlayerbot.TankFaceAway  (bool, PlayerbotAIConfig.cpp:1633)
 AiPlayerbot.TankFaceAway = 1
 
-# AiPlayerbot.GearProgressionSystem.Enable  (bool, PlayerbotAIConfig.cpp:1634)
+# AiPlayerbot.GearProgressionSystem.Enable  (bool, PlayerbotAIConfig.cpp:1635)
 AiPlayerbot.GearProgressionSystem.Enable = 0
 
-# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1661)
+# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1662)
 #   default is computed in the code: uint32(BotSelfBotLevel::GM_ONLY)
 # AiPlayerbot.SelfBotLevel =
 
-# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1662)
+# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1663)
 AiPlayerbot.ToggleAlwaysOnlineAccounts =
 
-# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1663)
+# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1664)
 AiPlayerbot.ToggleAlwaysOnlineChars =
 
-# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1682)
+# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1683)
 AiPlayerbot.TargetPosRecalcDistance = 0.1
 
-# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1733)
+# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1734)
 AiPlayerbot.FarTeleportAcksPerPass = 0
 
-# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1736)
+# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1737)
 AiPlayerbot.DungeonRunFightTetherYd = 30.0
 
-# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1738)
+# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1739)
 AiPlayerbot.PoolStartingPurseCurve = 1:0,10:2,20:8,30:25,40:60,50:120,60:220
 
-# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1739)
+# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1740)
 AiPlayerbot.PoolStartingPurseSpreadPercent = 50
 
-# AiPlayerbot.AoeIgnoresLooseTrash  (bool, PlayerbotAIConfig.cpp:1740)
+# AiPlayerbot.AoeIgnoresLooseTrash  (bool, PlayerbotAIConfig.cpp:1741)
 AiPlayerbot.AoeIgnoresLooseTrash = 0
 
-# AiPlayerbot.ThreatWipeHold  (bool, PlayerbotAIConfig.cpp:1741)
+# AiPlayerbot.ThreatWipeHold  (bool, PlayerbotAIConfig.cpp:1742)
 AiPlayerbot.ThreatWipeHold = 0
 
 # World buffs a bot gives itself out of combat when it lacks the aura.

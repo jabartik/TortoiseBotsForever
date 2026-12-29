@@ -64,7 +64,7 @@ class CombatDropsReachTheHost(unittest.TestCase):
     def test_the_held_fight_bound_reaches_the_rest_gate(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
         tick = block(policy, "TB_RUN_FN std::string Tick(Run& r, const Facts& raw", "inline std::string TickBody(")
-        self.assertIn("HeldCombatDropTick(r, in, dt);", tick)
+        self.assertIn("HeldCombatDropTick(r, in, walkPastStarted ? 0 : dt);", tick)
         self.assertIn("constexpr std::uint32_t kHeldCombatDropMs = 30000;", policy)
         self.assertIn("constexpr std::uint32_t kHpHeldMs = 30000;", policy)
         self.assertIn("CombatLetGo(r) && !r.heldCombatDue;", policy)

@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "playerbot/ChatLinkScan.h"
 #include "DebugAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include <playerbot/TravelNode.h>
@@ -99,21 +100,38 @@ bool DebugAction::HandleValues(Event& event, Player* requester, const std::strin
 
 bool DebugAction::HandleSetValueUInt32(Event& event, Player* requester, const std::string& text)
 {
+    auto cannotSet = [&]()
+    {
+        ai->TellPlayerNoFacing(requester, "That value cannot be set.");
+        return false;
+    };
+
+    if (text.size() <= 14)
+        return cannotSet();
+
     std::vector<std::string> args = Qualified::getMultiQualifiers(text.substr(14), ",");
 
     if (args.size() == 1)
     {
+        if (!context->GetValue<uint32>(args[0]))
+            return cannotSet();
         RESET_AI_VALUE(uint32, args[0]);
         return true;
     }
     else if (args.size() == 2)
     {
-        SET_AI_VALUE(uint32, args[0], stoi(args[1]));
+        uint32 value = 0;
+        if (!ai::chatlink::ParseUnsigned(args[1], value) || !context->GetValue<uint32>(args[0]))
+            return cannotSet();
+        SET_AI_VALUE(uint32, args[0], value);
         return true;
     }
     else if (args.size() == 3)
     {
-        SET_AI_VALUE2(uint32, args[0], args[1], stoi(args[2]));
+        uint32 value = 0;
+        if (!ai::chatlink::ParseUnsigned(args[2], value) || !context->GetValue<uint32>(args[0], args[1]))
+            return cannotSet();
+        SET_AI_VALUE2(uint32, args[0], args[1], value);
         return true;
     }
 

@@ -41,19 +41,19 @@ BotGearService& BotGearService::Instance()
     return instance;
 }
 
-bool BotGearService::IsPinned(uint32_t guidLow) const
+bool BotGearService::IsPinned(uint64_t guidLow) const
 {
     return gear::HasGearMode(guidLow);
 }
 
-uint32_t BotGearService::PinnedCap(uint32_t guidLow) const
+uint32_t BotGearService::PinnedCap(uint64_t guidLow) const
 {
     return gear::GearModeOf(guidLow).ilvlCap;
 }
 
-void BotGearService::UnpinBot(uint32_t guidLow)
+void BotGearService::UnpinBot(uint64_t guidLow)
 {
-    gear::ForgetGearMode(guidLow);
+    gear::ClearGearMode(guidLow);
 }
 
 // ---- BotActivityLeaseManager (runtime/BotActivityLease.cpp): no bot holds a lease, every bot is Idle, except a COMMANDED bot (H4). ----
@@ -156,7 +156,7 @@ namespace GuildOrders
 // the row through this query. Answering "no order" left every one of them
 // open: a working farm order's bot skinned and looted every corpse around its
 // camp for an hour instead of walking to its zone.
-std::optional<OrderRecord> Find(uint32_t botGuidLow)
+std::optional<OrderRecord> Find(uint64_t botGuidLow)
 {
     return tbhost::guild_orders::FindOrder(botGuidLow);
 }
@@ -167,7 +167,7 @@ EnchantTradeSession GetEnchantTrade(uint32_t /*botGuidLow*/)
     return EnchantTradeSession{};
 }
 
-std::vector<DisenchantQueueEntry> DisenchantQueued(uint32_t botGuidLow)
+std::vector<DisenchantQueueEntry> DisenchantQueued(uint64_t botGuidLow)
 {
     return tbhost::guild_orders::DisenchantQueued(botGuidLow);
 }
@@ -179,17 +179,17 @@ void NoteTakenMailSender(uint32_t /*senderLow*/, uint32_t /*itemId*/, uint32_t /
     tbcompat::Unported(tbcompat::Feature::PoolServices);
 }
 
-std::vector<RelistLedgerEntry> RelistEntries(uint32_t botGuidLow)
+std::vector<RelistLedgerEntry> RelistEntries(uint64_t botGuidLow)
 {
     return tbhost::guild_orders::RelistEntries(botGuidLow);
 }
 
-bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold, uint32_t items)
+bool NoteRelistClaimed(uint64_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold, uint32_t items)
 {
     return tbhost::guild_orders::NoteRelistClaimed(botGuidLow, seq, mailId, gold, items);
 }
 
-bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items)
+bool NoteRelistReceived(uint64_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items)
 {
     return tbhost::guild_orders::NoteRelistReceived(botGuidLow, seq, gold, items);
 }

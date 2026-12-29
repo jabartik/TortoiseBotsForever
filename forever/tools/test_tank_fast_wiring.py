@@ -8,6 +8,7 @@ live code reaches them. The last four pin that a hold, a stand pull and a line-o
 Run: python3 -m unittest forever/tools/test_tank_fast_wiring.py
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -16,6 +17,10 @@ BASE = (ROOT / "ai/playerbot/PlayerbotAIBase.cpp").read_text()
 ACTION = (ROOT / "ai/playerbot/strategy/Action.h").read_text()
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 TRIGGER = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
+TANK_TARGET = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
+ASSIST = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
+HIT = (ROOT / "forever/src/host/TbHostBehaviourFeed.cpp").read_text()
+SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 DECIDE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
@@ -73,6 +78,117 @@ class TankPlayerPullWiring(unittest.TestCase):
         self.assertLess(NOTICE.index("NewPlayerAttacker(onPlayers, noticedPlayerAttacker)"), NOTICE.index("->Reset()"))
         for forbidden in ("Cell::", "possible targets", "Attack(", "Move"):
             self.assertNotIn(forbidden, NOTICE)
+
+
+class PlayerOpenedTargetWiring(unittest.TestCase):
+    def test_taunt_pull_arms_swing_before_the_action_engine(self):
+        # 15:51:27: approached by +2.0 s, Taunt at +3.1 s, first damage at +4.3 s.
+        update = ENGINE.split("void PlayerbotAI::UpdateAI(", 1)[1].split("bool PlayerbotAI::UpdateAIReaction(", 1)[0]
+        self.assertIn("StartPlayerPullSwing();", update)
+        self.assertLess(update.index("StartPlayerPullSwing();"), update.index("&& CanUpdateAIInternal()"))
+        start = ENGINE.split("void PlayerbotAI::StartPlayerPullSwing()", 1)[1].split("\n}", 1)[0]
+        self.assertLess(start.index("IsWithinMeleeRange(target)"), start.index("attack.AttackAction::Execute(event)"))
+        self.assertIn("UNIT_STATE_MELEE_ATTACKING", start)
+        self.assertIn("CAST_ANGLE_IN_FRONT", start)
+
+    def test_stun_pull_holds_the_opener_until_a_damaging_ability(self):
+        # 15:55:42: Taunt and stun by +2.5 s, then a different enemy, first damage at +5.3 s.
+        spell = SCRIPTS.split("void OnDamageSpell(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("if (damage && spellInfo && !IsAnswerDamage(spellInfo))\n"
+                      "            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);", spell)
+        feed = HIT.split("void NoteDungeonPullHit(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(feed.index("if (ability)"), feed.index("botAI->NotePlayerPullHit(victim)"))
+
+    def test_switch_pull_checks_the_opening_before_queued_actions_walk_or_cast(self):
+        # 16:28:16: arrived at +1.4 s, turned to adds at +3.4 and +5.4 s, first damage at +14.8 s.
+        decide = DECIDE.split("bool Engine::DoNextAction(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningAllowsAction(", decide)
+        self.assertLess(decide.index("PlayerOpeningAllowsAction("), decide.index("actionNode->getPrerequisites()"))
+        pick = ENGINE.split("Unit* PlayerbotAI::PlayerPullPriorityTarget()", 1)[1].split("\n}", 1)[0]
+        self.assertIn('GetValue<Unit*>("tank target")->Get() == opened', pick)
+
+    def test_the_opening_lets_interrupt_rows_and_the_paladin_taunt_through(self):
+        def body(path, head):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            text = text[text.index(head):]
+            return text[:re.search(r"\n\s*};", text).start()]
+
+        actions = "ai/playerbot/strategy/actions/GenericSpellActions.h"
+        for path, head, call in (
+                (actions, "class CastInterruptSpellAction :", "GetSpellName(), true);"),
+                (actions, "class CastSpellOnEnemyHealerAction :", "GetSpellName(), true);"),
+                ("ai/playerbot/strategy/druid/DruidActions.h", "class CastBashOnCastingEnemyAction :",
+                 "GetSpellName(), true, true);"),
+                ("ai/playerbot/strategy/paladin/PaladinActions.h", "class CastHammerOfJusticeOnCastingEnemyAction :",
+                 "GetSpellName(), true, true);")):
+            with self.subTest(head=head):
+                own = body(path, head)
+                self.assertIn("bool StopsCastOf(Unit* target) const override", own)
+                self.assertIn("return ai->IsInterruptableSpellCasting(target, " + call, own)
+        paladin = (ROOT / "ai/playerbot/strategy/paladin/PaladinActions.h").read_text(encoding="utf-8")
+        for name in ("fury judgement", "fury swift judgement"):
+            self.assertIn('return "%s"; }\n\t\tbool IsTaunt() const override { return true; }' % name, paladin)
+
+    def test_the_leaders_damage_names_the_enemy_until_the_tank_lands_a_damaging_ability(self):
+        damage = SCRIPTS.split("void OnDamage(Unit* attacker, Unit* victim, uint32& damage)", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("if (damage)\n            tbhost::botai::NoteDungeonPullHit(attacker, victim);", damage)
+        feed = HIT.split("void NoteDungeonPullHit(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("!map->IsNonRaidDungeon()", feed)
+        self.assertIn("group->IsLeader(player->GetGUID())", feed)
+        self.assertIn("member->FindMap() == map", feed)
+        self.assertIn("!member->IsInCombat()", feed)
+        self.assertIn("tankAI->NotePlayerPull(player, victim);", feed)
+        self.assertIn("botAI->NotePlayerPullHit(victim);", feed)
+        record = ENGINE.split("void PlayerbotAI::NotePlayerPull(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerPullTarget()", record)
+        self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", record)
+        self.assertIn("playerPullTarget_ = target->GetGUID();", record)
+        finish = ENGINE.split("void PlayerbotAI::NotePlayerPullHit(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("playerPullTarget_ == target->GetGUID()", finish)
+
+    def test_the_opening_wakes_the_tank_before_the_action_delay_gate(self):
+        update = ENGINE.split("void PlayerbotAI::UpdateAI(", 1)[1].split("bool PlayerbotAI::UpdateAIReaction(", 1)[0]
+        self.assertLess(update.index("UpdatePlayerPull();"), update.index("&& CanUpdateAIInternal()"))
+        wake = ENGINE.split("void PlayerbotAI::UpdatePlayerPull()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("!isWaiting && !bot->IsNonMeleeSpellCast(true)", wake)
+        self.assertIn("ResetAIInternalUpdateDelay();", wake)
+        start = TRIGGER.split("bool CombatStartTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertIn('AI_VALUE(Unit*, "tank target") == opened', start)
+        self.assertLess(start.index("ai->PlayerPullTarget()"), start.index('return AI_VALUE(bool, "has attackers");'))
+        end = TRIGGER.split("bool CombatEndTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertLess(end.index("ai->PlayerPullTarget()"), end.index("CombatEndDue("))
+
+    def test_opened_enemy_beats_the_loose_add_pick_and_the_assist_stickiness(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        self.assertLess(calc.index("GetExplicitAttackTarget()"), calc.index("ai->PlayerPullTarget()"))
+        self.assertLess(calc.index("pickMark(rti)"), calc.index("ai->PlayerPullTarget()"))
+        self.assertLess(calc.index("strategy.CheckAttacker(opened,"), calc.index("FindTarget(&strategy)"))
+        assist = ASSIST.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("tankTarget == opened", assist)
+        self.assertIn('tankTarget != AI_VALUE(Unit*, "current target")', assist)
+        self.assertLess(assist.index("ai->PlayerPullTarget()"), assist.index('if (!AI_VALUE(bool, "has attackers"))'))
+
+    def test_the_tank_checks_for_a_valid_healer_enemy_before_picking_the_opening(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        self.assertIn("FindTarget(&healerTargets)", calc)
+        self.assertLess(calc.index("FindTarget(&healerTargets)"), calc.index("return pick(opened,"))
+        self.assertIn("healerTargets(ai, heldBoss, opened, &refusedRescues)", calc)
+        check = TANK_TARGET.split("class FindTankTargetSmartStrategy", 1)[1].split("bool IsBetter(", 1)[0]
+        self.assertIn("!PlayerOpeningYieldsToHealer(ai, opening, attacker)", check)
+        self.assertLess(check.index("SkipsCrowdControlledTarget(ai, attacker)"), check.index("result = attacker;"))
+
+    def test_the_tank_can_leave_the_opened_enemy_to_help_the_healer_before_its_first_hit(self):
+        assist = ASSIST.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningYieldsToHealer(ai, opened, tankTarget)", assist)
+        self.assertLess(assist.index("PlayerOpeningYieldsToHealer(ai, opened, tankTarget)"),
+                        assist.index("TankPeelsToLooseAdd("))
+
+    def test_the_opening_expires_without_renewal_from_more_hits_on_that_enemy(self):
+        record = ENGINE.split("void PlayerbotAI::NotePlayerPull(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("playerPullTarget_ == target->GetGUID()", record)
+        self.assertLess(record.index("playerPullTarget_ == target->GetGUID()"), record.index("playerPullStartedMs_ ="))
+        read = ENGINE.split("Unit* PlayerbotAI::PlayerPullTarget()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime())", read)
 
 
 class HeldTankStays(unittest.TestCase):

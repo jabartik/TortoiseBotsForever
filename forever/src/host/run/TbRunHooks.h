@@ -14,6 +14,7 @@
 class Player;
 class Group;
 class Unit;
+class GameObject;
 
 namespace ai { struct DungeonPlan; struct ApproachPoint; }
 
@@ -45,7 +46,13 @@ void Update(uint32_t diffMs);
 // `bot` is any member of a run's party; the answers are those of the run of the party's leader, and "no run" (false / 0 / null) when there is none or it is
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
+float BotRunDoorOpeningYd(Player* lead, uint32_t door);          // how near the run opens this door
+// The game object an active `open` order of this bot targets (empty: none): the shut-door veto skips that gate for the opener.
+ObjectGuid BotRunOpenGateTarget(Player* bot);
+bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path);
 bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
+bool AvoidHeldTarget(Player* bot, Unit const* target);
+bool WalkingPastHeldFight(Player* bot);
 // The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo
 // rule's owner check). Without a live binding it is BotMgr::MasterOf(bot).
 ObjectGuid OwnerBeforeRun(ObjectGuid bot);
@@ -69,7 +76,7 @@ ObjectGuid BotLedRunLeadOfParty(Player* bot);                   // BotCommands::
 // BotCommands::RunNearShutDoors: the door watch's cached shut DOOR list near the run (null: none).
 std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
 // BotCommands::RunNearGates: the watch's list of loaded doors in the run's instance, open or shut (null: none).
-std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot);
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowPaused = false);
 // BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
 std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
 // BotCommands::NoteDoorVeto: queues a rate-limited `door-veto` event for the member's run.

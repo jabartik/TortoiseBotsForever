@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import call, patch
 
 SELECTOR = Path(__file__).with_name("tests_for_change.py").resolve()
 
@@ -121,8 +122,8 @@ class TestsForChangeTest(unittest.TestCase):
         self.commit(tests | {
             path: "TortoiseBots.TestSelector.Door = 0\n",
             "runtime/Door.cpp": "int ResolveDoor() { return 1; }\n",
-            "tools/test_key.py": read_config + "print('TortoiseBots.TestSelector.Door')\n",
-            "tools/test_other.py": read_config + "print('Door.cpp')\n",
+            "tools/test_key.py": read_config + "print('PASS: TortoiseBots.TestSelector.Door')\n",
+            "tools/test_other.py": read_config + "print('PASS: Door.cpp')\n",
         })
         self.write(path, "TortoiseBots.TestSelector.Door = 1\n")
         self.write("runtime/Door.cpp", "int ResolveDoor() { return 2; }\n")
@@ -185,7 +186,7 @@ class TestsForChangeTest(unittest.TestCase):
 
     def test_pushed_branch_prefers_gitlab_dev_then_origin_dev(self):
         path = "runtime/Door.cpp"
-        self.commit({path: "int ResolveDoor() { return 1; }\n", "tools/test_door.py": "print('ResolveDoor check')\n"})
+        self.commit({path: "int ResolveDoor() { return 1; }\n", "tools/test_door.py": "print('PASS: ResolveDoor check')\n"})
         origin = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/dev", origin)
         self.commit({path: "int ResolveDoor() { return 2; }\n"})
@@ -253,7 +254,7 @@ class TestsForChangeTest(unittest.TestCase):
         self.commit({
             path: "int ResolveDoor();\n",
             "tools/test_door.cpp": "int main() { return ResolveDoor(); }\n",
-            "tools/test_script.py": "print('ResolveDoor check')\n",
+            "tools/test_script.py": "print('PASS: ResolveDoor check')\n",
             "forever/tools/test_unit.py": "import unittest\n\nclass DoorTest(unittest.TestCase):\n"
                                           "    def test_door(self):\n        self.assertTrue('ResolveDoor')\n",
         })
@@ -262,6 +263,10 @@ class TestsForChangeTest(unittest.TestCase):
         output = self.check("--run", env=env)
         self.assertIn("tools/test_door.cpp: not run here", output)
         self.assertIn("2 passed, 0 failed, 1 not run", output)
+        self.write("tools/test_script.py", "print('SKIP: ResolveDoor needs node')\n")
+        output = self.check("--run", env=env)
+        self.assertIn("tools/test_script.py: not run here (names ResolveDoor; SKIP: ResolveDoor needs node)", output)
+        self.assertIn("1 passed, 0 failed, 2 not run", output)
         self.write("tools/test_script.py", "raise RuntimeError('ResolveDoor')\n")
         output = self.check("--run", expected_status=1, env=env)
         self.assertIn("1 passed, 1 failed, 1 not run", output)
@@ -289,6 +294,21 @@ class TestsForChangeTest(unittest.TestCase):
         self.assertIn("-std=c++17 -Wall -Wextra -I. -Iforever/src forever/tools/test_door.cpp", output)
         self.assertIn("arguments=1", output)
         self.assertIn("2 passed, 0 failed, 0 not run", output)
+
+
+class StandaloneCppTest(unittest.TestCase):
+    def test_dungeon_policy_uses_one_build_and_the_shard_runner(self):
+        with patch.object(sys, "path", [str(SELECTOR.parent), *sys.path]):
+            from tools.tests_for_change import run_cpp
+
+        source = "tools/test_dungeon_run_policy.cpp"
+        binary = "scratch/test_dungeon_run_policy"
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertTrue(run_cpp(source, "g++", "scratch"))
+        self.assertEqual(run.call_args_list, [
+            call(["g++", "-std=c++17", "-Wall", "-Wextra", "-I.", "-Iforever/src", source, "-o", binary]),
+            call([sys.executable, "tools/run_dungeon_run_policy.py", binary]),
+        ])
 
 
 if __name__ == "__main__":

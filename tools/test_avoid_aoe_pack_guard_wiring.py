@@ -79,14 +79,14 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertNotIn("fixedSpline", launch)
         self.assertIn("bool fixedSpline = false", text("ai/playerbot/strategy/actions/MovementActions.h"))
         move = body(MOVE, "bool MovementAction::MoveTo2(")
-        self.assertIn("walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg)", move)
-        self.assertIn("if (!fixedSpline && FlyDirect(", move)
+        self.assertIn("clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg)", move)
+        self.assertIn("if (!fixedSpline && !playerDungeonDoor && FlyDirect(", move)
         self.assertIn("if (!fixedSpline)\n            TryPlaceUnstick(lastMove);", move)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertIn("if (path.size() < 2 && (!singlePointMove || fixedSpline))", dispatch)
         exit_check = dispatch.index("if (ai::PathCrossesExit(bot, pointPath)")
         branch = dispatch[exit_check:dispatch.index("init.MovebyPath(pointPath);", exit_check)]
-        self.assertRegex(branch, r"if \(fixedSpline\)[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
+        self.assertRegex(branch, r"if \(fixedSpline \|\| approachingDoor\)\s*\{[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
                                  r"mm\.Add\(new DispatchedPathPointGenerator\(")
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):

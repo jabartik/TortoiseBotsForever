@@ -453,19 +453,27 @@ int main()
         float const tx = 0.0f, ty = 0.0f, facing = 0.0f, distance = 2.0f;
         auto lava = [](MagmaPoint const& p) { return p.x < -1.5f; };
         MagmaPoint const radial = P(tx + distance, ty);  // target -> bot
-        MagmaPoint const behind = ChaseGoalPoint(tx, ty, facing, distance, facing + pi);
+        float const rearAngle = ai::BehindChaseAngle(0, 1);
+        MagmaPoint const behind = ChaseGoalPoint(tx, ty, facing, distance, rearAngle);
         CHECK(!lava(radial));
         CHECK(lava(behind));
         CHECK(std::fabs(behind.x + distance) < 0.01f && std::fabs(behind.y) < 0.01f);
         CHECK(!FollowSlotHolds(true, lava(radial), false));  // the dry radial point alone clears the guard
         CHECK(FollowSlotHolds(true, lava(behind), false));   // the slot the core chase walks to holds
-        // The core adds the angle to the target's facing: a target turned half
-        // around with the angle caller-side lands on the same slot.
-        MagmaPoint const turned = ChaseGoalPoint(tx, ty, facing + pi, distance, facing);
-        CHECK(std::fabs(turned.x - behind.x) < 0.01f && std::fabs(turned.y - behind.y) < 0.01f);
+        MagmaPoint const turned = ChaseGoalPoint(tx, ty, facing + pi, distance, rearAngle);
+        CHECK(std::fabs(turned.x - radial.x) < 0.01f && std::fabs(turned.y - radial.y) < 0.01f);
+
+        bool wet[kMeleeRingSamples];
+        for (int i = 0; i < kMeleeRingSamples; ++i)
+            wet[i] = i != 0;
+        MeleeRingPlan const retry = PlanMeleeRing(wet, pi);
+        CHECK(retry.step == MeleeRingStep::ChaseAngle && retry.index == 0);
+        wet[0] = true;
+        CHECK(PlanMeleeRing(wet, pi).step == MeleeRingStep::Hold);
+
         // A melee chase (distance 0) sends the bot to the creature itself,
         // whatever the angle.
-        MagmaPoint const melee = ChaseGoalPoint(tx, ty, facing, 0.0f, facing + pi);
+        MagmaPoint const melee = ChaseGoalPoint(tx, ty, facing, 0.0f, rearAngle);
         CHECK(melee.x == tx && melee.y == ty);
         std::cout << "  [PASS] the chase guard's goal is the angled MoveChase slot, not a radial point\n";
     }

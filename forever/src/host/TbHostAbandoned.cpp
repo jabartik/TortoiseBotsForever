@@ -22,7 +22,6 @@
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
-#include "MapManager.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -339,17 +338,8 @@ void OnPlayerMapChanged(Player* player)
     if (player->GetMap()->IsDungeon() || player->GetMap()->IsRaid())
         return;
 
-    dungeonwait::Copy releaseCopy;
+    dungeonwait::Copy const releaseCopy = manager.DungeonReleaseCopy(player);
     Group* const group = player->GetGroup();
-    if (!player->GetMap()->Instanceable() && player->HasPlayerFlag(PLAYER_FLAGS_GHOST) && player->HasCorpse() &&
-        group && !group->isRaidGroup() && !group->isBGGroup() && !group->isBFGroup() && group->IsLeader(player->GetGUID()))
-    {
-        uint32 const corpseMap = player->GetCorpseLocation().GetMapId();
-        uint32 const copy = group->GetRecentInstanceId(corpseMap);
-        Map* const source = copy ? sMapMgr->FindMap(corpseMap, copy) : nullptr;
-        if (source && source->IsDungeon() && !source->IsRaid() && source->GetCorpseByPlayer(player->GetGUID()))
-            releaseCopy = {corpseMap, copy};
-    }
     for (Player* const bot : manager.BotsOfMaster(player->GetGUID()))
     {
         if (!bot)
@@ -369,7 +359,7 @@ void OnPlayerMapChanged(Player* player)
             bool const outsideGhost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && !bot->GetMap()->Instanceable() &&
                 bot->HasCorpse() && bot->GetCorpseLocation().GetMapId() == releaseCopy.map;
             if (bot->GetGroup() == group && !facts.commanded && !facts.dungeonCrew && (inCopy || outsideGhost))
-                manager.WaitForDungeonReturn(bot->GetGUID(), releaseCopy);
+                manager.WaitForDungeonReturn(bot->GetGUID(), releaseCopy, player->GetGUID());
         }
         if (ShouldFollowOutOfInstance(facts))
             manager.AllowInstanceExit(bot->GetGUID(), player->GetGUID());

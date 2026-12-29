@@ -1,4 +1,6 @@
 #include "TbBotSession.h"
+#include "host/TbBotLoginPolicy.h"
+#include "host/TbCharStore.h"
 #include "host/TbHostAltGuild.h"
 #include "host/TbHostLfgRoles.h"
 #include "host/TbPerfGuard.h"
@@ -13,11 +15,13 @@
 #include "LoginQueryHolder.h"
 #include "MapManager.h"
 #include "MovementPackets.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "WorldPacket.h"
 #include "Spell.h"
 #include "SpellPackets.h"
+#include "World.h"
 #include "WorldSocket.h"
 
 #include <chrono>
@@ -26,6 +30,79 @@ namespace TortoiseBots
 {
 namespace
 {
+struct LoginCount
+{
+    std::size_t query;
+    std::string_view table;
+    std::string_view key = "guid";
+    std::string_view extraFilter{};
+    std::string_view join{};
+};
+
+constexpr LoginCount LoginCounts[] = {
+    { PLAYER_LOGIN_QUERY_LOAD_INVENTORY, "character_inventory", "guid", "",
+        " JOIN item_instance ii ON character_inventory.item = ii.guid" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS, "character_queststatus", "guid", " AND status <> 0" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES, "character_queststatus_objectives" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES_CRITERIA, "character_queststatus_objectives_criteria" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES_CRITERIA_PROGRESS,
+        "character_queststatus_objectives_criteria_progress" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES_SPAWN_TRACKING, "character_queststatus_objectives_spawn_tracking" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_REW, "character_queststatus_rewarded", "guid", " AND active = 1" },
+    { PLAYER_LOGIN_QUERY_LOAD_DAILY_QUEST_STATUS, "character_queststatus_daily" },
+    { PLAYER_LOGIN_QUERY_LOAD_WEEKLY_QUEST_STATUS, "character_queststatus_weekly" },
+    { PLAYER_LOGIN_QUERY_LOAD_MONTHLY_QUEST_STATUS, "character_queststatus_monthly" },
+    { PLAYER_LOGIN_QUERY_LOAD_SEASONAL_QUEST_STATUS, "character_queststatus_seasonal" },
+    { PLAYER_LOGIN_QUERY_LOAD_TALENTS, "character_talent" },
+    { PLAYER_LOGIN_QUERY_LOAD_PVP_TALENTS, "character_pvp_talent" },
+    { PLAYER_LOGIN_QUERY_LOAD_GLYPHS, "character_glyphs" },
+    { PLAYER_LOGIN_QUERY_LOAD_AURAS, "character_aura" },
+    { PLAYER_LOGIN_QUERY_LOAD_AURA_EFFECTS, "character_aura_effect" },
+    { PLAYER_LOGIN_QUERY_LOAD_AURA_STORED_LOCATIONS, "character_aura_stored_location", "Guid" },
+    { PLAYER_LOGIN_QUERY_LOAD_SPELL_COOLDOWNS, "character_spell_cooldown", "guid", " AND time > UNIX_TIMESTAMP()" },
+    { PLAYER_LOGIN_QUERY_LOAD_SPELL_CHARGES, "character_spell_charges", "guid", " AND rechargeEnd > UNIX_TIMESTAMP()" },
+    { PLAYER_LOGIN_QUERY_LOAD_PET_SLOTS, "character_pet", "owner" },
+    { PLAYER_LOGIN_QUERY_LOAD_BG_DATA, "character_battleground_data" },
+    { PLAYER_LOGIN_QUERY_LOAD_CUF_PROFILES, "character_cuf_profiles" },
+    { PLAYER_LOGIN_QUERY_LOAD_BANK_TAB_SETTINGS, "character_bank_tab_settings", "characterGuid" },
+};
+
+std::string LoginCountSql(ObjectGuid characterGuid)
+{
+    std::string const guid = std::to_string(characterGuid.GetCounter());
+    std::string sql = "SELECT ";
+    for (auto const& check : LoginCounts)
+    {
+        if (&check != LoginCounts)
+            sql += ", ";
+        sql += "(SELECT COUNT(*) FROM ";
+        sql += check.table;
+        sql += check.join;
+        sql += " WHERE ";
+        sql += check.table;
+        sql += '.';
+        sql += check.key;
+        sql += " = ";
+        sql += guid;
+        sql += check.extraFilter;
+        sql += ") AS n";
+        sql += std::to_string(&check - LoginCounts);
+    }
+    return sql;
+}
+
+char const* MissingLoginTable(LoginQueryHolder const& holder, QueryResult const& counts)
+{
+    if (!counts)
+        return "login count query";
+
+    Field* field = counts->Fetch();
+    for (auto const& check : LoginCounts)
+        if (!botlogin::Complete((field++)->GetUInt64(), bool(holder.GetPreparedResult(check.query))))
+            return check.table.data();
+    return nullptr;
+}
+
 // The milliseconds one half of a far-teleport ack took (timing starts only when the slow-step key is on).
 std::uint32_t ElapsedMs(std::chrono::steady_clock::time_point started)
 {
@@ -61,26 +138,41 @@ BotSession::BotSession(uint32 accountId, std::string accountName)
 
 bool BotSession::BeginLogin(ObjectGuid characterGuid)
 {
-    if (_loginPending || GetPlayer())
+    if (_loginPending || GetPlayer() || _logoutRequested)
         return false;
 
-    std::shared_ptr<LoginQueryHolder> holder = std::make_shared<LoginQueryHolder>(GetAccountId(), characterGuid);
+    _characterGuid = characterGuid;
+    return StartLogin();
+}
+
+bool BotSession::StartLogin()
+{
+    auto holder = std::make_shared<LoginQueryHolder>(GetAccountId(), _characterGuid);
     if (!holder->Initialize())
     {
-        TC_LOG_ERROR("tortoisebots", "BotSession: login query set failed for {}", characterGuid.ToString());
+        TC_LOG_ERROR("tortoisebots", "BotSession: could not initialize the login query set");
         return false;
     }
 
-    _characterGuid = characterGuid;
     _loginPending = true;
 
-    // The same path a client login takes after CMSG_PLAYER_LOGIN: load, then WorldSession::HandlePlayerLogin puts the
-    // Player in the world. The callback runs from WorldSession::Update (our Tick), on the world thread; it only keeps the
-    // loaded holder, and FinishLogin puts the Player in the world when the pass has a login slot (BeginLoginPass).
-    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder)).AfterComplete([this, holder](SQLQueryHolderBase const& /*done*/)
+    // Count after the batch so a cooldown that expires between the reads cannot make a healthy login fail.
+    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder))
+        .AfterComplete([this, holder](SQLQueryHolderBase const&)
     {
-        _loadedLogin = holder;
-        FinishLogin();
+        GetQueryProcessor().AddCallback(TbCharStore::QueryAsync(LoginCountSql(_characterGuid))
+            .WithCallback([this, holder](QueryResult counts)
+        {
+            if (char const* missing = MissingLoginTable(*holder, counts))
+            {
+                TC_LOG_ERROR("tortoisebots", "BotSession: login refused, missing result for {}", missing);
+                auto const retry = botlogin::AfterFailure(_loginFailures);
+                _retryAt = std::chrono::steady_clock::now() + std::chrono::seconds(retry.seconds);
+                _loginFailureNotice |= retry.notify;
+                return;
+            }
+            _loadedLogin = holder;
+        }));
     });
 
     return true;
@@ -100,14 +192,21 @@ void BotSession::BeginLoginPass(uint32 limit)
 
 void BotSession::FinishLogin()
 {
-    if (!_loadedLogin)
+    if (!_loadedLogin || _logoutRequested)
         return;
     if (g_loginsPerPass && g_loginsThisPass >= g_loginsPerPass)
         return;   // a later pass: the session keeps the holder and stays LoginPending
-    ++g_loginsThisPass;
+    if (WorldSession* real = sWorld->FindSession(GetAccountId()); real && real->PlayerLoading() && !real->GetPlayer())
+        return;
+
     std::shared_ptr<LoginQueryHolder> const loaded = std::move(_loadedLogin);
-    _loadedLogin.reset();
     _loginPending = false;
+    if (ObjectAccessor::FindConnectedPlayer(_characterGuid))
+    {
+        _logoutRequested = true;
+        return;
+    }
+    ++g_loginsThisPass;
     HandlePlayerLogin(*loaded);
     if (!GetPlayer())
     {
@@ -819,6 +918,20 @@ bool BotSession::Tick(uint32 diff)
     if (IsKickRequested() && !_logoutRequested)
         RequestLogout("the core asked this session to leave (kick or ban)");
 
+    if (_logoutRequested && !GetPlayer())
+        return false;
+
+    if (_retryAt != std::chrono::steady_clock::time_point{})
+    {
+        auto const now = std::chrono::steady_clock::now();
+        if (now >= _retryAt)
+        {
+            _retryAt = {};
+            if (ObjectAccessor::FindConnectedPlayer(_characterGuid) || !StartLogin())
+                return false;
+        }
+    }
+
     // The base Update is safe without a socket: it reads no packets, runs the finished database callbacks (our login)
     // and the timed logout. It returns false for a session without a socket; that only means "drop me from the world's
     // session map", which a bot session is not in.
@@ -844,7 +957,7 @@ bool BotSession::Tick(uint32 diff)
 
     AcknowledgeTeleports();
 
-    if (_logoutRequested && !_loginPending)
+    if (_logoutRequested)
     {
         if (GetPlayer())
             LogoutPlayer(true);

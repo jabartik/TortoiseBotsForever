@@ -546,12 +546,6 @@ namespace ai
     {
     public:
         CastGhostlyStrikeAction(PlayerbotAI* ai) : CastComboAction(ai, "ghostly strike") {}
-
-        virtual bool isUseful()
-        {
-            return CastComboAction::isUseful() && GetTarget() && (GetTarget()->GetClass() == CLASS_WARRIOR ||
-                GetTarget()->GetClass() == CLASS_ROGUE);
-        }
     };
 
     SPELL_ACTION(CastPremeditationAction, "premeditation");

@@ -313,16 +313,43 @@ static void TestRunHookAvailability()
     CHECK(!lb::RunHooksUsable(true, true, false, false, 10000, 9500));
     CHECK(!lb::RunHooksUsable(true, true, false, true, 10000, 4999));   // stale pump
     CHECK(lb::RunHooksUsable(true, true, false, true, 10000, 5000));     // exactly the freshness bound
-    CHECK(lb::RunHooksUsable(true, true, false, true, 0x00000010u, 0xFFFFFFF0u));   // tick wrap
+
+    uint64_t const lastPump = UINT64_MAX - 15;
+    uint64_t clock = lb::AdvanceEnginePumpClock(lastPump, 8000);
+    CHECK(clock < lastPump);
+    CHECK(lb::RunHooksUsable(true, true, false, true, clock, lastPump));
+    CHECK(!lb::RunHooksUsable(true, true, false, false, clock, lastPump));
+
+    clock = lastPump;
+    for (int turn = 0; turn < 100; ++turn)
+    {
+        clock = lb::AdvanceEnginePumpClock(clock, 50);
+        CHECK(lb::RunHooksUsable(true, true, false, true, clock, lastPump));
+    }
+    CHECK(clock < lastPump);
+    clock = lb::AdvanceEnginePumpClock(clock, 50);
+    CHECK(!lb::RunHooksUsable(true, true, false, true, clock, lastPump));
 }
 
 static void TestHookErrorQueue()
 {
     CHECK(lb::SanitizeRunHookError("") == "Lua error");
     CHECK(lb::SanitizeRunHookError("  a\nb\tc  ") == "a b c");
-    std::string const longErr(lb::kMaxRunHookErrorBytes + 20, 'x');
-    std::string const trimmed = lb::SanitizeRunHookError(longErr);
-    CHECK(trimmed.size() == lb::kMaxRunHookErrorBytes && trimmed.substr(trimmed.size() - 3) == "...");
+    size_t const cap = lb::kMaxRunHookErrorBytes;
+    CHECK(lb::SanitizeRunHookError(std::string(cap, 'x')) == std::string(cap, 'x'));
+    CHECK(lb::SanitizeRunHookError(std::string(cap + 1, 'x')) == std::string(cap - 3, 'x') + "...");
+    for (std::string const letter : {"\xC2\xA2", "\xE2\x82\xAC", "\xF0\x9F\x99\x82"})
+    {
+        std::string const exact = std::string(cap - letter.size(), 'x') + letter;
+        CHECK(lb::SanitizeRunHookError(exact) == exact);
+        for (size_t split = 1; split < letter.size(); ++split)
+        {
+            std::string const prefix(cap - 3 - split, 'x');
+            CHECK(lb::SanitizeRunHookError(prefix + letter + "xxxx") == prefix + "...");
+        }
+    }
+    std::string const broken(cap + 1, '\x80');
+    CHECK(lb::SanitizeRunHookError(broken) == "...");
 
     lb::HookErrorQueue q;
     std::string out;
@@ -457,6 +484,62 @@ static void TestRunEventStreamOverflow()
     CHECK(out[1].seq == out[0].seq + 1);
 }
 
+static void TestRunHookStreamOverflow()
+{
+    lb::GuidHalves const first = G(1, 11);
+    lb::HandleRow const second{G(1, 12), 1, 7};
+    for (size_t const dropped : {size_t(1), lb::kMaxHookErrors + 2})
+    {
+        lb::RunEventStream stream;
+        for (size_t i = 0; i < dropped; ++i)
+            stream.Push(lb::RunKindHook, {}, "plan_a", int32_t(i), 2, "hook_a", first);
+        for (size_t i = 0; i < lb::kMaxPendingRunEvents; ++i)
+            stream.Push(lb::RunKindHook, second, "plan_b", 4, 3, "hook_b", second.guid);
+
+        lb::HookErrorQueue errors;
+        std::vector<lb::RunEventRow> out;
+        stream.Take(out, &errors);
+        CHECK(out.size() == lb::kMaxPendingRunEvents + 1);
+        CHECK(out.front().kind == lb::RunKindLost && out.front().lost == dropped);
+        CHECK(out[1].kind == lb::RunKindHook && out[1].leader.guid == second.guid);
+        size_t const retained = dropped < lb::kMaxHookErrors ? dropped : lb::kMaxHookErrors;
+        CHECK(errors.Size() == retained);
+
+        std::string error;
+        int32_t const last = int32_t(dropped - 1);
+        CHECK(!errors.Take(second.guid, "plan_b", 4, 3, "hook_b", error));
+        CHECK(!errors.Take(first, "plan_b", last, 2, "hook_a", error));
+        CHECK(!errors.Take(first, "plan_a", last, 3, "hook_a", error));
+        CHECK(!errors.Take(first, "plan_a", last, 2, "hook_b", error));
+        if (dropped > retained)
+            CHECK(!errors.Take(first, "plan_a", 0, 2, "hook_a", error));
+        for (size_t i = dropped - retained; i < dropped; ++i)
+        {
+            CHECK(errors.Take(first, "plan_a", int32_t(i), 2, "hook_a", error));
+            CHECK(error == "the hook was lost");
+        }
+        out.clear();
+        stream.Take(out, &errors);
+        CHECK(out.empty() && errors.Size() == 0);
+    }
+
+    lb::RunEventStream stream;
+    for (size_t i = 0; i <= lb::kMaxPendingRunEvents; ++i)
+        stream.Push(lb::RunKindHook, second, "plan_b", 4, 3, "hook_b", second.guid);
+    lb::HookErrorQueue errors;
+    std::vector<lb::RunEventRow> out;
+    stream.Take(out, &errors);
+    CHECK(out.front().kind == lb::RunKindLost && out.front().lost == 1);
+    CHECK(errors.Size() == 0);
+
+    for (size_t i = 0; i <= lb::kMaxPendingRunEvents; ++i)
+        stream.Push(lb::RunKindHook, {}, "plan_a", int32_t(i), 2, "hook_a", first);
+    stream.Clear();
+    out.clear();
+    stream.Take(out, &errors);
+    CHECK(out.empty() && errors.Size() == 0);
+}
+
 // Issue #317: Clear() empties the rows but not the stream's sequence: a consumer that reconnects sees a gap, never numbers
 // it already had.
 static void TestStreamClearKeepsSeq()
@@ -533,6 +616,7 @@ int main()
     TestRunCursor();
     TestShutdownWithEventsQueued();
     TestRunEventStreamOverflow();
+    TestRunHookStreamOverflow();
     TestStreamClearKeepsSeq();
     TestRunCursorKeyedCost();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

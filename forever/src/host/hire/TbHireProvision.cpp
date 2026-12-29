@@ -18,7 +18,6 @@
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
 #include "host/TbFieldKit.h"
 #include "host/TbBackpackSlots.h"
-#include "host/TbCharRows.h"
 #include "host/TbPoolBags.h"
 #include "host/gear/TbGearGen.h"
 #include "host/gear/TbGearMode.h"
@@ -27,6 +26,7 @@
 #include "runtime/HireLifecycle.h"
 #include "runtime/ReplacedGear.h"
 #include "runtime/policy/hire/HirePvpPolicy.h"
+#include "runtime/policy/infra/CharacterCreationPolicy.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "runtime/BotNameService.h"
 
@@ -210,9 +210,7 @@ void DeleteUnclaimed(ObjectGuid guid, uint32_t accountId)
     if (guid.IsEmpty() || !accountId)
         return;
     Player::DeleteFromDB(guid, accountId, true, true);
-    if (!charrows::Purge(guid.GetCounter()))
-        LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: the module rows of {} were not deleted: the database did not say which tables are there",
-            guid.ToString());
+    gear::ForgetGearMode(guid.GetCounter());
     LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: unclaimed companion {} on account {} removed", guid.ToString(), accountId);
 }
 
@@ -361,7 +359,7 @@ bool Provision(Player* bot, Pending const& pending)
     if (pending.gearTier > 0 && !EquipTierSet(bot, pending.gearTier, pending.specIndex, variety))
         LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",
             pending.gearTier, bot->GetName(), specArg.empty() ? "auto" : specArg);
-    gear::RememberGearMode(uint32(bot->GetGUID().GetCounter()), GearMode{ pending.gearTier, 0 });
+    gear::RememberGearMode(bot->GetGUID().GetCounter(), GearMode{ pending.gearTier, 0 });
     // A hunter's last bag slot takes the quiver or pouch for the weapon the gear just gave him (#1314).
     if (sPlayerbotAIConfig.hireBagsByLevel)
         poolbags::Sync(bot, "hire-ammo");
@@ -837,9 +835,13 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     facts.hireLevel = level;
     facts.activeHires = ActiveHires(hirer->GetGUID());
     facts.maxHires = sPlayerbotAIConfig.hireMaxBotsPerPlayer;
-    // A raid-slot hire was authorized by a running raid job: the job owns the seat checks and the raid it
-    // joins may already be a raid. Every other hire still sees a full party or a raid as no room.
-    facts.groupMembers = selection.raidSlot ? 0 : (group ? group->GetMembersCount() : 0);
+    // A raid-slot hire was authorized by a running raid job: the job owns the seat checks, the leader check
+    // and the raid it joins may already be a raid. Every other hire sees its party's leader, a full party
+    // (mustering companions included) or a raid as no room.
+    uint32_t const partyMembers = group ? group->GetMembersCount() : 1;
+    uint32_t const mustering = MusteringNotInGroup(hirer, group);
+    facts.groupMembers = HireRoomMembers(selection.raidSlot, group != nullptr, partyMembers, mustering);
+    facts.hirerLeadsGroup = selection.raidSlot || !group || group->IsLeader(hirer->GetGUID());
     facts.groupIsRaid = !selection.raidSlot && group && group->isRaidGroup();
     uint32_t const cost = ChargeableHireFee(QuoteHireFee(FeeConfig(), facts.activeHires, level, tier),
         SecurityOf(hirer), sPlayerbotAIConfig.hireFreeMinSecurity);
@@ -855,6 +857,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
             case HireVerdict::RecruiterRequired: outcome.status = Status::RecruiterRequired; break;
             case HireVerdict::GroupFull: outcome.status = Status::GroupFull; break;
             case HireVerdict::CapReached: outcome.status = Status::CapReached; break;
+            case HireVerdict::NotLeader: outcome.status = Status::NotLeader; break;
             case HireVerdict::Poor: outcome.status = Status::Poor; break;
             case HireVerdict::TierLocked: outcome.status = Status::TierLocked; break;
             default: outcome.status = Status::Failed; break;
@@ -903,6 +906,12 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
         createError = BotMgr::Instance().CreateCharacter(characterAccountId, name, selection.race, classId, selection.gender);
         if (createError.empty())
             break;
+        if (createError == creation::kStopping)
+        {
+            outcome.status = Status::Failed;
+            outcome.message = createError;
+            return outcome;
+        }
         name.clear();
     }
     if (name.empty())

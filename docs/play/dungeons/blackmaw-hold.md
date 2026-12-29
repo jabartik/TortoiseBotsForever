@@ -35,6 +35,19 @@ Blackmaw Hold is a Forever-only dungeon on map 2974 (the level range of its mobs
 - **Plan:** `blackmaw_hold` (8 legs, 378 steps, 55 pulls, 8 boss steps).
 - **Time:** about 79 min in the run on ForeverCore 0.1.44.
 
+## If you lead yourself
+
+- Gather your four bots at the entrance before you go in. Wait until everyone is out of combat.
+- Clear the packs to **Impaan the Imprisoner** and fight the enemies with him. Continue to **Tunnelweb Matriarch**.
+- Fight **Withermaw** and mark him so the bots focus on him as he calls more maggots. Continue to **Bonesnout the Unbroken**.
+- Let the healer fill up before you go near Elder Bramblesnap. Getting close starts the event. Defend him from the spiders
+  until **Unbound Spirit** can be attacked.
+- Go on to **Elder Shaman Bloodmane**, then **Blackmaw Behemoth**. Watch for the Behemoth eating Clawbert during the fight.
+- The bot-led route ends with **Varrox Bleakhoof**. It brings the bots down to his cave after the Behemoth. The route shows
+  no crossing for you to lead them through, and the bots won't make that trip on their own.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

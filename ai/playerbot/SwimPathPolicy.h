@@ -132,6 +132,19 @@ namespace ai
         return distance > stop ? std::min(distance - stop, legYd) / distance : 0.0f;
     }
 
+    inline float SwimRescueLegLimit(float slotDistance, float maxLeg, std::uint32_t failedWalks)
+    {
+        // The leader can lie on the same ray as the failed slot.
+        return std::min(slotDistance, maxLeg) / (1.0f + failedWalks);
+    }
+
+    inline float SwimFormationSlotZ(float z, float ground, float level, float floor, float bodyHeight)
+    {
+        if (!BotSwimPolicy::IsDeep(level, std::max(ground, floor), bodyHeight))
+            return z;
+        return std::min(z, BotSwimPolicy::SwimZ(level, bodyHeight));
+    }
+
     // How many samples a line of `length` yd takes (both ends included), at most
     // kSwimSampleYd apart.
     inline std::uint32_t SwimSampleCount(float length)
@@ -139,6 +152,29 @@ namespace ai
         if (!(length > 0.0f))
             return 1;
         return static_cast<std::uint32_t>(std::ceil(length / kSwimSampleYd)) + 1;
+    }
+
+    enum class ShoreSample { Dry, Water, Refuse };
+
+    template <class Point, class ReadAt>
+    inline bool ShoreSwimLine(Point const& a, Point const& b, ReadAt&& readAt)
+    {
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        float const groundLength = std::hypot(dx, dy);
+        float const length = std::hypot(groundLength, dz);
+        if (!(length <= 25.0f && dz <= 0.0f))
+            return false;
+        std::uint32_t const samples = SwimSampleCount(length);
+        bool enteredWater = false;
+        for (std::uint32_t i = 0; i < samples; ++i)
+        {
+            float const t = samples == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(samples - 1);
+            ShoreSample const sample = readAt(a.x + dx * t, a.y + dy * t, a.z + dz * t);
+            if (sample == ShoreSample::Refuse || (sample == ShoreSample::Dry && (enteredWater || groundLength * t > 12.0f)))
+                return false;
+            enteredWater = sample == ShoreSample::Water;
+        }
+        return enteredWater;
     }
 
     // The first sample of the straight line a -> b that is not in water: its index (0 at a), and its
