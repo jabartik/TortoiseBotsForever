@@ -217,7 +217,6 @@ namespace TortoiseBots::aoe
 {
     bool PlayerLedDungeon(Unit* bot) { return bot->map->IsDungeon() && bot->map->playerLed; }
 }
-namespace ai { enum class OwnerRunRole { None, BotLed }; }
 namespace TortoiseBots::run { OwnerRunRole RunRoleOf(Unit*); }
 struct LastMovement
 {

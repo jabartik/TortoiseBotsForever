@@ -208,8 +208,8 @@ causes an unsafe change of route.
 - Between fights in a dungeon you lead, bots on foot try to catch up if they are over 20 yards away or over six yards
   above or below you and have not come two yards closer in three seconds.
 - Bots keep walking to their formation places while making progress and finish gathering within their allowed range.
-- In a five-player dungeon you lead, when you stand still, distant bots keep taking legs that bring them closer.
-  A leg starting within ten yards aims to finish within five yards of you. Every leg checks for idle enemies.
+- In a five-player dungeon you lead, distant followers can walk around a bend that first leads away from you as you wait.
+  A leg starting within ten yards still needs to finish within five yards of you. Idle enemies can stop the walk.
 - In a five-player dungeon you lead, a follower within 40 yards tries your recorded steps and can replace a long walk with a checked shortcut up to 40 yards.
 - If the ground route fails, a follower tries your recent steps.
 - In five-player dungeons you lead, the follower then tries a route another bot in your group just walked.

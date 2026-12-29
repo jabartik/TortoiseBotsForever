@@ -16,6 +16,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Tanks and melee bots pause automatic walks toward an enemy during the opening hold.
 - Healers check for clouds around the ally before choosing whom to walk to.
 - In five-player dungeons you lead, a checked shortcut can replace a long walk from up to 40 yards away.
+- Distant followers can take a safe route around a bend even if the first leg leads away from you.
 - Creature aura escape checks and cloud height based on the effect radius apply only in player-led five-player dungeons.
 - Formation floor checks start fresh after a map transition.
 - A follower already on a checked route clears its previous formation move request.
@@ -220,6 +221,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ### For developers
 
 - Expanded dungeon checks and replays cover doors, walking, swimming, portal entry, wipes and resurrection.
+- The follow replay checks a winding corridor with and without sleeping enemies along the route.
+- The water replay uses the shared run role when checking shallow water and a swim around a wall.
 - The player-led run checker measures the tank's response only when the tank can act and counts a cast once, including when it hits several enemies.
 - Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
 - Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.

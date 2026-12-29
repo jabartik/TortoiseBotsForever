@@ -1702,9 +1702,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             if (points.empty())
                 return false;
             auto const& end = points.back();
-            float const endGap = player->GetExactDist(end.x, end.y, end.z);
-            if ((standing && startGap > 10.0f && endGap >= startGap) || ai::DungeonFollowPointRefused(player,
-                    WorldPosition(bot->GetMapId(), end.x, end.y, end.z), standing && startGap <= 10.0f, packs))
+            if (ai::DungeonFollowPointRefused(player,
+                WorldPosition(bot->GetMapId(), end.x, end.y, end.z), standing && startGap <= 10.0f, packs))
                 return false;
             if (!standing || startGap <= 10.0f || packs.empty())
                 return true;
