@@ -103,6 +103,18 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertRegex(checked, r"if \(followLanding && groundLeader\)\s+mm\.Clear\(\);")
         self.assertIn("else if (groundLeader)\n            ai->StopMoving();", checked)
 
+    def test_formation_trigger_yields_to_the_matching_direct_spline(self):
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertIn("movement.directFollowerSplineId = bot->movespline->GetId();", recovery)
+        self.assertRegex(STATION, r"if \(!bot->movespline->Finalized\(\) && "
+                                 r"bot->movespline->GetId\(\) == lastMove\.directFollowerSplineId\)"
+                                 r"\s+return false;\s+FormationStationMemory& memory")
+
+    def test_onward_floor_proof_checks_magma_from_the_proposed_start(self):
+        floor = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
+        self.assertIn("route.insert(route.begin(), WorldPosition(bot->GetMapId(), from.x, from.y, from.z))", floor)
+        self.assertRegex(floor, r"TravelPath walk\(route\);[\s\S]*!RouteEntersMagma\(bot, route\.front\(\), walk, magmaAt\)")
+
     def test_cached_no_spot_returns_before_the_back_search(self):
         checked = STATION[STATION.index("auto const read = FormationStationCheckedSlot("):
                           STATION.index("bool const allowed = onFloor(")]

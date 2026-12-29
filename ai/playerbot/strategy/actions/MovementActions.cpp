@@ -7246,7 +7246,10 @@ bool ai::DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 co
     auto route = destination.fromPointsArray(points);
     route.insert(route.begin(), WorldPosition(bot->GetMapId(), from.x, from.y, from.z));
     route.push_back(destination);
-    return !PlayerDungeonShutDoorOnWay(ai, bot, route, leader) && !RouteCrossesShutDoor(bot, route, destination);
+    TravelPath walk(route);
+    WorldPosition magmaAt;
+    return !PlayerDungeonShutDoorOnWay(ai, bot, route, leader) && !RouteCrossesShutDoor(bot, route, destination) &&
+        !RouteEntersMagma(bot, route.front(), walk, magmaAt);
 }
 
 bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)

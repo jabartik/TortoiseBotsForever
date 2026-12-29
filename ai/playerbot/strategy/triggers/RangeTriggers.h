@@ -18,6 +18,7 @@
 #include "host/ModuleLog.h"
 #include "host/run/TbRunHooks.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
+#include "MoveSpline.h"
 #include <ctime>
 
 namespace ai
@@ -560,6 +561,8 @@ namespace ai
         virtual bool IsActive() override
         {
             LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+            if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
+                return false;
             FormationStationMemory& memory = lastMove.formationStation;
             // This tick's verdict only: a stale walk is never replayed.
             memory.slotFresh = false;

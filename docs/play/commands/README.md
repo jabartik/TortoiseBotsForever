@@ -169,12 +169,12 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Followers can cross gaps in the walking map over solid ground. Landings on the map need a route to the leader.
 - Out of combat in a dungeon you lead, a stalled follower on isolated ground can step or hop down up to eight yards
   to safe floor with a route to you.
-- In a dungeon you lead, a formation walk needs a complete route back to you. If all spots fail, followers return to ordinary follow.
-- An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground checks for a safe drop and a path onward to you.
+- In a dungeon you lead, a formation walk needs a complete route back to you. If all spots fail, a follower can wait beside you. When you move on, the usual follow distance and height thresholds determine when recovery starts.
+- An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground checks for a safe drop and a path onward to you that avoids entering lava.
 - A formation walk with no route spends one of three attempts and checks for a way back from where the follower stands.
 - A follower on isolated floor within a yard and a half of its formation spot can start recovery while its player leader waits.
 - A route back from a perch only counts if the walking map has floor at the follower's height.
-- After recovery or a change of floor, followers reconsider previously refused formation spots.
+- Followers wait until a recovery step or hop finishes before checking their footing and formation spot again. A change of floor also clears earlier spot refusals.
 - A follow destination on a different floor needs a route back to the dungeon leader, including destinations beyond six yards.
 - The formation spot and the actual landing are checked separately. A pending landing check waits before starting the walk.
 - After two seconds without progress in a five-player run with only bots, a follower can join the lead's recent steps
