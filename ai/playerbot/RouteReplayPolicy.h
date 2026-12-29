@@ -182,8 +182,10 @@ namespace ai
     {
         std::optional<uint32_t> refusedMs;
         Point from{}, goal{};
+        uint32_t firstRefusedMs = 0;
 
         bool Waiting(uint32_t now) const { return refusedMs && now - *refusedMs < kFollowRefusalRetryMs; }
+        bool Recent(uint32_t now) const { return refusedMs && now - *refusedMs < 2 * kFollowRefusalRetryMs; }
 
         bool Due(uint32_t now, Point const& bot, Point const& target) const
         {
@@ -193,6 +195,9 @@ namespace ai
 
         void Refused(uint32_t now, Point const& bot, Point const& target)
         {
+            if (!Recent(now) ||
+                GroundDistanceSquared(from, bot) >= 4.0f || GroundDistanceSquared(goal, target) >= 4.0f)
+                firstRefusedMs = now;
             refusedMs = now;
             from = bot;
             goal = target;

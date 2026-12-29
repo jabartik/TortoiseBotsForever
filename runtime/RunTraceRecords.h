@@ -330,6 +330,7 @@ struct Event
     int64_t v = 0;
     std::string s;
     std::string s2;
+    std::string aoe;
 };
 
 // `follow_place` (#1319): where a formation station or follow walk wants a bot (s2 `to`), where the one followed
@@ -456,6 +457,8 @@ public:
             l.Str("s", e.s);
         if (!e.s2.empty())
             l.Str("s2", e.s2);
+        if (!e.aoe.empty())
+            l.Str("aoe", e.aoe);
         return l.End();
     }
 

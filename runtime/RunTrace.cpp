@@ -764,7 +764,8 @@ void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     EmitEvent(e);
 }
 
-void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
+void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail,
+    std::string const& aoe)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
@@ -779,6 +780,7 @@ void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& actio
         e.b = GuidKeyCompat(victim->GetGUID());
     e.s = action;
     e.s2 = detail;
+    e.aoe = aoe;
     EmitEvent(e);
 }
 
@@ -853,13 +855,14 @@ void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
         session->NoteBotEvent(ai, eventName, info1, info2);
 }
 
-void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
+void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail,
+    std::string const& aoe)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
     uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (RunTraceSession* session = SessionForBot(guid))
-        session->NoteReactionStep(ai, action, detail);
+        session->NoteReactionStep(ai, action, detail, aoe);
 }
 
 void RunTraceService::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why,

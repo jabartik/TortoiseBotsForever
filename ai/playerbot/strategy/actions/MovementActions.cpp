@@ -1274,7 +1274,7 @@ void ai::NoteGroundReachRefused(PlayerbotAI* ai, Unit* target)
     // The time is fixed for the world update, even if a stop changes position within it.
     uint32 const now = GameTime::GetGameTimeMS();
     for (auto it = refusals.begin(); it != refusals.end();)
-        it = it->second.Waiting(now) ? std::next(it) : refusals.erase(it);
+        it = it->second.Recent(now) ? std::next(it) : refusals.erase(it);
     auto& retry = refusals[target->GetGUID()];
     auto const from = GroundFollowPoint(ai->GetBot()), goal = GroundFollowPoint(target);
     if (retry.Due(now, from, goal))
@@ -8301,6 +8301,11 @@ bool MovementAction::TryGroundGapHop(Player* leader, Unit* target)
         bot->movespline->GetId() != before && !bot->movespline->Finalized();
 }
 
+bool MovementAction::AttackGroundFightTarget(Player* leader, Unit* target)
+{
+    return AttackAction(ai, "ground fight recovery").Attack(leader, target);
+}
+
 bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
 {
     if (!bot->IsValidAttackTarget(target) || target->FindMap() != bot->FindMap() ||
@@ -8320,7 +8325,6 @@ bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
     }
 
     CcGuard cc(ai);
-    AttackAction attack(ai, "ground fight recovery");
     bool const canWalk = ai->CanMove();
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
     {
@@ -8332,7 +8336,7 @@ bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
             continue;
         if (ai::GroundFightReachable(bot, other, canWalk, sPlayerbotAIConfig.sightDistance,
                 !meleeFloor && ai::GroundDropLeader(ai, bot)) &&
-            !ai::PlayerChaseHeld(ai, bot, other) && attack.Attack(leader, other))
+            !ai::PlayerChaseHeld(ai, bot, other) && AttackGroundFightTarget(leader, other))
         {
             AI_VALUE(LastMovement&, "last movement").groundFight.wakeAtRetry = false;
             return true;
@@ -12448,6 +12452,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
 bool AvoidAoeAction::Execute(Event& event)
 {
     (void)event;
+    traceHazard = {};
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Hazard); // a hazard step wins over the stand (the keep-out ring's rule)
     float radius = 0.0f;
     WorldPosition center;
@@ -12511,6 +12516,16 @@ bool AvoidAoeAction::Execute(Event& event)
     return moved;
 }
 
+std::string AvoidAoeAction::ReactionHazardTrace() const
+{
+    if (!traceHazard.kind || !TortoiseBots::RunTraceService::Instance().Active())
+        return {};
+    char detail[128];
+    snprintf(detail, sizeof(detail), "%s %u %.1f %.1f %.1f %.1f", traceHazard.kind, traceHazard.spellId,
+        traceHazard.x, traceHazard.y, traceHazard.z, traceHazard.radius);
+    return detail;
+}
+
 void AvoidAoeAction::LogLedgeStay()
 {
     // The reaction pick asks again while the effect lasts: one line per member per 2 s.
@@ -12522,7 +12537,8 @@ void AvoidAoeAction::LogLedgeStay()
     ai::LedgeHoldStepOutNote(bot, ledgeStayX, ledgeStayY, ledgeStayZ);
     sLog.outBasic("[BOT] ledge-step %s stays in the ground effect at (%.1f %.1f %.1f): no step out on this side of the ledge line",
         bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), "stays: no step on this side of the ledge line");
+    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(),
+        "stays: no step on this side of the ledge line", ReactionHazardTrace());
 }
 
 void AvoidAoeAction::RecallPetFromHazard(float radius, const WorldPosition& center)
@@ -12606,6 +12622,7 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
             outRadius = std::max(outRadius, std::hypot(circle.x - bot->GetPositionX(), circle.y - bot->GetPositionY()) +
                 circle.landOutYd);
         outCenter = WorldPosition(bot->GetMapId(), circle.x, circle.y, z);
+        traceHazard = {"ground", circle.spellId, circle.x, circle.y, circle.z, circle.effectRadius};
         return true;
     }
     return false;
@@ -12632,6 +12649,7 @@ bool AvoidAoeAction::AvoidDamagingTrap(float& outRadius, WorldPosition& outCente
             continue;
         outRadius = radius;
         outCenter = WorldPosition(go->GetMapId(), go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
+        traceHazard = {"trap", GameObjectTrapSpellIdCompat(goInfo), circle.x, circle.y, circle.z, radius};
         return true;
     }
     return false;
@@ -12692,6 +12710,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
             keepoutRow = row;
             outRadius = row->keepoutRadius;
             outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+            traceHazard = {"list", row->auraSpellId, outCenter.getX(), outCenter.getY(), outCenter.getZ(), outRadius};
             return true;
         }
         // A listed proximity mine (Gnomeregan's Dark Iron Land Mine, #1080):
@@ -12730,6 +12749,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
                 continue;
             outRadius = circle.radius;
             outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+            traceHazard = {"trap", mine->armingAura, circle.x, circle.y, circle.z, circle.radius};
             hazardIsMine = true;
             hazardMine = guid;
             hazardMineArmed = armed;
@@ -12784,6 +12804,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
                     continue;
                 outRadius = circle.radius;
                 outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+                traceHazard = {"creature", triggerProto->Id, circle.x, circle.y, circle.z, radius};
                 hazardFound = true;
                 break;
             }
@@ -12821,7 +12842,8 @@ void AvoidAoeAction::NotePackStep(char const* branch, WorldPosition const& centr
         bot->GetName().c_str(), branch, centre.getX(), centre.getY(), radius, bot->GetPositionX(), bot->GetPositionY(), toX, toY,
         nearest < 0 ? 0u : uint32(units[nearest]->GetEntry()), slack);
     TortoiseBots::run::NoteCloudStep(bot, why);
-    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), std::string("cloud-step ") + why);
+    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), std::string("cloud-step ") + why,
+        ReactionHazardTrace());
 }
 
 bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk,

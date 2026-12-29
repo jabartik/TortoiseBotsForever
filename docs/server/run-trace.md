@@ -67,7 +67,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 | `party` | per scoped bot, when first seen (also a bot that joins later) | `g`, `name`, `class`, `role` (`tank`/`heal`/`dps`), `level`. |
 | `mobs` | per hostile, the first time a bot sees it (registry, at most 1024 per run) | `g`, `entry`, `name`, `level`, `rank` (0 normal, 1 elite, 2 rare elite, 3 world boss, 4 rare), `boss`. |
 | `frame` | every interval | `bots`: array of bot samples; `mobs`: array of hostile samples. |
-| `event` | on change | `ev`, and when set `a`, `b`, `n`, `s`, `s2`. |
+| `event` | on change | `ev`, and when set `a`, `b`, `n`, `s`, `s2`, `aoe`. |
 | `action` | an action the engine took out of its queue | `g`, `name`, `res`, `rel`, and when set `src_trigger`, `n`, `tl`. |
 | `end` | once, last | `reason`, `counters`. |
 
@@ -83,6 +83,10 @@ Water entry and swim leg refusals share a two-second limit per bot in `follow_pl
 All reasons for this refusal share the same one-second limit per bot.
 For player-led dungeon swims, leg refusals distinguish sight, liquid and hazards from door and pack checks.
 
+For an `avoid aoe` reaction with a detected hazard, `aoe` gives `kind spell x y z radius` in one string. The kind is `ground`
+for a ground object or ring, `creature` for a creature's periodic effect, `trap` for a trap or mine, or `list` for a listed
+creature aura. The spell is a numeric ID (`0` if unknown, or the arming spell for a mine). The position is the hazard's centre
+and the radius is in yards.
 
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 

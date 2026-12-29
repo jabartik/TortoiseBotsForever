@@ -152,6 +152,9 @@ All notable changes to TortoiseBotsForever are documented here.
   - The wait ends for the fight when an enemy comes within 8 yards of you or the tank.
   - A landed melee hit on a party member ends the wait even if it is fully absorbed.
   - Bots stop their own chases during the wait, including chases that start moving after the pull.
+- Tanks and melee bots approach enemies that stand and shoot as soon as they can see them and the way is clear of sleeping groups.
+- After ten seconds of refused approaches, tanks and melee bots try a reachable enemy in the same fight or stay near you.
+- In dungeons you lead, melee bots give a useless approach a quarter second before trying the same enemy again.
 - In dungeons and raids you lead, bots can use nearby walkable ground when the floor is hard to find and step down short, checked drops to follow, fight, heal or raise.
 - Bots can turn back to nearby solid ground if they lose their footing. They avoid unsupported climbs or drops of more than six yards while following you.
 - Between fights, bots that fall behind can catch up while others keep their places. If a walk fails, followers try your steps and can then try another bot's steps or move aside in five-player dungeons.
@@ -254,6 +257,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
 - Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.
 - Run traces give the check and location when a section of a recorded walk is refused.
+- Run traces name the spell, source type, location and radius when a bot tries to step out of an area effect.
 - The dashboard keeps saved fight replays after a restart.
 - The server clears old records from area spell checks and walks to buff party members.
 - The route guard tools run on Python 3.9.

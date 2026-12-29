@@ -104,6 +104,7 @@ struct AvoidAoeAction
     int* keepoutRow = nullptr;
     uint32 keepoutNoLandingUntilMs = 0;
     bool hazardIsMine = false, ledgeStepExempt = false, stepFromCloud = true, corpseCloud = false;
+    struct { char const* kind = nullptr; } traceHazard;
     AoeStayClock ledgeStay;
     uint32 launchId = 0;
     uint32 duration = 0;
