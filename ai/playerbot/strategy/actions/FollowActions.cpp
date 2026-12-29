@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include "playerbot/playerbot.h"
 #include "FollowActions.h"
 #include "ReachTargetActions.h"
@@ -34,7 +35,6 @@
 #include "Map.h"
 #include "MoveSplineInit.h"
 #include "Phasing/PhasingHandler.h"
-#include <cmath>
 namespace ai
 {
     // Defined in ReachTargetActions.cpp.
@@ -330,9 +330,6 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (lastMove.gapFloorBlocked && ai::GroundFollowRetryDue(ai, bot, followTarget))
         return RecoverPlayerFollow(followTarget).value_or(false);
 
-    // A far follower in a raid or dungeon walks the leader's own path: the
-    // direct route to its formation slot cuts the inside of stairs and corners
-    // and crosses what the leader's route avoided.
     if (WalkLeadTrail(followTarget, moved))
         return moved;
 
@@ -962,24 +959,22 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
             bot->GetGroup()->isRaidGroup() || !ai::GroundFollowOnFoot(owner) || owner->IsFalling() ||
             ai->IsStateActive(BotState::BOT_STATE_COMBAT)) : (owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon()))
         return false;
-    std::vector<ObjectGuid> packs;
-    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), &packs, 0, completeFollow);
-    if (leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), nullptr, 0, completeFollow);
+    if (!completeFollow && leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
-    moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, &packs, false);
-    if (completeFollow && !packs.empty())
-    {
-        ai->StopMoving();
-        ai->TellPlayerNoFacing(owner, "An idle pack is in the way. I will wait here.");
-        moved = true;
-        return true;
-    }
-    if (!leg.hasLeg)
-        return leg.blocked || leg.pending || leg.unreachable;
-    if (!moved)
-        return true;
-    ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
-    return moved;
+    auto& move = AI_VALUE(LastMovement&, "last movement");
+    auto saved = std::make_tuple(move.moveFailReason, move.movePathType, move.cachedMovePathType,
+        completeFollow && leg.hasLeg ? move.lastPath : TravelPath{});
+    uint32 const before = bot->movespline->GetId();
+    moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, nullptr, false);
+    moved = moved && (!completeFollow || (before != bot->movespline->GetId() && !bot->movespline->Finalized()));
+    if (completeFollow && moved)
+        move.directFollowerSplineId = bot->movespline->GetId();
+    else if (completeFollow && leg.hasLeg)
+        std::tie(move.moveFailReason, move.movePathType, move.cachedMovePathType, move.lastPath) = std::move(saved);
+    if (moved)
+        ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
+    return moved || (!completeFollow && (leg.hasLeg || leg.blocked || leg.pending || leg.unreachable));
 }
 
 // Records the leader's positions and, when the follower is far behind with

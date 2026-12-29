@@ -49,7 +49,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Player boss plans are off by default. Set `TortoiseBots.Player.BossPlans = 1` to set the kill order, area spells, fear, crowd control and tank position from chat or the addon.
 - Bot-only parties can borrow potions, and eligible party bots can refill ammunition.
 - After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
-- Between fights in a five-player dungeon you lead, bots walk long routes in checked legs and tell you if a pack blocks them.
+- Between fights in five-player dungeons you lead, bots finish each checked leg of a long route before moving into formation.
+- When a checked leg cannot start, bots use their usual follow routes, stair repairs and warnings.
+- When no route is found, bots can wait up to a second before checking again.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
 - A follower stepping back onto the walking map in a five-player dungeon you lead checks that the landing leads to you.
 - In dungeons you lead, stalled followers can step or hop down up to eight yards to safe floor with a route to you.
