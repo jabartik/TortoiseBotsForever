@@ -135,7 +135,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         action = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
         self.assertIn("TryFollowDetour(", action)
         trial = action.index("TryFollowDetour(")
-        self.assertIn("ownerYd <= 40.0f", action[:trial])
+        self.assertIn("ownerYd <= ai::kPlayerFollowDetourSpotYd", action[:trial])
         self.assertLess(trial, action.index("WalkPartyRaiseLeg("))
         self.assertIn("return moved = true;", action[trial:action.index("WalkPartyRaiseLeg(")])
         move = text("ai/playerbot/strategy/actions/MovementActions.cpp")
@@ -158,7 +158,8 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         hold = between(follow, "bool FollowAction::FollowHoldingBeforePacks", "bool FollowAction::CanDeadFollow")
         self.assertIn("Pack in the way:", hold)
         self.assertIn("ai->TellPlayerNoFacing(master", hold)
-        for action in ("FollowHoldingBeforePacks", "RescueStalledOpenFollow", "RescueStalledDungeonFollow", "WalkLeadTrail"):
+        for action in ("FollowHoldingBeforePacks", "RescueStalledOpenFollow", "RescueStalledDungeonFollow",
+                       "!refusedWalk && WalkLeadTrail"):
             self.assertIn(f"if ({action}(followTarget, moved))\n        return moved;", execute)
         handled = re.search(r"return ([^;]+);\n}", helper)[1]
         handled = handled.replace("!completeFollow", "not completeFollow").replace("||", "or").replace("&&", "and")

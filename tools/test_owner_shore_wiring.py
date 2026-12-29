@@ -226,7 +226,8 @@ class OwnerShoreWiring(unittest.TestCase):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
         usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         # A wet bot keeps the walk ashore that already runs, and only then swims behind the player.
-        self.assertRegex(usual, r"if \(ai->KeepTrackedShore\(\)\)\s*return true;\s*return FollowPlayerSwim\(followTarget, \*wetTrail, liveSwim\);")
+        self.assertRegex(usual, r"if \(ai->KeepTrackedShore\(\)\)\s*return true;\s*if \(playerLedDungeon\)\s*UseHoldBeforePacks\(followTarget\);\s*"
+            r"return FollowPlayerSwim\(followTarget, \*wetTrail, liveSwim, playerLedDungeon\);")
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertLess(execute.index("SurfacingForBreath("), execute.index("ExecuteFollow("))
         self.assertLess(replay.index("if (live)"), replay.index("OwnerShoreWetGoal("))
