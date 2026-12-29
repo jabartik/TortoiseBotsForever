@@ -94,6 +94,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -18205,6 +18206,22 @@ inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, con
 TB_RUN_FN std::size_t CrossingRow(const Run& r)
 {
     return r.walkBack && r.plan && r.walkBackIdx < r.plan->steps.size() ? r.walkBackIdx : r.step;
+}
+
+TB_RUN_FN bool HopChainHoldsFollow(const Run& r)
+{
+    const auto* step = r.state == State::Running && !r.playerLed && !r.fighting ? FactStep(r) : nullptr;
+    if (!step)
+        return false;
+    const auto* begin = r.plan->steps.data();
+    const auto linked = [&](const PlanStep& row) { return row.leg == step->leg &&
+        (row.exactLaunch || IsExactPoint(r.plan, &row - begin)); };
+    if (!step->exactLaunch && (!linked(*step) || step == begin || !step[-1].exactLaunch ||
+        !linked(step[-1]) || r.checkpoint != static_cast<std::size_t>(step - begin - 1)))
+        return false;
+    auto const first = std::find_if_not(std::make_reverse_iterator(step), std::make_reverse_iterator(begin), linked).base();
+    auto const last = std::find_if_not(step, begin + r.plan->steps.size(), linked);
+    return std::count_if(first, last, [](const PlanStep& row) { return row.exactLaunch; }) >= 3;
 }
 
 // The lead bot is noted across the exact hop `row` (Run::hopCrossed): the party's off-launch rules are over for him.

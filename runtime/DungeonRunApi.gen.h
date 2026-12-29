@@ -212,6 +212,8 @@ void ClearPlayerLedWalkCover(Run& r);
 
 std::size_t CrossingRow(const Run& r);
 
+bool HopChainHoldsFollow(const Run& r);
+
 std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
 
 bool HopMarkedDropRow(const Run& r, std::size_t row);

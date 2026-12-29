@@ -9762,8 +9762,9 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         partyReturnY_ = bot->GetPositionY();
         partyReturnZ_ = bot->GetPositionZ();
     }
-    bool hold = !partyRaiseWalkGoal_.IsEmpty() || PartyRaiseCompanyHealer() || PartyRaiseShouldSuppressFollow() ||
-        PartyReturnHoldsMovement() ||
+    bool const hopChain = TortoiseBots::run::HopChainHoldsFollow(bot);
+    bool hold = hopChain || !partyRaiseWalkGoal_.IsEmpty() || PartyRaiseCompanyHealer() ||
+        PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement() ||
         (bot && followTarget && followTarget->FindMap() != bot->FindMap() && bot->FindMap() &&
             TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
@@ -9772,8 +9773,9 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         bool const wayWakes = PartyReturnWayWakes(followTarget);
         hold = !TortoiseBots::partyreturn::MayFollowDeadPlayer(PartyReturnWaitMarked(), true, wayWakes);
     }
-    if (hold && bot && bot->IsAlive() &&
-        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+    if (hold && bot && bot->IsAlive() && (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE ||
+        (hopChain && !bot->movespline->Finalized() && bot->movespline->GetId() ==
+            AI_VALUE(LastMovement&, "last movement").followShutDoor.pointSplineId)))
         StopMoving();
     return hold;
 }
