@@ -1,5 +1,6 @@
 #include "../ai/playerbot/policy/combat/SideRoomPolicy.h"
 #include "../ai/playerbot/WandPolicy.h"
+#include "../forever/src/host/TbDungeonReleaseWaitPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -145,6 +146,13 @@ int main()
         CHECK(WandShouldStartShoot(wand.noMana, true, false));
         bool const seen = !SideRoomRouteCrosses({healer, guardians.front()}, door);
         bool const shut = SideRoomRouteCrosses({healer, kSideRoomChamber}, door);
+
+        // The player released outside with one idle guardian left and the gate still shut.
+        tbhost::dungeonwait::Wait wait;
+        wait.Start({289, 1});
+        CHECK(SideRoomPlayerGuardianAllowed(wait.HoldsLivingBot(true, 289, 1), shut, true, seen));
+        CHECK(!SideRoomPlayerGuardianAllowed(wait.HoldsLivingBot(true, 289, 2), shut, true, seen));
+
         wand.targetEngaged = SideRoomPlayerGuardianAllowed(true, shut, true, seen);
         CHECK(HealerMayWand(wand));
         wand.noMana = false;

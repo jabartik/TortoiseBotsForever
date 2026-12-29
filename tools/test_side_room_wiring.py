@@ -91,7 +91,7 @@ class PolicyAndGlue(unittest.TestCase):
         self.assertLess(key, row)
         self.assertLess(row, search)
         self.assertLess(row, grid)
-        for needle in ("IsNonRaidDungeon()", "BotLedRunLead(bot)", "BotMgr::Instance().IsBot", "BossTacticKind::TankIgnore",
+        for needle in ("IsNonRaidDungeon()", "BotMgr::Instance().IsBot", "BossTacticKind::TankIgnore",
                        "150.0f", "IsAlive()", "IsInCombat()", "IsInEvadeMode()", "SideRoomOn("):
             self.assertIn(needle, scan)
         fight = function_body(self.impl, "bool ai::SideRoomFight(")
@@ -161,6 +161,23 @@ class CallSites(unittest.TestCase):
     def setUp(self):
         self.impl = text(REACH)
         self.moves = text(MOVES)
+
+    def test_human_group_leader_with_a_bot_led_run_keeps_run_rules(self):
+        scan = function_body(self.impl, "static bool SideRoomFightScan(")
+        self.assertIn("bool const botLed = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();", scan)
+        self.assertIn("Player* const lead = !botLed &&", scan)
+        self.assertIn("if (botLed ? !allBots :", scan)
+        run = text(RUN)
+        lookup = function_body(run, "ObjectGuid BotLedRunLeadOfParty(")
+        self.assertIn("RunOfGroupLeader(group->GetLeaderGUID())", lookup)
+        group_run = function_body(run, "RunRec* RunOfGroupLeader(")
+        self.assertIn("!IsPlayerLed(*rec) && !Ended(*rec) && RunPartyPlayerLeader(rec->leader) == groupLeader", group_run)
+
+    def test_released_player_keeps_guardian_scan_during_dungeon_return_wait(self):
+        scan = function_body(self.impl, "static bool SideRoomFightScan(")
+        self.assertRegex(scan, r"\(lead->FindMap\(\) != map &&\s*"
+                              r"!TortoiseBots::BotMgr::Instance\(\).HoldsDungeonExit\(bot, lead->GetGUID\(\)\) &&\s*"
+                              r"!TortoiseBots::BotMgr::DungeonReleaseCopy\(lead, map\)\)\)\s*return false;")
 
     def test_player_led_room_admits_idle_guardians_to_normal_combat(self):
         scan = function_body(self.impl, "static bool SideRoomFightScan(")

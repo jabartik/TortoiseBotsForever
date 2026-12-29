@@ -6274,7 +6274,7 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
     if (!map || !map->IsNonRaidDungeon())
         return false;
     Group* const group = bot->GetGroup();
-    bool const botLed = !TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty();
+    bool const botLed = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
     Player* const lead = !botLed && bot->GetMapId() == 289 && group && !group->isRaidGroup() && group->GetMembersCount() <= 5
         ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
     bool allBots = group != nullptr;
@@ -6285,7 +6285,9 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
                 allBots = false;
                 break;
             }
-    if (botLed ? !allBots : !lead || !lead->GetSession() || lead->GetSession()->IsBot() || lead->FindMap() != map)
+    if (botLed ? !allBots : !lead || !lead->GetSession() || lead->GetSession()->IsBot() ||
+        (lead->FindMap() != map && !TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot, lead->GetGUID()) &&
+            !TortoiseBots::BotMgr::DungeonReleaseCopy(lead, map)))
         return false;
     std::vector<ai::BossTacticRow> const rows = ai::GetBossTactics().RowsOnMap(bot->GetMapId());
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bosses;

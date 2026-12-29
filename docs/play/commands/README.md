@@ -270,7 +270,8 @@ Between fights in a five-player dungeon you lead, follow can retry a blocked sta
 or cross a short, clear connection marked on the walking map.
 A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
 The shorter route to the door still respects the stand boundary, ledge, side room, clouds, idle packs and dungeon exit.
-In Scholomance, a bot trapped behind a side-room gate fights visible guardians even if you are trapped with it, and resumes following you when the gate opens.
+In Scholomance fights you lead, a bot trapped behind a side-room gate fights visible guardians even if you are trapped with it, and resumes following you when the gate opens.
+It keeps fighting if you release outside while the dungeon waits for your return. Bot-led runs use their own gate rules even if you lead the party.
 At a shut key door on the walk without a rule on that leg, nearby bots can open it and cross while an absent member gets up to 60 seconds to return.
 The bot that opens a shut door stops before the leaf on its own side, also when it comes from a slant, when that stand is within the object's reach; a leaf standing off the object's middle or thicker than the reach gives no stand inside or across the leaf.
 The bot walking to open a gate is not held by the shut-door check of that gate only on its own side of the gate's plane; a way with a point across the plane, a follow, a running spline and other walks are checked as before, and the others wait on the near side until it reads open.
