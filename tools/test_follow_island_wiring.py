@@ -10,6 +10,7 @@ FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 TRIGGERS = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
+GROUND = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
 RETRY = (ROOT / "ai/playerbot/RouteReplayPolicy.h").read_text()
 LAST_MOVE = (ACTIONS.parent / "values/LastMovementValue.h").read_text()
 
@@ -46,19 +47,31 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_ground_trail_can_join_before_a_jump_and_stops_at_takeoff(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
-        reverse, forward = policy.split("float remaining =")
-        self.assertIn("b.jump || passedJump ? a : projected", reverse)
+        forward = policy.split("float remaining =")[1]
         self.assertRegex(forward, r"if \(i != first && step\(i\).jump\)\s*break;")
 
-    def test_passed_jump_limits_the_join_and_a_refusal_allows_the_landing_search(self):
+    def test_nearest_segment_considers_the_approach_to_a_future_jump(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
-        self.assertIn("i > passedJump", policy)
-        self.assertIn("b.jump && dot > 0.0f && distance(from, projected) <= nearest", policy)
-        self.assertIn("float nearest = kOwnerGapHopYd;", policy)
+        self.assertIn("i = trail.steps.size(); i > 0; --i", policy)
+        self.assertLess(policy.index("gap >= nearest"), policy.index("nearestIsJump = b.jump"))
+        self.assertRegex(policy, r"if \(nearestIsJump\)\s*continue;\s*join = point;")
+
+    def test_trail_refusal_allows_the_landing_search(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         self.assertRegex(recovery, r"if \(!launchGuard && TryFollowGroundTrail\(leader, floorReaches\)\)\s*return true;")
         self.assertLess(recovery.index("TryFollowGroundTrail("), recovery.index("if (trail)"))
         self.assertIn("(point - from).length() <= range && PathTurnPointOnMesh(bot, point) && walk(point, true)", recovery)
+
+    def test_only_the_join_checks_map_height_when_replaying_the_bridge(self):
+        policy = body(POLICY, "bool FollowGroundTrailWalk(")
+        self.assertIn("clear(from, point, false)", policy)
+        self.assertIn("clear(from, to, i != first)", policy)
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\}, false, recorded\)")
+        crossing = body(GROUND, "bool GroundCrossingLineClear(")
+        self.assertIn("recorded ? p.z : GroundCrossingFloor(", crossing)
+        self.assertLess(crossing.index("FindClosedDoorOnSegment("), crossing.index("recorded ? p.z"))
+        self.assertLess(crossing.index("recorded ? p.z"), crossing.index("PointRefused("))
 
     def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
@@ -119,7 +132,7 @@ class FollowIslandWiring(unittest.TestCase):
     def test_ledge_refuses_low_candidates_before_choosing_a_landing(self):
         ledge = body(MOVE, "bool MovementAction::StepDownOffLedge(")
         safety = ledge[ledge.index("auto const landingSafe ="):ledge.index("auto const clearLine =")]
-        self.assertIn("FollowFallbackTooLow(from.z, goal.z, point.z,", safety)
+        self.assertIn("FollowLedgeLandingTooLow(trail,", safety)
         self.assertIn("CanTryPlayerGroundTrail(ai, bot, playerLeader)", safety)
         self.assertIn("UseLedgeStepDown(true, incomplete,", ledge)
         self.assertIn("followSideStep = incomplete &&", ledge)
@@ -127,6 +140,12 @@ class FollowIslandWiring(unittest.TestCase):
         for selector in ("SelectLedgeStepDownPoint", "SelectMeshSideStep"):
             self.assertIn(f"{selector}(from, goal, groundAt, landingSafe,", search)
         self.assertNotIn("FollowFallbackDrops(", ledge[ledge.index("if (!choice.valid)"):])
+
+    def test_recorded_drop_is_recognized_during_landing_selection(self):
+        ledge = body(MOVE, "bool MovementAction::StepDownOffLedge(")
+        self.assertIn("FollowLedgeLandingTooLow(trail,", ledge)
+        self.assertLess(ledge.index("FollowLedgeLandingTooLow(trail,"), ledge.index("SelectLedgeRecovery("))
+        self.assertIn("!OwnerTrailFollowsDrop(*trail, from, landing)", body(POLICY, "bool FollowLedgeLandingTooLow("))
 
     def test_player_ground_trail_is_checked_before_launch_and_lower_fallbacks_are_refused(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")

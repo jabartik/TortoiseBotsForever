@@ -79,9 +79,14 @@ int main()
     bridge.steps = {{2048, 1541, 78}, {2051.5f, 1541.3f, 78.1f}, {2054, 1541.5f, 78.1f},
         {2056.5f, 1542.5f, 78.2f}, {2060.3f, 1547, 78.7f}, {2061.8f, 1552.5f, 79}, {2070.4f, 1565.6f, 80}};
     std::vector<float> walked;
-    auto const deck = [](ai::TrailStep const&, ai::TrailStep const&) { return true; };
+    auto const deck = [](ai::TrailStep const&, ai::TrailStep const&, bool) { return true; };
+    auto const pitBelowDeck = [](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded)
+    {
+        float const floor = std::max(from.x, to.x) > 2054 ? 64.0f : to.z;
+        return recorded || std::fabs(floor - to.z) <= 1.0f;
+    };
     auto const distance = [](auto const& a, auto const& b) { return ai::TrailDist(a.x, a.y, a.z, b.x, b.y, b.z); };
-    auto const walkAll = [&](ai::OwnerTrail const& trail)
+    auto const walkAll = [&](ai::OwnerTrail const& trail, auto clear)
     {
         auto here = trail.steps.front();
         auto const& goal = trail.steps.back();
@@ -100,14 +105,14 @@ int main()
                     [&](auto const& p) { return distance(p, step) == 0; }))
                     walked.push_back(step.x);
             };
-            CHECK(ai::FollowGroundTrailWalk(trail, here, goal, deck, append));
+            CHECK(ai::FollowGroundTrailWalk(trail, here, goal, clear, append));
             CHECK(length > 0 && length <= 7.001f);
         }
         return pieces;
     };
-    CHECK(walkAll(bridge) == 6);
+    CHECK(walkAll(bridge, pitBelowDeck) == 6);
     CHECK((walked == std::vector<float>{2051.5f, 2054, 2056.5f, 2060.3f, 2061.8f, 2070.4f}));
-    auto const hole = [](ai::TrailStep const& from, ai::TrailStep const& to)
+    auto const hole = [](ai::TrailStep const& from, ai::TrailStep const& to, bool)
     {
         return !(from.y < 1545 && to.y > 1545);
     };
@@ -115,6 +120,9 @@ int main()
     auto const append = [&](ai::TrailStep const& step) { walked.push_back(step.x); };
     CHECK(!ai::FollowGroundTrailWalk(bridge, bridge.steps[2], bridge.steps.back(), hole, append));
     CHECK((walked == std::vector<float>{2056.5f}));
+    walked.clear();
+    CHECK(!ai::FollowGroundTrailWalk(bridge, {2060, 1543, 78.5f}, bridge.steps.back(), pitBelowDeck, append));
+    CHECK(walked.empty());
 
     ai::FollowRefusalRetry retry;
     retry.Probed(1000, 0, 0, 0);
@@ -140,6 +148,21 @@ int main()
     CHECK(ai::FollowGroundTrailWalk(withJump, withJump.steps[4], withJump.steps.back(), deck, advance));
     CHECK(here.x == 42.0f);
 
+    ai::OwnerTrail switchback;
+    switchback.steps = {{0, 0, 80}, {9, 0, 80}, {9, 6, 80}, {5, 6, 80, 0, true}, {0, 6, 80}};
+    auto const returnBlocked = [](ai::TrailStep const&, ai::TrailStep const& to, bool)
+    {
+        return to.y < 6 || to.x >= 8;
+    };
+    here = switchback.steps.front();
+    ai::TrailStep const stops[] = {{7, 0, 80}, {9, 5, 80}, {9, 6, 80}};
+    for (auto const& end : stops)
+    {
+        CHECK(ai::FollowGroundTrailWalk(switchback, here, switchback.steps.back(), returnBlocked, advance));
+        CHECK(distance(here, end) < 0.001f);
+    }
+    CHECK(!ai::FollowGroundTrailWalk(switchback, here, switchback.steps.back(), returnBlocked, advance));
+
     ai::OwnerTrail passedJump;
     passedJump.steps = {{-5, 0, 80}, {-2, 0, 80}, {3.5f, 0, 80, 0, true}, {14.5f, 0, 80}};
     ai::TrailStep const middle{0, 0, 80};
@@ -155,13 +178,13 @@ int main()
         CHECK(here.x == x);
     }
 
-    auto const behindOnly = [](ai::TrailStep const&, ai::TrailStep const& to) { return to.x <= -2.0f; };
+    auto const behindOnly = [](ai::TrailStep const&, ai::TrailStep const& to, bool) { return to.x <= -2.0f; };
     walked.clear();
     for (int attempt = 0; attempt < 2; ++attempt)
         CHECK(!ai::FollowGroundTrailWalk(passedJump, middle, passedJump.steps.back(), behindOnly, append));
     CHECK(walked.empty());
 
-    auto const clearLanding = [](ai::TrailStep const&, ai::TrailStep const& to) { return to.x != 3.5f; };
+    auto const clearLanding = [](ai::TrailStep const&, ai::TrailStep const& to, bool) { return to.x != 3.5f; };
     for (float landing : {14.5f, 15.5f})
     {
         passedJump.steps.back().x = landing;
@@ -173,7 +196,7 @@ int main()
 
     ai::OwnerTrail dip;
     dip.steps = {{0, 0, 80}, {8, 0, 72}, {14, 0, 72}, {24, 0, 76}, {35, 0, 80}};
-    auto const blockedAhead = [](ai::TrailStep const& from, ai::TrailStep const& to)
+    auto const blockedAhead = [](ai::TrailStep const& from, ai::TrailStep const& to, bool)
     {
         return !(from.x < 9 && to.x >= 9);
     };
@@ -188,9 +211,33 @@ int main()
 
     ai::OwnerTrail stairs;
     stairs.steps = {{0, 0, 80}, {4, 0, 76}, {8, 0, 72}, {12, 0, 68}};
-    CHECK(walkAll(stairs) == 3);
+    CHECK(walkAll(stairs, deck) == 3);
     CHECK((walked == std::vector<float>{4, 8, 12}));
     CHECK(!ai::FollowFallbackTooLow(80, 68, 66, true));
+
+    ai::OwnerTrail drop;
+    drop.steps = {{0, 0, 80}, {8, 0, 73, 0, true}, {13, 0, 78}};
+    ai::LedgePoint const takeoff{0, 0, 80}, uphill{13, 0, 78};
+    auto const ledgeFloor = [](float x, float y, float, float& z)
+    {
+        z = x > 2.0f ? 73.0f : 80.0f;
+        return std::fabs(y) < 0.2f;
+    };
+    auto const selectDrop = [&](bool onwardRoute)
+    {
+        return ai::SelectLedgeStepDownPoint(takeoff, uphill, ledgeFloor, [&](ai::LedgePoint const& p)
+        {
+            return !ai::FollowLedgeLandingTooLow(&drop, drop.steps.front(), uphill.z, {p.x, p.y, p.z});
+        }, [](auto const&, auto const&) { return true; }, [&](auto const& p)
+        {
+            return ai::LedgePathProbe{onwardRoute, true, p};
+        });
+    };
+    auto const landing = selectDrop(true);
+    CHECK(landing.valid && landing.point.x == 8.0f && landing.point.z == 73.0f);
+    CHECK(!selectDrop(false).valid);
+    drop.steps[1].y = 7.0f;
+    CHECK(!selectDrop(true).valid);
 
     std::cout << "Follow island policy tests: OK\n";
 }

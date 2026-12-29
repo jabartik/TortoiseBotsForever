@@ -215,9 +215,10 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   and they have not come two yards closer for three seconds.
 - Bots keep their formation walk while getting closer and keep gathering within their allowed range.
 - When a ground route fails, followers try your recent steps, including crossings up to 15 yards on the same level.
-- Between fights in a five-player dungeon, followers on foot cross gaps in the walking map along your trail.
+- Between fights in a five-player dungeon, followers check the floor to join your trail, then use your recorded heights
+  to cross gaps in the walking map.
 - Followers try your trail after two seconds of refusals for missing floor support, even when the map shows a route.
-- If you jump farther along the trail, followers can walk up to where you jumped and stop there.
+- Followers join the nearest reachable part of your trail and can follow it around a corner to where you jumped.
 - Followers already past where you jumped try to rejoin at or beyond where you landed on a clear walk within 15 yards.
 - Followers check where each trail section ends and refuse sections that end over four yards below both of you.
 - Followers stop if a door closes ahead during a trail walk.
@@ -231,7 +232,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - In five-player dungeons you lead, they then try another bot’s recent walk.
 - Followers then test a safe start two to five yards aside and can still take a short ledge step.
 - They retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
-- Followers can copy your latest drop after you continue uphill or downhill from the landing.
+- Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders

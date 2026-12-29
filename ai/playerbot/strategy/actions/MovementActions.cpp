@@ -7290,12 +7290,12 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         return false;
 
     auto const* clouds = CloudsForWalk();
-    auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to)
+    auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded)
     {
         return (!clouds || (!CloudWalkEnters(true, *clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z}) &&
                 !CorpseCloudWalkEnters(*clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z}))) &&
             ai::GroundCrossingLineClear(bot, {from.x, from.y, from.z}, {to.x, to.y, to.z}, [&](auto const& p)
-                { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); });
+                { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); }, false, recorded);
     };
     Movement::PointsArray points{start.getVector3()};
     auto const append = [&](auto const& p) { points.emplace_back(p.x, p.y, p.z); };
@@ -11128,14 +11128,8 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     if (!ledgeStepDown.Due(nowMs, bot->GetPositionX(), bot->GetPositionY(), tbhost::GuidKey(target->GetGUID())))
         return false;
 
-    LedgePoint from;
-    from.x = bot->GetPositionX();
-    from.y = bot->GetPositionY();
-    from.z = bot->GetPositionZ();
-    LedgePoint goal;
-    goal.x = target->GetPositionX();
-    goal.y = target->GetPositionY();
-    goal.z = target->GetPositionZ();
+    LedgePoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    LedgePoint const goal{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()};
 
     PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
@@ -11176,13 +11170,13 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
         outZ = height;
         return true;
     };
-    // Both searches already require a partial path to the target.
-    // GetHeight can put a landing on the bed under lava or slime.
+    // The height query can put a landing on the bed under lava or slime.
     auto const* trail = target == playerLeader ? FollowWalkTrail(ai, bot, playerLeader) : nullptr;
+    ai::TrailStep const start{from.x, from.y, from.z};
     auto const landingSafe = [&](LedgePoint const& point)
     {
-        if (target == playerLeader && ai::FollowFallbackTooLow(from.z, goal.z, point.z,
-            trail && !trail->falling && trail->steps.size() >= 2) && CanTryPlayerGroundTrail(ai, bot, playerLeader))
+        if (target == playerLeader && ai::FollowLedgeLandingTooLow(trail, start, goal.z, {point.x, point.y, point.z}) &&
+            CanTryPlayerGroundTrail(ai, bot, playerLeader))
             return false;
         LiquidData liquid{};
         // Half a yard above the bed: a ray from exactly on it can miss its own floor (t > 0, WorldModel.cpp:75; cf. GridMap.cpp:1212).
@@ -11289,7 +11283,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
     legs.push_back(G3D::Vector3(choice.point.x, choice.point.y, choice.point.z));
 
-    bool const followsDown = trail && ai::OwnerTrailFollowsDrop(*trail, {from.x, from.y, from.z},
+    bool const followsDown = trail && ai::OwnerTrailFollowsDrop(*trail, start,
         {choice.point.x, choice.point.y, choice.point.z});
     bool drop = false;
     if (!followsDown && (playerLeader || GroundWalkLeader(ai, bot)) &&

@@ -124,34 +124,32 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
     if (trail.falling || distance(from, leader) > kFollowTrailLeaderYd)
         return false;
     auto const step = [&](std::size_t i) -> TrailStep const& { return i < trail.steps.size() ? trail.steps[i] : leader; };
-    std::size_t first = trail.steps.size() + 1, passedJump = 0;
-    float nearest = kOwnerGapHopYd;
+    std::size_t first = trail.steps.size() + 1;
+    float nearest = kFollowTrailLeaderYd;
+    bool nearestIsJump = false;
     TrailStep join;
-    // A passed jump leaves only later steps as alternatives to the nearest segment.
-    for (std::size_t i = trail.steps.size(); i > passedJump; --i)
+    for (std::size_t i = trail.steps.size(); i > 0; --i)
     {
         auto const &a = step(i - 1), &b = step(i);
         float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         float const lengthSquared = dx * dx + dy * dy + dz * dz;
         float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
-        auto const projected = lengthSquared > 0.0f ? between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
-        if (!passedJump && b.jump && dot > 0.0f && distance(from, projected) <= nearest)
-        {
-            passedJump = i;
-            i = trail.steps.size() + 1;
-            continue;
-        }
-        auto const& point = b.jump || passedJump ? a : projected;
+        auto const point = lengthSquared > 0.0f ? between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
         float const gap = distance(from, point);
-        if (gap > nearest || (first < trail.steps.size() && gap == nearest) || (gap > 0.001f && !clear(from, point)))
+        if (gap >= nearest || gap > kOwnerGapHopYd || (gap > 0.001f && !clear(from, point, false)))
+            continue;
+        nearest = gap;
+        nearestIsJump = b.jump && dot > 0.0f;
+        // The jump chord can place the bot past takeoff, but only a later walk can be joined from it.
+        if (nearestIsJump)
             continue;
         join = point;
-        nearest = gap;
         first = i - 1;
     }
+    if (!nearestIsJump && nearest > kFollowTrailJoinYd)
+        return false;
     float remaining = kFollowGroundTrailPieceYd;
-    for (std::size_t i = first; (passedJump || nearest <= kFollowTrailJoinYd) && i <= trail.steps.size() &&
-        remaining > 0.001f; ++i)
+    for (std::size_t i = first; i <= trail.steps.size() && remaining > 0.001f; ++i)
     {
         if (i != first && step(i).jump)
             break;
@@ -160,7 +158,8 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         if (length <= 0.001f)
             continue;
         auto const to = length <= remaining ? end : between(from, end, remaining / length);
-        if (!clear(from, to))
+        // A clipped endpoint on a recorded walk inherits the height of that segment.
+        if (!clear(from, to, i != first))
             return false;
         append(to);
         from = to;
@@ -208,6 +207,12 @@ inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from
             return closeToStep(from, takeoff) && closeToStep(to, landing);
     }
     return false;
+}
+
+inline bool FollowLedgeLandingTooLow(OwnerTrail const* trail, TrailStep const& from, float leaderZ, TrailStep const& landing)
+{
+    return FollowFallbackTooLow(from.z, leaderZ, landing.z, trail && !trail->falling && trail->steps.size() >= 2) &&
+        (!trail || !OwnerTrailFollowsDrop(*trail, from, landing));
 }
 
 template <typename Safe>

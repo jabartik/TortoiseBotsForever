@@ -511,7 +511,7 @@ inline float GroundCrossingFloor(Player* bot, float x, float y, float z)
 
 template <typename Hazard>
 bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, Hazard hazard,
-    bool checkedDrop = false)
+    bool checkedDrop = false, bool recorded = false)
 {
     Map* const map = bot->GetMap();
     auto const& phase = bot->GetPhaseShift();
@@ -535,7 +535,7 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
                 return false;
             continue;
         }
-        float const floor = GroundCrossingFloor(bot, p.x, p.y, p.z);
+        float const floor = recorded ? p.z : GroundCrossingFloor(bot, p.x, p.y, p.z);
         if (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f)
             return false;
         float const z = std::min(floor, p.z);
