@@ -236,6 +236,8 @@ The basic follower checks for a nearby mesh before it starts native follow or ch
 The recorded trail supplies the height for body clearance, liquid and hazard checks when the map misses the deck.
 The recorded trail spline skips ground-stop sampling and correction and sets the anchor at its endpoint on arrival.
 For checked player follow, the spline ID carries the approved connection indices into the periodic ground check.
+The ground check can return the location and reason of the first failed sample for a refused follow walk.
+The short walk uses the same checked start at launch and wakes follow when its spline ends.
 Player-led ground stops look for the nearest floor at or up to one yard above the feet and use it as the anchor.
 A lift under 0.05 yards sends no packet. The restore result is true only when the bot returns to its previous anchor.
 The stop and anchor checks use the mesh only if the height read finds no floor within two yards above or below

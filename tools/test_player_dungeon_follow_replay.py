@@ -8,6 +8,10 @@ ACTIONS = pathlib.Path(__file__).resolve().parents[1] / "ai/playerbot/strategy/a
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
+ROOT = ACTIONS.parents[3]
+GROUND = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
+POLICY = (ACTIONS.parents[1] / "RouteReplayPolicy.h").read_text()
+TRACE = (ROOT / "runtime/RunTrace.cpp").read_text()
 
 PLAYER = (3521.1, -3409.1, 134.9)
 PACK = ((3535.8, -3416.2, 134.7), (3540.3, -3413.6, 134.4), (3548.0, -3427.4, 135.7))
@@ -113,6 +117,74 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
         hold = body(REACH, "bool ai::HoldRefusedDungeonFormation(")
         for check in ("bot->GetExactDist(leader) > 10.0f", "IsWithinLOSInMap(", "DungeonFollowFloorReaches("):
             self.assertIn(check, hold)
+
+
+class RefusedFollowWalkReplay(unittest.TestCase):
+    def replay(self, bad, steps=(), *, pack=False, bot_led=False, complete=True, distance=40, dz=0):
+        # Synthetic floor samples. The live traces only identify the requested destination.
+        prefix = all("TryRefusedFollowPrefix(" in body(MOVE, signature) for signature in
+                     ("bool MovementAction::LaunchLandWalk(", "bool MovementAction::DispatchMovement("))
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        fallback = "RefusedFollowWalkPending(" in execute
+        events, pos, stopped = [], 0, 0
+        rescued = clipped = False
+        for now in range(0, 16001, 2000):
+            if bot_led:
+                events.append((now, "ordinary", pos))
+                continue
+            if prefix and complete and bad - pos >= 3 and not clipped and not pack:
+                pos = bad - 1
+                events.append((now, "short", pos))
+                clipped = True
+                stopped = now + 2000
+                continue
+            reachable = [step for step, supported, same_floor in steps if supported and same_floor]
+            if fallback and reachable and not pack:
+                events.append((now, "trail", min(reachable, key=lambda step: abs(step - pos))))
+                break
+            if fallback and not rescued and now - stopped >= 10000 and (distance > 20 or abs(dz) > 2):
+                events.append((now, "rescue", pos))
+                rescued = True
+        return events
+
+    def test_middle_gap_walks_once_then_joins_the_nearest_supported_step(self):
+        steps = ((8, True, False), (8.5, False, True), (7, True, True), (2, True, True))
+        self.assertEqual(self.replay(9, steps), [(0, "short", 8), (2000, "trail", 7)])
+
+    def test_start_gap_skips_prefix(self):
+        self.assertEqual(self.replay(0, ((2, True, True),)), [(0, "trail", 2)])
+
+    def test_no_steps_rescues_once_after_ten_seconds_at_the_same_place(self):
+        self.assertEqual(self.replay(9), [(0, "short", 8), (12000, "rescue", 8)])
+        self.assertEqual(self.replay(0, distance=19, dz=3), [(10000, "rescue", 0)])
+        self.assertEqual(self.replay(0, distance=20), [])
+
+    def test_pack_and_partial_path_prevent_the_short_walk(self):
+        self.assertEqual(self.replay(9, pack=True), [(10000, "rescue", 0)])
+        self.assertEqual(self.replay(9, complete=False), [(10000, "rescue", 0)])
+
+    def test_bot_led_follow_keeps_running_ordinary_follow(self):
+        self.assertEqual(self.replay(9, bot_led=True), [(t, "ordinary", 0) for t in range(0, 16001, 2000)])
+        self.assertIn("PlayerDungeonGroundLeader(", body(MOVE, "static bool RefusedFollowWalkApplies("))
+
+    def test_live_refusal_keeps_sample_and_checks_the_entire_prefix(self):
+        probe = body(GROUND, "int32 GroundWalkBlockedAt(")
+        self.assertIn("GroundWalkFailure", probe)
+        prefix = body(MOVE, "static bool TryRefusedFollowPrefix(")
+        for check in ("RefusedFollowPrefix(", "GroundCrossingLineClear(", "FollowRouteClear(", "WalkWakesIdlePack("):
+            self.assertIn(check, prefix)
+        cut = body(POLICY, "Route RefusedFollowPrefix(")
+        self.assertIn("3.0f", cut)
+        self.assertIn("1.0f", cut)
+        self.assertIn('rfind("follow-unsupported-walk:", 0)', TRACE)
+
+    def test_rescue_branch_precedes_pack_hold_and_has_a_separate_clock(self):
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        pending = execute[execute.index("RefusedFollowWalkPending("):execute.index("FollowOwnerSteps(")]
+        self.assertLess(pending.index("TryFollowGroundTrail("), pending.index("RescueStalledDungeonFollow("))
+        self.assertIn("!ai::FormationStationSameFloor(", pending)
+        self.assertLess(execute.index("RefusedFollowWalkPending("), execute.index("FollowHoldingBeforePacks("))
+        self.assertIn("10000u", body(POLICY, "struct RefusedFollowWalk"))
 
 
 if __name__ == "__main__":

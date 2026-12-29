@@ -235,6 +235,72 @@ namespace ai
         bool CanTell(uint32_t now) const { return sinceMs && now - *sinceMs >= 10000u; }
     };
 
+    template <typename Point>
+    float GroundWalkDistance(Point const& a, Point const& b)
+    {
+        return std::hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    }
+
+    template <typename Point>
+    struct GroundWalkFailure
+    {
+        Point point{};
+        float walked = 0.0f;
+        char const* reason = nullptr;
+    };
+
+    template <typename Point>
+    struct RefusedFollowWalk
+    {
+        std::optional<Point> stoppedAt;
+        std::optional<Point> prefixEnd;
+        std::optional<Point> refusedAt;
+        std::optional<uint32_t> prefixSpline;
+        std::optional<uint32_t> trailCheckedMs;
+        uint32_t sinceMs = 0;
+        bool rescued = false;
+
+        void Observe(Point const& feet, uint32_t now)
+        {
+            if (!stoppedAt || GroundWalkDistance(*stoppedAt, feet) >= 1.0f)
+            {
+                stoppedAt = feet;
+                sinceMs = now;
+                rescued = false;
+                trailCheckedMs.reset();
+            }
+        }
+
+        bool TrailDue(uint32_t now) const { return !trailCheckedMs || now - *trailCheckedMs >= kFollowRefusalRetryMs; }
+        bool RescueDue(uint32_t now) const { return stoppedAt && !rescued && now - sinceMs >= 10000u; }
+    };
+
+    template <typename Route>
+    Route RefusedFollowPrefix(Route const& route, float badAt)
+    {
+        if (route.size() < 2 || badAt < 3.0f)
+            return {};
+        Route prefix{route.front()};
+        float remaining = badAt - 1.0f;
+        for (std::size_t i = 1; i < route.size(); ++i)
+        {
+            auto const& from = route[i - 1];
+            auto const& to = route[i];
+            float const length = GroundWalkDistance(from, to);
+            if (remaining <= length)
+            {
+                float const t = remaining / length;
+                prefix.emplace_back(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t,
+                    from.z + (to.z - from.z) * t);
+                return prefix;
+            }
+            if (length > 0.0f)
+                prefix.push_back(to);
+            remaining -= length;
+        }
+        return {};
+    }
+
     inline constexpr float kFollowDetourSpotYd = 25.0f;
     inline constexpr float kPlayerFollowDetourSpotYd = 40.0f;
     inline constexpr float kFollowDetourRatio = 2.5f;
@@ -387,10 +453,12 @@ namespace ai
     }
 
     template <typename Point, typename At, typename Floor>
-    int32_t FirstGroundDeparture(Point from, int32_t first, int32_t end, At at, Floor floor)
+    int32_t FirstGroundDeparture(Point from, int32_t first, int32_t end, At at, Floor floor,
+        GroundWalkFailure<Point>* failure = nullptr)
     {
         auto support = floor(from);
         int32_t unsupportedAt = end;
+        float walked = 0.0f;
         for (int32_t i = first; i < end; ++i)
         {
             Point const to = at(i);
@@ -410,7 +478,11 @@ namespace ai
                         continue;
                     }
                     if (unsupportedAt == end)
+                    {
                         unsupportedAt = i;
+                        if (failure)
+                            *failure = {point, walked + GroundWalkDistance(from, point), nextFloor ? "step height" : "gap"};
+                    }
                     if (support && *support - point.z > kGroundDepartureYd)
                         return unsupportedAt;
                 }
@@ -420,6 +492,8 @@ namespace ai
                 support = nextFloor;
                 unsupportedAt = end;
             }
+            if (failure)
+                walked += GroundWalkDistance(from, to);
             from = to;
         }
         return end;
@@ -449,10 +523,12 @@ namespace ai
     }
 
     template <typename Point, typename At, typename HasFloor, typename AllowsDrop>
-    int32_t FirstUnsupportedGroundLeg(Point from, int32_t first, int32_t end, At at, HasFloor floor, AllowsDrop allowsDrop)
+    int32_t FirstUnsupportedGroundLeg(Point from, int32_t first, int32_t end, At at, HasFloor floor, AllowsDrop allowsDrop,
+        GroundWalkFailure<Point>* failure = nullptr)
     {
         auto steepFrom = from;
         int32_t steepFirst = first;
+        float walked = 0.0f, steepWalked = 0.0f;
         for (int32_t i = first; i < end; ++i)
         {
             Point const to = at(i);
@@ -462,8 +538,20 @@ namespace ai
                 {
                     steepFrom = from;
                     steepFirst = i;
+                    steepWalked = walked;
                 }
-                if (!GroundWalkLegSupported(steepFrom.x, steepFrom.y, steepFrom.z, to.x, to.y, to.z, floor) &&
+                auto const supported = [&](float x, float y, float z)
+                {
+                    if (floor(x, y, z))
+                        return true;
+                    if (failure)
+                    {
+                        Point const sample{x, y, z};
+                        *failure = {sample, steepWalked + GroundWalkDistance(steepFrom, sample), "gap"};
+                    }
+                    return false;
+                };
+                if (!GroundWalkLegSupported(steepFrom.x, steepFrom.y, steepFrom.z, to.x, to.y, to.z, supported) &&
                     !allowsDrop(steepFrom, to, steepFirst))
                     return steepFirst;
             }
@@ -471,7 +559,11 @@ namespace ai
             {
                 steepFrom = to;
                 steepFirst = i + 1;
+                if (failure)
+                    steepWalked = walked + GroundWalkDistance(from, to);
             }
+            if (failure)
+                walked += GroundWalkDistance(from, to);
             from = to;
         }
         return end;

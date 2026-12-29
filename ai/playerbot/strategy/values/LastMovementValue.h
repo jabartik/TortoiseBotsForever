@@ -481,6 +481,9 @@ namespace ai
         uint32 gapBlockedMs = 0;
         ObjectGuid gapWaitSaid;
         FollowRefusalRetry followRefusal;
+        RefusedFollowWalk<TrailStep> refusedFollowWalk;
+        ObjectGuid refusedFollowLeader;
+        uint32 refusedFollowMap = 0, refusedFollowInstance = 0;
         struct GroundReach
         {
             uint32 mapId = 0, instanceId = 0;
