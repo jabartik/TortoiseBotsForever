@@ -69,6 +69,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - With idle enemy avoidance on, melee damage dealers in five-player dungeons you lead check both flanks and every spot they try behind a target in combat.
 - With the same setting, melee damage dealers stop an approach already under way if the remaining walk would wake idle enemies. They can go when the way clears, their target comes within 8 yards of the tank, or it attacks them.
 - Melee damage dealers can approach an enemy near an idle pack when the walk to a spot within striking distance is clear.
+- With idle enemy avoidance on, your tank waits up to six seconds after your opening hit if approaching would wake idle enemies. The tank goes when the way clears, the enemy comes within 8 yards of you or the tank, or a party member comes under melee attack.
 - In dungeons and raids you lead, bots can use nearby walkable ground when the floor is hard to find and step down short, checked drops to follow, fight, heal or raise.
 - Bots can turn back to nearby solid ground if they lose their footing. They avoid unsupported climbs or drops of more than six yards while following you.
 - Between fights, bots that fall behind can catch up while others keep their places. If a walk fails, followers try your steps and can then try another bot's steps or move aside in five-player dungeons.

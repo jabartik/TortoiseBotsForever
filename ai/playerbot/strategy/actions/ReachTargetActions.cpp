@@ -3680,25 +3680,34 @@ bool PlayerChaseWalkWakes(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandP
 }
 }
 
-bool ai::PlayerMeleeIdleGuardOn(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::PlayerMeleeIdleGuardOn(PlayerbotAI* ai, Player* bot, Unit* target, bool includeTank)
 {
     Group* const group = bot->GetGroup();
     return tbhost::livekeys::Get().playerKeepClearOfIdle && bot->IsInWorld() && group && !group->isRaidGroup() && target &&
         (bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT)) && bot->GetMap()->IsNonRaidDungeon() &&
-        group->GetMembersCount() <= 5 && target->FindMap() == bot->FindMap() && !ai->IsRanged(bot) &&
-        !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot) && !InWaterForApproach(bot) && !InWaterForApproach(target) &&
-        GroundDropLeader(ai, bot) && TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+        group->GetMembersCount() <= 5 && target->FindMap() == bot->FindMap() && !InWaterForApproach(bot) &&
+        !InWaterForApproach(target) && !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot) && GroundDropLeader(ai, bot) &&
+        (includeTank || !PlayerbotAI::IsTank(bot)) && TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
 }
 
 bool ai::PlayerMeleeReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, std::vector<WorldPosition> const* route)
 {
-    if (!PlayerMeleeIdleGuardOn(ai, bot, target) || target->GetVictim() == bot ||
-        ai->RecentPlayerChaseVictim(target) == bot || StandPullPlayerOrdered(ai, target))
+    bool const tank = PlayerbotAI::IsTank(bot);
+    if (!PlayerMeleeIdleGuardOn(ai, bot, target, tank) || StandPullPlayerOrdered(ai, target) ||
+        (tank ? ai->PlayerPullTarget() != target || ai->PlayerPullAgeMs() >= 6000 || TortoiseBots::run::UnitIsFleeing(target)
+              : target->GetVictim() == bot || ai->RecentPlayerChaseVictim(target) == bot))
         return false;
     for (Player* member : LiveGroupMembers(bot->GetGroup()))
-        if (member->IsInWorld() && member->IsAlive() && member->FindMap() == bot->FindMap() &&
-            PlayerbotAI::IsTank(member) && member->GetExactDist(target) <= 8.0f)
-            return false;
+        if (member->IsInWorld() && member->IsAlive() && member->FindMap() == bot->FindMap())
+        {
+            if ((tank ? member == bot || bot->GetGroup()->IsLeader(member->GetGUID()) : PlayerbotAI::IsTank(member)) &&
+                member->GetExactDist(target) <= 8.0f)
+                return false;
+            if (tank)
+                for (Unit* attacker : member->getAttackers())
+                    if (attacker->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && attacker->IsWithinMeleeRange(member))
+                        return false;
+        }
     auto const start = ChasePoint(bot);
     auto const end = IdleClearWalkEnd(start, ChasePoint(target), !route &&
         bot->GetExactDist(target) <= sPlayerbotAIConfig.sightDistance &&

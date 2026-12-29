@@ -1322,6 +1322,7 @@ public:
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
+    uint32 PlayerPullAgeMs() const { return WorldTimer::getMSTime() - playerPullStartedMs_; }
     Unit* PlayerPullPriorityTarget();
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.

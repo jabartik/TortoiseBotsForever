@@ -147,6 +147,7 @@ After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it c
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 With idle enemy avoidance enabled in a five-player dungeon you lead, melee damage dealers check both flanks and every spot they try behind a target during combat.
 They check the walk to striking distance and stop an approach already under way if the remaining walk would wake idle enemies.
+Your tank also waits after your opening hit if the walk would wake idle enemies, until the way clears, the enemy comes within 8 yards of you or the tank, a party member comes under melee attack, or six seconds pass.
 An attack order ends fishing and puts the bot's weapons back before it engages.
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.

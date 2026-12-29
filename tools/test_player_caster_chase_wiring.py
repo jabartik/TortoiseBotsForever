@@ -76,7 +76,7 @@ class PlayerMeleeIdle(unittest.TestCase):
         self.assertIn("return ReachTargetAction::isUseful() && !PlayerMeleeReachHeld(ai, bot, target);", source)
         reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
         walk = "return PlayerChaseWalkWakes("
-        for condition in ("PlayerMeleeIdleGuardOn(ai, bot, target)", "target->GetVictim() == bot",
+        for condition in ("PlayerMeleeIdleGuardOn(ai, bot, target, tank)", "target->GetVictim() == bot",
                           "RecentPlayerChaseVictim(target) == bot", "PlayerbotAI::IsTank(member)",
                           "member->GetExactDist(target)"):
             self.assertLess(reach.index(condition), reach.index(walk))
@@ -136,6 +136,54 @@ class PlayerMeleeIdle(unittest.TestCase):
         self.assertIn("bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", reach)
         self.assertIn("GetPathStepFrom(WorldPosition(bot), bot)", reach)
         self.assertIn("PlayerChaseWalkWakes(ai, bot, target, start, end,", reach)
+
+
+class PlayerTankOpeningIdle(unittest.TestCase):
+    def test_scholomance_balcony_pull_holds_the_tank_on_an_unsafe_walk(self):
+        # Use the balcony height and the reported point below it. The other positions are a test layout.
+        leader, tank, target = (228, 12, 89), (228, 11, 89), (228, -4, 85)
+        landing, idle, wake = (228, 3, 85), (228, 0, 85), 7
+        self.assertGreater(math.dist(tank, idle), wake)
+        self.assertLess(math.dist(landing, idle), wake)
+        self.assertGreater(math.dist(tank, target), 8)
+        self.assertGreater(math.dist(leader, target), 8)
+
+        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
+        self.assertIn("bool const tank = PlayerbotAI::IsTank(bot)", reach)
+        self.assertIn("PlayerMeleeIdleGuardOn(ai, bot, target, tank)", reach)
+        self.assertIn("member == bot || bot->GetGroup()->IsLeader(member->GetGUID())", reach)
+        self.assertRegex(reach, r"IsTank\(member\)\) &&\s+member->GetExactDist\(target\) <= 8\.0f")
+        self.assertIn("return PlayerChaseWalkWakes(", reach)
+        self.assertIn("PlayerMeleeReachHeld(ai, bot, target, &route)", body(REACH, "void ai::PlayerChaseSupervise("))
+        self.assertIn("bool includeTank = false", read(MOVEMENT.replace(".cpp", ".h")))
+
+    def test_a_melee_attack_on_any_party_member_releases_the_tank(self):
+        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
+        member_loop = reach.split("for (Player* member : LiveGroupMembers(bot->GetGroup()))", 1)[-1]
+        self.assertRegex(member_loop, r"if \(tank\)\s+for \(Unit\* attacker : member->getAttackers\(\)\)")
+        self.assertRegex(member_loop, r"attacker->HasUnitState\(UNIT_STATE_MELEE_ATTACKING\) && "
+                                      r"attacker->IsWithinMeleeRange\(member\)\)\s+return false;")
+
+    def test_standing_caster_releases_the_tank_six_seconds_after_the_opening_hit(self):
+        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
+        self.assertIn("ai->PlayerPullTarget() != target", reach)
+        cutoff = int(re.search(r"ai->PlayerPullAgeMs\(\) >= (\d+)", reach)[1])
+        self.assertEqual(cutoff, 6000)
+        self.assertIn("WorldTimer::getMSTime() - playerPullStartedMs_", body(AI.replace(".cpp", ".h"),
+                                                                              "uint32 PlayerPullAgeMs() const"))
+        opening = body(AI, "void PlayerbotAI::NotePlayerPull(")
+        self.assertLess(opening.index("playerPullTarget_ == target->GetGUID()"), opening.index("playerPullStartedMs_ ="))
+
+    def test_clear_walk_keeps_the_existing_tank_arrival_and_swing(self):
+        reach = body(REACH, "bool ai::PlayerMeleeReachHeld(")
+        self.assertIn("PlayerMeleeIdleGuardOn(ai, bot, target, tank)", reach)
+        self.assertNotIn("return true;", reach)
+        self.assertRegex(reach, r"return PlayerChaseWalkWakes\([^;]+;\s*\}$")
+        walk = body(REACH, "bool PlayerChaseWalkWakes(")
+        self.assertRegex(walk, r"return false;\s*\}$")
+        swing = body(AI, "void PlayerbotAI::StartPlayerPullSwing()")
+        self.assertIn("attack.AttackAction::Execute(event)", swing)
+        self.assertNotIn("PlayerMeleeReachHeld(", swing)
 
 
 class PlayerChase(unittest.TestCase):
