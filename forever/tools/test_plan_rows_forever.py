@@ -18594,6 +18594,91 @@ def test_razorfen_kraul_terrace_order():
     return _rfk_terrace_order_errors(steps, units)
 
 
+RFK_THORN_BRIDGE = '2026_12_29_02_tortoisebots_plan_razorfen_kraul_thorn_bridge.sql'
+
+
+def test_razorfen_kraul_thorn_bridge_1229():
+    """Razorfen Kraul leg 0: rows 25-98 replace the shipped leg 0 rows from seq 25 on; the migration on the shipped
+    rows gives the final rows, a second run changes nothing and an edited row stops it."""
+    plan = 'razorfen_kraul'
+    name = RFK_THORN_BRIDGE
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return [f'{name} is missing']
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+    counts = (len({leg for leg, _ in rows}), len(rows), sum(r['kind'] == 'pull' for r in rows.values()), len(units))
+    if (len(before), sum(r['kind'] == 'pull' for r in before.values()), len(before_units)) != (486, 108, 178):
+        problems.append('the plan before the file is not 486 / 108 / 178')
+    if counts != (9, 534, 123, 196):
+        problems.append(f'the plan after the file is {counts}, not (9, 534, 123, 196)')
+    if header_counts(path, plan) != counts:
+        problems.append('the migration header must match the final counts')
+    leg0 = sorted(seq for leg, seq in rows if leg == 0)
+    leg0_units = [u for u in units if int(u['leg']) == 0]
+    if leg0 != list(range(99)) or len(leg0_units) != 56:
+        problems.append(f'leg 0 has {len(leg0)} steps and {len(leg0_units)} unit rows, want 99 and 56')
+    for seq, kind, x, y, z, flags, comment in (
+            (25, 'move', 2040.3499755859375, 1539.5, 77.80000305175781, '64', 'h-rfkb: thorn bridge there'),
+            (26, 'move_hop_exact', 2048.0, 1542.5, 79.69999694824219, '0', 'h-rfkb: thorn bridge there'),
+            (35, 'move', 2070.43994140625, 1565.5799560546875, 80.19999694824219, '0', 'h-rfkb: thorn bridge there'),
+            (49, 'move', 2070.43994140625, 1565.5799560546875, 80.19999694824219, '64', 'h-rfkb: thorn bridge back'),
+            (59, 'move', 2040.3499755859375, 1539.5, 77.80000305175781, '0', 'h-rfkb: thorn bridge back')):
+        row = rows.get((0, seq))
+        if row is None or (row['kind'], str(row['flags']), row['comment']) != (kind, flags, comment) or \
+                not all(abs(float(row[c]) - v) < 1e-6 for c, v in (('x', x), ('y', y), ('z', z))):
+            problems.append(f'leg 0 seq {seq} is not the source bridge row')
+    for seq, kind, entry, entries, radius in (
+            (36, 'pull', '0', '4519,4442', 6.0),
+            (39, 'pull', '0', '4516,4519', 15.0),
+            (46, 'boss', '6168', '4516,4442', 0.0),
+            (91, 'pull', '0', '4523,4442', 14.0),
+            (98, 'pull', '0', '4442,4515', 12.199999809265137)):
+        row = rows.get((0, seq))
+        if row is None or (row['kind'], str(row['entry']), str(row['entries'])) != (kind, entry, entries) or \
+                abs(float(row['radius']) - radius) > 1e-6:
+            problems.append(f'leg 0 seq {seq} is not the source {kind} row')
+    text = _sql_text(path)
+    import test_route_guard as R
+    problems.extend(R.problems(text, name))
+    if 'DELIMITER' in text.upper():
+        problems.append('the migration uses DELIMITER')
+    got, got_units = apply_migration(before, before_units, text, plan, source=name)
+    ukey = lambda u: (int(u['leg']), int(u['seq']), int(u['idx']))
+    if got != rows or sorted(got_units, key=ukey) != sorted(units, key=ukey):
+        problems.append('applying the migration to the shipped rows does not give the final rows')
+    again, again_units = apply_migration(rows, list(units), text, plan, source=name)
+    if again != rows or sorted(again_units, key=ukey) != sorted(units, key=ukey):
+        problems.append('a second run changes the rows')
+    bad_rows = {k: dict(v) for k, v in before.items()}
+    bad_rows[(0, 3)]['comment'] = 'local edit'
+    held_rows, held_units = apply_migration(bad_rows, before_units, text, plan, source=name)
+    if held_rows != bad_rows or sorted(held_units, key=ukey) != sorted(before_units, key=ukey):
+        problems.append('an edited step row must stop the migration')
+    bad_units = [dict(u) for u in before_units]
+    for u in bad_units:
+        if ukey(u) == (0, 2, 0):
+            u['comment'] = 'local edit'
+    held_rows, held_units = apply_migration(before, bad_units, text, plan, source=name)
+    if held_rows != before or sorted(held_units, key=ukey) != sorted(bad_units, key=ukey):
+        problems.append('an edited unit row must stop the migration')
+    replay = R.Replay()
+    with closing(replay.db):
+        for earlier in R.world_files():
+            base = os.path.basename(earlier)
+            if base < name and 'ai_dungeon_' in _sql_text(earlier) and plan in _sql_text(earlier):
+                replay.apply_path(earlier)
+        wrong = replay.apply_path(path)
+        if wrong:
+            problems.append(f'the content guard fails on the shipped rows: {wrong}')
+        for table, want in (('ai_dungeon_step', list(rows.values())), ('ai_dungeon_step_unit', units)):
+            if route_guard.checksum(table, {'plan': plan}, replay.rows(table), exact_floats=True) != \
+                    route_guard.checksum(table, {'plan': plan}, want, exact_floats=True):
+                problems.append(f'{table} rows differ from the replayed final rows')
+    return ['razorfen_kraul thorn bridge: ' + p for p in problems]
+
+
 SFK_DELETED_POOL_GUIDS = {'20018183', '25072732'}   # entry 3872 and 3873 at -185.458 2139.980, deleted by 2026_11_19_61 and _95
 
 
@@ -39862,6 +39947,11 @@ def main():
     bad += bool(problems)
     problems = test_razorfen_kraul_terrace_order()
     print('razorfen_kraul terrace order:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_razorfen_kraul_thorn_bridge_1229()
+    print('razorfen_kraul thorn bridge 1229:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

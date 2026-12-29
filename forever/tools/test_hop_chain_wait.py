@@ -25,14 +25,15 @@ def hop_chains(rows):
 
 
 class HopChainWaitTest(unittest.TestCase):
-    def test_shipped_plans_have_no_hop_chain(self):
+    def test_shipped_plans_have_only_the_known_hop_chains(self):
         shipped = plans.shipped()
         self.assertTrue(shipped)
         chains = []
         for plan in sorted(shipped):
             rows, _ = plans.final_plan(plan)
             chains.extend(f'{plan}, leg {leg}, rows {hops}' for leg, hops in hop_chains(rows))
-        self.assertEqual(chains, [], '\n'.join(chains))
+        self.assertEqual(chains, ['razorfen_kraul, leg 0, rows [26, 28, 30, 32, 34]',
+                                  'razorfen_kraul, leg 0, rows [50, 52, 54, 56, 58]'], '\n'.join(chains))
 
     def test_follow_and_station_use_the_shared_hold(self):
         ai = (ROOT / 'ai/playerbot/PlayerbotAI.cpp').read_text()
