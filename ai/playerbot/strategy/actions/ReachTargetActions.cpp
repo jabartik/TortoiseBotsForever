@@ -3563,25 +3563,32 @@ bool ai::PlayerChaseCandidate(Unit* target)
 }
 
 bool ai::OpeningHoldFor(PlayerbotAI* ai, Player* bot, Unit* target, bool playerOrder) {
-    if (playerOrder || ai->openingHits.empty() || !PlayerChaseCandidate(target) || !target->IsInCombat()) return false;
+    auto& [startedMs, ended] = ai->openingFight;
+    if (playerOrder || !startedMs || ended || !PlayerChaseCandidate(target) || target->FindMap() != bot->FindMap() ||
+        !target->IsInCombat() || PlayerbotAI::IsHeal(bot) || (ai->IsRanged(bot) && !PlayerbotAI::IsTank(bot)))
+        return false;
     uint32 const now = WorldTimer::getMSTime();
-    auto const start = ai->openingHits.find(OpeningPack(target->ToCreature()));
-    if (start == ai->openingHits.end() || now - start->second >= 6000 || PlayerbotAI::IsHeal(bot)) return false;
-    Player* const leader = PlayerChaseLeader(ai, bot, true);
-    if (!leader || StandPullPlayerOrdered(ai, target)) return false;
-    float tankYd = 0.f;
-    for (Player* member : LiveGroupMembers(bot->GetGroup())) {
-        if (!member->IsAlive() || member->FindMap() != bot->FindMap()) continue;
-        if (auto hit = ai->openingHits.find(member); hit != ai->openingHits.end() && now - hit->second < 3000) return false;
-        if (PlayerbotAI::IsTank(member)) tankYd = target->GetExactDist(member);
+    uint32 const age = now - *startedMs;
+    if (age >= kOpeningHoldMs) {
+        ended = true;
+        return false;
     }
+    Player* const leader = PlayerChaseLeader(ai, bot, true);
+    if (!leader || !bot->IsValidAttackTarget(target) || StandPullPlayerOrdered(ai, target)) return false;
+    float tankYd = 0.f;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        if (member->IsAlive() && member->FindMap() == bot->FindMap() && PlayerbotAI::IsTank(member))
+            tankYd = target->GetExactDist(member);
+    float const playerYd = target->GetExactDist(leader);
+    if (tankYd <= 8.f || playerYd <= 8.f)
+        return false;
     auto& [readMs, packs, held] = ai->openingRead;
     if (!readMs || now - *readMs >= 250) ai->openingRead = {now, ai->PlayerChaseIdlePacks(), {}};
     if (auto answer = held.find(target->GetGUID()); answer != held.end())
-        return answer->second && tankYd > 8.f && target->GetExactDist(leader) > 8.f;
+        return answer->second;
     for (auto const& pack : packs)
-        if (pack.id != tbhost::GuidKey(target->GetGUID()) && OpeningHold(tankYd, target->GetExactDist(leader),
-                target->GetExactDist(pack.x, pack.y, pack.z), pack.radius, false, now - start->second))
+        if (pack.id != tbhost::GuidKey(target->GetGUID()) &&
+            OpeningHold(tankYd, playerYd, target->GetExactDist(pack.x, pack.y, pack.z), pack.radius, false, age))
             return held[target->GetGUID()] = true;
     return held[target->GetGUID()] = false;
 }

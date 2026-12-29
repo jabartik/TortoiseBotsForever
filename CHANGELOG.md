@@ -66,7 +66,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots check the way they will walk so they can pass a closed side door. A bot opening a door has to reach it from its own side.
 - Bot-led parties can reopen a timed gate that cuts them off from the fight and try another bot if needed.
 - Bots step out of damage left by dead enemies. Melee bots find a clear side, tanks try to draw the enemy out, and ranged bots and healers stay out of the cloud.
-- In five-player dungeons you lead, bots let a fresh pull near idle enemies come closer before moving to attack.
+- In five-player dungeons you lead, tanks and melee bots give a fresh pull near idle enemies up to six seconds to come closer. The first melee hit on a party member ends the wait. Tank rescues below 60% health take priority.
 - In dungeons and raids you lead, bots can use nearby walkable ground when the floor is hard to find and step down short, checked drops to follow, fight, heal or raise.
 - Bots can turn back to nearby solid ground if they lose their footing. They avoid unsupported climbs or drops of more than six yards while following you.
 - Between fights, bots that fall behind can catch up while others keep their places. If a walk fails, followers try your steps and can then try another bot's steps or move aside in five-player dungeons.

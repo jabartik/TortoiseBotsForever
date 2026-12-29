@@ -79,11 +79,16 @@ void NotePlayerChaseContact(Unit* attacker, Unit* victim, bool damage, bool mele
         return;
     for (Player* bot : LiveGroupMembers(group))
         if (bot && bot->FindMap() == map)
-            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot); botAI && ::ai::PlayerChaseLeader(botAI, bot))
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
             {
-                if (incoming) botAI->NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID());
-                if (damage) botAI->openingHits.try_emplace(OpeningPack(enemy->ToCreature()), WorldTimer::getMSTime());
-                if (melee) botAI->openingHits[member] = WorldTimer::getMSTime();
+                if (incoming && ::ai::PlayerChaseLeader(botAI, bot))
+                    botAI->NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID());
+                auto& [startedMs, ended] = botAI->openingFight;
+                if (ended || (!melee && (!damage || startedMs)) || !::ai::PlayerChaseLeader(botAI, bot, true))
+                    continue;
+                if (!startedMs)
+                    startedMs = WorldTimer::getMSTime();
+                ended = melee;
             }
 }
 

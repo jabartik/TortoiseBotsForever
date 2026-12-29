@@ -1318,7 +1318,7 @@ public:
     void NotePlayerChaseHit(ObjectGuid target, ObjectGuid member);
     Player* RecentPlayerChaseVictim(Unit const* target);
     std::vector<ai::StandPullIdlePack> const& PlayerChaseIdlePacks();
-    std::map<void const*, uint32> openingHits;
+    struct { std::optional<uint32> startedMs; bool ended = false; } openingFight;
     std::tuple<std::optional<uint32>, std::vector<ai::StandPullIdlePack>, std::map<ObjectGuid, bool>> openingRead;
     bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }

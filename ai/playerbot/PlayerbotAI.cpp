@@ -2924,7 +2924,6 @@ void PlayerbotAI::OnCombatEnded()
     recoveringPets.clear();
     playerChaseHits.clear();
     playerChaseRunners.clear();
-    if (!openingHits.empty() && !IsGroupMemberNearInCombat()) openingHits.clear();
     if (!IsStateActive(BotState::BOT_STATE_NON_COMBAT))
     {
         // The command-only priority is scoped to one combat engagement. The
@@ -4388,7 +4387,7 @@ void PlayerbotAI::NoteTeleportAcked()
     ++transitionGeneration;
     deferredFollow.reset();
     playerChasePackTick.reset();
-    openingHits.clear(); openingRead = {};
+    openingRead = {};
     playerSwimTrail.Clear();
     ownerShore = {};
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already

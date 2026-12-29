@@ -65,25 +65,58 @@ class OpeningHoldWiring(unittest.TestCase):
     def test_scope_and_damage(self):
         glue = REACH + ".cpp"
         policy = body(glue, "bool ai::OpeningHoldFor(")
-        for guard in ("PlayerChaseLeader(ai, bot, true)", "IsHeal(", "StandPullPlayerOrdered", "250"):
+        for guard in ("PlayerChaseLeader(ai, bot, true)", "PlayerbotAI::IsHeal(bot)",
+                      "ai->IsRanged(bot) && !PlayerbotAI::IsTank(bot)", "StandPullPlayerOrdered", "250"):
             self.assertIn(guard, policy)
         leader = body(glue, "Player* ai::PlayerDungeonRealPlayer(")
         self.assertIn("leaderOnly ? nullptr", leader)
         self.assertIn("group->GetLeaderGUID()", leader)
         self.assertIn("OpeningHold(", policy)
         self.assertLess(policy.index("held.find("), policy.index("OpeningHold("))
-        self.assertLess(policy.index("now - start->second >= 6000"), policy.index("held.find("))
-        self.assertLess(policy.index("now - hit->second < 3000"), policy.index("held.find("))
-        self.assertIn("!member->IsAlive()", policy)
         self.assertIn("pack.id != tbhost::GuidKey(target->GetGUID())", policy)
         feed = "forever/src/host/TbHostBehaviourFeed.cpp"
         self.assertIn("NotePlayerChaseContact(attacker, victim, true)", body(feed, "void NoteDamager("))
         hit = body("forever/src/TbScripts.cpp", "void OnHitOutcome(")
         self.assertIn("NotePlayerChaseContact(attacker, victim, false,", hit)
         self.assertIn("damage && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE))", hit)
+
+    def test_assistants_share_the_first_damage_clock(self):
+        feed = "forever/src/host/TbHostBehaviourFeed.cpp"
         contact = body(feed, "void NotePlayerChaseContact(")
-        self.assertIn("if (damage) botAI->openingHits.try_emplace", contact)
-        self.assertIn("if (melee) botAI->openingHits[member]", contact)
+        self.assertIn("(!melee && (!damage || startedMs))", contact)
+        self.assertRegex(contact, r"if \(!startedMs\)\s+startedMs = WorldTimer::getMSTime\(\);")
+        policy = body(REACH + ".cpp", "bool ai::OpeningHoldFor(")
+        self.assertIn("now - *startedMs", policy)
+        for name in ("openingHits", "OpeningPack"):
+            self.assertNotIn(name, contact + policy)
+
+    def test_melee_and_expiry_end_the_hold_until_the_party_leaves_combat(self):
+        contact = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NotePlayerChaseContact(")
+        self.assertIn("if (ended ||", contact)
+        self.assertIn("ended = melee;", contact)
+        policy = body(REACH + ".cpp", "bool ai::OpeningHoldFor(")
+        self.assertLess(policy.index("|| ended ||"), policy.index("held.find("))
+        self.assertRegex(policy, r"if \(age >= kOpeningHoldMs\)\s*\{\s+ended = true;")
+        orders = "forever/src/host/TbOrders.cpp"
+        source = read(orders)
+        reset = source[source.index("if (ai->openingFight.startedMs"):source.index("ai::PlayerChaseSupervise(ai, bot)")]
+        self.assertIn("!bot->IsInCombat() && !GroupMemberInCombat(bot)", reset)
+        self.assertIn("ai->openingFight = {};", reset)
+        self.assertIn("member->IsInCombat()", body(orders, "bool GroupMemberInCombat("))
+
+    def test_teleport_drops_only_the_spatial_read(self):
+        teleport = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::NoteTeleportAcked(")
+        self.assertIn("openingRead = {};", teleport)
+        for name in ("openingHits", "openingFight"):
+            self.assertNotIn(name, teleport)
+
+    def test_both_door_fixtures_match_the_production_declaration(self):
+        declaration = "PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot, bool leaderOnly = false);"
+        self.assertIn(declaration, read("ai/playerbot/FollowShutDoorGlue.h"))
+        for fixture in ("walk", "slot"):
+            with self.subTest(fixture=fixture):
+                source = read(f"forever/tools/player_door_{fixture}_fakes/scenarios.cpp")
+                self.assertTrue(declaration in source, f"{fixture} fixture declaration differs from production")
 
 
 if __name__ == "__main__":

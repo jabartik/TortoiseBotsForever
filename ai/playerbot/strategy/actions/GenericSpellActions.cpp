@@ -700,7 +700,8 @@ bool CastSpellAction::isUseful()
 
     if (!spellTarget->IsInWorld() || spellTarget->GetMapId() != bot->GetMapId())
         return false;
-    if (auto const* info = ai->openingHits.empty() ? nullptr : sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE); info &&
+    if (auto const* info = ai->openingFight.startedMs && !ai->openingFight.ended ?
+        sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr; info &&
         (info->HasEffect(SPELL_EFFECT_LEAP) || info->HasEffect(SPELL_EFFECT_CHARGE) || info->HasEffect(SPELL_EFFECT_JUMP)) &&
         OpeningHoldFor(ai, bot, spellTarget, playerOrder))
         return false;
