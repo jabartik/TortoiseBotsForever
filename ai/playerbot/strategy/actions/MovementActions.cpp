@@ -1275,6 +1275,24 @@ static bool CanReadFollowTrail(Player* bot, Player* leader)
         !leader->IsFalling();
 }
 
+static bool CanTryPlayerGroundTrail(PlayerbotAI* ai, Player* bot, Player* leader)
+{
+    auto* const group = bot->GetGroup();
+    return CanJudgeFollowDetour(ai, bot, leader) && ai::GroundFollowLeader(ai, bot, leader) == leader &&
+        bot->GetMap()->IsNonRaidDungeon() && !group->isRaidGroup() && group->GetMembersCount() <= 5 &&
+        !leader->IsInCombat() && !leader->IsMounted() && ai::GroundFollowOnFoot(leader) && !leader->IsFalling();
+}
+
+static bool FollowFallbackDrops(PlayerbotAI* ai, Player* bot, Player* leader, float endZ)
+{
+    if (!leader)
+        return false;
+    auto const* trail = FollowWalkTrail(ai, bot, leader);
+    return ai::FollowFallbackTooLow(bot->GetPositionZ(), leader->GetPositionZ(), endZ,
+        trail && !trail->falling && trail->steps.size() >= 2) && CanTryPlayerGroundTrail(ai, bot, leader) &&
+        !ai::DungeonFollowFloorReaches(bot, WorldPosition(bot).getVector3(), WorldPosition(leader).getVector3());
+}
+
 static bool FollowGroundLineClear(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& end,
     float liquidProbeAbove = 0.5f, bool checkFloor = true)
 {
@@ -1307,9 +1325,10 @@ static bool FollowGroundLineClear(PlayerbotAI* ai, Player* bot, G3D::Vector3 con
 }
 
 static bool FollowRouteClear(PlayerbotAI* ai, Player* bot, Movement::PointsArray const& line,
-    Player* dropTarget = nullptr, std::vector<int32> const& links = {})
+    Player* dropTarget = nullptr, std::vector<int32> const& links = {}, bool trailSupported = false)
 {
-    if (line.size() < 2 || (!GroundWalkSupported(bot, nullptr, 1, line.size(), [&](int32 i) { return line[i]; }, links) &&
+    if (line.size() < 2 || (!trailSupported &&
+        !GroundWalkSupported(bot, nullptr, 1, line.size(), [&](int32 i) { return line[i]; }, links) &&
         !(line.size() == 2 && dropTarget && ai::GroundDropLeader(ai, bot) &&
             ai::GroundDropLine(bot, dropTarget, line.back()))))
         return false;
@@ -1421,7 +1440,8 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
     Map* const map = bot->GetMap();
     auto const routeClear = [&](Movement::PointsArray const& line)
     {
-        return FollowRouteClear(ai, bot, line) && (!guard || (*guard)(line));
+        return !FollowFallbackDrops(ai, bot, leader, line.back().z) &&
+            FollowRouteClear(ai, bot, line) && (!guard || (*guard)(line));
     };
     if (join >= 0)
     {
@@ -1642,7 +1662,7 @@ bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
         return false;
     auto& move = AI_VALUE(LastMovement&, "last movement");
     uint32 const id = bot->movespline->GetId();
-    if (move.gapDropSpline == id)
+    if (move.gapDropSpline == id || move.followGroundTrailSpline == id)
         return false;
 
     auto const motion = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
@@ -1658,7 +1678,9 @@ bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
     auto const* trail = followed == leader || move.gapTrailSpline == id ? FollowWalkTrail(ai, bot, leader) : nullptr;
     std::vector<int32> const noLinks;
     auto const& links = move.followMapLinkSpline == id ? move.followMapLinks : noLinks;
-    int32 const blocked = GroundSplineBlockedAt(bot, trail, first, end, links);
+    bool const lowerEnd = first < end && (followLeader || move.gapTrailSpline == id) &&
+        FollowFallbackDrops(ai, bot, leader, spline.getPoint(end - 1).z);
+    int32 const blocked = lowerEnd ? first : GroundSplineBlockedAt(bot, trail, first, end, links);
     if (blocked == end)
         return false;
 
@@ -1667,7 +1689,7 @@ bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
     if (!target && move.playerChaseWait.reachSplineId == id)
         target = ai->GetUnit(move.playerChaseWait.reachTarget);
     Unit* const dropTarget = followed ? followed : target;
-    if (keepPrefix && dropTarget && GroundDropLeader(ai, bot) && ai->CanMove() && !ExitLatchBlocks(ai, bot))
+    if (!lowerEnd && keepPrefix && dropTarget && GroundDropLeader(ai, bot) && ai->CanMove() && !ExitLatchBlocks(ai, bot))
     {
         WorldPosition const start(bot);
         Movement::PointsArray line{start.getVector3(), spline.getPoint(end - 1)};
@@ -1708,7 +1730,9 @@ bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
     if (followLeader || move.gapTrailSpline == id)
     {
         move.BlockFollow(leader->GetGUID());
-        auto const& point = spline.getPoint(blocked);
+        if (keepPrefix && blocked > first && FollowFallbackDrops(ai, bot, leader, spline.getPoint(blocked - 1).z))
+            keepPrefix = false;
+        auto const& point = spline.getPoint(lowerEnd ? end - 1 : blocked);
         ai::NoteFollowPlace(bot, leader, point.x, point.y, point.z, "follow-unsupported-leg");
     }
     uint32 const prefix = BrakeGroundFollow(bot, first, blocked, keepPrefix, [&] { ai->StopMoving(false); },
@@ -2662,6 +2686,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
     points.front() = botPos.getVector3();
     Player* const following = !fightTarget && dropTarget && actionName && std::strcmp(actionName, "follow") == 0 ?
         dropTarget->ToPlayer() : nullptr;
+    if (FollowFallbackDrops(botAi, bot, followLeader ? followLeader : following, points.back().z))
+        return false;
     ai::FollowFloorRepair repair;
     if (groundLeader && !drop &&
         !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }) &&
@@ -3417,6 +3443,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     }
 
     Player* const following = !swimLeg && followTarget ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr;
+    Player* const dropCheckLeader = !swimLeg && getName() == "follow" ?
+        (followTarget ? following : ai::GroundFollowLeader(ai, bot)) : nullptr;
     Player* const groundLeader = following ? following : (!swimLeg ? GroundWalkLeader(ai, bot) : nullptr);
     if (!groundLeader)
         mm.Clear();
@@ -3540,6 +3568,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             return false;
         }
         movePosition = WorldPosition(movePosition.GetMapId(), checkedX, checkedY, checkedZ);
+        if (FollowFallbackDrops(ai, bot, dropCheckLeader, checkedZ))
+            return false;
         if (CloudWalkVerdict(clouds, checkedX, checkedY, checkedZ) != CloudWalk::Allow)
         {
             dispatchMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
@@ -3974,17 +4004,18 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     }
     pointPath.front() = botPos.getVector3();
 
+    bool const lowerFollow = FollowFallbackDrops(ai, bot, dropCheckLeader, pointPath.back().z);
     bool const repairableFollow = following && following == followTarget && getName() == "follow" && !groundFightTarget &&
         !exactRoute && !hazardRewrote && !usedStoredFallback && !walkTrimmed && !approachingDoor && !followDetourReplaced;
     ai::FollowFloorRepair repair;
-    if (groundLeader && !drop && !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(),
+    if (lowerFollow || (groundLeader && !drop && !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(),
             [&](int32 i) { return pointPath[i]; }) &&
         !(drop = !approachingDoor && ai::GroundDropRoute(bot, dropTarget, pointPath, followLanding)) &&
         !(repair = repairableFollow ? TryFollowFloorPoints(ai, bot, following, groundTrail, pointPath) :
-            ai::FollowFloorRepair{}))
+            ai::FollowFloorRepair{})))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_NO_LAND_PATH;
-        if (Player* const leader = followLeader ? followLeader : following)
+        if (Player* const leader = lowerFollow ? dropCheckLeader : (followLeader ? followLeader : following))
         {
             dispatchMove.BlockFollow(leader->GetGUID());
             auto const& end = pointPath.back();
@@ -7234,6 +7265,58 @@ bool ai::DungeonFollowFloorReaches(Player* bot, G3D::Vector3 const& from, G3D::V
         (points.front() - from).length(), (points.back() - goal).length());
 }
 
+bool MovementAction::TryFollowGroundTrail(Player* leader)
+{
+    if (!CanTryPlayerGroundTrail(ai, bot, leader) || !CanReadFollowTrail(bot, leader) || ai->IsFollowDrinkHold() ||
+        ai->HasStrategy("stay", ai->GetState()) || ai->HasStrategy("guard", ai->GetState()) ||
+        ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
+        return false;
+    auto const* trail = FollowWalkTrail(ai, bot, leader);
+    WorldPosition const start(bot), goal(leader);
+    if (!trail || trail->steps.size() < 2 || ai::DungeonFollowFloorReaches(bot, start.getVector3(), goal.getVector3()))
+        return false;
+
+    auto const* clouds = CloudsForWalk();
+    auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to)
+    {
+        return (!clouds || (!CloudWalkEnters(true, *clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z}) &&
+                !CorpseCloudWalkEnters(*clouds, {from.x, from.y, from.z}, {to.x, to.y, to.z}))) &&
+            ai::GroundCrossingLineClear(bot, {from.x, from.y, from.z}, {to.x, to.y, to.z}, [&](auto const& p)
+                { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); });
+    };
+    Movement::PointsArray points{start.getVector3()};
+    std::vector<ai::StandPullWalkPoint> walk{{start.x, start.y, start.z}};
+    auto const append = [&](auto const& p)
+    {
+        points.emplace_back(p.x, p.y, p.z);
+        walk.push_back({p.x, p.y, p.z});
+    };
+    if (!ai::FollowGroundTrailWalk(*trail, ai::GroundFollowPoint(bot), ai::GroundFollowPoint(leader), clear, append) ||
+        !FollowRouteClear(ai, bot, points, nullptr, {}, true) || (launchGuard && !launchGuard(points)) ||
+        ai::StandLeashJudgeDestination(ai, bot, ai::StandLeashSource::Follow, goal.x, goal.y, goal.z).move !=
+            ai::StandLeashMove::Allow)
+        return false;
+    std::vector<StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    if (ai::WalkWakesIdlePack(bot, walk, packs))
+        return false;
+
+    ai->StopMoving();
+    bot->GetMotionMaster()->Update(0);
+    if ((WorldPosition(bot).getVector3() - points.front()).squaredLength() > 0.0f)
+        return false;
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(points);
+    init.SetWalk(false);
+    if (init.Launch() <= 0)
+        return false;
+    auto& move = AI_VALUE(LastMovement&, "last movement");
+    move.followGroundTrailSpline = move.directFollowerSplineId = bot->movespline->GetId();
+    move.ClearFollowRefusal();
+    ai::NoteFollowPlace(bot, leader, goal.x, goal.y, goal.z, "follow-ground-trail");
+    return true;
+}
+
 bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
 {
     auto* const group = bot->GetGroup();
@@ -7280,6 +7363,8 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
     G3D::Vector3 const from(start.x, start.y, start.z);
     G3D::Vector3 meshStart = from;
     uint32 const instance = bot->GetInstanceId();
+    if (!launchGuard && TryFollowGroundTrail(leader))
+        return true;
     if (!stalled && PathTurnPointOnMesh(bot, meshStart))
         return false;
     if (!stalled && !unsupportedStart)
@@ -7779,6 +7864,8 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     }
     movement.BlockFollow(leader->GetGUID());
     movement.followRefusal.Probed(now, goal.x, goal.y, goal.z);
+    if (TryFollowGroundTrail(leader))
+        return true;
 
     auto savedGuard = std::move(launchGuard);
     launchGuard = [&](Movement::PointsArray const& line)
@@ -11177,9 +11264,10 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     bool const followsDown = trail && ai::OwnerTrailFollowsDrop(*trail, {from.x, from.y, from.z},
         {choice.point.x, choice.point.y, choice.point.z});
     bool drop = false;
-    if (!followsDown && (playerLeader || GroundWalkLeader(ai, bot)) &&
-        !GroundWalkSupported(bot, nullptr, 1, legs.size(), [&](int32 i) { return legs[i]; }) &&
-        !(drop = ai::GroundDropLeader(ai, bot) && ai::GroundDropRoute(bot, target, legs)))
+    if ((target == playerLeader && FollowFallbackDrops(ai, bot, playerLeader, choice.point.z)) ||
+        (!followsDown && (playerLeader || GroundWalkLeader(ai, bot)) &&
+            !GroundWalkSupported(bot, nullptr, 1, legs.size(), [&](int32 i) { return legs[i]; }) &&
+            !(drop = ai::GroundDropLeader(ai, bot) && ai::GroundDropRoute(bot, target, legs))))
     {
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NoFloor);
         return false;

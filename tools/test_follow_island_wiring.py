@@ -17,6 +17,30 @@ def body(source, signature):
 
 
 class FollowIslandWiring(unittest.TestCase):
+    def test_player_ground_trail_is_checked_before_launch_and_lower_fallbacks_are_refused(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        launch = trail.index("init.Launch()")
+        for check in ("FollowWalkTrail(", "DungeonFollowFloorReaches(", "FollowGroundTrailWalk(",
+                      "GroundCrossingLineClear(", "IsHazardNearPosition(", "FollowRouteClear(",
+                      "CollisionIdlePacksRead(", "WalkWakesIdlePack("):
+            self.assertLess(trail.index(check), launch)
+        self.assertLess(trail.index("DungeonFollowFloorReaches("), trail.index("FollowGroundTrailWalk("))
+        route = body(MOVE, "static bool FollowRouteClear(")
+        self.assertLess(route.index("PathCrossesExit("), route.index("RunWalkDoorVetoed("))
+        scope = body(MOVE, "static bool CanTryPlayerGroundTrail(")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GetMembersCount() <= 5", "GroundFollowLeader(",
+                      "CanJudgeFollowDetour(", "leader->IsInCombat()", "leader->IsMounted()"):
+            self.assertIn(check, scope)
+        off_mesh = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertLess(off_mesh.index("TryFollowGroundTrail(leader)"), off_mesh.index("PathTurnPointOnMesh("))
+        recovery = body(MOVE, "std::optional<bool> MovementAction::RecoverPlayerFollow(")
+        self.assertLess(recovery.index("TryFollowGroundTrail(leader)"), recovery.index("TryFollowFromOffMesh("))
+        for signature, launch_call in (("bool ai::BrakePlayerGroundWalk(", "BrakeGroundFollow("),
+                                       ("bool MovementAction::DispatchMovement(", "init.Launch()"),
+                                       ("bool MovementAction::StepDownOffLedge(", "init.Launch()")):
+            walk = body(MOVE, signature)
+            self.assertLess(walk.index("FollowFallbackDrops("), walk.rindex(launch_call))
+
     def test_landing_path_is_checked_at_the_spline_end(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved = MoveTo2(")]

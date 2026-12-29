@@ -17,10 +17,12 @@
 // tools/test_follow_owner_steps.cpp.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 
 namespace ai
 {
@@ -111,6 +113,36 @@ int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailSt
     auto const& last = trail.steps.back();
     length += TrailDist(last.x, last.y, last.z, leader.x, leader.y, leader.z);
     return walked > kFollowTrailDetourRatio * length ? join : -1;
+}
+
+template <typename Clear, typename Append>
+bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep const& leader, Clear clear, Append append)
+{
+    auto const same = [](TrailStep const& a, TrailStep const& b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    int const join = FollowTrailDetourJoin(trail, from, leader, std::numeric_limits<float>::infinity(),
+        [&](TrailStep const& step) { return same(from, step) || clear(from, step); }, true);
+    if (join < 0)
+        return false;
+    auto const add = [&](TrailStep const& to)
+    {
+        if (same(from, to))
+            return true;
+        if (!clear(from, to))
+            return false;
+        append(to);
+        from = to;
+        return true;
+    };
+    for (std::size_t i = join; i < trail.steps.size(); ++i)
+        if (!add(trail.steps[i]))
+            return false;
+    return add(leader);
+}
+
+inline bool FollowFallbackTooLow(float fromZ, float leaderZ, float endZ, bool hasTrail)
+{
+    constexpr float maxDrop = 4.0f;
+    return std::min(fromZ, leaderZ) - endZ > maxDrop && (hasTrail || std::fabs(fromZ - leaderZ) <= maxDrop);
 }
 
 inline void TrimOwnerGapTrail(OwnerTrail& trail, float x, float y, float z)

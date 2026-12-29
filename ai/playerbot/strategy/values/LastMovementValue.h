@@ -169,6 +169,7 @@ namespace ai
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
+            followGroundTrailSpline = other.followGroundTrailSpline;
             followMapLinkSpline = other.followMapLinkSpline;
             followMapLinks = other.followMapLinks;
             runFollowSplineId = other.runFollowSplineId;
@@ -468,6 +469,7 @@ namespace ai
         uint32 followMapLinkSpline = 0;
         std::vector<int32> followMapLinks;
         std::optional<uint32> gapTrailSpline;
+        std::optional<uint32> followGroundTrailSpline;
         std::optional<uint32> followStartProbeMs;
         LedgeStepDownClock followIslandStep;
         ObjectGuid gapBlocked;
