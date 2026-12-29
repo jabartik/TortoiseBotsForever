@@ -146,6 +146,8 @@ struct WorldPosition
 
 static std::map<std::pair<uint32, uint32>, std::vector<ai::BossTacticRow>> gRows;
 static int gRowReads = 0;
+static int gLeaderReads = 0;
+static int gPlanReads = 0;
 static std::list<ObjectGuid> gPossible;
 static std::vector<Unit*> gUnits;
 static Unit* gCurrent = nullptr;
@@ -377,7 +379,7 @@ struct TankTargetValue : RtiTargetValue
     std::vector<ObjectGuid> refusedRescues;
     int lastTargetPick = 0;
     Unit* Calculate();
-    Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
+    Unit* PickPlayerRescue(Player* leader, Unit* heldBoss, Unit* blockedBoss = nullptr);
     bool PlayerRescueRefuses(Unit* unit, bool outsideScan = false);
     bool ReachWalkRefused(Unit* unit) { return unit->walkRefused; }
     Unit* ReachStandIn(Unit*) { return nullptr; }
@@ -398,12 +400,17 @@ static bool StandPullPlayerOrdered(PlayerbotAI*, Unit* unit) { return unit == gE
 static bool PlayerChaseHeld(PlayerbotAI*, Player*, Unit* unit) { return unit->chaseHeld; }
 static Unit* PlayerChaseStandIn(PlayerbotAI*, Player*, Unit*) { return nullptr; }
 static Unit* PlayerChaseReturnedRunner(PlayerbotAI*, Player*) { return nullptr; }
-static Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player*, bool = false) { return gLeader; }
+static Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player*, bool leaderOnly = false)
+{
+    if (leaderOnly)
+        ++gLeaderReads;
+    return gLeader;
+}
 static bool IsSeekSourceForTankPickup(PlayerbotAI*, Player*, Unit*) { return false; }
 static std::uint64_t TankPostLatchedUnit(Player*) { return 0; }
 static std::shared_ptr<DungeonPlanTable> gPlans;
-static std::shared_ptr<DungeonPlanTable> DungeonPlanSnapshot() { return gPlans; }
-Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot);
+static std::shared_ptr<DungeonPlanTable> DungeonPlanSnapshot() { ++gPlanReads; return gPlans; }
+Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot, Unit** blockedPlayerBoss = nullptr);
 bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*);
@@ -564,9 +571,18 @@ static int PlayerLedFight()
     CHECK(tank.Calculate() == &gBoss);
     CHECK(Taunts() == nullptr);
     gAdd.melee = true;
-    CHECK(tank.Calculate() == &gAdd);
+    gCurrent = tank.Calculate();
+    CHECK(gCurrent == &gAdd);
     CHECK(Taunts() == &gAdd);
+    Unit second = gAdd;
+    second.guid = { 102 };
+    second.x = 10;
+    gUnits.push_back(&second);
+    gPossible.push_back(second.guid);
+    CHECK(tank.Calculate() == &gAdd);
     gAdd.victim = &gTank;
+    CHECK(tank.Calculate() == &second);
+    second.victim = &gTank;
     CHECK(tank.Calculate() == &gBoss);
     gGroup.skull = gAdd.guid;
     CHECK(tank.Calculate() == &gAdd);
@@ -579,16 +595,24 @@ static int PlayerLedFight()
     gBoss.melee = false;
     gAdd.victim = &gRogue;
     CHECK(tank.Calculate() == &gAdd);
+    CHECK(Taunts() == &gAdd);
+    gGroup.skull = gBoss.guid;
+    CHECK(tank.Calculate() == &gBoss);
+    gGroup.skull.Clear();
+    gBoss.walkRefused = false;
+    CHECK(tank.Calculate() == &gBoss);
 
     Scene(429, 14325, 11450, gRogue);
     playerLeads();
-    Unit second = gAdd;
-    second.guid = { 102 };
+    second = gAdd;
+    second.guid = { 103 };
     second.victim = &gPriest;
     gUnits.push_back(&second);
     gPossible.push_back(second.guid);
+    gRowReads = 0;
     CHECK(tank.Calculate() == &second);
     CHECK(Taunts() == &second);
+    CHECK(gRowReads == 0);
     Scene(329, 10997, 11054, gMage);
     playerLeads();
     gTank.mapObject.five = false;
@@ -656,10 +680,14 @@ int main()
 
     Scene(329, 10997, 11054, gMage);              // off: as before, and nothing of the rule is read
     gKey = false;
+    gLeader = &gHunter;
+    gHunter.victim = &gBoss;
+    gLeaderReads = gPlanReads = gRowReads = 0;
     CHECK(TankPicks() == &gAdd);
     CHECK(Taunts() == &gAdd);
-    gRowReads = 0;
     CHECK(ai::HeldKillFirstBoss(&gAi, &gTank) == nullptr);
+    CHECK(gLeaderReads == 0);
+    CHECK(gPlanReads == 0);
     CHECK(gRowReads == 0);
     failed += PlayerLedFight();
 
@@ -776,8 +804,9 @@ int main()
 
 class TankHoldsBossTest(unittest.TestCase):
     def test_players_use_the_existing_boss_kill_order(self):
-        held = block(TANK, "Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)")
-        self.assertIn("PlayerKillFirstBoss(ai, bot)", held)
+        held = block(TANK, "Unit* ai::HeldKillFirstBoss(")
+        self.assertRegex(held, r"if \(TortoiseBots::BotCommands::BotLedRunLead\(bot\).IsEmpty\(\)\)\s*"
+                               r"\{\s*if \(Unit\* const boss = PlayerKillFirstBoss\(ai, bot\)\)")
         self.assertLess(held.index("PlayerKillFirstBoss(ai, bot)"), held.index("TankHoldsKillFirstBossOn()"))
         player_boss = block(TANK, "Unit* ai::PlayerKillFirstBoss(")
         self.assertIn("PlayerDungeonRealPlayer(ai, bot, true)", player_boss)
@@ -789,9 +818,9 @@ class TankHoldsBossTest(unittest.TestCase):
 
     def test_returning_runner_uses_the_held_boss_rule(self):
         pick = block(TANK, "Unit* TankTargetValue::Calculate()")
-        held = pick.index("Unit* const heldBoss = HeldKillFirstBoss(ai, bot);")
+        held = pick.index("Unit* const heldBoss = HeldKillFirstBoss(ai, bot, &blockedBoss);")
         runner = re.search(r"if \(Unit\* const runner = PlayerChaseReturnedRunner\(ai, bot\);\s*"
-                           r"runner && HeldBossLetsTankTake\(ai, bot, heldBoss, runner\)\)\s*"
+                           r"runner && runner != blockedBoss && HeldBossLetsTankTake\(ai, bot, heldBoss, runner\)\)\s*"
                            r"return pick\(runner, targetchange::TargetPick::Runner\);", pick)
         self.assertIsNotNone(runner)
         self.assertLess(held, runner.start())
@@ -804,13 +833,13 @@ class TankHoldsBossTest(unittest.TestCase):
             "static " + block(TANK, "bool MarkHasTankHoldRow(Unit* mark)"),
             "static " + block(TANK, "bool BossIsFirst(Player* bot, Unit* unit)"),
             block(TANK, "Unit* ai::PlayerKillFirstBoss(PlayerbotAI* ai, Player* bot)"),
-            block(TANK, "Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)"),
+            block(TANK, "Unit* ai::HeldKillFirstBoss("),
             block(TANK, "bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)"),
             block(TANK, "bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate)"),
             block(TANK, "class FindTankTargetSmartStrategy"),
             "namespace ai {\n" + block(SPELL, "inline bool SpellInCastReach(") + "\n}",
             block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),
-            block(TANK, "Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)"),
+            block(TANK, "Unit* TankTargetValue::PickPlayerRescue("),
         ])
         source = (STUBS.replace("@FUNCTIONS@", functions)
                   .replace("@PICK@", block(TANK, "Unit* TankTargetValue::Calculate()"))
