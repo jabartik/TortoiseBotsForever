@@ -74,9 +74,9 @@ The same setting limits chases in any five-player dungeon you lead.
     Healing, escapes, following and direct orders still work.
 - Tanks and melee bots stop a chase, charge or leap toward a non-boss if it takes them farther from you, past 20 yards, and the way or landing would wake an idle enemy.
 - They stop chasing runners past 20 yards even when the way is clear. Bots can slow, stun or shoot a runner in reach from where they stand.
-- Tanks and melee bots fight another enemy on the party or return to you. They can take the runner again when it comes within 15 yards of you.
+- When a chase is held, tanks and melee bots pick the nearest enemy they can approach. If none is available, they stay near you, keep their target, and can still attack in range. They can take a runner again when it comes within 15 yards of you.
 - Bosses, your attack orders and target marks bypass the chase limit. A tank still uses its usual rules for picking up adds and protecting party members.
-- An enemy can be chased if it attacked a party member within 30 yards of you in the last five seconds. Missed, dodged, parried, blocked and absorbed attacks count.
+- Bots can help a party member under attack within 8 yards of the enemy, even near a sleeping group. If the enemy attacks from farther away, tanks and melee bots only walk or charge if the route and landing leave sleeping groups alone and the landing is within 20 yards of you. Bots stop a chase when it no longer meets those checks. The limit moves with you. Recent attacks count for five seconds, even if they deal no damage.
 
 With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), in a five-player dungeon you lead outside a dungeon run:
 

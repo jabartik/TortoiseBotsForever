@@ -9,10 +9,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REACH = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 REACH_H = REACH.replace(".cpp", ".h")
+GLUE = "ai/playerbot/LedgeHoldGlue.h"
 VALUES = "ai/playerbot/strategy/values/"
 FEED = "forever/src/host/TbHostBehaviourFeed.cpp"
 AI = "ai/playerbot/PlayerbotAI.cpp"
 POLICY = "runtime/IdleClearPolicy.h"
+PLAYER = (3678.0, -3215.0)
+TANK = (3688.1, -3212.7)
+CASTER_STOP = (3663.8, -3194.0)
 
 
 def read(file):
@@ -31,6 +35,63 @@ def body(file, signature):
 
 
 class PlayerChase(unittest.TestCase):
+    def replay_hold(self, end, *, player=PLAYER, member_yd=25.0, wakes=False, boss=False, marked=False,
+                    ordered=False, bot_led=False):
+        # Feed the pack check's verdict to the chase decision without a dungeon instance.
+        held = body(REACH, "bool ai::PlayerChaseHeld(")
+        scope = body(REACH, "Player* ai::PlayerChaseLeader(")
+        if ((boss and "IsBossUnit(target)" in held) or (marked and "PlayerChaseMarked(bot, target)" in held) or
+                (ordered and "StandPullPlayerOrdered(ai, target)" in held) or
+                (bot_led and "BotLedRunLeadOfParty(bot).IsEmpty()" in scope)):
+            return False
+
+        reach = float(re.search(r"kPlayerChaseHelpYd = ([\d.]+)f", read(REACH))[1])
+        limit = float(re.search(r"kPlayerChaseLimitYd = ([\d.]+)f", read(POLICY))[1])
+        if "if (PlayerChasePartyHit(ai, leader, target, fleeing))" in held or member_yd <= reach:
+            return False
+        end_yd = math.dist(player, end)
+        if "if (rangedHit && endYd > kPlayerChaseLimitYd)" in held and end_yd > limit:
+            return True
+        return wakes and ("rangedHit || PlayerChaseChecksPacks(" in held or
+                          end_yd > max(limit, math.dist(player, TANK)))
+
+    def test_stratholme_wipe_holds_the_caster_and_picks_the_nearest_allowed_attacker(self):
+        caster = CASTER_STOP, {"wakes": True}
+        other = (3680.0, -3213.0), {"member_yd": 3.0}
+        farther = (3686.0, -3210.0), {"member_yd": 5.0}
+        self.assertTrue(self.replay_hold(caster[0], **caster[1]))
+        allowed = [end for end, facts in (farther, caster, other) if not self.replay_hold(end, **facts)]
+        self.assertEqual(min(allowed, key=lambda end: math.dist(PLAYER, end)), other[0])
+        stand_in = body(REACH, "Unit* ai::PlayerChaseStandIn(")
+        self.assertIn("leader->GetExactDist(other)", stand_in)
+        self.assertIn("distance < nearest", stand_in)
+
+    def test_a_sole_held_attacker_stays_selected_and_the_tank_can_shoot(self):
+        self.assertTrue(self.replay_hold(CASTER_STOP, wakes=True))
+        pick = body(VALUES + "TankTargetValue.cpp", "TankTargetValue::Calculate()")
+        self.assertRegex(pick, r"if \(standIn\)\s*\{\s*unit = standIn;[^}]+\}[^}]+return unit;")
+        wait = body(REACH, "bool ai::ReachTargetAction::WaitNearPlayer(")
+        self.assertIn("canShoot = (lastEnemy || fleeing)", wait)
+        self.assertNotIn("AttackStop()", wait)
+
+    def test_range_and_sleeping_groups_each_hold_a_caster_walk(self):
+        close_stop = (3678.0, -3197.0)
+        self.assertFalse(self.replay_hold(close_stop))
+        self.assertTrue(self.replay_hold(close_stop, wakes=True))
+        self.assertTrue(self.replay_hold(CASTER_STOP))
+
+    def test_melee_rescue_and_chase_exceptions_still_allow_the_walk(self):
+        for facts in ({"member_yd": 8.0}, {"boss": True}, {"marked": True}, {"ordered": True}, {"bot_led": True}):
+            with self.subTest(**facts):
+                self.assertFalse(self.replay_hold(CASTER_STOP, wakes=True, **facts))
+
+    def test_player_steps_forward_and_a_launched_walk_can_be_stopped(self):
+        forward = (3674.0, -3207.0)
+        self.assertTrue(self.replay_hold(CASTER_STOP))
+        self.assertFalse(self.replay_hold(CASTER_STOP, player=forward))
+        self.assertTrue(self.replay_hold(CASTER_STOP, player=forward, wakes=True))
+        self.assertTrue(self.replay_hold((3662.8, -3175.1), player=forward))
+
     def test_recent_contact_uses_hit_outcomes_and_last_five_seconds(self):
         recent = body(AI, "Player* PlayerbotAI::RecentPlayerChaseVictim(")
         self.assertRegex(recent, r"WorldTimer::getMSTime\(\) - hit->second.second > 5000\b")
@@ -76,11 +137,12 @@ class PlayerChase(unittest.TestCase):
         self.assertIn("StopMoving()", supervise)
         self.assertNotIn("GetPathTo", supervise)
 
-    def test_marks_and_current_party_damage_override_a_chase_hold(self):
+    def test_marks_and_attacks_within_eight_yards_override_a_chase_hold(self):
         held = body(REACH, "bool ai::PlayerChaseHeld(")
         self.assertIn("PlayerChaseMarked(bot, target)", held)
         self.assertIn("PlayerChasePartyHit(", held)
-        self.assertIn("kPlayerChaseHelpYd = 30.0f", read(REACH))
+        self.assertIn("if (partyHit == PlayerChaseContact::InReach)", held)
+        self.assertIn("kPlayerChaseHelpYd = 8.0f", read(REACH))
         self.assertNotIn("PlayerCasterChaseCandidate", body(FEED, "void NotePlayerChaseContact("))
 
     def test_scope_and_exceptions_precede_the_idle_pack_read(self):
@@ -89,6 +151,7 @@ class PlayerChase(unittest.TestCase):
         self.assertIn("IsNonRaidDungeon()", scope)
         self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", scope)
         self.assertIn("PlayerDungeonRealPlayer(ai, bot, leaderOnly)", scope)
+        self.assertIn("bool leaderOnly = true", read(GLUE).split("Player* PlayerChaseLeader(", 1)[1].split(";", 1)[0])
         held = body(REACH, "bool ai::PlayerChaseHeld(")
         pack_read = held.index("PlayerChaseWalkWakes(")
         for exemption in ("IsBossUnit(target)", "PlayerChasePartyHit(", "StandPullPlayerOrdered(ai, target)",
@@ -143,9 +206,9 @@ class PlayerChase(unittest.TestCase):
                        "NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID())"):
             self.assertIn(needle, feed)
         self.assertIn("NotePlayerChaseContact(attacker, victim, true)", body(FEED, "void NoteDamager("))
-        party_hit = body(REACH, "bool PlayerChasePartyHit(")
+        party_hit = body(REACH, "PlayerChaseContact PlayerChasePartyHit(")
         self.assertIn("RecentPlayerChaseVictim(target)", party_hit)
-        self.assertIn("leader->GetExactDist(member) <= kPlayerChaseHelpYd", party_hit)
+        self.assertIn("target->GetExactDist(member) <= kPlayerChaseHelpYd", party_hit)
 
 
 if __name__ == "__main__":

@@ -2392,8 +2392,11 @@ TortoiseBots.Player.RunnerGuard = 0
 #                     Bots can slow, stun or shoot a runner in reach from where they stand.
 #                     Tanks and melee bots fight another enemy on the party or return to the player.
 #                     They can take the runner again once it comes within 15 yards of the player.
-#                     Bosses, attack orders and target marks bypass the chase limit. So do enemies that attacked
-#                     a member within 30 yards of the player in the last 5 seconds, even if the attack did no damage.
+#                     Bosses, attack orders and target marks bypass the chase limit. Bots can help a member
+#                     attacked by an enemy within 8 yards. Against an enemy attacking from farther away, tanks and
+#                     melee bots start or continue only if the path and landing leave sleeping groups alone and
+#                     the landing is within 20 yards of the player. Recent attacks count for 5 seconds, even
+#                     when they deal no damage. Bots can keep a held target and attack it from where they stand.
 #        Default:     1
 #        Re-read on .reload config.
 #
