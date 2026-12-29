@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdlib>
 #include <iostream>
+#include <string_view>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -516,6 +517,63 @@ void TestJoinsAndLandings()
     CHECK(!ai::RunFollowRequiresFoot(trail, 126000, start, true, true, noFloor));
 }
 
+void TestDropJoins()
+{
+    constexpr std::array<ai::ApproachPoint, 13> wholeRun{{
+        {-5907.2f, -987.4f, 45.0f}, {-5906.1f, -989.0f, 42.1f}, {-5905.1f, -990.6f, 39.1f},
+        {-5904.0f, -992.2f, 36.2f}, {-5902.9f, -993.8f, 33.3f}, {-5901.8f, -995.5f, 30.4f},
+        {-5900.7f, -997.1f, 27.5f}, {-5899.7f, -998.7f, 24.6f}, {-5898.6f, -1000.3f, 21.7f},
+        {-5897.5f, -1001.9f, 18.7f}, {-5896.5f, -1003.5f, 15.8f}, {-5895.4f, -1005.1f, 12.9f},
+        {-5894.6f, -1006.3f, 10.8f},
+    }};
+    constexpr std::array<ai::ApproachPoint, 13> entranceRun{{
+        {-5907.3f, -987.2f, 45.3f}, {-5906.3f, -988.8f, 42.4f}, {-5905.2f, -990.4f, 39.5f},
+        {-5904.1f, -992.0f, 36.6f}, {-5903.0f, -993.7f, 33.6f}, {-5902.0f, -995.3f, 30.7f},
+        {-5900.9f, -996.9f, 27.8f}, {-5899.8f, -998.5f, 24.9f}, {-5898.7f, -1000.1f, 22.0f},
+        {-5897.7f, -1001.7f, 19.1f}, {-5896.6f, -1003.3f, 16.1f}, {-5895.5f, -1004.9f, 13.3f},
+        {-5894.6f, -1006.3f, 10.8f},
+    }};
+    constexpr auto clearDrop = [](ai::ApproachPoint const&, ai::ApproachPoint const&) { return true; };
+    constexpr auto wall = [](ai::ApproachPoint const&, ai::ApproachPoint const&) { return false; };
+    auto const floor = [](ai::ApproachPoint const& p) { return p.z <= 12.3f; };
+    ai::RunFollowRouteFailure failure;
+    auto const replay = [&](auto const& samples, ai::ApproachPoint const& start, float expectedDrop)
+    {
+        ai::RunFollowTrail trail;
+        for (std::uint32_t i = 0; i < samples.size(); ++i)
+            trail.NoteFoot(500 * i, samples[i]);
+        CHECK(!ai::FindRunFollowJoin(trail, now, start));
+        auto const route = ai::RunFollowGroundRoute(trail, now, start, samples.back(), safe, clear, floor,
+            &failure, &clearDrop);
+        CHECK(route.size() > 2);
+        CHECK(ai::RunFollowDistance(route.front(), start) == 0.0f);
+        CHECK(std::hypot(route[1].x - start.x, route[1].y - start.y) <= 3.0f);
+        CHECK(std::fabs(start.z - route[1].z - expectedDrop) < 0.02f);
+        CHECK(floor(route.back()));
+        CHECK(ai::RunFollowGroundRoute(trail, now, start, samples.back(), safe, clear, safe, &failure, &clearDrop).empty());
+        CHECK(ai::RunFollowGroundRoute(trail, now, start, samples.back(), safe, clear, floor, &failure, &wall).empty());
+        CHECK(std::string_view(failure.reason) == "drop-blocked");
+        CHECK(ai::RunFollowGroundRoute(trail, now, start, {0, 0, 0}, safe, clear, noFloor, &failure, &clearDrop).empty());
+    };
+    replay(wholeRun, {-5903.6f, -990.4f, 49.1f}, 11.02f);
+    replay(entranceRun, {-5901.5f, -994.7f, 45.3f}, 14.0f);
+
+    ai::RunFollowTrail level;
+    level.NoteFoot(0, ai::ApproachPoint{0, 0, 0});
+    level.NoteFoot(500, ai::ApproachPoint{3, 0, 0});
+    constexpr std::array<ai::ApproachPoint, 3> outOfRange{{{0, 0, 15}, {0, 0, -10}, {0, 3.01f, 10}}};
+    for (auto const& start : outOfRange)
+    {
+        CHECK(ai::RunFollowGroundRoute(level, now, start, {3, 0, 0}, safe, clear, noFloor, &failure, &clearDrop).empty());
+        CHECK(std::string_view(failure.reason) == "drop-far");
+    }
+    CHECK(!ai::RunFollowGroundRoute(level, now, {0, 0, 2}, {3, 0, 0}, safe, clear, noFloor, &failure, &wall).empty());
+    CHECK(ai::RunFollowGroundRoute(level, now, {0, 0, 10}, {3, 0, 0}, floor, clear, noFloor,
+        &failure, &clearDrop).empty());
+    level.botsOnly = false;
+    CHECK(ai::RunFollowGroundRoute(level, now, {0, 0, 10}, {3, 0, 0}, safe, clear, noFloor, &failure, &clearDrop).empty());
+}
+
 void TestTrailContinuity()
 {
     ai::RunFollowTrail trail;
@@ -571,6 +629,7 @@ int main()
     TestEntranceDescent();
     TestUnsafeTrackRefused();
     TestJoinsAndLandings();
+    TestDropJoins();
     TestTrailContinuity();
     std::cout << "Run slope follow policy passed\n";
 }

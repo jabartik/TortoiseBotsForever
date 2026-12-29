@@ -183,6 +183,9 @@ causes an unsafe change of route.
 - A bot that gets into a fight on the way to the portal can try again when the fight ends.
 - The notice tells you which followers are too far from an entrance, including bots away on an errand.
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
+- In a five-player dungeon party of only bots, a stuck follower with no floor underfoot can drop up to 14 yards onto
+  the lead's recent route if it is within three yards horizontally and the way is clear.
+  The follower dismounts first if needed.
 - Between fights in a dungeon you lead, bots on foot try to catch up if they are over 20 yards away or over six yards
   above or below you and have not come two yards closer in three seconds.
 - Bots keep walking to their formation places while making progress and finish gathering within their allowed range.

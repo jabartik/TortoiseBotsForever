@@ -306,6 +306,8 @@ After the two-second stall watch, a follower in a five-player run with only bots
 within six yards in 3D. Bot-led parties with a player use four yards.
 Gaps between follow actions preserve the track's stall time while the follower stays in place.
 A stalled or unsupported standing follower near that trail stays on foot in a party of bots alone.
+A stalled follower without floor support can take one checked downhill step onto the trail if no same-level join exists.
+A stalled or unsupported standing follower also stays on foot or dismounts when this drop route is available.
 A follower on confirmed floor with a complete path to the lead still uses ordinary follow.
 The checked route keeps recorded heights in one walk to a sample within 1.5 yards of the lead
 or the first supported sample at least eight yards along the trail.

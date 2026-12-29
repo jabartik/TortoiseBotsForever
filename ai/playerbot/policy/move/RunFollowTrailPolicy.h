@@ -225,6 +225,49 @@ inline std::optional<RunFollowJoin> FindRunFollowJoin(RunFollowTrail const& trai
     return best;
 }
 
+inline std::optional<RunFollowJoin> FindRunFollowDropJoin(RunFollowTrail const& trail, std::uint32_t nowMs,
+    ApproachPoint const& start)
+{
+    constexpr float maxFlatYd = 3.0f;
+    constexpr float maxDropYd = 14.0f;
+    std::optional<RunFollowJoin> best;
+    for (std::size_t i = 1; i < trail.samples.size(); ++i)
+    {
+        auto const& from = trail.samples[i - 1];
+        auto const& to = trail.samples[i];
+        if (!RunFollowFootLink(nowMs, from, to, true))
+            continue;
+
+        float const drop = start.z - from.point.z;
+        float const dz = to.point.z - from.point.z;
+        float first = 0.0f, last = 1.0f;
+        if (dz != 0.0f)
+        {
+            float const low = (drop - maxDropYd) / dz;
+            float const high = (drop - kRunFollowJoinHeightYd) / dz;
+            first = std::max(first, std::min(low, high));
+            last = std::min(last, std::max(low, high));
+        }
+        else if (drop < kRunFollowJoinHeightYd || drop > maxDropYd)
+            continue;
+        if (first > last)
+            continue;
+
+        float const dx = to.point.x - from.point.x, dy = to.point.y - from.point.y;
+        float const flatSquared = dx * dx + dy * dy;
+        float const projection = flatSquared > 0.0f ?
+            ((start.x - from.point.x) * dx + (start.y - from.point.y) * dy) / flatSquared : (dz > 0.0f ? last : first);
+        float const t = std::clamp(projection, first, last);
+        ApproachPoint const point{from.point.x + t * dx, from.point.y + t * dy, from.point.z + t * dz};
+        float const distance = std::hypot(start.x - point.x, start.y - point.y);
+        if (distance <= maxFlatYd && (!best || distance < best->distance))
+            best = RunFollowJoin{point, i, distance};
+    }
+    if (best)
+        best->distance = RunFollowDistance(start, best->point);
+    return best;
+}
+
 template <typename Floor>
 bool RunFollowRequiresFoot(RunFollowTrail const& trail, std::uint32_t nowMs, ApproachPoint const& start,
     bool stalled, bool standing, Floor floor)
@@ -240,17 +283,27 @@ struct RunFollowRouteFailure
     std::uint32_t gapMs = 0;
 };
 
-template <typename SafePoint, typename ClearJoin, typename Floor>
+template <typename SafePoint, typename ClearJoin, typename Floor, typename ClearDrop = ClearJoin>
 std::vector<ApproachPoint> RunFollowGroundRoute(RunFollowTrail const& trail, std::uint32_t nowMs,
     ApproachPoint const& start, ApproachPoint const& lead, SafePoint safePoint, ClearJoin clearJoin, Floor floor,
-    RunFollowRouteFailure* failure = nullptr)
+    RunFollowRouteFailure* failure = nullptr, ClearDrop const* clearDrop = nullptr)
 {
-    auto const join = FindRunFollowJoin(trail, nowMs, start);
+    auto join = FindRunFollowJoin(trail, nowMs, start);
+    bool const drop = !join && clearDrop && trail.botsOnly && !floor(start);
+    if (drop)
+        join = FindRunFollowDropJoin(trail, nowMs, start);
     if (failure)
-        *failure = {join ? "no-floor" : "join-missing"};
-    if (!join || !safePoint(start) ||
-        (join->distance > 0.0f && (!clearJoin(start, join->point) ||
-            !RunFollowSegmentSafe(start, join->point, safePoint))))
+        *failure = {join ? "no-floor" : (drop ? "drop-far" : "join-missing")};
+    if (!join || !safePoint(start))
+        return {};
+    if (drop && !(*clearDrop)(start, join->point))
+    {
+        if (failure)
+            failure->reason = "drop-blocked";
+        return {};
+    }
+    if (join->distance > 0.0f &&
+        ((!drop && !clearJoin(start, join->point)) || !RunFollowSegmentSafe(start, join->point, safePoint)))
         return {};
 
     std::vector<ApproachPoint> route{start};

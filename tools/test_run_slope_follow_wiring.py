@@ -29,6 +29,24 @@ def body(source, signature):
 
 
 class RunSlopeFollowTest(unittest.TestCase):
+    def test_drop_join_uses_the_same_checked_walk_for_dismount_and_dispatch(self):
+        requires_foot = body(MOVE, "bool ai::RunFollowRequiresFoot(")
+        self.assertIn("follow->WalkStalledRunFollow(target, true)", requires_foot)
+        self.assertRegex(requires_foot, r"if \(ai->RunFollowSplineRunning\(\)\)\s+return true;")
+        walk = body(MOVE, "std::optional<bool> MovementAction::WalkStalledRunFollow(")
+        self.assertIn("(!probeOnly && bot->IsMounted())", walk)
+        self.assertIn("RunFollowDropClear(bot, from, to)", walk)
+        accepted_probe = walk.index("if (probeOnly)\n        return true;")
+        self.assertLess(walk.index("RunFollowTrailCrossesShutDoor(bot, route)"), accepted_probe)
+        self.assertLess(accepted_probe, walk.index("MoveTo2("))
+        sight = body(MOVE, "static bool RunFollowDropClear(")
+        self.assertIn("FindClosedDoorOnSegment(", sight)
+        self.assertIn("LINEOFSIGHT_ALL_CHECKS", sight)
+        route = body(TRAIL, "std::vector<ApproachPoint> RunFollowGroundRoute(")
+        self.assertIn("!join && clearDrop && trail.botsOnly && !floor(start)", route)
+        self.assertIn('"drop-far"', route)
+        self.assertIn('"drop-blocked"', route)
+
     def test_track_prevents_mounting_and_dismounts_a_follower_before_walking(self):
         decide = body(MOUNT, "bool CheckMountStateAction::Decide(")
         self.assertRegex(decide, r"if \(ai::RunFollowRequiresFoot\(ai, bot\)\)\s+return UnMount\(\);")
@@ -160,7 +178,7 @@ class RunSlopeFollowTest(unittest.TestCase):
         for guard in ("BotRunStalledFollowTrail(bot)", "PATHFIND_INCOMPLETE", "RunFollowGroundRoute(",
                       "SpotInExitTrigger(", "LeaveLiquidNearAt(", "CloudWalkVerdict("):
             self.assertIn(guard, walk)
-        self.assertIn("if (floor(startPoint) && reaches(lead))", walk)
+        self.assertIn("if (supported && reaches(lead))", walk)
         self.assertNotIn("if (!safePoint(", walk)
         self.assertIn("&route, true, false, target, true, false, true, true)", walk)
         self.assertNotIn("Teleport", walk)

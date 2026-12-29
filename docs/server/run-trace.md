@@ -89,6 +89,8 @@ and the gap in yards and milliseconds (`gap-yd`, `gap-ms`).
 `too-long` means the walk exceeded 80 yards including the join.
 `no-floor` means the trail ran out before a supported point, a dry point near the lead, an eligible stop or a shallow end.
 `join-wall` means static geometry blocked both sight lines, one and three yards above each end of the step onto the track.
+`drop-blocked` means a wall, object or shut door obstructed the step down.
+`drop-far` means no fresh linked point was within drop range.
 Each bot can write one refusal every five seconds.
 `follow-run-swim-track` marks a stalled swimmer taking its lead's recorded route or rising to the surface to join it.
 
