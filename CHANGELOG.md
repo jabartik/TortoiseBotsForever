@@ -80,7 +80,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A follower whose walk is blocked tries nearby ways into the water toward you or your recorded swim.
 - With swim tracking enabled, followers can retrace your swim and leave the water where you did. They fall back to ordinary follow if that gives them no way to move.
 - Followers in a five-player dungeon you lead stay with your swim through shallows.
-- Followers take shorter legs along your recorded swim when needed and continue past points they have reached.
+- Followers take shorter legs along your recorded swim and wait where they are if the way ahead stays blocked.
 - While you swim, followers skip dry formation spots and stay beside you in the water.
 - Run traces show why a follower could not enter the water or continue a swim, at most once every two seconds per bot.
 - After coming up for air, swimming followers can dive along your route again.

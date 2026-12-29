@@ -385,7 +385,7 @@ class OwnStepsAsk(unittest.TestCase):
 
     def test_shore_swim_launch_checks_player_dungeon_doors(self):
         swim = function_body(read(FOLLOW), r"bool FollowAction::FollowPlayerSwim\(")
-        self.assertIn('TrySwimLeg(end, "move_follow", true, true, fromShore)', swim)
+        self.assertIn('TrySwimLeg(end, "move_follow", true, true, fromShore, recorded)', swim)
         leg = function_body(self.moves, r"std::optional<bool> MovementAction::TrySwimLeg\(")
         self.assertIn("MoveTo2(end, false, false, true, false, nullptr, site, &leg,", leg)
         move = function_body(self.moves, r"bool MovementAction::MoveTo2\(const WorldPosition&")

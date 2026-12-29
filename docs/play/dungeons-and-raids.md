@@ -83,7 +83,7 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - Out of combat in a five-player dungeon you lead, a swimmer tries a direct swim before using your recorded route.
 - If the direct swim is blocked, it joins the nearest clear recorded point and takes legs of up to 12 yards.
-  Between recorded points, walls, shut doors, exits and hazards can block a leg. Followers wait five seconds before retrying.
+  Walls, shut doors, exits and hazards can block a leg. Followers wait five seconds and retry the way ahead.
 - A swimming follower stays at your depth on a dive and can resume your route after coming up for air.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A bot in shallow water can still take a step up or down to rejoin the group.

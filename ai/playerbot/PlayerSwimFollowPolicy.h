@@ -103,10 +103,9 @@ namespace ai
                         return &At(i);
                     }
                 }
-                if (replay && distanceSq <= arrivalSq)
+                if (distanceSq <= arrivalSq)
                     break;
-                if (distanceSq > arrivalSq)
-                    *last++ = {distanceSq, i - 1};
+                *last++ = {distanceSq, i - 1};
             }
             std::sort(candidates.begin(), last, [](auto const& a, auto const& b) {
                 return a.first == b.first ? a.second > b.second : a.first < b.first;

@@ -50,6 +50,14 @@ int main()
     auto const* second = trail.Waypoint({6, 0, -5}, 1.5f, clear);
     CHECK(second && second->x == 10);
 
+    FollowTrailPoint const reached{5, 0, -5};
+    auto const onlyBehind = [](FollowTrailPoint const& point) { return point.x < 5; };
+    CHECK(!trail.Waypoint(reached, 1.5f, onlyBehind));
+    bool replay = false;
+    auto const* next = trail.Waypoint(reached, 1.5f, onlyBehind, &replay);
+    CHECK(replay && next && next->x == 10);
+    CHECK(!trail.SwimLeg(reached, 1.5f, onlyBehind));
+
     for (int x = 15; x <= 250; x += 5)
         trail.Record({static_cast<float>(x), 0, -5});
     CHECK(trail.end - trail.Begin() == 40 && trail.Last()->x == 250);
