@@ -1912,7 +1912,7 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     if (ai->KeepTrackedShore())
         return true;
-    auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    auto& lastMove = AI_VALUE(LastMovement&, "last movement");
     if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
         return true;
     Unit* const leader = AI_VALUE(Unit*, "follow target");

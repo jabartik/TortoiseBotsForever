@@ -269,16 +269,20 @@ int main(int argc, char** argv)
         WorldPosition const slot(47, 8, 0, 0);
         memory.floorChecks.Refresh({0, 0, 0, 47, 1, 1}, {8, 0, 0});
         memory.floorChecks.Reaches({8, 0, 0}, {8, 0, 0}, 1000, [] { return false; });
+        // The first tick only waits: its sight rays ran out. The next one searches, and its answer is kept.
         StationTick(memory, &brain, &bot, &leader, slot, true, 1500);
+        assert(!memory.checkedSlot && memory.slotRead == FormationSlotRead::Waiting && bot.slotSearches == 0);
+        StationTick(memory, &brain, &bot, &leader, slot, true, 1600);
         int const searches = bot.slotSearches;
         assert(searches > 0 && searches <= 3);
-        for (auto const now : {1600u, 1700u})
+        assert(brain.packReads == 2 && bot.takenReads == 2);
+        for (auto const now : {1700u, 1800u, 3500u})
         {
             StationTick(memory, &brain, &bot, &leader, slot, true, now);
-            assert(memory.checkedSlot->read == FormationSlotRead::NoSpot);
+            assert(memory.checkedSlot && memory.checkedSlot->read == FormationSlotRead::NoSpot);
             assert(memory.slotRead == FormationSlotRead::NoSpot);
         }
-        assert(brain.packReads == 1 && bot.takenReads == 1 && bot.backSearches == 0 && bot.slotSearches == searches);
+        assert(brain.packReads == 2 && bot.takenReads == 2 && bot.backSearches == 0 && bot.slotSearches == searches);
     }
     if (scenario == "shelf")
     {
