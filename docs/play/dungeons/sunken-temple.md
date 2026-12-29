@@ -71,6 +71,25 @@ self-driven run finished all 4357 steps and all 101 pull groups, with every boss
 
 See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
+### Player-led stair checks
+
+On the lower route to (-372.7, 90.4, -172.8), the straight line between two walking-map corners passed about two
+yards below connected floor around (-298.084, 125.925). A straight mesh check stopped at the wall edge where the leg
+began. Half-yard steps along connected floor reached the far corner. This happens on the original walking map,
+before the game adjusts corner heights. Dungeon walks skip corner smoothing.
+
+On the route to (-507.4, 15.2, -90.8), the corners (-574.836, 120.91, -88.0834) and (-577.048, 113.619, -88.7585)
+are the ends of a short connection marked on the walking map. The gap between them has no walking surface.
+The first replay sample off the mesh was near (-575.113, 119.999, -88.168).
+The replay checked the walking map. Game collision and final corner heights still need a live check.
+
+- Follow can add up to 40 points along connected floor when a straight leg misses a hump or dip.
+- Follow can cross a short marked connection in an allowed direction when both ends have floor and the way is clear.
+
+In a live check, all four followers must reach the player on both stairs. Look for `follow-floor-points` on the
+lower route and `follow-map-link` on the other. Verify that bots finish the crossing before stopping and still
+refuse unsafe edges.
+
 ## Before you start
 
 Bring the party into the instance near the first step (-398.033 93.817 -172.932). A player who leads the party can start the run too: bring the party into the instance and type `.bot run start sunken_temple`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
