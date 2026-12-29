@@ -1147,10 +1147,10 @@ static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
     if (!leader || GroundTrailWalkArrived(bot, move) || ai::GroundTrailSupports(FollowWalkTrail(ai, bot, leader), feet))
         return false;
     ai::GroundMeshProbe mesh(bot);
-    if (move.groundMeshSpline == id)
-        return !ai::GroundPathFloor(feet,
+    if (move.groundMeshSpline == id && ai::GroundPathFloor(feet,
             [&](ai::TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); },
-            [&](ai::TrailStep const& p) { return mesh(p, 1.5f); }, true);
+            [&](ai::TrailStep const& p) { return mesh(p, 1.5f); }, true))
+        return false;
     float const floor = mesh.Height(feet.x, feet.y, feet.z + 0.1f, 3.1f);
     return !ai::LedgeHoldFloorBelow(floor > INVALID_HEIGHT, feet.z, floor);
 }

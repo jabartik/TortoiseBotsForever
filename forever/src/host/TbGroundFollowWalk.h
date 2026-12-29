@@ -229,15 +229,15 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
         first = link + 1;
     }
     GroundMeshProbe mesh(bot);
-    if (first < end && proof != GroundPathProof::Unchecked)
+    // A complete path over ground that the height data does not know. This only adds a yes: every other walk keeps the check below.
+    auto const meshFloor = [&](TrailStep const& p) { return mesh(p, 1.5f); };
+    if (first < end && proof == GroundPathProof::Complete && meshFloor(start) && meshFloor(point(end - 1)))
     {
-        auto const meshFloor = [&](TrailStep const& p) { return mesh(p, 1.5f); };
-        bool const complete = proof == GroundPathProof::Complete && meshFloor(start) && meshFloor(point(end - 1));
         auto const height = [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); };
-        return FirstGroundDeparture(start, first, end, point, [&](TrailStep const& p)
-        {
-            return GroundPathFloor(p, height, meshFloor, complete);
-        }, failure, true);
+        GroundWalkFailure<TrailStep>* const noNote = nullptr;
+        if (FirstGroundDeparture(start, first, end, point,
+                [&](TrailStep const& p) { return GroundPathFloor(p, height, meshFloor, true); }, noNote, true) == end)
+            return end;
     }
     int32 const departure = FirstGroundDeparture(start, first, end, point,
         [&](TrailStep const& p) { return GroundFootFloor(mesh, p); }, failure);
