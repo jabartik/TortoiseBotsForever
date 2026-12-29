@@ -122,7 +122,7 @@ void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>&)
 {
     ++bot->takenReads;
 }
-bool FormationPlayerLedApplies(PlayerbotAI*, Player*) { return false; }
+namespace ai { bool FormationPlayerLedApplies(PlayerbotAI*, Player*) { return false; } }
 bool FormationPackSeen(Player*, float, float, float, StandPullIdlePack const&) { return true; }
 bool RunFormationStationRouteClear(Player*, int, float, float, float, float, unsigned int&) { return false; }
 bool FinalizeFollowSpot(Player*, int, float, float, float, float&, float&, float&) { return false; }
