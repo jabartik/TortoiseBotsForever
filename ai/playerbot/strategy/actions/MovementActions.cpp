@@ -1336,7 +1336,7 @@ static ai::FollowFloorRepair TryFollowFloorPoints(PlayerbotAI* ai, Player* bot, 
             (!clouds || (!CloudWalkEnters(true, *clouds, {a.x, a.y, a.z}, {b.x, b.y, b.z}) &&
                 !CorpseCloudWalkEnters(*clouds, {a.x, a.y, a.z}, {b.x, b.y, b.z})));
     };
-    auto [repaired, repair] = ai::FollowFloorPoints(points, [&](auto const& route, auto const& links)
+    auto [repaired, repair] = ai::FollowFloorPoints(ai::FollowPointsApart(points), [&](auto const& route, auto const& links)
     {
         return ai::GroundWalkBlockedAt(bot, trail, 1, route.size(), [&](int32 i) { return route[i]; }, nullptr, links);
     }, [&](G3D::Vector3 const& from, G3D::Vector3 const& to, int samples, Movement::PointsArray& leg)

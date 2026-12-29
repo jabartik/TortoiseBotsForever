@@ -292,7 +292,7 @@ inline bool GroundMapLink(GroundMeshProbe& mesh, TrailStep const& start, TrailSt
     MMAP::NavMeshReadLock lock;
     auto const* query = mesh.Query();
     float nearest[3];
-    auto const startRef = query ? GroundMeshNearFloor(*query, start, nearest, 0.25f, 0.25f) : 0;
+    auto const startRef = query ? GroundMeshNearFloor(*query, start, nearest, 0.25f, 1.0f) : 0;
     if (!startRef)
         return false;
     auto const* nav = query->getAttachedNavMesh();

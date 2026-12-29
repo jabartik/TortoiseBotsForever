@@ -488,7 +488,8 @@ namespace ai
     {
         auto const matches = [](Point const& a, Point const& b)
         {
-            return std::hypot(std::hypot(a.x - b.x, a.y - b.y), a.z - b.z) <= 0.25f;
+            // The path builder moves a corner to the drawn floor: 0.46 yd at the end of Sunken Temple's stair link.
+            return std::hypot(a.x - b.x, a.y - b.y) <= 0.25f && std::fabs(a.z - b.z) <= 1.0f;
         };
         return matches(from, entry) && matches(to, exit) && std::hypot(exit.x - entry.x, exit.y - entry.y) <= 10.0f &&
             std::fabs(exit.z - entry.z) <= 2.5f;
@@ -498,6 +499,19 @@ namespace ai
     bool FollowMapLinkSafe(Point const& from, Point const& to, Floor floor, Clear clear)
     {
         return floor(from) && floor(to) && clear(from, to);
+    }
+
+    // The core's launch drops a point closer than 0.1 yd to the one before it. They go first here, so that the link
+    // numbers still fit the launched spline.
+    template <typename Route>
+    Route FollowPointsApart(Route const& route)
+    {
+        Route apart;
+        for (auto const& p : route)
+            if (apart.empty() || std::hypot(std::hypot(p.x - apart.back().x, p.y - apart.back().y),
+                p.z - apart.back().z) >= 0.1f)
+                apart.push_back(p);
+        return apart;
     }
 
     struct FollowFloorRepair
