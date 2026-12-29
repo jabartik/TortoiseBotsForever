@@ -295,6 +295,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   take priority.
 - After a refused resurrection walk, the healer waits two seconds or until the healer or fallen member moves two yards.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
+- Tanks and melee companions can approach a visible enemy that stands and shoots when the path leaves sleeping groups alone.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
 - While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.
 - During that wait, a bot can continue its own walk out of a ground hazard when its escape attempt repeats.

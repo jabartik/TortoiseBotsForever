@@ -1269,7 +1269,7 @@ void ai::NoteGroundReachRefused(PlayerbotAI* ai, Unit* target)
     // The time is fixed for the world update, even if a stop changes position within it.
     uint32 const now = GameTime::GetGameTimeMS();
     for (auto it = refusals.begin(); it != refusals.end();)
-        it = it->second.Waiting(now) ? std::next(it) : refusals.erase(it);
+        it = it->second.Recent(now) ? std::next(it) : refusals.erase(it);
     auto& retry = refusals[target->GetGUID()];
     auto const from = GroundFollowPoint(ai->GetBot()), goal = GroundFollowPoint(target);
     if (retry.Due(now, from, goal))

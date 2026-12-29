@@ -141,7 +141,7 @@ class PlayerChase(unittest.TestCase):
         held = body(REACH, "bool ai::PlayerChaseHeld(")
         self.assertIn("PlayerChaseMarked(bot, target)", held)
         self.assertIn("PlayerChasePartyHit(", held)
-        self.assertIn("if (partyHit == PlayerChaseContact::InReach)", held)
+        self.assertIn("if (partyHit == PlayerChaseContact::InReach && !standingRanged)", held)
         self.assertIn("kPlayerChaseHelpYd = 8.0f", read(REACH))
         self.assertNotIn("PlayerCasterChaseCandidate", body(FEED, "void NotePlayerChaseContact("))
 

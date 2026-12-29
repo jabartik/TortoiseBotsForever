@@ -278,7 +278,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     if (IsSoughtCloudFor(ai, bot, dyn))
         return;
     SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(dyn->GetSpellId(), DIFFICULTY_NONE);
-    if (!spellProto)
+    if (!spellProto || !spellProto->HasEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA))
         return;
     uint8 effIdx = TortoiseBots::hazards::DynamicObjectEffectIndex(dyn);
     // The legacy 3-slot view: an effect past the third is not a positive effect to it.
