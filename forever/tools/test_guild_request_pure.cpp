@@ -566,7 +566,7 @@ void PrecheckOrder()
         assert(ClassifyInvitePrecheck(f) == InviteOutcome::NoInviteRight);
     }
 
-    // Precedence pairs matching Guild::HandleInviteMember (Guild.cpp:1706-1748).
+    // Precedence pairs matching Guild::HandleInviteMember (Guild.cpp:1733-1775).
     {
         auto f = ready();
         f.targetFound = false;

@@ -48,7 +48,7 @@ bool SpellCastUsefulValue::Calculate()
             qualifier == "rockbiter weapon" || qualifier == "spellstone")
     {
         Item *item = AI_VALUE2(Item*, "item for spell", spellid);
-        if (item && item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+        if (item && item->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT))
             return false;
     }
 

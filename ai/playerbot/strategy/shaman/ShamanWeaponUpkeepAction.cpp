@@ -32,7 +32,7 @@ bool CastShamanWeaponUpkeepAction::Execute(Event& event)
     AiObjectContext* context = ai->GetAiObjectContext();
     uint32 const spellId = AI_VALUE2(uint32, "spell id", best);
     Item* const weapon = spellId ? AI_VALUE2(Item*, "item for spell", spellId) : nullptr;
-    if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+    if (weapon && weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT))
         return true;
 
     return ai->DoSpecificAction(best, event, true);
@@ -79,7 +79,7 @@ bool CastShamanWeaponUpkeepAction::isUseful()
         AiObjectContext* context = ai->GetAiObjectContext();
         uint32 const spellId = AI_VALUE2(uint32, "spell id", probe);
         Item* const weapon = spellId ? AI_VALUE2(Item*, "item for spell", spellId) : nullptr;
-        alreadyImbued = weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0;
+        alreadyImbued = weapon && weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT) != 0;
     }
 
     return ShamanUpkeepShouldAttempt(imbueKnown, alreadyImbued, castBlocked);

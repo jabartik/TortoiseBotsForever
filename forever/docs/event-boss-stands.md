@@ -7,13 +7,13 @@ tactics. The additive migration is
 
 ## Coordinates and ordinary stand behavior
 
-Core pin: `a7675fb9b7c9a8e81bc8bae207fa5f3594aa244b`. Core paths below are relative to
+Core pin: `d4a7d7836248265d9b32bce71543a295c073b12a`. Core paths below are relative to
 `src/server/scripts/Custom/Classic/instances/stratholme/`.
 
 | Boss | Contact anchor/seat | Source | Ranged/healer seat | Source |
 |---|---|---|---|---|
 | Timmy 10808 | 3614.7, -3187.64, 131.406 | `classic_boss_timmy_the_cruel.cpp:108`, summon position | 3613.030, -3176.760, 132.106 | `forever/data/plans/spawns-map329.tsv:211`, creature spawn 20053242 |
-| Ramstein 10439 | 4033.009, -3404.3293, 115.3554 | `classic_instance_stratholme.cpp:1065`, scripted MovePoint destination | 4012.370, -3401.480, 116.073 | `forever/data/plans/spawns-map329.tsv:361`, creature spawn 20054050 |
+| Ramstein 10439 | 4033.009, -3404.3293, 115.3554 | `classic_instance_stratholme.cpp:1096`, scripted MovePoint destination | 4012.370, -3401.480, 116.073 | `forever/data/plans/spawns-map329.tsv:361`, creature spawn 20054050 |
 
 Tank and melee use the exact contact point, with no invented offset or floor.
 Ranged and healer use the same source-backed caster point. Each role has one slot; additional members of that role remain unseated and use
@@ -64,7 +64,7 @@ rows of his in one transaction, plain VALUES, no plan row). These rows run alway
 | `kill_first` | 11598 | 1 | a damage dealer kills a guardian on the healer first, else the nearest |
 | `kill_first` | 1853 | 1 | Gandling himself, at the same priority as his guardians |
 
-At the same core pin, `scholomance/classic_instance_scholomance.cpp:550–558`
+At the same core pin, `scholomance/classic_instance_scholomance.cpp:571–558`
 removes portal-target threat and triggers a room portal; `:591–601` raises Risen
 Guardians and registers them to the closed room gate. `:381–403` releases the gate
 after its registered guardians are dead/gone. Guardian entry 11598 is in

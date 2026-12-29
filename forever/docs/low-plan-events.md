@@ -85,10 +85,10 @@ Jammal'an; the last two revisit the cleared circuits after he releases the drago
 Atal'alarion's hold becomes a boss step one-for-one. All original combat and all
 342 companion rows remain once; the retraces add neither combat nor companions.
 
-The pinned Classic instance script at core `a7675fb9b7c9a8e81bc8bae207fa5f3594aa244b`,
-`classic_instance_sunken_temple.cpp:492–547`, requires all six protector deaths
+The pinned Classic instance script at core `d4a7d7836248265d9b32bce71543a295c073b12a`,
+`classic_instance_sunken_temple.cpp:561–618`, requires all six protector deaths
 before opening barrier 149431 and releasing Jammal'an/Ogom; Jammal'an's death
-releases Weaver, Dreamscythe and Eranikus. That file is byte-identical to the
+releases Weaver, Dreamscythe and Eranikus. This part works as in the
 original audit's core `909a69a07dc19bec30bbe5729f566aee2a34fe3f`.
 Thus moving complete dragon legs before Jammal'an would not fix the dependency.
 This conservative retrace is deliberate, not an accidental doubled combat route.

@@ -104,7 +104,7 @@ python3 forever/tools/forever_instances.py --core "../ForeverCore" \
 | 253861 | 253861 | 1 | spawn | no | cpp |
 | Huntress Aelandra, Huntress Sylandris: event adds | 254160 | 0 | event | no | cpp |
 | 254161 | 254161 | 0 | event | no | cpp |
-| 250074 | 250074 | 1 | spawn | no | none |
+| 250074 | 250074 | 1 | spawn | no | cpp |
 | 250076 | 250076 | 1 | spawn | no | none |
 | 250075 | 250075 | 1 | spawn | no | cpp |
 | Kathris's spirit: keeps the fight going while Gharalis is down | 254472 | 0 | event | no | cpp |

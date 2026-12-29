@@ -71,7 +71,7 @@ inline void DbEscapeW3(Db& db, std::string& text) { db.EscapeString(text); }
 // =====================================================================================================================
 // Family 5: quest template members the two cores spell differently and lay out the same: the title (T GetTitle, F GetLogTitle,
 // QuestDef.h:673) and the reward arrays (T RewItemId/RewItemCount/RewChoiceItemId, F RewardItemId/RewardItemCount/
-// RewardChoiceItemId, std::array, QuestDef.h:753-757; 4 reward items and 6 choices on both: QUEST_REWARD_ITEM_COUNT 4,
+// RewardChoiceItemId, std::array, QuestDef.h:757-761; 4 reward items and 6 choices on both: QUEST_REWARD_ITEM_COUNT 4,
 // QUEST_REWARD_CHOICES_COUNT 6). The objective arrays (ReqItemId and the others) are NOT here: ForeverCore keeps objectives as a list.
 // =====================================================================================================================
 template <class Q>
