@@ -969,8 +969,8 @@ class FollowIslandReplay(unittest.TestCase):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
         stalled = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         owner = body((ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(), "void PlayerbotAI::UpdateOwnerSteps()")
-        start = owner.index("if (gapTrail && ownerUsable && gap <= GetRange")
-        proximity = owner[start:owner.index("if (recordSteps", start)]
+        near_owner = owner.index("if (gapTrail && ownerUsable && gap <= GetRange")
+        proximity = owner[near_owner:owner.index("if (recordSteps", near_owner)]
         fixtures = {
             "LANDING_CLEAR": dispatch[start:stop],
             "LANDING_RESET": off_mesh[off_mesh.index("movement.directFollowerSplineId ="):
