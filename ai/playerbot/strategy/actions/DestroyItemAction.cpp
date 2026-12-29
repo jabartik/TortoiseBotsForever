@@ -164,13 +164,10 @@ bool SmartDestroyItemAction::Execute(Event& event)
     // starters (Free Ticket Voucher 19338 etc.).
     if (!ai->HasActivePlayerMaster())
     {
+        // DestroyItem() reads the bags into the visitor itself: a visitor filled before would hold every stack twice.
         FindItemByIdVisitor chewToy(ai::kBoneChewToyItemId);
-        ai->InventoryIterateItems(&chewToy, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
-        if (!chewToy.GetResult().empty())
-        {
-            DestroyItem(&chewToy, requester);
+        if (DestroyItem(&chewToy, requester))
             return true;
-        }
     }
 
     if (bagSpace < 90)
