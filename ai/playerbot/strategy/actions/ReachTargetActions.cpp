@@ -6323,9 +6323,9 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
             bossFights = true;
             foundTarget = boss.second;
             foundGuid = lead ? ObjectGuid() : creature->GetGUID();
-            fx = lead ? lead->GetPositionX() : creature->GetPositionX();
-            fy = lead ? lead->GetPositionY() : creature->GetPositionY();
-            fz = lead ? lead->GetPositionZ() : creature->GetPositionZ();
+            fx = lead ? ai::kSideRoomChamber.x : creature->GetPositionX();
+            fy = lead ? ai::kSideRoomChamber.y : creature->GetPositionY();
+            fz = lead ? ai::kSideRoomChamber.z : creature->GetPositionZ();
             break;
         }
         if (bossFights)

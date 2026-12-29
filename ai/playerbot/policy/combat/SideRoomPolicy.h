@@ -34,6 +34,8 @@ namespace ai
         float x = 0.0f, y = 0.0f, z = 0.0f;
     };
 
+    constexpr SideRoomXYZ kSideRoomChamber{180.771f, -5.429f, 75.570f};
+
     // Whether any leg of the way crosses a shut door: both points of each leg are lifted one yard in z, so a gate's
     // own floor band matches the walk's collision. Fewer than two points cross nothing.
     template <class Crosses>

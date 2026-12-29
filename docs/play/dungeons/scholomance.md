@@ -128,7 +128,7 @@ boss fight, not by a plan row. The plan's tactic rows keep the tank on Gandling,
 Guardian, and put a guardian on the healer first; if nobody is on the healer, the nearest guardian is killed first.
 
 A party member cut off by a side-room gate fights only what it can see and walks back when the gate opens.
-In a party you lead, a trapped bot of any role uses its usual attacks on visible guardians even before they attack, and uses available self-heals first when below half health.
+In a party you lead, a trapped bot of any role uses its usual attacks on idle guardians it can see, even if you are trapped with it. It uses available self-heals first below half health.
 
 ## Hard spots
 

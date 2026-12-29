@@ -168,7 +168,9 @@ class CallSites(unittest.TestCase):
         self.assertIn("lead->GetSession()->IsBot()", scan)
         self.assertIn("lead ? boss.second : boss.first", scan)
         self.assertIn("lead ? !bot->IsWithinLOSInMap(creature) : !creature->IsInCombat()", scan)
-        self.assertIn("lead ? lead->GetPositionX() : creature->GetPositionX()", scan)
+        for axis in "xyz":
+            with self.subTest(axis=axis):
+                self.assertIn(f"lead ? ai::kSideRoomChamber.{axis} : creature->GetPosition{axis.upper()}()", scan)
         guard = function_body(self.impl, "bool ai::SideRoomPlayerGuardian(")
         self.assertIn("SideRoomCutOff(ai, bot)", guard)
         self.assertIn("SideRoomPlayerGuardianAllowed(", guard)
