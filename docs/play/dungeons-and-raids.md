@@ -355,7 +355,7 @@ The [dungeon reference](dungeon-reference.md) lists all 34 five-player dungeon p
 - [Maraudon Orange](dungeons/maraudon-orange.md): the seven legs, 139 pulls and six bosses, proven at level 52.
 - [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room, proven at level 16.
 - [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, run to the end at level 50.
-- [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26.
+- [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 141 pulls, five bosses and the shrine event, with a full run of the earlier route at level 26.
 - [Dire Maul West](dungeons/dire-maul-west.md): level 60, six parts, five bosses, run to the end at level 60.
 - [Dire Maul North](dungeons/dire-maul-north.md): five legs and four boss steps, proven once at level 60.
 - [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 36 pulls and five bosses at level 55, with a changed route not live-checked.

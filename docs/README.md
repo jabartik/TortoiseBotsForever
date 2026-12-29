@@ -114,7 +114,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Maraudon Orange guide](play/dungeons/maraudon-orange.md) | The proven route, its seven legs, 139 pulls, six bosses, the sludge pull's known gap and the level-52 proof's limits. |
 | [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The proven route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room. |
 | [Maraudon Purple guide](play/dungeons/maraudon-purple.md) | The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits. |
-| [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
+| [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 141 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
 | [Dire Maul West guide](play/dungeons/dire-maul-west.md) | Level 60, about two hours 20 minutes, five bosses, the pylons, the hard spots and the hall the run goes around. |
 | [Dire Maul North guide](play/dungeons/dire-maul-north.md) | Level 60, one passing run in 1 hour 38 minutes, four boss steps, the two locked doors and the hard pulls. |
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The route, its four legs, 36 pulls, five bosses with Ca'zass first, and its known limits. |
