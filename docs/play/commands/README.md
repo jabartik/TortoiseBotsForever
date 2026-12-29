@@ -72,6 +72,8 @@ One clear sight line is enough for the short entry. The follower then checks eac
 When the follower can swim directly to you, it checks the whole line before moving.
 A swimming follower waits if a leg is refused. After 10 seconds without 2 yards of progress, it tries a checked
 straight swim to you, then the nearest reachable point past the blocked leg, then a water entry.
+A follower joining your recorded swim in several legs uses the same entry checks until it reaches the point it chose.
+If those checks fail, the follower can try a later point and drops the refused point if the retry finds no way forward.
 The wait still counts while you fight if the bot is out of combat and has an active swim track.
 Within follow range and in sight, the bot stops beside you. It tries an entry there only if you are in water deep enough
 to swim and the bot still needs to enter it.
