@@ -399,7 +399,7 @@ bool HasAreaDebuffValue::Calculate()
                 continue;
 
             SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(go->GetSpellId(), DIFFICULTY_NONE);
-            if (!spellProto || !spellProto->HasEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA))
+            if (!spellProto)
                 continue;
 
             uint8 effIdx = TortoiseBots::hazards::DynamicObjectEffectIndex(go);

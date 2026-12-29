@@ -81,6 +81,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "CellImpl.h"
+#include "strategy/values/Formations.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/actions/ChooseTargetActions.h"
 #include "strategy/actions/LogLevelAction.h"
@@ -9416,7 +9417,8 @@ bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
     };
     if (!bot || !bot->IsAlive() || bot->IsInCombat())
         return pause();
-    if (!InPlayerLedDungeon() && !InPlayerLedOutdoors())
+    bool const dungeon = InPlayerLedDungeon();
+    if (!dungeon && !InPlayerLedOutdoors())
         return pause();
     if (!PartyRaiseCanRaise() || !aiObjectContext)
         return pause();
@@ -9432,6 +9434,19 @@ bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
     bool const manaShort = PartyRaiseManaShort(target);
     if (!manaShort)
         raiseManaHold_.Reset();
+    Unit* const followTarget = !manaShort && dungeon && HasStrategy("follow", GetState()) ?
+        aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
+    if (followTarget && TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, key, now))
+        return false;
+    if (followTarget && ai::GroundFollowCatchUpNeeded(this, bot, followTarget))
+    {
+        TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, false);
+        EndPartyRaiseFollowHold();
+        ClearPartyRaiseWalkGoal();
+        ai::NoteFollowPlace(bot, followTarget, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            "follow-raise-stalled");
+        return false;
+    }
     bool const want = manaShort ? PartyRaiseManaHoldActive(target) : true;
     bool const capped = TortoiseBots::partyraise::RaiseFollowCapped(manaShort, PartyRaiseUnreachable(target));
     return TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, want, capped);
@@ -9775,8 +9790,8 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         partyReturnZ_ = bot->GetPositionZ();
     }
     bool const hopChain = TortoiseBots::run::HopChainHoldsFollow(bot);
-    bool hold = hopChain || !partyRaiseWalkGoal_.IsEmpty() || PartyRaiseCompanyHealer() ||
-        PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement() ||
+    bool hold = hopChain || PartyRaiseCompanyHealer() ||
+        PartyRaiseShouldSuppressFollow() || !partyRaiseWalkGoal_.IsEmpty() || PartyReturnHoldsMovement() ||
         (bot && followTarget && followTarget->FindMap() != bot->FindMap() && bot->FindMap() &&
             TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
@@ -9834,6 +9849,7 @@ bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)
     bool const wayFree = !PartyReturnWayWakes(master);
     if (!TortoiseBots::partyreturn::Hold(true, true, wayFree))
         return false;
+    ai::NoteFollowPlace(bot, master, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), "follow-return-pack");
     uint32 const now = WorldTimer::getMSTime();
     if (TortoiseBots::partyreturn::MessageDue(now, partyReturnToldMs_))
     {

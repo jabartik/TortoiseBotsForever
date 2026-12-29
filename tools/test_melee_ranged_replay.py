@@ -10,6 +10,9 @@ OBJECTS = "ai/playerbot/strategy/values/NearestGameObjects.cpp"
 AOE = "ai/playerbot/strategy/values/AoeValues.cpp"
 ENGINE = "ai/playerbot/strategy/Engine.cpp"
 RETRY = "ai/playerbot/RouteReplayPolicy.h"
+REACTION = "ai/playerbot/strategy/ReactionEngine.cpp"
+TRACE = "runtime/RunTrace.cpp"
+RECORDS = "runtime/RunTraceRecords.h"
 
 
 def opening_wait(age, *, shooting=False, visible=True):
@@ -22,12 +25,10 @@ def opening_wait(age, *, shooting=False, visible=True):
 def chase_refused(distance, *, shooting, visible=True, wakes=False):
     hold = body(REACH, "bool ai::PlayerChaseHeld(")
     known_shooter = "StandingRangedAttacker(" in hold and shooting and visible
-    return wakes or (distance > 20 and not known_shooter)
-
-
-def avoids_dynamic_effect(effect):
-    cloud = body(OBJECTS, "void PushDynObjHazard(")
-    return effect == 27 or "HasEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA)" not in cloud
+    checks_shooter_path = re.search(
+        r"if \(standingRanged && checkPath[^\n]*\)\s*\{[^}]*getPathStepFrom[^}]*PlayerChaseWalkWakes\([^;]*&path\)", hold
+    )
+    return (wakes and bool(checks_shooter_path)) or (distance > 20 and not known_shooter)
 
 
 class MeleeRangedReplay(unittest.TestCase):
@@ -56,6 +57,13 @@ class MeleeRangedReplay(unittest.TestCase):
         recovery = body(REACH, "bool ai::ReachTargetAction::RecoverRefusedMelee(")
         self.assertLess(recovery.index("PlayerChaseStandIn("), recovery.index("WaitNearPlayer("))
 
+    def test_a_recovery_uses_the_same_attack_as_ground_fight_recovery(self):
+        for file, signature in ((REACH, "bool ai::ReachTargetAction::RecoverRefusedMelee("),
+                                (MOVEMENT, "bool MovementAction::RecoverGroundFight(")):
+            self.assertIn("AttackGroundFightTarget(leader, other)", body(file, signature))
+        attack = body(MOVEMENT, "bool MovementAction::AttackGroundFightTarget(")
+        self.assertIn('.Attack(leader, target)', attack)
+
     def test_a_useless_reach_has_a_retry_delay(self):
         engine = body(ENGINE, "bool Engine::DoNextAction(")
         delay = re.search(r"nowMs - meleeUselessMs < (\d+)", engine)
@@ -65,13 +73,32 @@ class MeleeRangedReplay(unittest.TestCase):
                 asks, last = asks + 1, now
         self.assertLessEqual(asks, 5)
         self.assertIn("meleeUselessTarget = meleeTarget", engine)
+        self.assertIn('!event.IsPlayerOrder() &&\n                    action->getName() == "reach melee"', engine)
+        self.assertIn("NodeCheck check(actionNode)", engine)
+        self.assertIn("delete node;", body(ENGINE, "~NodeCheck()"))
 
-    def test_b_a_single_target_shot_does_not_interrupt_the_approach(self):
-        self.assertLess(math.dist((3540, -2974, 125), (3534, -2963, 125)), 16)
-        self.assertEqual(["avoid aoe" if avoids_dynamic_effect(effect) else "reach melee"
-                          for effect in (17, 2) * 45], ["reach melee"] * 90)
-        aura = body(AOE, "bool HasAreaDebuffValue::Calculate(")
-        self.assertIn("HasEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA)", aura)
+    def test_b_keeps_existing_cloud_detection_until_the_spell_is_known(self):
+        for file, signature in ((OBJECTS, "void PushDynObjHazard("), (AOE, "bool HasAreaDebuffValue::Calculate(")):
+            self.assertIn("if (!spellProto)", body(file, signature).split("DynamicObjectEffectIndex", 1)[0])
+
+    def test_b_names_the_chosen_hazard_when_moving_or_held(self):
+        for signature, kinds in (("AvoidAuraWithDynamicObj", ('"ground", circle.spellId',)),
+                                 ("AvoidDamagingTrap", ('"trap", GameObjectTrapSpellIdCompat(goInfo)',)),
+                                 ("AvoidTriggerNpc", ('"creature", triggerProto->Id', '"list", row->auraSpellId',
+                                                      '"trap", mine->armingAura'))):
+            sensor = body(MOVEMENT, f"bool AvoidAoeAction::{signature}(")
+            for kind in kinds:
+                self.assertIn("traceHazard = {" + kind, sensor)
+        for file, signature in ((REACTION, "bool ReactionEngine::ListenAndExecute("),
+                                (MOVEMENT, "void AvoidAoeAction::LogLedgeStay("),
+                                (MOVEMENT, "void AvoidAoeAction::NotePackStep(")):
+            self.assertIn("ReactionHazardTrace()", body(file, signature))
+        detail = body(MOVEMENT, "std::string AvoidAoeAction::ReactionHazardTrace(")
+        for field in ("kind", "spellId", "x", "y", "z", "radius"):
+            self.assertIn(f"traceHazard.{field}", detail)
+        trace = body(TRACE, "void RunTraceSession::NoteReactionStep(")
+        self.assertIn("e.aoe = aoe", trace)
+        self.assertIn('l.Str("aoe", e.aoe)', read(RECORDS))
 
     def test_a_melee_pull_still_has_six_seconds_to_arrive(self):
         self.assertTrue(opening_wait(5999))
@@ -83,9 +110,11 @@ class MeleeRangedReplay(unittest.TestCase):
         self.assertTrue(opening_wait(1000, shooting=True, visible=False))
         self.assertTrue(chase_refused(28, shooting=True, visible=False))
         self.assertTrue(chase_refused(12, shooting=True, wakes=True))
+        self.assertTrue(chase_refused(28, shooting=True, wakes=True))
+        self.assertIn("PlayerChaseHeld(ai, bot, target, -1.0f, nullptr, true)",
+                      body(REACH_H, "virtual bool ExecuteReach(Event& event)"))
 
     def test_a_real_ground_area_still_interrupts_the_approach(self):
-        self.assertTrue(avoids_dynamic_effect(27))
         self.assertIn("AvoidAuraWithDynamicObj(radius, center)", body(MOVEMENT, "bool AvoidAoeAction::Execute("))
         self.assertIn("InsideAoeHazard(", body(MOVEMENT, "bool AvoidAoeAction::AvoidAuraWithDynamicObj("))
 

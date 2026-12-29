@@ -313,7 +313,12 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     }
 
     if (retryHeld && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true))
-        return RescueStalledDungeonFollow(followTarget, moved, true) && moved;
+    {
+        if (RescueStalledDungeonFollow(followTarget, moved, true) && moved)
+            return true;
+        ai::NoteFollowPlace(bot, followTarget, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            "follow-retry-refused");
+    }
 
     bool const refusedWalk = RefusedFollowWalkPending(followTarget);
     // The player's own way, his jumps included, where the navmesh has no route to him: a walk the bot's own update started.
@@ -1859,13 +1864,11 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     if (pack && packHold.pack != holdToldPack &&
         (!holdToldAt || now - holdToldAt >= (time_t)kDungeonFollowHoldTellCooldownSec))
     {
-        // Whisper the master, not party chat: only they can act on it (pull the
-        // pack or come back), and four bots saying it in party would be noise.
         if (Player* master = GetMaster())
         {
             std::ostringstream out;
             out << "Pack in the way: " << pack->GetName() << ". Waiting here - pull it or come back for me.";
-            ai->TellPlayerNoFacing(master, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+            ai->TellPlayerNoFacing(master, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, !player, false);
         }
         holdToldPack = packHold.pack;
         holdToldAt = now;

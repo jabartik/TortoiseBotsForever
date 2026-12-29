@@ -1,6 +1,5 @@
 // Implemented inline by ReachTargetActions.h, except the stand-pull leash hook (#945).
 #include "ReachTargetActions.h"
-#include "AttackAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/Engine.h"
@@ -1339,8 +1338,14 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
 // read asks no path; a path is read once a target in kBuffWalkReadMs.
 bool ai::BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target)
 {
-    if (!bot || !target || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() ||
-        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::None)
+    if (!bot || !target || !bot->IsInWorld() || !bot->GetMap()->IsDungeon())
+        return false;
+    if (ai->InPlayerLedDungeon() && ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT))
+        if (Player* const leader = ai->GetLiveMaster(); leader && leader->IsAlive() && leader->FindMap() == bot->FindMap() &&
+            target->FindMap() == bot->FindMap() && bot->GetExactDist(leader) > 10.0f &&
+            leader->GetExactDist(target) > leader->GetExactDist(bot))
+            return true;
+    if (TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::None)
         return false;
     std::vector<ai::StandPullIdlePack> packs;
     StandLeashIdlePacksOf(ai, bot, packs);
@@ -2234,6 +2239,9 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
     return crosses;
 }
 
+static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
+    std::vector<ObjectGuid> const* known, bool wholeDrop);
+
 // HealSightWalkWakes toward a party member on the kept path: the packs are read now, the path may be a second old.
 bool ai::PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal)
 {
@@ -2243,6 +2251,8 @@ bool ai::PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal)
         return false;
     WorldPosition const spot(goal);
     std::vector<WorldPosition> route = PartyWayPath(ai, bot, goal->GetGUID().GetCounter(), spot);
+    if (goal->IsAlive() && ai->InPlayerLedDungeon())
+        return !RaiseRoutePacks(ai, bot, route, nullptr, false).empty();
     if (route.empty())
         route.emplace_back(bot);
     route.push_back(spot);
@@ -4022,7 +4032,7 @@ bool ai::ReachTargetAction::RecoverRefusedMelee(Unit* target)
     if (GameTime::GetGameTimeMS() - retry.firstRefusedMs >= 10000)
     {
         if (Unit* const other = PlayerChaseStandIn(ai, bot, target, true))
-            return AttackAction(ai, "ground fight recovery").Attack(leader, other);
+            return AttackGroundFightTarget(leader, other);
         return WaitNearPlayer(target);
     }
     return false;

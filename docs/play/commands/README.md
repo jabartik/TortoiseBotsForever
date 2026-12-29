@@ -49,12 +49,18 @@ In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward 
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
+On stairs, a complete route can use nearby walking mesh where the height data misses the floor.
 A follower can take the checked part of a complete route when the first gap is at least three yards ahead.
 It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
-After ten seconds at the same spot, it clears this progress and tries again if you are more than twenty yards away or on another floor.
-It can step down a short distance onto your recorded floor, including where the map misses a bridge.
+After ten seconds without progress, separated followers in a five-player dungeon you lead clear this progress, try a checked rescue
+and keep checking other routes if it fails.
+They can step down a short distance onto your recorded floor, including where the map misses a bridge.
 Solid walls stop the walk between recorded steps. Followers can pass thorns or rejoin beyond a wall if they can reach the route there.
+Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
+Returning followers check for idle enemies along the available path and report a blocked return in party chat.
+When a healer's walk to resurrect another bot stalls, the healer resumes following you.
+Buff walks wait if they would take a distant follower farther away.
 Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
 When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.

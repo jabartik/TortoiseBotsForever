@@ -6,6 +6,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
+- Followers can use a complete walking route on stairs when the height data misses the floor.
+- After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
+- Healers resume following you when a resurrection walk stalls.
+- Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
 - Followers on shore look for a way into the water near the closest point on your recorded swim.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
@@ -151,7 +155,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Tanks and melee bots approach enemies that stand and shoot as soon as they can see them and the way is clear of sleeping groups.
 - After ten seconds of refused approaches, tanks and melee bots try a reachable enemy in the same fight or stay near you.
 - In dungeons you lead, melee bots give a useless approach a quarter second before trying the same enemy again.
-- Single-target shots no longer count as ground effects that bots need to step out of.
 - In dungeons and raids you lead, bots can use nearby walkable ground when the floor is hard to find and step down short, checked drops to follow, fight, heal or raise.
 - Bots can turn back to nearby solid ground if they lose their footing. They avoid unsupported climbs or drops of more than six yards while following you.
 - Between fights, bots that fall behind can catch up while others keep their places. If a walk fails, followers try your steps and can then try another bot's steps or move aside in five-player dungeons.
@@ -254,6 +257,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
 - Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.
 - Run traces give the check and location when a section of a recorded walk is refused.
+- Run traces name the spell, source type, location and radius when a bot tries to step out of an area effect.
 - The dashboard keeps saved fight replays after a restart.
 - The server clears old records from area spell checks and walks to buff party members.
 - The route guard tools run on Python 3.9.

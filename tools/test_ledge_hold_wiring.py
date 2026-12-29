@@ -400,7 +400,7 @@ class HazardStepOut(unittest.TestCase):
             self.assertIn(needle, note)
         route = body(text("runtime/RunTrace.cpp"), r"void RunTraceService::NoteReactionStep\(")
         self.assertIn("SessionForBot(guid)", route)
-        self.assertIn("session->NoteReactionStep(ai, action, detail)", route)
+        self.assertIn("session->NoteReactionStep(ai, action, detail, aoe)", route)
 
 
 class HazardRestKeepsTheLine(unittest.TestCase):

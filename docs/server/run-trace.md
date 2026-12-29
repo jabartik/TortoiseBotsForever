@@ -67,7 +67,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 | `party` | per scoped bot, when first seen (also a bot that joins later) | `g`, `name`, `class`, `role` (`tank`/`heal`/`dps`), `level`. |
 | `mobs` | per hostile, the first time a bot sees it (registry, at most 1024 per run) | `g`, `entry`, `name`, `level`, `rank` (0 normal, 1 elite, 2 rare elite, 3 world boss, 4 rare), `boss`. |
 | `frame` | every interval | `bots`: array of bot samples; `mobs`: array of hostile samples. |
-| `event` | on change | `ev`, and when set `a`, `b`, `n`, `s`, `s2`. |
+| `event` | on change | `ev`, and when set `a`, `b`, `n`, `s`, `s2`, `aoe`. |
 | `action` | an action the engine took out of its queue | `g`, `name`, `res`, `rel`, and when set `src_trigger`, `n`, `tl`. |
 | `end` | once, last | `reason`, `counters`. |
 
@@ -83,6 +83,10 @@ Water entry and swim leg refusals share a two-second limit per bot in `follow_pl
 All reasons for this refusal share the same one-second limit per bot.
 For player-led dungeon swims, leg refusals distinguish sight, liquid and hazards from door and pack checks.
 
+For an `avoid aoe` reaction with a detected hazard, `aoe` gives `kind spell x y z radius` in one string. The kind is `ground`
+for a ground object or ring, `creature` for a creature's periodic effect, `trap` for a trap or mine, or `list` for a listed
+creature aura. The spell is a numeric ID (`0` if unknown, or the arming spell for a mine). The position is the hazard's centre
+and the radius is in yards.
 
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 
@@ -104,6 +108,10 @@ and `-1` when no launch was recorded. `priorFollow` gives the previous follow la
 `follow-floor-points` marks a launched player-follow walk that added floor points. The `to` fields give the first added point.
 `follow-map-link` marks a short connection used by a launched player-follow walk. The `to` fields give the far end.
 `follow-map-link-refused` marks such a connection that was found but has no floor at an end or no clear sight.
+`follow-no-land-query` marks a checked follow walk that failed before its path query returned flags.
+`follow-retry-refused` marks a failed rescue attempt before follow tries other routes.
+`follow-return-pack` marks a return held by idle enemies on the available route.
+`follow-raise-stalled` marks a stalled resurrection attempt that yields to follow.
 `run-track-refused` reports the first refusal of a fresh track in `s2` as `check <reason>`.
 `link` reports a break in the trail with both recorded heights (`from-z`, `to-z`)
 and the gap in yards and milliseconds (`gap-yd`, `gap-ms`).

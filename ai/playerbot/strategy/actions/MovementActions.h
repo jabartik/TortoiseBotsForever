@@ -547,6 +547,7 @@ namespace ai
         bool RetryRunFollowAfterMagma(Unit* target, WorldPosition const& refusedGoal);
         bool TryPlayerFollowGapHop(Player* leader);
         bool TryGroundGapHop(Player* leader, Unit* target);
+        bool AttackGroundFightTarget(Player* leader, Unit* target);
         bool RecoverGroundFight(Player* leader, Unit* target);
         std::optional<bool> RecoverPlayerFollow(Unit* target, WorldPosition const* retryDestination = nullptr,
             bool refusedWalkRescue = false);
@@ -798,6 +799,7 @@ namespace ai
         virtual bool isUseful() override;
         bool isPossible() override { return ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard); }
         bool OwnsHazardWalk() const;
+        std::string ReactionHazardTrace() const;
         // With a ledge line, or AiPlayerbot.AvoidAoePackGuard, the step may be refused: the cast is broken by the launched
         // step, not by the pick.
         virtual bool ReactionDefersCastBreak() const override;
@@ -809,6 +811,13 @@ namespace ai
         virtual bool ReactionEndsEarly() const override;
 
     private:
+        struct
+        {
+            char const* kind = nullptr;
+            uint32 spellId = 0;
+            float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f;
+        } traceHazard;
+
         // How a step-out ended, for the proximity mine's decision log.
         enum class AoeStepOutcome { None, Moved, LastResort, LedgeHeld };
 
