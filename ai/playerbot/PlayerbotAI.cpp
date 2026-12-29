@@ -8939,16 +8939,12 @@ bool PlayerbotAI::RunFollowSplineRunning() const
         aiObjectContext->GetValue<LastMovement&>("last movement")->Get().runFollowSplineId == bot->movespline->GetId();
 }
 
-void PlayerbotAI::StopMoving(bool checkGround)
+void PlayerbotAI::StopMoving(bool checkGround, ObjectGuid const& reachTarget)
 {
-    if (bot->IsInFlight())
+    if (bot->IsInFlight() || bot->IsBeingTeleportedFar() || (checkGround && ai::BrakePlayerGroundWalk(this, false)))
         return;
-
-    if (bot->IsBeingTeleportedFar())
-        return;
-
-    if (checkGround && ai::BrakePlayerGroundWalk(this, false))
-        return;
+    if (!reachTarget.IsEmpty() && arrivalTarget_ == reachTarget && arrivalSleepSerial_ == sleepSerial && !isWaiting)
+        ClearActionClock();
 
     if (checkGround)
         ai::StopPlayerGroundWalk(this);

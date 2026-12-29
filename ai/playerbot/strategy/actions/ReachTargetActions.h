@@ -54,6 +54,8 @@ namespace ai
 
     bool PatchwerkDpsOpeningHold(PlayerbotAI* ai);
     bool RunHealerReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool PlayerMeleeReachHeld(PlayerbotAI* ai, Player* bot, Unit* target,
+        std::vector<WorldPosition> const& route = {}, bool gapCloser = false);
     // #945: the stand-pull leash (StandPullLeashPolicy.h) on this member's reach toward a hostile, in the fight a
     // stand-pull row's pullback from the stand opened (the tank is never leashed). 0: the reach moves as before; 1: it
     // issues no walk this tick (only its own chase of this target is ended); 2: a point move to (wx, wy, wz) on the
@@ -274,7 +276,14 @@ namespace ai
                 RememberPlayerGroundWalk(ai);
             uint32 const splineBefore = bot->movespline->GetId();
             groundFightTarget = target;
+            if (PlayerMeleeIdleGuardOn(ai, bot, target, true) && !StandPullPlayerOrdered(ai, target) &&
+                (getName() == "reach melee" || PlayerbotAI::IsTank(bot)) &&
+                bot->IsValidAttackTarget(target) && !ai->PlayerChaseIdlePacks().empty())
+                launchGuard = [this, target](Movement::PointsArray const& path) {
+                    return !PlayerMeleeReachHeld(ai, bot, target, WorldPosition(bot).fromPointsArray(path));
+                };
             bool const moved = ExecuteReach(event);
+            launchGuard = nullptr;
             groundFightTarget = nullptr;
             uint32 const splineAfter = bot->movespline->GetId();
             if (!water && !moved)
@@ -294,6 +303,7 @@ namespace ai
                 {
                     wait.reachTarget = target->GetGUID();
                     wait.reachSplineId = splineAfter;
+                    wait.meleeReachSplineId = moved && !water && getName() == "reach melee" ? splineAfter : 0;
                 }
             }
             return water ? WaterMovementResult(moved, splineBefore, target) : moved;
@@ -448,6 +458,7 @@ namespace ai
                     ai::RunnerChase const decision = ai::DecideRunnerChaseAt(bot, target, AttackersValue::IsRunningMob(target), exitX, exitY, exitZ, dryExit);
                     if (decision == ai::RunnerChase::WalkOut)
                     {
+                        launchGuard = nullptr;
                         if (MoveTo(target->GetMapId(), exitX, exitY, exitZ, false, false, false, false, "move_reach"))
                         {
                             ai->TellDebug(GetMaster(), "Walking out of a damaging liquid", "debug move");
@@ -2049,7 +2060,7 @@ namespace ai
             if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
-            return ReachTargetAction::isUseful();
+            return ReachTargetAction::isUseful() && !PlayerMeleeReachHeld(ai, bot, target);
         }
 
     private:

@@ -123,6 +123,7 @@ namespace ai
     // TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
     // stand-leash facts clear of sleeping packs (the key first).
     bool ClearOfIdleStepsOn(Player* bot);
+    bool PlayerMeleeIdleGuardOn(PlayerbotAI* ai, Player* bot, Unit* target, bool includeTank = false);
     bool PlayerLeashPositioningApplies(PlayerbotAI* ai, Player* bot, Unit* target);
     void TellPlayerLeashHeld(PlayerbotAI* ai, Player* bot);
     // Whether the walk from `from` to `to` (the navmesh route, straight where none) enters an idle pack's waking range plus 2 yd.
