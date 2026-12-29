@@ -955,7 +955,7 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
     if (!leg.hasLeg)
         return leg.blocked || leg.pending || leg.unreachable;
     if (!moved)
-        return true;
+        return !completeFollow || AI_VALUE(LastMovement&, "last movement").moveFailReason != MOVE_FAIL_NO_LAND_PATH;
     ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
     return moved;
 }

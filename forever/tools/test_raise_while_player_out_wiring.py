@@ -109,11 +109,26 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         pack_stop = between(leg, "if (!found.empty())", "// One leg at most")
         self.assertIn("out.blocked = true;\n        return out;", pack_stop)
 
-        def replay(start, player, walked, *, normal=True, arrives=True, pack=False):
+        follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
+        helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
+        failed_leg = re.search(r"if \(!moved\)\s+return ([^;]+);", helper)
+        self.assertIsNotNone(failed_leg)
+        handles_failure = failed_leg[1].replace('AI_VALUE(LastMovement&, "last movement").moveFailReason', 'failure')
+        handles_failure = handles_failure.replace("!completeFollow", "not completeFollow").replace("||", "or")
+
+        def replay(start, player, walked, *, normal=True, arrives=True, pack=False, failure=None, complete=True):
             refused = eval(rule, {"__builtins__": {}}, dict(
                 limits, type=int(normal), PATHFIND_NORMAL=1, points=4, arrives=arrives,
                 dz=abs(start[2] - player[2]), straight=math.dist(start, player), walked=walked))
-            return "ordinary follow" if refused else "wait for pack" if pack else "walk first leg"
+            if refused:
+                return "ordinary follow"
+            if pack:
+                return "wait for pack"
+            if failure:
+                held = eval(handles_failure, {"__builtins__": {}}, dict(
+                    true=True, completeFollow=complete, failure=failure, MOVE_FAIL_NO_LAND_PATH="no-land-path"))
+                return "wait" if held else "ordinary follow"
+            return "walk first leg"
 
         entrance = (190.8, 126.3, 137.2)
         self.assertAlmostEqual(math.dist(entrance[:2], (202, 125)), 11, delta=0.5)
@@ -125,6 +140,10 @@ class RaiseWhilePlayerOut(unittest.TestCase):
                 self.assertEqual(replay(start, player, walked, normal=False), "ordinary follow")
                 self.assertEqual(replay(start, player, walked, arrives=False), "ordinary follow")
                 self.assertEqual(replay(start, player, walked, pack=True), "wait for pack")
+                self.assertEqual(replay(start, player, walked, failure="no-land-path"), "ordinary follow")
+                self.assertEqual(replay(start, player, walked, failure="held-shut-door"), "wait")
+                self.assertEqual(replay(start, player, walked, failure="ground-cloud"), "wait")
+        self.assertEqual(replay(start, (196, 440, 136), 340, failure="no-land-path", complete=False), "wait")
         self.assertEqual(replay(start, (196, 139, 136), 12), "ordinary follow")
         self.assertEqual(replay(start, (196, 139, 136), 290), "walk first leg")
 
@@ -151,6 +170,23 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         dispatch = between(move, "bool MovementAction::DispatchMovement(", "int32 const launchMs = init.Launch();")
         for guard in ("GroundWalkSupported(", "RunWalkDoorVetoed(", "PathCrossesExit(", "!launchGuard(pointPath)"):
             self.assertIn(guard, dispatch)
+
+    def test_unsupported_owner_leg_reaches_ordinary_floor_repair(self):
+        follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
+        helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
+        self.assertLess(helper.index("WalkPartyRaiseLeg(leg.route, &packs, false)"),
+                        helper.index("if (completeFollow && !packs.empty())"))
+        self.assertLess(helper.index("if (completeFollow && !packs.empty())"), helper.index("if (!moved)"))
+        execute = between(follow, "bool FollowAction::ExecuteFollow", "bool FollowAction::FollowOwnerShore")
+        self.assertLess(execute.index("FollowOwnerLegs(followTarget, moved)"),
+                        execute.index("RescueStalledDungeonFollow(followTarget, moved)"))
+        self.assertIn("moved = Follow(followTarget,", execute)
+        move = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        repair = between(move, "bool const repairableFollow =", "if (drop && following")
+        self.assertIn("!exactRoute", repair)
+        self.assertIn("GroundWalkSupported(", repair)
+        self.assertIn("repairableFollow ? TryFollowFloorPoints(", repair)
+        self.assertIn("dispatchMove.moveFailReason = MOVE_FAIL_NO_LAND_PATH;", repair)
 
     def test_the_living_owners_leg_uses_the_route_pack_scan(self):
         reach_cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
