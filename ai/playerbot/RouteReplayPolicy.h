@@ -186,6 +186,7 @@ namespace ai
     struct FollowRefusalRetry
     {
         std::optional<uint32_t> sinceMs;
+        std::optional<uint32_t> unsupportedSinceMs;
         uint32_t checkedMs = 0;
         float x = 0.0f, y = 0.0f, z = 0.0f;
         bool wakePending = false;
@@ -224,6 +225,11 @@ namespace ai
                 sinceMs = now;
             Read(now, leaderX, leaderY, leaderZ);
             wakePending = false;
+        }
+
+        bool SupportRefusalDue(uint32_t now) const
+        {
+            return unsupportedSinceMs && now - *unsupportedSinceMs >= kFollowRefusalRetryMs;
         }
 
         bool CanTell(uint32_t now) const { return sinceMs && now - *sinceMs >= 10000u; }

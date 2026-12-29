@@ -499,13 +499,15 @@ namespace ai
             followRefusal = {};
         }
 
-        void BlockFollow(ObjectGuid leader)
+        void BlockFollow(ObjectGuid leader, std::optional<uint32> unsupportedMs = std::nullopt)
         {
             if (gapBlocked != leader)
             {
                 ClearFollowRefusal();
                 gapBlocked = leader;
             }
+            if (unsupportedMs && !followRefusal.unsupportedSinceMs)
+                followRefusal.unsupportedSinceMs = unsupportedMs;
         }
 
         ai::DungeonFollowStallWatch groundFollowStall;

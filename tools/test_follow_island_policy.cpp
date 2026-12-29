@@ -1,5 +1,6 @@
 #include "../ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "../ai/playerbot/policy/move/OwnerTrailPolicy.h"
+#include "../ai/playerbot/RouteReplayPolicy.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -101,6 +102,40 @@ int main()
     auto const append = [&](ai::TrailStep const& step) { walked.push_back(step.x); };
     CHECK(!ai::FollowGroundTrailWalk(bridge, bridge.steps.front(), bridge.steps.back(), hole, append));
     CHECK((walked == std::vector<float>{2051.5f, 2054, 2056.5f}));
+
+    ai::FollowRefusalRetry retry;
+    retry.Probed(1000, 0, 0, 0);
+    CHECK(!retry.SupportRefusalDue(5000));
+    retry.unsupportedSinceMs = 5000;
+    retry.Probed(6000, 1, 0, 0);
+    CHECK(!retry.SupportRefusalDue(6999));
+    CHECK(retry.SupportRefusalDue(7000));
+    retry = {};
+    CHECK(!retry.SupportRefusalDue(7000));
+
+    ai::OwnerTrail withJump;
+    withJump.steps = {{0, 0, 80}, {12, 0, 80}, {24, 0, 80}, {33, 0, 80}, {36, 0, 80, 0, true}, {42, 0, 80}};
+    auto here = withJump.steps.front();
+    auto const advance = [&](ai::TrailStep const& step) { here = step; };
+    for (float x : {15.0f, 30.0f, 33.0f})
+    {
+        CHECK(ai::FollowGroundTrailWalk(withJump, here, withJump.steps.back(), deck, advance));
+        CHECK(here.x == x);
+    }
+    CHECK(!ai::FollowGroundTrailWalk(withJump, here, withJump.steps.back(), deck, advance));
+    CHECK(here.x == 33.0f);
+    CHECK(ai::FollowGroundTrailWalk(withJump, withJump.steps[4], withJump.steps.back(), deck, advance));
+    CHECK(here.x == 42.0f);
+
+    ai::OwnerTrail dip;
+    dip.steps = {{0, 0, 80}, {8, 0, 72}, {14, 0, 72}, {24, 0, 76}, {35, 0, 80}};
+    auto const blockedAhead = [](ai::TrailStep const& from, ai::TrailStep const& to)
+    {
+        return !(from.x < 20 && to.x >= 20);
+    };
+    CHECK(ai::FollowGroundTrailWalk(dip, dip.steps.front(), dip.steps.back(), blockedAhead, advance));
+    CHECK(ai::FollowFallbackTooLow(dip.steps.front().z, dip.steps.back().z, here.z, true));
+    CHECK(!ai::FollowGroundTrailWalk(dip, here, dip.steps.back(), blockedAhead, append));
 
     CHECK(ai::FollowFallbackTooLow(80, 80, 66, false));
     CHECK(ai::FollowFallbackTooLow(80, 88, 66, true));

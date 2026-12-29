@@ -127,15 +127,15 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
     float nearest = kFollowTrailJoinYd;
     TrailStep join;
     // A piece can end between samples, so reconnect to the recorded segment itself.
-    for (std::size_t i = trail.steps.size(); i > 0 && !step(i).jump; --i)
+    for (std::size_t i = trail.steps.size(); i > 0; --i)
     {
         auto const &a = step(i - 1), &b = step(i);
         float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         float const lengthSquared = dx * dx + dy * dy + dz * dz;
-        if (lengthSquared == 0.0f)
+        if (lengthSquared == 0.0f && !b.jump)
             continue;
         float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
-        auto const point = between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f));
+        auto const point = b.jump ? a : between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f));
         float const gap = distance(from, point);
         if (gap > nearest || (first < trail.steps.size() && gap == nearest) || (gap > 0.001f && !clear(from, point)))
             continue;
@@ -146,6 +146,8 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
     float remaining = kOwnerGapHopYd;
     for (std::size_t i = first; i <= trail.steps.size() && remaining > 0.001f; ++i)
     {
+        if (i != first && step(i).jump)
+            break;
         auto const& end = i == first ? join : step(i);
         float const length = distance(from, end);
         if (length <= 0.001f)

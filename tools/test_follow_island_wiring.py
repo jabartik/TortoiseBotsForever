@@ -10,6 +10,8 @@ FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 TRIGGERS = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/move/OwnerTrailPolicy.h").read_text()
+RETRY = (ROOT / "ai/playerbot/RouteReplayPolicy.h").read_text()
+LAST_MOVE = (ACTIONS.parent / "values/LastMovementValue.h").read_text()
 
 
 def body(source, signature):
@@ -18,6 +20,42 @@ def body(source, signature):
 
 
 class FollowIslandWiring(unittest.TestCase):
+    def test_complete_path_allows_trail_after_two_seconds_of_missing_support(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertRegex(trail, r"supportRefused = move\.gapBlocked == leader->GetGUID\(\) &&\s*"
+                                r"move\.followRefusal\.SupportRefusalDue\(WorldTimer::getMSTime\(\)\)")
+        self.assertRegex(trail, r"if \(!supportRefused && ai::DungeonFollowFloorReaches\(.*\)\)\s*return false;")
+        refusal = body(RETRY, "struct FollowRefusalRetry")
+        self.assertIn("now - *unsupportedSinceMs >= kFollowRefusalRetryMs", refusal)
+        self.assertIn("kFollowRefusalRetryMs = 2000u", RETRY)
+        block = body(LAST_MOVE, "void BlockFollow(")
+        self.assertRegex(block, r"if \(unsupportedMs && !followRefusal\.unsupportedSinceMs\)\s*"
+                                r"followRefusal\.unsupportedSinceMs = unsupportedMs;")
+        land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
+        self.assertLess(land.index("lastMove.BlockFollow(playerFollow->GetGUID(), WorldTimer::getMSTime())"),
+                        land.index('"follow-unsupported-walk"'))
+        self.assertGreater(land.index("lastMove.followRefusal.unsupportedSinceMs.reset()"), land.index("init.Launch()"))
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertLess(dispatch.index("lowerFollow ? std::nullopt : std::optional{WorldTimer::getMSTime()}"),
+                        dispatch.index('"follow-unsupported-walk"'))
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertLess(brake.index("lowerEnd ? std::nullopt : std::optional{now}"), brake.index('"follow-unsupported-leg"'))
+        self.assertIn("followRefusal = {};", body(LAST_MOVE, "void ClearFollowRefusal()"))
+        self.assertGreater(trail.index("move.ClearFollowRefusal()"), trail.index("init.Launch()"))
+
+    def test_ground_trail_can_join_before_a_jump_and_stops_at_takeoff(self):
+        policy = body(POLICY, "bool FollowGroundTrailWalk(")
+        reverse, forward = policy.split("float remaining =")
+        self.assertNotIn("&& !step(i).jump", reverse)
+        self.assertIn("b.jump ? a : between(", reverse)
+        self.assertRegex(forward, r"if \(i != first && step\(i\).jump\)\s*break;")
+
+    def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        gate = trail[trail.index("if (!ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
+        self.assertIn("||\n        ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true) ||", gate)
+        self.assertLess(trail.index("FollowFallbackTooLow("), trail.index("init.Launch()"))
+
     def test_door_closing_during_ground_trail_reaches_live_stop(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertRegex(trail[trail.index("init.Launch()"):],
