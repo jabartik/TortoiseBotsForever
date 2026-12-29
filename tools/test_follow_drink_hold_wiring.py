@@ -54,7 +54,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
 
     def test_sleep_end_and_master_stand_ask_hold_seat(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
-        self.assertIn("seatKeep = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,", ai)
+        self.assertIn("followDrinkHoldSeat = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,", ai)
         self.assertIn("!followDrinkHoldSeat)", ai)
         self.assertIn("else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping &&", ai)
         self.assertLess(ai.index("aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping &&"),
@@ -72,8 +72,8 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         seat = body(policy, "inline bool FollowDrinkHoldStaysSeated(", "\n    }\n")
         self.assertIn("playerLed && !raid && !breakHold && (seatedMeal || holding)", seat)
         ai = read("ai/playerbot/PlayerbotAI.cpp")
-        self.assertIn("breakHold = ai::FollowDrinkHoldBreaks(in);", ai)
-        self.assertIn("if (followDrinkHold && breakHold && bot && bot->IsSitState() &&", ai)
+        self.assertIn("breakHold = lostMaster || ai::FollowDrinkHoldBreaks(in);", ai)
+        self.assertIn("(followDrinkHold && breakHold)", ai)
         self.assertIn("FollowDrinkHoldNext(followDrinkHold, in)", ai)
 
     def test_resume_gap_and_five_seconds(self):
@@ -102,7 +102,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
                        "kDrinkHoldPlayerStillMs", "in.anyoneInCombat"):
             self.assertIn(needle, blocks)
         breaks = body(policy, "inline bool FollowDrinkHoldBreaks(", "\n    }\n")
-        self.assertIn("if (FollowDrinkHoldOrderBlocks(in))", breaks)
+        self.assertIn("FollowDrinkHoldOrderBlocks(in) ||", breaks)
         self.assertIn("msSincePlayerOrder", policy)
         self.assertIn("msPlayerStill", policy)
 
@@ -116,9 +116,8 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         self.assertIn("orderedMs = nowMs ? nowMs : 1;", note)
         self.assertIn("in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;", ai)
         self.assertIn("in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;", ai)
-        self.assertIn("orderStand = ai::FollowDrinkHoldOrderBlocks(in);", ai)
-        self.assertIn("followDrinkHoldOrderOff = orderStand;", ai)
-        self.assertIn("else if (orderStand && bot && bot->IsSitState() &&", ai)
+        self.assertIn("followDrinkHoldOrderOff = ai::FollowDrinkHoldOrderBlocks(in);", ai)
+        self.assertIn("|| followDrinkHoldOrderOff) && seatedMeal)", ai)
         header = read("ai/playerbot/PlayerbotAI.h")
         self.assertIn("bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }", header)
         self.assertIn("uint32 orderedMs = 0;", header)
@@ -188,21 +187,32 @@ class FollowDrinkHoldWiring(unittest.TestCase):
             self.assertNotIn("DispelEchoSkips", text)
 
     def test_dungeon_far_player_ends_the_hold(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        self.assertIn("in.fiveManDungeon = map && map->IsDungeon() && !map->IsRaid();", ai)
+        self.assertIn("if ((ai::FollowDrinkHoldDungeonBreak(in)", ai)
+        wake = body(ai, "if ((ai::FollowDrinkHoldDungeonBreak(in)", "\n        }\n")
+        self.assertIn("|| (followDrinkHold && breakHold) || followDrinkHoldOrderOff) && seatedMeal)", wake)
+        self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", wake)
+        self.assertIn("ResetAIInternalUpdateDelay();", wake)
+        self.assertIn("(HasSeatedMeal(true) || HasSeatedMeal(false));", ai)
         policy = read("ai/playerbot/FollowDrinkHoldPolicy.h")
         for needle in ("kDrinkHoldNearYd = 25.0f", "kDrinkHoldBreakYd = 35.0f",
                        "kDrinkHoldFarMs = 4000", "bool fiveManDungeon = false;",
                        "std::uint32_t msPlayerFar = 0;"):
             self.assertIn(needle, policy)
-        breaks = body(policy, "inline bool FollowDrinkHoldBreaks(", "\n    }\n")
-        for needle in ("in.fiveManDungeon", "kDrinkHoldNearYd", "kDrinkHoldBreakYd",
-                       "msPlayerFar", "kDrinkHoldFarMs"):
+        breaks = body(policy, "inline bool FollowDrinkHoldDungeonBreak(", "\n    }\n")
+        for needle in ("FollowDrinkHoldDungeonFar(in)", "kDrinkHoldBreakYd", "msPlayerFar", "kDrinkHoldFarMs"):
             self.assertIn(needle, breaks)
+
+    def test_dungeon_far_clock_resets_when_a_sample_is_skipped_or_master_changes(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
-        self.assertIn("in.fiveManDungeon = map && map->IsDungeon() && !map->IsRaid();", ai)
-        self.assertIn("followDrinkHoldFarSinceMs", ai)
-        self.assertIn("in.msPlayerFar = followDrinkHoldFarSinceMs ? nowMs + 1 - followDrinkHoldFarSinceMs : 0;", ai)
+        update = body(ai, "void PlayerbotAI::UpdateAI(", "    // Sample the leader's path")
+        self.assertLess(update.index("ai::FollowDrinkHoldInput in;"),
+                        update.index("(followDrinkHold || seatedMeal || orderMaybe)"))
+        self.assertRegex(update, r"\n        }\n        in\.msPlayerFar = ai::FollowDrinkHoldFarMs\(")
         header = read("ai/playerbot/PlayerbotAI.h")
-        self.assertIn("uint32 followDrinkHoldFarSinceMs = 0;", header)
+        set_master = body(header, "if (guid != masterGuid)", "\n        }\n")
+        self.assertIn("followDrinkHoldFarSinceMs.reset();", set_master)
 
     def test_the_players_distance_counts_height(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")

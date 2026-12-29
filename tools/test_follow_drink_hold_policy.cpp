@@ -3,7 +3,7 @@
 // stays within 60 yd on the same map, nobody in the party fights and nobody
 // is below 60% health; other mana users get the same rule below 40%. A fight,
 // a wounded member, the player walking past 60 yd or a new map ends it at
-// once; bot-led runs and raids are unchanged; rest-to-full is never cut; a
+// once; bot-led runs and raids are unchanged; rest-to-full targets 100%; a
 // resumed drink within 5 s keeps the hold and a meal runs to its end beside a
 // standing player. An explicit order of the real player who leads (follow,
 // come, summon, attack, tank attack) breaks the hold at once and holds off
@@ -419,6 +419,8 @@ static void TestDungeonFarPlayerEndsHold()
     in.msPlayerFar = 4000;
     CHECK(FollowDrinkHoldBreaks(in));
     CHECK(!FollowDrinkHoldNext(true, in));
+    in.msPlayerFar = 5000;
+    CHECK(FollowDrinkHoldBreaks(in));
 
     in = Ready();
     in.fiveManDungeon = true;
@@ -427,21 +429,6 @@ static void TestDungeonFarPlayerEndsHold()
     CHECK(FollowDrinkHoldBreaks(in));
     CHECK(!FollowDrinkHoldNext(true, in));
 
-    // A player who comes back below 25 yd resets the far clock: another 3 s
-    // away still holds. After the break the bot follows and sits again near.
-    in = Ready();
-    in.fiveManDungeon = true;
-    in.masterDistanceYd = 26.0f;
-    in.msPlayerFar = 3000;
-    CHECK(FollowDrinkHoldNext(true, in));
-    in.masterDistanceYd = 24.0f;
-    in.msPlayerFar = 0;
-    CHECK(FollowDrinkHoldNext(true, in));
-    in.masterDistanceYd = 26.0f;
-    in.msPlayerFar = 3000;
-    CHECK(FollowDrinkHoldNext(true, in));
-    in.msPlayerFar = 4000;
-    CHECK(!FollowDrinkHoldNext(true, in));
     in = Ready();
     in.fiveManDungeon = true;
     in.manaPct = 55;
@@ -463,6 +450,80 @@ static void TestDungeonFarPlayerEndsHold()
     in.fiveManDungeon = true;
     in.raid = true;
     CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(!FollowDrinkHoldDungeonBreak(in));
+    in.raid = false;
+    in.playerLed = false;
+    CHECK(!FollowDrinkHoldDungeonBreak(in));
+}
+
+static void TestDungeonMealBreaksWithoutHold()
+{
+    for (bool drinking : {false, true})
+    {
+        FollowDrinkHoldInput in = Ready();
+        in.fiveManDungeon = true;
+        in.usesMana = drinking;
+        in.drinkingNow = drinking;
+        in.manaPct = 70;
+        in.masterDistanceYd = 30.0f;
+        in.msPlayerStill = 5000;
+        CHECK(!FollowDrinkHoldNext(false, in));
+        std::optional<std::uint32_t> since;
+        std::uint32_t seen = 0;
+        for (std::uint32_t now : {1000u, 3000u, 4999u, 5000u})
+        {
+            in.msPlayerFar = FollowDrinkHoldFarMs(in, now, since, seen);
+            CHECK(FollowDrinkHoldDungeonBreak(in) == (now == 5000));
+        }
+        in.masterDistanceYd = 24.0f;
+        in.anyoneBelowHealth = true;
+        CHECK(FollowDrinkHoldBreaks(in));
+        CHECK(!FollowDrinkHoldDungeonBreak(in));
+    }
+}
+
+static void TestDungeonFarClockRestarts()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.fiveManDungeon = true;
+    in.masterDistanceYd = 26.0f;
+    std::optional<std::uint32_t> since;
+    std::uint32_t seen = 0;
+    auto sample = [&](std::uint32_t now)
+    {
+        in.msPlayerFar = FollowDrinkHoldFarMs(in, now, since, seen);
+        return FollowDrinkHoldDungeonBreak(in);
+    };
+    CHECK(!sample(0));
+    CHECK(!sample(2000));
+    CHECK(sample(4000));
+
+    // The bot catches up while the meal gate is closed, then sits on a new separation.
+    FollowDrinkHoldFarMs({}, 4100, since, seen);
+    CHECK(!sample(4200));
+    CHECK(!sample(6200));
+    CHECK(sample(8200));
+
+    // SetMaster clears the clock when another player takes over.
+    since.reset();
+    CHECK(!sample(8300));
+    CHECK(!sample(10300));
+    CHECK(sample(12300));
+
+    in.masterDistanceYd = 25.0f;
+    CHECK(!sample(12400));
+    in.masterDistanceYd = 26.0f;
+    CHECK(!sample(12500));
+    CHECK(!sample(14500));
+    CHECK(sample(16500));
+
+    in.anyoneInCombat = true;
+    CHECK(!sample(16600));
+    in.anyoneInCombat = false;
+    CHECK(!sample(16700));
+    CHECK(!sample(18700));
+    CHECK(sample(20700));
+    CHECK(!sample(22701));
 }
 
 // Footer party-shape cases: 5 members with 1 tank and 1 healer, then 40 with
@@ -509,6 +570,8 @@ int main()
     TestRestOrderClears();
     TestNoOrderUnchanged();
     TestDungeonFarPlayerEndsHold();
+    TestDungeonMealBreaksWithoutHold();
+    TestDungeonFarClockRestarts();
     TestPartyShapes();
     std::printf("ok %d checks\n", checks);
     return 0;
