@@ -165,7 +165,7 @@ static bool SpellInCastReach(PlayerbotAI*, Player* bot, Unit* target, std::strin
 {
     return bot->GetDistance(target) <= range;
 }
-static Unit* HeldKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
+static Unit* HeldKillFirstBoss(PlayerbotAI*, Player*, Unit** = nullptr) { return nullptr; }
 static bool HeldBossLetsTankTake(PlayerbotAI*, Player*, Unit*, Unit*) { return true; }
 static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
 static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit*, bool outsideScan) { return outsideScan; }

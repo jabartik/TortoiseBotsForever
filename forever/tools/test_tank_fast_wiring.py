@@ -172,7 +172,7 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
         self.assertIn("FindTarget(&healerTargets)", calc)
         self.assertLess(calc.index("FindTarget(&healerTargets)"), calc.index("return pick(opened,"))
-        self.assertIn("healerTargets(ai, heldBoss, opened, &refusedRescues)", calc)
+        self.assertIn("healerTargets(ai, heldBoss, opened, &refusedRescues, blockedBoss)", calc)
         check = TANK_TARGET.split("class FindTankTargetSmartStrategy", 1)[1].split("bool IsBetter(", 1)[0]
         self.assertIn("!PlayerOpeningYieldsToHealer(ai, opening, attacker)", check)
         self.assertLess(check.index("SkipsCrowdControlledTarget(ai, attacker)"), check.index("result = attacker;"))
