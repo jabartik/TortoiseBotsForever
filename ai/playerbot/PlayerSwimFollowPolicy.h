@@ -10,6 +10,7 @@
 namespace ai
 {
     constexpr float kPlayerSwimSampleYd = 5.0f;
+    constexpr float kPlayerSwimJoinYd = 5.0f;
     constexpr std::size_t kPlayerSwimPoints = 40;
     constexpr std::uint32_t kPlayerSwimFailureMs = 5000;
 
@@ -111,7 +112,7 @@ namespace ai
         }
         template<class ClearLine>
         FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine,
-            bool* replay = nullptr, std::size_t* index = nullptr) const
+            bool* replay = nullptr, std::size_t* index = nullptr, float joinRadius = 0.0f) const
         {
             float const arrivalSq = arrival * arrival;
             auto const begin = Begin();
@@ -134,7 +135,9 @@ namespace ai
                         return &At(i);
                     }
                 }
-                if (distanceSq <= arrivalSq)
+                if (joinRadius && distanceSq > joinRadius * joinRadius)
+                    continue;
+                if (!joinRadius && distanceSq <= arrivalSq)
                     break;
                 *last++ = {distanceSq, i - 1};
             }

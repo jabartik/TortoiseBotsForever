@@ -519,13 +519,15 @@ class JointReviewReplay(unittest.TestCase):
 
     def test_pinned_six_yard_swim_can_take_the_next_leg(self):
         follow = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
-        use_ordinary = "retryHeld" in follow and "!retryHeld" in follow
-        pos, pin, leg, visits = (0, 0), (6, 0), (6, 5), []
+        retry = follow[follow.index("if (retryHeld)"):follow.index("trail.FailureReady(now)")]
+        rejoin = "trail.ResetProgress()" in retry and "trail.Waypoint(" in follow
+        pos, blocked, leg, visits = (0, 0), (6, 0), (5, 5), []
         for now in (0, 5000, 9999, 10000, 15000):
             if now == 0:
                 pos = (5, 0)
-            elif now == 10000 and use_ordinary and math.dist(pos, pin) <= 1.5:
-                pos = leg
+            elif now == 10000 and rejoin:
+                pos = min((point for point in (blocked, leg) if point != blocked and math.dist(pos, point) <= 5),
+                          key=lambda point: math.dist(pos, point))
             visits.append(pos)
         self.assertEqual(visits, [(5, 0)] * 3 + [leg] * 2)
 
@@ -601,8 +603,8 @@ class JointReviewReplay(unittest.TestCase):
         wet_retry = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         ground_retry = execute.index("RescueStalledDungeonFollow(followTarget, moved, true)")
         holds = {
-            "pinned swim point": ("!retryHeld && trail.failedSince" in wet_retry and
-                                  "playerLedDungeon && !retryHeld" in wet_retry),
+            "pinned swim point": (wet_retry.index("if (retryHeld)") < wet_retry.index("trail.ResetProgress();",
+                                  wet_retry.index("if (retryHeld)")) < wet_retry.index("trail.FailureReady(now)")),
             "refused walk": ground_retry < execute.index("RefusedFollowWalkPending("),
             "resting beside the player": ground_retry < execute.index("FollowHoldingBeforePacks("),
             "refused formation": ("if (!retryHeld && formation" in execute and

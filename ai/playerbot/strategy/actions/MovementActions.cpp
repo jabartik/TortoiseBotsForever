@@ -1041,7 +1041,9 @@ bool ai::GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target, b
         return false;
     float const distance = bot->GetExactDist(target);
     float const dz = bot->GetPositionZ() - target->GetPositionZ();
-    bool const separated = playerLed && (distance > 5.0f || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS));
+    auto const* swim = playerLed ? ai->GetPlayerSwimTrail(target) : nullptr;
+    bool const separated = playerLed && (distance > 5.0f || (swim && swim->failedSince) ||
+        !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS));
     Player* const leader = !playerLed && GroundFollowSeparated(distance, dz) ? GroundFollowLeader(ai, bot, target) : nullptr;
     if (playerLed ? !separated || bot->IsBeingTeleported() || target->ToPlayer()->IsBeingTeleported() :
         !leader || leader != target || !GroundFollowOnFoot(leader) || leader->IsFalling() ||
@@ -6812,7 +6814,7 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
 }
 
 bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface,
-    bool playerSwim, bool fromShore, bool toShore, bool recorded, char const** refusal)
+    bool playerSwim, bool fromShore, bool toShore, bool recorded, char const** refusal, bool joining)
 {
     auto const refuse = [&](char const* reason)
     {
@@ -6836,9 +6838,11 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
             map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, startSightZ, end.x, end.y, endSightZ,
                 LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
     };
-    // A floor or ledge can cut one ray where the player already swam through.
-    if (lengthSq > 0.0f && (recorded ? !sees(0.5f) && !sees(bodyHeight) :
-            !sees(0.5f) || (playerSwim && !sees(bodyHeight))))
+    // At the surface a full-height ray can run into rock above the water.
+    bool const trackSight = joining || (phased && recorded);
+    if (lengthSq > 0.0f && (trackSight ? !sees(0.5f) && !sees(bodyHeight * 0.5f) && !sees(bodyHeight) :
+        recorded ? !sees(0.5f) && !sees(bodyHeight) :
+        !sees(0.5f) || (playerSwim && !sees(bodyHeight))))
         return refuse("swim-leg-refused: sight");
     auto const waterAt = [&](float x, float y, float z)
     {
@@ -6861,8 +6865,9 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
         flags = kLiquidTypeWater;
         return (recorded ? shoreAt(x, y, z) == ShoreSample::Water : waterAt(x, y, z)) ? kLiquidInWater : kLiquidNoWater;
     };
+    bool const shoreEntry = fromShore && (!joining || end.z <= start.z);
     bool const wetLine = toShore ? ShoreSwimLine(end, start, shoreAt, kUnderwaterShortcutMaxStraightYd) :
-        fromShore ? ShoreSwimLine(start, end, shoreAt, phased ? kSwimMaxLineYd : kShoreSwimMaxLineYd) :
+        shoreEntry ? ShoreSwimLine(start, end, shoreAt, phased ? kSwimMaxLineYd : kShoreSwimMaxLineYd) :
         SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt);
     if (!wetLine)
         return refuse("swim-leg-refused: liquid");
@@ -6899,7 +6904,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
         (BotLiquidRead(target->ToPlayer(), targetLevel, targetFloor, hazard, playerLedDungeon) ? hazard : !playerLedDungeon))
         return false;
     char const* refusal = "swim-entry-refused: no safe water in range";
-    auto const enter = [&](WorldPosition const& aim, bool exact)
+    auto const enter = [&](WorldPosition const& aim, bool exact, bool joining = false)
     {
         std::vector<WorldPosition> leg{start};
         float const distance = std::sqrt(start.sqDistance2d(aim));
@@ -6914,6 +6919,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
             auto const status = bot->GetMap()->GetLiquidStatus(bot->GetPhaseShift(), end.x, end.y,
                 wading ? ground : start.z, {}, &water);
             bool const deep = BotSwimPolicy::IsDeep(water.level, water.depth_level, height);
+            if (joining && !deep)
+                return false;
             bool const hasLiquid = playerLedDungeon ? (status & kSwimLiquidStatus) != 0 : status != LIQUID_MAP_NO_WATER;
             if (!hasLiquid || !RunSwimWaterOfData(water) || !PlayerSwimEntryAllowed(
                 start.sqDistance2d(end), deep ? start.z : ground, water.level, water.depth_level,
@@ -6923,13 +6930,13 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
                     return false;
                 continue;
             }
-            end.z = !deep ? water.depth_level : wading ? std::min(start.z, water.level) :
+            end.z = !deep ? water.depth_level : wading && !joining ? std::min(start.z, water.level) :
                 std::clamp(exact ? aim.z : water.level,
                     std::max(start.z - kPlayerSwimDryEntryDropYd, water.depth_level), water.level);
             if (deep)
             {
                 refusal = "swim-entry-refused: line";
-                if (SwimLegClear(start, end, false, true, true))
+                if (SwimLegClear(start, end, false, true, true, false, false, nullptr, joining))
                     leg = {start, end};
                 else
                 {
@@ -6976,14 +6983,21 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
         return moved;
     };
     auto* const trail = ai->GetPlayerSwimTrail(target);
-    auto const join = [&](bool exact)
+    auto const join = [&](bool exact, float radius = 0.0f)
     {
         unsigned probes = 0;
-        return trail && trail->Waypoint({start.x, start.y, start.z}, 0.0f, [&](FollowTrailPoint const& point) {
-            return (exact || probes++ < 4) && enter(WorldPosition(start.GetMapId(), point.x, point.y, point.z), exact);
-        });
+        std::size_t index = 0;
+        auto const* point = trail ? trail->Waypoint({start.x, start.y, start.z}, 0.0f, [&](FollowTrailPoint const& p) {
+            return (exact || probes++ < 4) && enter(WorldPosition(start.GetMapId(), p.x, p.y, p.z), exact, radius > 0);
+        }, nullptr, &index, radius) : nullptr;
+        if (point && radius)
+        {
+            trail->swimWaypoint = index;
+            trail->swimOnTrail = false;
+        }
+        return point != nullptr;
     };
-    bool const entered = playerLedDungeon ? ((!wading && join(true)) || join(false) ||
+    bool const entered = playerLedDungeon ? (join(true, kPlayerSwimJoinYd) || (!wading && join(true)) || join(false) ||
         (!wading && enter(goal, true)) || enter(goal, false)) :
         ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false));
     if (!entered)
@@ -6993,7 +7007,11 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target)
     }
     movement.directFollowerSplineId = bot->movespline->GetId();
     if (trail)
+    {
         trail->swimSpline = movement.directFollowerSplineId;
+        if (playerLedDungeon)
+            trail->failedSince.reset();
+    }
     SetDuration(sPlayerbotAIConfig.reactDelay);
     return true;
 }
@@ -7207,7 +7225,7 @@ bool MovementAction::LaunchTrackedDive(Player* guide, TrackedShoreEntry const& t
 }
 
 std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface,
-    bool playerSwim, bool fromShore, bool recorded)
+    bool playerSwim, bool fromShore, bool recorded, bool joining)
 {
     if (!recorded && !fromShore && !(playerSwim ? InSwimmableWater(bot, allowAboveSurface) ||
         (TortoiseBots::aoe::PlayerLedDungeon(bot) && PlayerSwimInLiquid(bot)) : InWaterForApproach(bot)))
@@ -7218,7 +7236,7 @@ std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char co
     WorldPosition const start(bot);
     if (start.distance(end) < sPlayerbotAIConfig.targetPosRecalcDistance)
         return false;
-    if (!SwimLegClear(start, end, allowAboveSurface, playerSwim, fromShore, false, recorded))
+    if (!SwimLegClear(start, end, allowAboveSurface, playerSwim, fromShore, false, recorded, nullptr, joining))
         return std::nullopt;
 
     std::vector<WorldPosition> const leg{start, end};
