@@ -809,30 +809,32 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
         bool const seatedMeal = bot && bot->IsInWorld() && bot->IsSitState() &&
             (HasSeatedMeal(true) || HasSeatedMeal(false));
-        bool newHold = false;
-        bool breakHold = false;
-        bool seatKeep = false;
-        bool orderStand = false;
+        ai::FollowDrinkHoldInput in;
+        bool lostMaster = false;
         bool const validMaster = master && master != bot;
         bool const orderMaybe = orderedMs != 0 && nowMs - orderedMs < ai::kDrinkHoldOrderGapMs;
-        followDrinkHoldOrderOff = false;
-        if (bot && bot->IsInWorld() && (followDrinkHold || seatedMeal || orderMaybe))
+        bool const watchMeal = followDrinkHold || seatedMeal || orderMaybe;
+        Map* const map = bot && bot->IsInWorld() ? bot->FindMap() : nullptr;
+        bool const dungeon = map && map->IsNonRaidDungeon();
+        in.masterOnSameMap = (watchMeal || dungeon) && validMaster && map && master->IsInWorld() &&
+            master->IsAlive() && master->GetMap() == map;
+        in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
+        in.followingDungeonMaster = dungeon && in.masterDistanceYd > ai::kDrinkHoldNearYd && context &&
+            HasStrategy("follow", BOT_STATE_NON_COMBAT) && !HasStrategy("stay", BOT_STATE_NON_COMBAT) &&
+            !HasStrategy("guard", BOT_STATE_NON_COMBAT) && AI_VALUE(Unit*, "follow target") == master;
+        if (bot && bot->IsInWorld() && (watchMeal || in.followingDungeonMaster))
         {
-            bool const playerLed = validMaster && ai::FollowDrinkHoldPlayerLed(HasRealPlayerMaster(),
+            in.playerLed = validMaster && ai::FollowDrinkHoldPlayerLed(HasRealPlayerMaster(),
                 TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
-            if (playerLed)
+            if (in.playerLed)
             {
                 Group* const group = bot->GetGroup();
-                Map* const map = bot->FindMap();
-                bool const raid = (group && group->isRaidGroup()) || (map && map->IsRaid());
-                if (!raid)
+                in.raid = (group && group->isRaidGroup()) || (map && map->IsRaid());
+                if (!in.raid)
                 {
                     bool const drinkingNow = bot->IsSitState() && HasSeatedMeal(true);
                     if (drinkingNow)
                         followDrinkHoldDrinkSeenMs = nowMs ? nowMs : 1;
-                    ai::FollowDrinkHoldInput in;
-                    in.playerLed = playerLed;
-                    in.raid = raid;
                     in.usesMana = bot->GetMaxPower(POWER_MANA) > 0;
                     in.drinkingNow = drinkingNow;
                     in.msSinceDrinkAura = drinkingNow ? 0 :
@@ -841,62 +843,39 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     in.healer = ContainsStrategy(STRATEGY_TYPE_HEAL);
                     in.restToFull = context && AI_VALUE(bool, "rest to full");
                     in.manaPct = GetManaPercent();
-                    bool fighting = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
-                    if (!fighting && group)
+                    in.anyoneInCombat = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
+                    in.anyoneBelowHealth = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+                    if (group && (!in.anyoneInCombat || !in.anyoneBelowHealth))
                         for (Player* member : LiveGroupMembers(group))
                         {
-                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
-                                member->GetMapId() == bot->GetMapId() && sServerFacade.IsInCombat(member) &&
-                                (member->GetVictim() || !member->getAttackers().empty()))
-                            {
-                                fighting = true;
+                            if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() ||
+                                member->GetMapId() != bot->GetMapId())
+                                continue;
+                            in.anyoneInCombat = in.anyoneInCombat || (sServerFacade.IsInCombat(member) &&
+                                (member->GetVictim() || !member->getAttackers().empty()));
+                            in.anyoneBelowHealth = in.anyoneBelowHealth ||
+                                member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+                            if (in.anyoneInCombat && in.anyoneBelowHealth)
                                 break;
-                            }
                         }
-                    in.anyoneInCombat = fighting;
-                    bool wounded = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
-                    if (!wounded && group)
-                        for (Player* member : LiveGroupMembers(group))
-                        {
-                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
-                                member->GetMapId() == bot->GetMapId() &&
-                                member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct)
-                            {
-                                wounded = true;
-                                break;
-                            }
-                        }
-                    in.anyoneBelowHealth = wounded;
-                    in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
-                        master->GetMap() == bot->GetMap();
-                    in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
                     in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;
                     in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;
-                    newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
-                    breakHold = ai::FollowDrinkHoldBreaks(in);
-                    orderStand = ai::FollowDrinkHoldOrderBlocks(in);
-                    followDrinkHoldOrderOff = orderStand;
-                    seatKeep = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,
-                        newHold, breakHold);
                 }
             }
             else if (followDrinkHold && (!validMaster || !master->IsInWorld() || !master->IsAlive()))
-                breakHold = true;
+                lostMaster = true;
         }
-        if (followDrinkHold && breakHold && bot && bot->IsSitState() &&
-            (HasSeatedMeal(true) || HasSeatedMeal(false)))
-        {
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-            ResetAIInternalUpdateDelay();
-        }
-        else if (orderStand && bot && bot->IsSitState() &&
-            (HasSeatedMeal(true) || HasSeatedMeal(false)))
+        in.msPlayerFar = ai::FollowDrinkHoldFarMs(in, nowMs, followDrinkHoldFarSinceMs, followDrinkHoldFarSeenMs);
+        bool const newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
+        bool const breakHold = lostMaster || ai::FollowDrinkHoldBreaks(in);
+        followDrinkHoldOrderOff = ai::FollowDrinkHoldOrderBlocks(in);
+        if ((ai::FollowDrinkHoldDungeonBreak(in) || (followDrinkHold && breakHold) || followDrinkHoldOrderOff) && seatedMeal)
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
             ResetAIInternalUpdateDelay();
         }
         followDrinkHold = newHold;
-        followDrinkHoldSeat = seatKeep;
+        followDrinkHoldSeat = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal, newHold, breakHold);
     }
 
     // Sample the leader's path on every AI tick, because the follow action is

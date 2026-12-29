@@ -52,6 +52,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Between fights in five-player dungeons you lead, bots finish each checked leg of a long route before moving into formation.
 - When a checked leg cannot start, bots use their usual follow routes, stair repairs and warnings.
 - When no route is found, bots can wait up to a second before checking again.
+- Between fights in a five-player dungeon you lead, bots following you get up from a meal after 4 seconds more than 25 yards away, or right away beyond 35 yards. Stay, guard, following someone else and an active meal order take priority.
+- A bot following you waits until it is within 25 yards before starting a meal on its own, even if you stop moving.
+- The four seconds start over when you return within 25 yards, the bot changes leaders, combat starts, or more than 2 seconds pass between distance checks.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
 - A follower stepping back onto the walking map in a five-player dungeon you lead checks that the landing leads to you.
 - In dungeons you lead, stalled followers can step or hop down up to eight yards to safe floor with a route to you.

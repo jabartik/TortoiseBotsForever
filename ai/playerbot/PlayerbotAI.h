@@ -1033,6 +1033,7 @@ public:
     // An explicit order of the real player who leads holds drinks and food off
     // for 20 s (FollowDrinkHoldPolicy.h). NotePlayerOrder stamps or clears it.
     bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }
+    bool IsDungeonFollowMealBlocked(bool drink) const { return followDrinkHoldFarSinceMs && !HasSeatedMeal(drink); }
     void NotePlayerOrder(std::string const& verb);
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
@@ -1053,6 +1054,7 @@ public:
             addonBagState.recipient.Clear();
             orderedMs = 0;
             followDrinkHoldOrderOff = false;
+            followDrinkHoldFarSinceMs.reset();
             masterStillSeen = false;
             masterStillGuid = ObjectGuid();
             masterStillSinceMs = 0;
@@ -1459,6 +1461,8 @@ public:
     bool followDrinkHoldSeat = false;
     uint32 followDrinkHoldDrinkSeenMs = 0;
     bool followDrinkHoldOrderOff = false;
+    std::optional<std::uint32_t> followDrinkHoldFarSinceMs;
+    std::uint32_t followDrinkHoldFarSeenMs = 0;
     // WorldTimer ms of the newest explicit order of the real player who leads; 0 = none or
     // taken away by rest, drink, eat or stay (FollowDrinkHoldPolicy.h).
     uint32 orderedMs = 0;
