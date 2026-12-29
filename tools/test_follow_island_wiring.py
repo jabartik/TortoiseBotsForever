@@ -110,7 +110,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("memory.ResetFloorChecks();", current)
 
     def test_a_matching_endpoint_cannot_make_a_long_return_valid(self):
-        spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
+        spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(")
         self.assertIn("DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true, nearbyHeight)", spot)
         floor = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
         self.assertIn("!FormationStationReturnShort(", floor)
@@ -125,7 +125,7 @@ class FollowIslandWiring(unittest.TestCase):
         policy = (ACTIONS.parents[1] / "FormationStationPolicy.h").read_text()
         self.assertIn("next.doorRevision == leader->doorRevision", policy)
         self.assertIn("next.shutDoors == leader->shutDoors", policy)
-        direct = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
+        direct = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(")
         self.assertIn("doorRevision, RunFormationStationShutDoors(bot)", direct)
         gates = body(REACH, "std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(")
         self.assertRegex(gates, r"else if \(readState\)\s+for \(auto const& spot : doors.nearby\)")
@@ -137,7 +137,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("target ? ai::DungeonFormationLeader(ai, bot, target) : nullptr", before)
         self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z)", before)
         self.assertIn("bot->UpdateAllowedPositionZ(spot.x, spot.y, spot.z);", before)
-        self.assertIn("PlayerDungeonFormationSpot(ai, bot, target, landing)", before)
+        self.assertIn("PlayerDungeonFormationSpot(ai, bot, target, landing, true)", before)
 
     def test_landing_path_is_checked_at_the_spline_end(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
@@ -151,6 +151,19 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("if (groundLeader && !followLanding)\n            ai::RestorePlayerGroundWalk(ai);", dispatch)
         self.assertIn("GroundDropRoute(bot, dropTarget, pointPath, followLanding)", dispatch)
         self.assertLess(dispatch.index("launchGuard && !launchGuard(pointPath)"), dispatch.rindex("init.Launch()"))
+
+    def test_return_checks_real_start_height_before_using_the_path(self):
+        proof = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
+        self.assertIn("auto start = from;", proof)
+        self.assertLess(proof.index("!PathTurnPointOnMesh(bot, start)"), proof.index("path.CalculatePath("))
+
+    def test_launch_check_has_its_own_clock_and_only_a_refusal_reroutes(self):
+        spot = body(REACH, " ai::PlayerDungeonFormationSpot(")
+        self.assertIn("atLanding ? movement.followLandingReturn : movement.followReturn", spot)
+        self.assertIn("FormationSlotRead::Waiting", spot)
+        follow = body(MOVE, "bool MovementAction::GuardedFollow(")
+        self.assertIn("PlayerDungeonFormationSpot(ai, bot, target, landing, true)", follow)
+        self.assertIn("read == ai::FormationSlotRead::Replaced && walk(WorldPosition(leader), leader)", follow)
 
     def test_island_probe_is_paced_and_only_used_in_recovery(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
@@ -178,7 +191,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertLess(station.index("FormationStationSafeSlot("), station.index("FormationStationBackSpot("))
 
     def test_nearby_height_difference_is_checked_before_direct_formation_follow(self):
-        spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
+        spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(")
         self.assertIn("FormationFollowNeedsFloorProof(", spot)
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
         self.assertIn("!ai::FormationStationSameFloor(leader->GetPositionZ(), spot.z)", follow)

@@ -20,8 +20,8 @@ namespace ai
     Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed);
     bool DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader,
         bool station = false, bool exact = true);
-    // True when the formation goal had to move to the leader's feet.
-    bool PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal);
+    FormationSlotRead PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,
+        bool atLanding = false);
 
     // Raid/dungeon follow wedge (AiPlayerbot.RaidFollowWedge, RaidFollowWedgePolicy.h):
     // a group inside an instance follows in the near formation behind the leader.

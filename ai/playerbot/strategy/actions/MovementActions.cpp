@@ -7144,22 +7144,25 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
             ai::FormationFollowNeedsFloorProof(leader->GetPositionX(), leader->GetPositionY(),
                 leader->GetPositionZ(), spot.x, spot.y, spot.z))
         {
-            bool refused = false;
+            auto read = ai::FormationSlotRead::Clear;
             auto savedGuard = std::move(launchGuard);
             launchGuard = [&](Movement::PointsArray const& points) {
                 if (points.empty())
                     return false;
                 auto const& end = points.back();
                 WorldPosition landing(bot->GetMapId(), end.x, end.y, end.z);
-                refused = ai::PlayerDungeonFormationSpot(ai, bot, target, landing);
-                return !refused && (!savedGuard || savedGuard(points));
+                read = ai::PlayerDungeonFormationSpot(ai, bot, target, landing, true);
+                return read == ai::FormationSlotRead::Clear && (!savedGuard || savedGuard(points));
             };
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
                 ai->StopMoving();
             auto const walk = [&](WorldPosition const& end, Unit* followed) {
                 return MoveTo2(end, false, false, false, false, nullptr, "move_follow", nullptr, false, false, followed);
             };
-            bool const moved = walk(spot, target) || (refused && walk(WorldPosition(leader), leader));
+            bool const moved = walk(spot, target) ||
+                (read == ai::FormationSlotRead::Replaced && walk(WorldPosition(leader), leader));
+            if (read == ai::FormationSlotRead::Waiting)
+                movement.moveFailReason = MOVE_FAIL_NONE;
             launchGuard = std::move(savedGuard);
             return moved;
         }
@@ -7224,6 +7227,9 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 bool ai::DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader,
     bool station, bool exact)
 {
+    auto start = from;
+    if (!PathTurnPointOnMesh(bot, start))
+        return false;
     WorldPosition const destination(leader);
     auto const goal = destination.getVector3();
     PathGenerator path(bot);

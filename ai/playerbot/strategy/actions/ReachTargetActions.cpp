@@ -3475,20 +3475,19 @@ Player* ai::DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed)
         GroundFollowOnFoot(leader) && !leader->IsFalling() ? leader : nullptr;
 }
 
-bool ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal)
+ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,
+    bool atLanding)
 {
-    if (!followed || goal.GetMapId() != bot->GetMapId())
-        return false;
-    Player* const leader = DungeonFormationLeader(ai, bot, followed);
+    auto* leader = followed && goal.GetMapId() == bot->GetMapId() ? DungeonFormationLeader(ai, bot, followed) : nullptr;
     if (!leader)
-        return false;
+        return FormationSlotRead::Clear;
     WorldPosition const player(leader);
     bool const nearbyHeight = FormationFollowNeedsFloorProof(player.x, player.y, player.z, goal.x, goal.y, goal.z);
     if (!nearbyHeight && FormationStationSameFloor(player.z, goal.z))
-        return false;
+        return FormationSlotRead::Clear;
 
     auto& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    auto& read = movement.followReturn;
+    auto& read = atLanding ? movement.followLandingReturn : movement.followReturn;
     uint32 const now = WorldTimer::getMSTime();
     uint32 doorRevision = 0;
     PlayerDungeonHasShutDoor(ai, bot, &doorRevision, leader);
@@ -3497,12 +3496,12 @@ bool ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed
         doorRevision, RunFormationStationShutDoors(bot), ai->GetTransitionGeneration()}, point);
     if (read.probeMs && now - *read.probeMs >= 2000u)
         read.checks.clear();
-    if (read.Reaches(point, point, now, [&] {
-            return DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true, nearbyHeight);
-        }).value_or(false))
-        return false;
-    goal = player;
-    return true;
+    auto const reaches = read.Reaches(point, point, now, [&] {
+        return DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true, nearbyHeight);
+    });
+    if (reaches == false)
+        goal = player;
+    return reaches ? (*reaches ? FormationSlotRead::Clear : FormationSlotRead::Replaced) : FormationSlotRead::Waiting;
 }
 
 DoorVeto::FollowWalk ai::RunFollowDoorWalk(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> path,

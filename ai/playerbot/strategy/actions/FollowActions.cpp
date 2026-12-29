@@ -362,7 +362,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
                 else if (checkedStation && (!ai::FormationStationSameFloor(followTarget->GetPositionZ(), loc.z) ||
                     (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())))
                     moved = Follow(followTarget, 0.0f, 0.0f);
-                else if (ai::PlayerDungeonFormationSpot(ai, bot, followTarget, loc))
+                else if (ai::PlayerDungeonFormationSpot(ai, bot, followTarget, loc) == FormationSlotRead::Replaced)
                 {
                     LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
                     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
@@ -1296,7 +1296,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
             (!ground || ai::FormationStationSameFloor(followTarget->GetPositionZ(), loc.z)))
         {
             destination = WorldPosition(loc);
-            ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination);
+            if (ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination) == FormationSlotRead::Waiting)
+                return true;
         }
     }
     CorrectRunFollowGoal(followTarget, destination.x, destination.y, destination.z);
@@ -1625,7 +1626,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
         {
             destination = WorldPosition(loc);
-            ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination);
+            if (ai::PlayerDungeonFormationSpot(ai, bot, followTarget, destination) == FormationSlotRead::Waiting)
+                return true;
         }
     }
     auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);

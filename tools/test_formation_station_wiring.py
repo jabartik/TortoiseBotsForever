@@ -33,7 +33,7 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("FormationSlotRead::NoSpot", action)
 
     def test_return_uses_the_slot_as_its_start_and_caches_the_answer(self):
-        spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(", "\n}\n")
+        spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(", "\n}\n")
         scope = body(REACH, "Player* ai::DungeonFormationLeader(", "\n}\n")
         self.assertIn("GroundFollowLeader(ai, bot, followed)", scope)
         self.assertIn("IsNonRaidDungeon()", scope)

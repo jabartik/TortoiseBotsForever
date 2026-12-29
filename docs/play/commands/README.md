@@ -172,8 +172,10 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   walk to the leader's position and player-led groups return to ordinary follow.
 - A formation walk with no route spends one of three attempts and checks for a way back from where the follower stands.
 - A follower on isolated floor within a yard and a half of its formation spot can start recovery while its player leader waits.
+- A route back from a perch only counts if the walking map has floor at the follower's height.
 - After recovery or a change of floor, followers reconsider previously refused formation spots.
 - A follow destination on a different floor needs a route back to the dungeon leader, including destinations beyond six yards.
+- The formation spot and the actual landing are checked separately. A pending landing check waits before starting the walk.
 - After two seconds without progress in a five-player run with only bots, a follower can join the lead's recent steps
   within six yards and 2.5 yards of height difference, even where the height check finds no floor.
   Bot-led parties with a player use four yards.
