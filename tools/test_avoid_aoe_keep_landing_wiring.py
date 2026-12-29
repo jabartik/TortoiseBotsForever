@@ -48,7 +48,7 @@ struct WorldPosition
 namespace G3D { using Vector3 = AoePoint; }
 namespace Movement { using PointsArray = std::vector<G3D::Vector3>; }
 struct HazardPosition { WorldPosition first; float second; bool creatureAura; };
-#define AI_VALUE(type, name) hazards
+#define AI_VALUE(type, name) this->hazards
 struct Waypoint { WorldPosition point; };
 namespace ai { enum class StandLeashSource { Hazard }; }
 struct LeashSourceScope { LeashSourceScope(class AvoidAoeAction&, StandLeashSource) {} };
