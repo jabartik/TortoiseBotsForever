@@ -103,7 +103,7 @@ bool FollowAction::Execute(Event&)
         return WalkPartyRaiseLeg(route);
     }
     Unit* const followTarget = AI_VALUE(Unit*, "follow target");
-    PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
+    PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget, true);
     bool const swimWater = trail && (trail->swimSpline == bot->movespline->GetId() || InSwimmableWater(bot, true));
     bool const wet = InWaterForApproach(bot);
     if (!wet && !swimWater)
@@ -941,7 +941,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         }, &recorded, forwardArrival);
     bool const moved = (leg && (recorded || swim(position(*leg)))) ||
         ((retryHeld || !pending) && (playerLedDungeon || !InSwimmableWater(bot, true)) &&
-            TryPlayerSwimEntry(followTarget, first));
+            TryPlayerSwimEntry(followTarget, first, retryHeld));
     if (moved)
         return true;
     if (retryHeld)

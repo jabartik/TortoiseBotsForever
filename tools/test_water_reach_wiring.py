@@ -142,11 +142,25 @@ class WaterReachWiring(unittest.TestCase):
         self.assertLess(entry, rescue.index("watch.Walked(nowMs, moved)", entry))
 
         swim = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        # Every way into the water starts through one function, which looks at clouds, doors and exits itself.
+        self.assertEqual(swim.count("WaterMovementResult(MoveTo2("), 1)
+        move = swim.index("WaterMovementResult(MoveTo2(")
         for guard in ("SurfacingForBreath(ai)", "PlayerDungeonSwimFollow(target)", "GroundFollowOnFoot(bot, wading)",
-                      "std::fabs(start.z - floor) > 0.5f", "PlayerSwimEntryAllowed(", "TrackedShoreLineClear(",
-                      "PlayerDungeonShutDoorOnWay(", "PathCrossesExit(", "WalkCloudLandingRefused("):
+                      "std::fabs(start.z - floor) > 0.5f", "PlayerDungeonShutDoorOnWay(", "PathCrossesExit(",
+                      "WalkCloudLandingRefused("):
             with self.subTest(guard=guard):
-                self.assertLess(swim.index(guard), swim.index("WaterMovementResult(MoveTo2("))
+                self.assertLess(swim.index(guard), move)
+        launches = [i for i in range(len(swim)) if swim.startswith("launch(", i)]
+        entry_leg, track_walk = swim.index("launch(leg, dive)"), swim.index("launch(route, false, true)")
+        self.assertEqual(launches, [entry_leg, track_walk])
+        for guard in ("PlayerSwimEntryAllowed(", "TrackedShoreLineClear("):
+            with self.subTest(entry=guard):
+                self.assertLess(swim.index(guard), entry_leg)
+        walk_route = swim[swim.index("auto const walkRoute ="):track_walk]
+        for guard in ("TrackedShoreLineClear(", "RunSwimWaterOfData(water)", "SwimSampleInWater(",
+                      "BotSwimPolicy::IsDeep(", "PathRefused(route"):
+            with self.subTest(walk=guard):
+                self.assertIn(guard, walk_route)
         self.assertIn("movement.directFollowerSplineId =", swim)
         self.assertNotIn("SwimLegClear(end, goal,", swim)
 
