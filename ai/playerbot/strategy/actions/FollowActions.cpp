@@ -221,6 +221,11 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (FollowClimbOut(followTarget)) return true;
     bool moved = false;
     Formation* formation = wetTrail ? nullptr : AI_VALUE(Formation*, "formation");
+    if (formation && !ai->OwnerStepsWalking() &&
+        (lastMove.gapFloorBlocked || (lastMove.formationStation.formation == formation->GetSerial() &&
+            lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
+        ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
+        return false;
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
     bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation) &&
@@ -1629,13 +1634,12 @@ bool FollowAction::UseHoldBeforePacks(Unit* followTarget)
     return open;
 }
 
-// Inside a dungeon, out of combat, with the leader far ahead: walk the route to the
-// leader with the module's MoveTo (its route clip sees packs) instead of the core
-// follow (which does not), and hold just outside the aggro range of the first
-// unpulled pack on that route. Returns false when the normal follow should run.
+// Walk to a checked point whenever the party needs a pack guard. Native follow can re-aim when the leader turns.
 bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 {
-    if (!UseHoldBeforePacks(followTarget))
+    Player* const player = followTarget ? ai::DungeonFollowGuardLeader(ai, bot, followTarget) : nullptr;
+    bool const farHold = UseHoldBeforePacks(followTarget);
+    if (!farHold && !player)
     {
         if (holdFollowActive)
         {
@@ -1670,9 +1674,27 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);
     if (doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot)
         return true;
+    std::vector<ai::StandPullIdlePack> packs;
+    bool const standing = player && AI_VALUE(LastMovement&, "last movement").formationStand.stands;
+    if (player)
+    {
+        ai::CollisionIdlePacksRead(ai, bot, packs);
+        if (ai::DungeonFollowPointRefused(player, destination, standing, packs))
+        {
+            if (ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
+                return true;
+            destination = WorldPosition(player);
+        }
+        launchGuard = [&](Movement::PointsArray const& points) {
+            return !points.empty() && !ai::DungeonFollowPointRefused(player,
+                WorldPosition(bot->GetMapId(), points.back().x, points.back().y, points.back().z), standing, packs);
+        };
+    }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
-    moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow",
+    moved = MoveTo2(destination, false, false, false, false, farHold ? &packHold : nullptr, "move_follow",
         nullptr, false, false, followTarget);
+    if (player)
+        launchGuard = {};
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
     // clip that left nothing). A core follow started before the gate opened would
@@ -1975,11 +1997,14 @@ bool FormationStationAction::Execute(Event& event)
     FormationStationMemory& memory = AI_VALUE(LastMovement&, "last movement").formationStation;
     if (memory.formation != formation->GetSerial() || !memory.slotFresh || !memory.wantWalk)
         return false;
-    if (ai::FormationWalkRefused(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
+    bool const holding = memory.slotRead == FormationSlotRead::Replaced && ai::HoldRefusedDungeonFormation(ai, bot, leader);
+    if (holding || ai::FormationWalkRefused(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
     {
+        if (holding || ai::HoldRefusedDungeonFormation(ai, bot, leader))
+            memory.slotRead = FormationSlotRead::NoSpot;
         memory.walking = false;
         memory.wantWalk = false;
-        if (!bot->IsStopped())
+        if (!holding && !bot->IsStopped())
             ai->StopMoving();
         return false;
     }
@@ -2040,7 +2065,11 @@ bool FormationStationAction::Execute(Event& event)
         };
     }
     else if (floorLeader)
-        launchGuard = [&](std::vector<G3D::Vector3> const& points) { return !points.empty() && checkFloor(points.back()); };
+        launchGuard = [&](std::vector<G3D::Vector3> const& points) {
+            return !points.empty() && checkFloor(points.back()) &&
+                ((points.back() - slot.getVector3()).length() < 0.01f ||
+                    !ai::FormationWalkRefused(ai, bot, points.back().x, points.back().y, points.back().z));
+        };
     bool const moved = swim ? *swim : MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
     launchGuard = {};

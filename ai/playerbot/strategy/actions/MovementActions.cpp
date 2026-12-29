@@ -8218,6 +8218,8 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     if (!retryDestination && !refused)
         return std::nullopt;
     uint32 const now = WorldTimer::getMSTime();
+    if (movement.gapFloorBlocked && ai::HoldRefusedDungeonFormation(ai, bot, target))
+        return false;
     auto const goal = ai::GroundFollowPoint(leader);
     if (movement.gapBlocked == leader->GetGUID() && !movement.followRefusal.ProbeDue(now, goal.x, goal.y, goal.z))
         return false;
@@ -14053,12 +14055,18 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (wakeGuard)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+    Player* const leader = ai::DungeonFollowGuardLeader(ai, bot);
+    bool const standing = leader && AI_VALUE(LastMovement&, "last movement").formationStand.stands;
+    float const stepRange = standing ? std::min(ai->GetRange("follow"), 2.0f) : ai->GetRange("follow");
     auto wakesPack = [&](float x, float y, float z)
     {
+        WorldPosition spot(bot->GetMapId(), x, y, z);
+        if ((standing && bot->GetExactDist(x, y, z) > stepRange) ||
+            (leader && ai::DungeonFollowPointRefused(leader, spot, standing, idlePacks)))
+            return true;
         if (!wakeGuard || idlePacks.empty())
             return false;
         WorldPosition const from(bot);
-        WorldPosition spot(bot->GetMapId(), x, y, z);
         return ai::WalkWakesIdlePack(bot, from, spot, idlePacks);
     };
     auto const behindDoor = [&](float x, float y, float z)
@@ -14091,7 +14099,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     for (; tries < 10; ++tries)
     {
         WorldPosition randomPoint = botPos;
-        if (randomPoint.GetReachableRandomPointOnGround(bot, ai->GetRange("follow")))
+        if (randomPoint.GetReachableRandomPointOnGround(bot, stepRange))
         {
             // Creature aura keep-out: try another point rather than unstack
             // into a listed creature's ring.
@@ -14119,7 +14127,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
 
     // old style
     float angle = M_PI * 2000 / (float)urand(1, 1000);
-    float distance = ai->GetRange("follow");
+    float distance = stepRange;
     float const oldX = bot->GetPositionX() + cos(angle) * distance;
     float const oldY = bot->GetPositionY() + sin(angle) * distance;
     float oldZ = bot->GetPositionZ();
