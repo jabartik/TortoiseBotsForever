@@ -777,9 +777,11 @@ static void TestKeepCreatureLanding()
         48274, 48375, 48478, 48577, 48677, 48783};
     auto const* row = ai::FindCreatureAuraKeepout(349, 12222);
     CHECK(row);
-    std::vector<AoeHazardCircle> const pulses{{773.1f, -168.4f, -55.8f, row->pulseRadius},
-        {777.1f, -167.0f, -55.5f, row->pulseRadius}, {777.0f, -167.0f, -55.5f, row->pulseRadius},
-        {775.6f, -167.4f, -55.6f, row->pulseRadius}};
+    std::vector<AoeHazardCircle> const pulses{
+        ai::CreaturePulseCircle(773.1f, -168.4f, -55.8f, row->pulseRadius, 1.5f),
+        ai::CreaturePulseCircle(777.1f, -167.0f, -55.5f, row->pulseRadius, 1.5f),
+        ai::CreaturePulseCircle(777.0f, -167.0f, -55.5f, row->pulseRadius, 1.5f),
+        ai::CreaturePulseCircle(775.6f, -167.4f, -55.6f, row->pulseRadius, 1.5f)};
     for (bool playerLed : {false, true})
     {
         bool const enabled = ai::AoeKeepLandingOn(false, false, !playerLed, false, playerLed);
@@ -796,7 +798,7 @@ static void TestKeepCreatureLanding()
             if (i && enabled)
             {
                 bool const walking = i + 1 < times.size();
-                auto const verdict = ai::AoeKeptJudge(step, walking, bot, times[i], pulses, NoPack);
+                auto const verdict = ai::AoeKeptJudge(step, walking, bot, times[i], {}, NoPack, false, pulses);
                 if (!walking)
                 {
                     CHECK(verdict == ai::AoeKeptVerdict::Over);
@@ -812,11 +814,22 @@ static void TestKeepCreatureLanding()
 
         ai::AoeKeptStep blocked{1, places[0], start, times[0]};
         blocked.keepout = true;
-        CHECK(ai::AoeKeptJudge(blocked, true, start, 48478, pulses, NoPack) == ai::AoeKeptVerdict::Stop);
+        CHECK(ai::AoeKeptJudge(blocked, true, start, 48478, {}, NoPack, false, pulses) == ai::AoeKeptVerdict::Stop);
         ai::AoeKeptStep covered = blocked;
-        AoeHazardCircle const movedPulse{places[0].x, places[0].y, places[0].z, row->pulseRadius};
-        CHECK(ai::AoeKeptJudge(covered, true, start, times[1], {movedPulse}, NoPack) == ai::AoeKeptVerdict::Stop);
+        auto const movedPulse = ai::CreaturePulseCircle(places[0].x, places[0].y, places[0].z, row->pulseRadius, 1.5f);
+        CHECK(ai::AoeKeptJudge(covered, true, start, times[1], {}, NoPack, false, {movedPulse}) == ai::AoeKeptVerdict::Stop);
     }
+
+    AoeHazardCircle const cloud{0, 0, 0, 6.5f};
+    AoeLanding const slope[] = {{8, 0, 3}, {8, 0, 5.1f}};
+    auto pulse = ai::CreaturePulseCircle(20, 0, 0, row->pulseRadius, 1.5f);
+    CHECK(ChooseClearAoeLanding({pulse}, cloud, slope, 2) == 0);
+    ai::AoeKeptStep cloudStep{1, {8, 0, 3}, {0, 0, 0}, 100};
+    CHECK(ai::AoeKeptJudge(cloudStep, true, {1, 0, 0}, 200, {cloud}, NoPack, false, {pulse}) == ai::AoeKeptVerdict::Keep);
+
+    pulse.x = 14;
+    CHECK(ChooseClearAoeLanding({pulse}, cloud, slope, 2) == 1);
+    CHECK(ai::AoeKeptJudge(cloudStep, true, {2, 0, 0}, 300, {cloud}, NoPack, false, {pulse}) == ai::AoeKeptVerdict::Stop);
 }
 
 // The core reaches a unit whose centre is within the effect's radius plus its own combat reach (IsInRange2d): measured on a
@@ -828,6 +841,14 @@ static void TestBodyReach()
     CHECK(ai::InsideAoeHazard(cloud, 5.0f, 0.0f, 0.0f)); // the tank
     CHECK(ai::InsideAoeHazard(cloud, 5.8f, 0.0f, 0.0f)); // the rogue
     CHECK(!ai::InsideAoeHazard(cloud, 6.6f, 0.0f, 0.0f));
+    bool const playerLed = ai::AoeKeepLandingOn(false, false, false, false, true);
+    AoeHazardCircle ordinaryCloud{0, 0, 0, ai::AoeCircleRadius(5.0f, 1.5f, playerLed)};
+    ai::AoeAuraClock clock;
+    ai::AoeFloorCircle(ordinaryCloud, clock, false, 0, 0, 100);
+    AoeLanding const tooClose[] = {{6, 0, 0}, {6, 0, 3}};
+    CHECK(ChooseClearAoeLanding({}, ordinaryCloud, tooClose, 2) == -1);
+    ai::AoeKeptStep unsafeCloudStep{1, {6, 0, 3}, {0, 0, 0}, 100};
+    CHECK(ai::AoeKeptJudge(unsafeCloudStep, true, {1, 0, 0}, 200, {ordinaryCloud}, NoPack) == ai::AoeKeptVerdict::Stop);
     // The same circle judges the landing, and the release asks its margin past it: trigger and release never flip.
     CHECK(LandingInsideHazard({cloud}, 6.4f, 0.0f, 0.0f));
     ai::AoeKeptStep step{1, {12.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1000};

@@ -8,7 +8,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bots keep their escape destination in five-player dungeons led by a player, as they do in bot-led runs.
 - Bots also keep their escape destination when moving away from a creature with a damaging aura.
-- Bots account for their combat reach when choosing and rechecking a place outside a creature's damaging pulse.
+- In player-led dungeons, bots use the same combat reach and floor checks for ground effects as in bot-led runs.
+- Bots check the height and horizontal reach of a creature's damaging pulse when choosing or rechecking an escape destination.
+- A creature's pulse can spoil an escape destination even when the bot is leaving a cloud or trap.
 - A previous escape walk no longer delays the next mine or spin reaction.
 - Dungeon entrance travel for players is off by default. Set `TortoiseBots.Player.DungeonTeleport = 1` to let eligible groups use `.bot dungeon <name>`.
 - `.bot summon` tells you why a bot could not come.

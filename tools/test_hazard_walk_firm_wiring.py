@@ -116,7 +116,8 @@ class HazardWalkFirmWiring(unittest.TestCase):
     def test_a_ground_cloud_is_judged_on_the_floor_by_its_aura_and_the_tank_wakes_nobody(self):
         near = text("ai/playerbot/strategy/values/NearestGameObjects.cpp")
         self.assertIn("bot->HasAura(dyn->GetSpellId(), dyn->GetCasterGUID())", near)
-        self.assertIn("hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))\n    {\n        static thread_local", near)
+        self.assertIn("hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot, true))\n"
+                      "    {\n        static thread_local", near)
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         self.assertIn("outRadius = circle.radius + circle.landOutYd;", moves)
         self.assertIn("hazardCircle.flat = hazardFlat;", moves)

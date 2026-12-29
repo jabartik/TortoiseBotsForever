@@ -11424,7 +11424,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
     // Still our walk: not arrived, no other movement (a player's order, a run hold, a teleport).
     bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
         bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->GetId() == keptStep.splineId;
-    std::vector<AoeHazardCircle> hazards, clouds;
+    std::vector<AoeHazardCircle> hazards, clouds, creaturePulses;
     std::vector<AoeSleeper> sleepers;
     std::vector<Creature*> units;
     if (walking)
@@ -11432,7 +11432,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
         CollectDamagingTrapHazards(ai, bot, hazards); // the cached lists: no scan of its own
         CollectDamagingDynObjHazards(ai, bot, clouds);
         hazards.insert(hazards.end(), clouds.begin(), clouds.end());
-        if (keptStep.keepout)
+        if (sPlayerbotAIConfig.avoidCreatureAuras)
         {
             ObjectGuid const explicitTarget = AI_VALUE(ObjectGuid, "explicit attack target");
             bool const tank = PlayerbotAI::IsTank(bot), inCombat = bot->IsInCombat();
@@ -11440,12 +11440,9 @@ bool AvoidAoeAction::ReactionEndsEarly() const
             {
                 Unit* const unit = ai->GetUnit(guid);
                 auto const* row = unit && unit->IsInWorld() ? PossibleTriggersValue::KeepoutFor(unit) : nullptr;
-                if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget) ||
-                    CreatureAuraCombatExempt(*row, tank, inCombat))
-                    continue;
-                // A relaxed landing can be inside the keep-out margin without being in the damaging pulse.
-                hazards.push_back({unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(),
-                    AoeCircleRadius(row->pulseRadius, bot->GetCombatReach(), true)});
+                if (row && guid != explicitTarget && !CreatureAuraCombatExempt(*row, tank, inCombat))
+                    creaturePulses.push_back(CreaturePulseCircle(unit->GetPositionX(), unit->GetPositionY(),
+                        unit->GetPositionZ(), row->pulseRadius, bot->GetCombatReach()));
             }
         }
         if (PackGuardOn())
@@ -11459,7 +11456,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
             {
                 return IsWithinLOSCompat(units[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
             }, marginYd);
-        }, ai->QueuedChatCommandCount() > 0);
+        }, ai->QueuedChatCommandCount() > 0, creaturePulses);
     if (verdict == AoeKeptVerdict::Stop)
         ai::StopPlayerGroundWalk(ai);
     if (verdict != AoeKeptVerdict::Keep && ledgeStepExempt)
@@ -11493,19 +11490,20 @@ bool AvoidAoeAction::Execute(Event& event)
     keptStep = AoeKeptStep{};
     ledgeStepExempt = false;
     uint32 const splineBefore = bot->movespline->GetId();
-    bool const moved = StrafeToSafety(center, radius, &outcome);
+    bool const fromKeepout = !keepoutSource.IsEmpty();
+    bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
+    bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
+    bool const keepCreatureWalk = keepLanding && fromKeepout;
+    bool const moved = StrafeToSafety(center, radius,
+        keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(), &outcome);
     // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
     if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
         ai->NoteReactionHazardOrder(center.getX(), center.getY());
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved)
     {
-        bool const fromKeepout = !keepoutSource.IsEmpty();
-        bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
         uint32 const splineId = bot->movespline->GetId();
         bool const keptWalk = ownedBefore && splineId == splineBefore;
-        bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
-        bool const keepCreatureWalk = keepLanding && fromKeepout;
         bool const newWalk = splineId != splineBefore && (keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld());
         if ((keptWalk || newWalk) && bot->movespline->Initialized() && !bot->movespline->Finalized())
         {
@@ -11844,7 +11842,7 @@ void AvoidAoeAction::NotePackStep(char const* branch, WorldPosition const& centr
     TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), std::string("cloud-step ") + why);
 }
 
-bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float radius, AoeStepOutcome* outcome)
+bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk, AoeStepOutcome* outcome)
 {
     // AiPlayerbot.AvoidAoePackGuard (#1265): no step lands by, or walks past, a pack nobody has pulled.
     bool const packGuard = PackGuardOn();
@@ -11920,17 +11918,18 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     if (sPlayerbotAIConfig.avoidCreatureAuras)
     {
         ObjectGuid const explicitTarget = AI_VALUE(ObjectGuid, "explicit attack target");
+        bool const tank = PlayerbotAI::IsTank(bot), inCombat = bot->IsInCombat();
         for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible triggers"))
         {
             Unit* unit = ai->GetUnit(guid);
-            CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit);
+            auto const* row = unit && unit->IsInWorld() ? PossibleTriggersValue::KeepoutFor(unit) : nullptr;
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;
             if (guid != keepoutSource)
                 otherKeepouts.push_back({ WorldPosition(unit), row });
-            if (keepoutRow)
-                creaturePulses.push_back({unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(),
-                    AoeCircleRadius(row->pulseRadius, bot->GetCombatReach(), true)});
+            if ((keepoutRow || heldWalk) && !CreatureAuraCombatExempt(*row, tank, inCombat))
+                creaturePulses.push_back(CreaturePulseCircle(unit->GetPositionX(), unit->GetPositionY(),
+                    unit->GetPositionZ(), row->pulseRadius, bot->GetCombatReach()));
         }
     }
     // Damaging circles: every trap the value lists (the one being left
@@ -11942,7 +11941,6 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     std::vector<AoeHazardCircle> dynObjHazards;
     CollectDamagingDynObjHazards(ai, bot, dynObjHazards);
     damagingHazards.insert(damagingHazards.end(), dynObjHazards.begin(), dynObjHazards.end());
-    damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
     // Every live proximity mine round the bot (#1080): a landing inside a mine's ring is no safer than the one being left (the
     // Agents drop one every 20-24 s, three or four stand round the tank). A scan of its own: the cached 15 yd trigger list
     // does not reach the widest landing (20 yd) plus a ring (Codex review of #1083).
@@ -11960,6 +11958,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                         unit->GetPositionZ(), unit->GetCombatReach(), bot->GetCombatReach()));
         }
     }
+    auto const routeHazards = damagingHazards;
+    damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
     // The pack guard's one read for every candidate: its own look at the creatures round the bot, at most once a second and
     // with no sight filter, so that no throttled shared list can leave it empty. A mob already fighting wakes nothing more by
     // the step; each keeps the range and the height its aggro check allows.
@@ -12008,7 +12008,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     auto crossesCloud = [&](std::vector<AoePoint> const& way)
     {
         return corpseCloud && (RouteEntersAoeHazard(hazardCircle, way) ||
-            std::any_of(damagingHazards.begin(), damagingHazards.end(),
+            std::any_of(routeHazards.begin(), routeHazards.end(),
                 [&](AoeHazardCircle const& hazard) { return RouteEntersAoeHazard(hazard, way); }));
     };
     // Dispatch can change the route or landing, so check the final path and scan again around its endpoint.
@@ -12178,7 +12178,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         auto const crosses = [&](std::size_t i)
         {
             std::vector<AoeHazardCircle> others;
-            for (AoeHazardCircle const& h : damagingHazards)
+            for (AoeHazardCircle const& h : routeHazards)
                 if (!InsideAoeHazard(h, botPos.getX(), botPos.getY(), botPos.getZ()))
                     others.push_back(h);
             return AoeWalkCrosses(others, botPos.getX(), botPos.getY(), botPos.getZ(), spots[i].x, spots[i].y);
@@ -12256,7 +12256,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     ai::AoeHazardCircle const mineRing{ hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius };
     // The route's clean exit distance: -1 when it is no exit, or when it walks
     // into another damaging circle (a second mine, a trap, a ground cloud).
-    auto mineRouteExitYd = [&mineRing, &damagingHazards](std::vector<WorldPosition> const& route)
+    auto mineRouteExitYd = [&mineRing, &routeHazards](std::vector<WorldPosition> const& route)
     {
         std::vector<ai::AoePoint> points;
         points.reserve(route.size());
@@ -12265,7 +12265,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         float const exitYd = ai::MineEscapeRouteExitYd(mineRing, points);
         if (exitYd < 0.0f)
             return -1.0f;
-        for (ai::AoeHazardCircle const& hazard : damagingHazards)
+        for (ai::AoeHazardCircle const& hazard : routeHazards)
             if (ai::RouteEntersAoeHazard(hazard, points))
                 return -1.0f;
         return exitYd;

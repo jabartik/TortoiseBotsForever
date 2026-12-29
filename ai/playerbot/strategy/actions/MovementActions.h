@@ -801,7 +801,7 @@ namespace ai
         bool AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& outCenter);
         bool AvoidDamagingTrap(float& outRadius, WorldPosition& outCenter);
         bool AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter);
-        bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, AoeStepOutcome* outcome = nullptr);
+        bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk, AoeStepOutcome* outcome);
         void RecallPetFromHazard(float radius, const WorldPosition& center);
         void LogMineStep(AoeStepOutcome outcome, bool moved);
         // The ledge hold left no step out of the ground effect: the member stays, one trace line per 2 s.

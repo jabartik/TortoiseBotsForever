@@ -58,6 +58,8 @@ namespace ai
         return spellRadiusYd > 0.0f ? spellRadiusYd + kTrapHazardMarginYd : trapRadius;
     }
 
+    constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
+
     // A damaging ground effect as plain numbers (a trap GO's spell circle, a
     // damaging dynamic object). Centre to centre in 3D; `flat`: on the floor, the core's measure for a ground cloud.
     struct AoeHazardCircle
@@ -81,15 +83,15 @@ namespace ai
         float contactRadius = 0.0f; // The landing margin can expand radius while the aura lingers.
         bool corpseCloud = false;
         bool affectsBot = false;
+        float flatDzYd = kAoeFlatDzYd;
     };
 
-    constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
     inline float AoeHazardDistance(const AoeHazardCircle& hazard, float x, float y, float z)
     {
         float const dx = hazard.x - x, dy = hazard.y - y, dz = hazard.z - z;
         if (!hazard.flat)
             return std::sqrt(dx * dx + dy * dy + dz * dz);
-        return std::fabs(dz) > kAoeFlatDzYd ? 1000.0f : std::sqrt(dx * dx + dy * dy);
+        return std::fabs(dz) > hazard.flatDzYd ? 1000.0f : std::sqrt(dx * dx + dy * dy);
     }
 
     // #1265 the aura is the truth (Scholomance 2026-12-24: two stood poisoned 20 s at a spot the circle called clear). While the bot
@@ -145,6 +147,14 @@ namespace ai
     inline float AoeCircleRadius(float effectRadiusYd, float combatReachYd, bool bodyReach)
     {
         return bodyReach ? effectRadiusYd + combatReachYd : effectRadiusYd;
+    }
+
+    inline AoeHazardCircle CreaturePulseCircle(float x, float y, float z, float radius, float combatReach)
+    {
+        AoeHazardCircle circle{x, y, z, AoeCircleRadius(radius, combatReach, true)};
+        circle.flat = true;
+        circle.flatDzYd = radius;
+        return circle;
     }
 
     inline bool InsideAoeHazard(const AoeHazardCircle& hazard, float x, float y, float z)
@@ -909,7 +919,8 @@ namespace ai
     // waiting for the engine (`commandWaits`) ends the hold only after an unsafe walk is stopped.
     template <class Wakes>
     inline AoeKeptVerdict AoeKeptJudge(AoeKeptStep& step, bool walking, AoePoint const& bot, std::uint32_t nowMs,
-        std::vector<AoeHazardCircle> const& hazards, Wakes wakes, bool commandWaits = false)
+        std::vector<AoeHazardCircle> const& hazards, Wakes wakes, bool commandWaits = false,
+        std::vector<AoeHazardCircle> const& creaturePulses = {})
     {
         if (!walking)
             return AoeKeptVerdict::Over;
@@ -921,6 +932,7 @@ namespace ai
             step.movedMs = nowMs;
         }
         if (LandingInsideHazard(hazards, step.landing.x, step.landing.y, step.landing.z) ||
+            LandingInsideHazard(creaturePulses, step.landing.x, step.landing.y, step.landing.z) ||
             std::uint32_t(nowMs - step.movedMs) >= kAoeKeepStallMs || wakes(AoeRemainingWay(step.way, bot), step.marginYd))
             return AoeKeptVerdict::Stop;
         if (commandWaits)
@@ -1256,7 +1268,7 @@ namespace ai
         float const dx = bx - ax, dy = by - ay, dz = bz - az;
         if (hazard.flat)
         {
-            float const zLow = hazard.z - kAoeFlatDzYd, zHigh = hazard.z + kAoeFlatDzYd;
+            float const zLow = hazard.z - hazard.flatDzYd, zHigh = hazard.z + hazard.flatDzYd;
             if (std::max(az, bz) < zLow || std::min(az, bz) > zHigh)
                 return false;
             float first = 0.0f, last = 1.0f;
