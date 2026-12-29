@@ -6358,15 +6358,15 @@ bool MovementAction::WaterMovementResult(bool moved, uint32 splineBefore, Unit* 
     return true;
 }
 
-bool MovementAction::PlayerDungeonSwimFollow(Unit* target)
+bool PlayerbotAI::PlayerDungeonSwimFollow(Unit* target)
 {
     Map const* const map = bot->FindMap();
     Player* const player = target ? target->ToPlayer() : nullptr;
     return player && player != bot && map && map->IsDungeon() && !map->IsRaid() &&
-        player->IsInWorld() && ai->IsSafe(player) &&
-        player->FindMap() == map && ai->IsRealPlayer(player) && sServerFacade.IsFriendlyTo(bot, player) &&
+        player->IsInWorld() && IsSafe(player) &&
+        player->FindMap() == map && IsRealPlayer(player) && sServerFacade.IsFriendlyTo(bot, player) &&
         bot->IsAlive() && player->IsAlive() &&
-        !bot->IsInCombat() && !player->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        !bot->IsInCombat() && !player->IsInCombat() && !IsStateActive(BotState::BOT_STATE_COMBAT) &&
         !bot->GetTransport() && !player->GetTransport() && !bot->GetVehicle() && !player->GetVehicle() &&
         !bot->IsBeingTeleported() && !player->IsBeingTeleported() &&
         !bot->IsFlying() && !player->IsFlying() && !bot->IsInFlight() && !player->IsInFlight() &&
@@ -6376,7 +6376,7 @@ bool MovementAction::PlayerDungeonSwimFollow(Unit* target)
 std::optional<bool> MovementAction::PlayerSwimShortcut(Unit* target, WorldPosition const& start,
     std::vector<WorldPosition> const& path, char const* site, float stopYd)
 {
-    if (path.size() < 2 || !PlayerDungeonSwimFollow(target) || !InSwimmableWater(bot, true) ||
+    if (path.size() < 2 || !ai->PlayerDungeonSwimFollow(target) || !InSwimmableWater(bot, true) ||
         !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || SurfacingForBreath(ai))
         return std::nullopt;
 
@@ -8167,7 +8167,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                     Movement::PointsArray const& pathPoints = pathfinder.GetPath();
                     if (pathPoints.size() >= 2)
                     {
-                        if ((selfInWater || targetOnSurface) && PlayerDungeonSwimFollow(target))
+                        if ((selfInWater || targetOnSurface) && ai->PlayerDungeonSwimFollow(target))
                         {
                             auto const route = botPos.fromPointsArray(pathPoints);
                             float const stop = distance + target->GetCombatReach() + bot->GetCombatReach();

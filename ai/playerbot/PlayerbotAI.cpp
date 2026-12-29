@@ -1560,10 +1560,11 @@ void PlayerbotAI::UpdateLeadTrail()
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
-ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target)
+ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target, bool wet)
 {
     if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
-        playerSwimInstance != bot->GetInstanceId())
+        playerSwimInstance != bot->GetInstanceId() ||
+        (wet && !(PlayerDungeonSwimFollow(target) && InSwimmableWater(bot, true) && InSwimmableWater(target))))
         return nullptr;
     return &playerSwimTrail;
 }

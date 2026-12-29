@@ -477,7 +477,7 @@ namespace ai
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
             if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) || ai::GroundFollowRetryDue(ai, bot, followTarget))
                 return true;
-            if (TortoiseBots::run::BotRunSwimFollowDue(bot, followTarget))
+            if (TortoiseBots::run::BotRunSwimFollowDue(bot, followTarget) || ai->GetPlayerSwimTrail(followTarget, true))
                 return true;
 
             if (!NotNearMasterTrigger::IsActive() || !followTarget || !ai->IsSafe(followTarget))
@@ -571,8 +571,11 @@ namespace ai
                 return false;
             }
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
-            if (!followTarget || !ai->IsSafe(followTarget))
+            auto const* wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
+            if (!followTarget || !ai->IsSafe(followTarget) || wetTrail)
             {
+                if (wetTrail && memory.walking)
+                    FormationEndSlotMove(bot, followTarget, memory);
                 memory.walking = false;
                 return false;
             }

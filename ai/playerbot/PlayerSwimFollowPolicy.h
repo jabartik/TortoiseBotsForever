@@ -63,7 +63,19 @@ namespace ai
         }
 
         template<class ClearLine>
-        FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine) const
+        std::optional<FollowTrailPoint> SwimLeg(FollowTrailPoint const& bot, float arrival, ClearLine clear) const
+        {
+            auto const* next = end - Begin() > 1 ? Waypoint(bot, arrival, clear, true) : nullptr;
+            if (!next)
+                return {};
+            float const t = 12.0f / std::max(12.0f, std::sqrt(SwimTrailDistanceSq(bot, *next)));
+            FollowTrailPoint const leg{bot.x + t * (next->x - bot.x), bot.y + t * (next->y - bot.y),
+                bot.z + t * (next->z - bot.z)};
+            return clear(leg) ? std::optional{leg} : std::nullopt;
+        }
+        template<class ClearLine>
+        FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine,
+            bool replay = false) const
         {
             float const arrivalSq = arrival * arrival;
             auto const begin = Begin();
@@ -72,7 +84,16 @@ namespace ai
             for (std::size_t i = end; i > begin; --i)
             {
                 float const distanceSq = SwimTrailDistanceSq(bot, At(i - 1));
+                if (replay && i < end)
+                {
+                    float const lengthSq = SwimTrailDistanceSq(At(i - 1), At(i));
+                    float const dot = (distanceSq + lengthSq - SwimTrailDistanceSq(bot, At(i))) * 0.5f;
+                    if (dot >= 0.0f && dot <= lengthSq && distanceSq - dot * dot / lengthSq <= arrivalSq)
+                        return &At(i);
+                }
                 // Points before one we have reached would send the swimmer back along the trail.
+                if (replay && distanceSq <= arrivalSq)
+                    return i < end ? &At(i) : nullptr;
                 if (distanceSq <= arrivalSq)
                     break;
                 *last++ = {distanceSq, i - 1};

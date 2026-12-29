@@ -151,7 +151,7 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("PlayerDungeonShutDoorOnWay(", shortcut)
         self.assertIn("UnderwaterEdgeInBand(", shortcut)
         self.assertNotIn("getPathStepFrom(", shortcut)
-        scope = body(MOVE, "MovementAction::PlayerDungeonSwimFollow(")
+        scope = body(MOVE, "PlayerbotAI::PlayerDungeonSwimFollow(")
         self.assertIn("OwnerFollowRoleAllowed(", scope)
         approach = body(MOVE, "MovementAction::TrySwimApproach(")
         self.assertLess(approach.index("getPathStepFrom("), approach.index("PlayerSwimShortcut("))
