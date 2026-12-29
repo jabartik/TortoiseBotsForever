@@ -28,7 +28,8 @@ class RunFollowUnstickWiring(unittest.TestCase):
         self.assertIn('"follow-stall"', follow)
         self.assertIn('if (observeOnly)', follow)
         self.assertLess(follow.rindex("ExecuteFollow(target)"), follow.index("NoteSuccess(now)"))
-        self.assertIn("return ExecuteDryFollow(followTarget);", body(FOLLOW, "bool FollowAction::Execute(Event&)"))
+        self.assertIn("return trail ? ExecuteFollow(followTarget) : ExecuteDryFollow(followTarget);",
+                      body(FOLLOW, "bool FollowAction::Execute(Event&)"))
 
     def test_run_scope_keeps_rest_wait_and_hold_in_the_same_watch(self):
         scope = body(HOST, "std::optional<uint32> BotRunFollowUnstickId(")
@@ -62,8 +63,11 @@ class RunFollowUnstickWiring(unittest.TestCase):
             self.assertIn(field, trace)
         self.assertIn("runFollowLaunch.Record(pointPath, launchMs)", MOVE)
         # The land walk records a dropped launch (0 ms) too, outside the repair's own condition.
-        self.assertRegex(MOVE, r"if \(launchMs > 0\)\s+RememberFollowFloorRepair\(bot, following, lastMove, points, repair\);\s+"
-                         r"if \(followLaunch\)\s+followLaunch->Record\(points, launchMs\);")
+        self.assertRegex(MOVE, r"if \(launchMs > 0\)\s+RememberFollowFloorRepair\("
+                              r"bot, following, lastMove, points, repair\);\s+"
+                              r"(?:if \(launchMs > 0 && leader && lastMove\.gapBlocked == leader->GetGUID\(\)\)\s+"
+                              r"lastMove\.followRefusal\.unsupportedSinceMs\.reset\(\);\s+)?"
+                              r"if \(followLaunch\)\s+followLaunch->Record\(points, launchMs\);")
 
 
 if __name__ == "__main__":

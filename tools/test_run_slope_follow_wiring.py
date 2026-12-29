@@ -243,7 +243,9 @@ class RunSlopeFollowTest(unittest.TestCase):
         self.assertLess(walk.index("sPlayerbotAIConfig.runTrace"), walk.index("RunFollowSampleFresh("))
         self.assertIn("kRunTrackRefused, check", walk)
         session = body(TRACE, "void RunTraceSession::NoteFollowPlace(")
-        self.assertIn("RunTrace::GuidHex(guid) + why", session)
+        self.assertIn('char const* const key = RunTrace::FollowPlaceIntervalMs(why) == 2000 ? "swim-refused" : why;',
+                      session)
+        self.assertIn("followPlaceMs_.emplace(RunTrace::GuidHex(guid) + key, elapsedMs_)", session)
         self.assertIn("FollowPlaceIntervalMs(why)", session)
         self.assertIn("kRunTrackRefused[] = \"run-track-refused\"", TRACE_RECORDS)
         self.assertIn("why == kRunTrackRefused ? 5000", TRACE_RECORDS)
