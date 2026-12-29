@@ -119,7 +119,7 @@ inline bool TravelGenParallelCompat()
 }
 
 // Load the map data under one grid of a map, the way the core loads it when an object is added to that grid
-// (Map::EnsureGridCreated, Map.cpp:302-303: TerrainInfo::LoadMapAndVMap + LoadMMap). ForeverCore loads it per instance id.
+// (Map::EnsureGridCreated, Map.cpp:303-304: TerrainInfo::LoadMapAndVMap + LoadMMap). ForeverCore loads it per instance id.
 // Used by the generation boot (round B) for the far ends of the paths it builds: PathGenerator needs the navmesh tile and the
 // terrain grid of both ends. False when the map has no terrain (the caller does less: no path from that tile).
 inline bool MmapTileLoadCompat(uint32 mapId, uint32 instanceId, int x, int y)
@@ -247,7 +247,7 @@ inline uint32 GameObjectSpellcasterSpellCompat(GameObjectTemplate const* data) {
 inline uint32 GameObjectMoTransportTaxiPathCompat(GameObjectTemplate const* data) { return data->moTransport.taxiPathID; }
 
 // The landing position of a spell: T `GetSpellTargetPosition(id)` (the first effect), F takes the effect index too
-// (SpellMgr.h:695); effect 0 is the one the legacy call answered.
+// (SpellMgr.h:696); effect 0 is the one the legacy call answered.
 inline SpellTargetPosition const* SpellTargetPositionCompat(uint32 spellId)
 {
     return sSpellMgr->GetSpellTargetPosition(spellId, EFFECT_0);
@@ -363,7 +363,7 @@ inline float PlayerInfoOrientationCompat(PlayerInfo const* info) { return info->
 // ===============================================================================================================
 // THE FIGHT GATES OF THE DUNGEON-FOLLOW HOLD (TravelPath::ClipBeforePack) AND THE STACK DISTANCES
 // ===============================================================================================================
-// Can this creature start a fight with `target`: T CanInitiateAttack(), F CanStartAttack (Creature.h:334), each core's own rule.
+// Can this creature start a fight with `target`: T CanInitiateAttack(), F CanStartAttack (Creature.h:338), each core's own rule.
 inline bool CreatureCanInitiateAttackCompat(Creature* creature, Unit* target) { return creature->CanStartAttack(target, false); }
 
 // The combat reach of `from` against `to`: T takes the target (and the extra flags), F reads the unit's own reach (Unit.h).

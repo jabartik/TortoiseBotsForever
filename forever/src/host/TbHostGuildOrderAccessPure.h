@@ -21,7 +21,7 @@ namespace tbhost
 namespace guild_order_access
 {
 
-// ForeverCore's GuildBankRights bits (Guild.h:186-193).
+// ForeverCore's GuildBankRights bits (Guild.h:189-196).
 inline constexpr uint8_t kBankRightViewTab = 0x01;
 inline constexpr uint8_t kBankRightPutItem = 0x02;
 inline constexpr uint8_t kBankRightDepositItem = kBankRightViewTab | kBankRightPutItem;
@@ -54,9 +54,9 @@ inline std::array<std::chrono::steady_clock::time_point, 3> BankTabPurchaseCheck
     return { boughtAt + seconds(2), boughtAt + seconds(6), boughtAt + seconds(20) };
 }
 
-// A deposit move needs VIEW|PUT (Guild.cpp:933-940). A withdrawal move is not
+// A deposit move needs VIEW|PUT (Guild.cpp:938-945). A withdrawal move is not
 // an extra right bit: the core asks for VIEW and a positive daily slot budget
-// (Guild.cpp:3421-3435), so a positive stored budget is the stand-in for one.
+// (Guild.cpp:3450-3464), so a positive stored budget is the stand-in for one.
 inline bool TabServesGuildBankOp(BankTabState const& tab, GuildBankOp op)
 {
     if (op == GuildBankOp::Deposit)
@@ -64,7 +64,7 @@ inline bool TabServesGuildBankOp(BankTabState const& tab, GuildBankOp op)
     return (tab.rights & kBankRightViewTab) != 0 && tab.slots > 0;
 }
 
-// The guild master bypasses the rank rights (Guild.cpp:3458-3468) and has
+// The guild master bypasses the rank rights (Guild.cpp:3487-3497) and has
 // unlimited withdrawals, so a bought tab is enough for it.
 inline bool AnyTabServesGuildBankOp(std::vector<BankTabState> const& tabs, GuildBankOp op, bool guildMaster)
 {

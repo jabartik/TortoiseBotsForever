@@ -155,7 +155,7 @@ bool FillClaimsBotFor(ObjectGuid const& player, ObjectGuid const& bot)
 }
 
 // The core's own switch (#1079), read at config load (LoadConfig) rather than on every ask: the fill asks it for every
-// slot and TryForm asks it per search, and a config without the key would warn on every ask (Config.cpp:345). The pinned
+// slot and TryForm asks it per search, and a config without the key would warn on every ask (Config.cpp:364). The pinned
 // core defaults it on; an older core without the key keeps the default.
 bool CarryXpBlockOn()
 {
@@ -888,7 +888,7 @@ public:
     }
 
     // Asked in OnStartup: the main script reads the engine's settings in its OnWorldInitialized, which can run after ours.
-    // The core calls OnStartup after every OnWorldInitialized (Main.cpp:382, then Main.cpp:460).
+    // The core calls OnStartup after every OnWorldInitialized (Main.cpp:393, then Main.cpp:460).
     void OnStartup() override
     {
         if (!engine::Built() || !BotMgr::Instance().Enabled())

@@ -16,7 +16,7 @@
 
 // "The player stands in a sanctuary." T: the PLAYER_FLAGS_SANCTUARY player flag (0x10000, T Player.h:399). F: that bit is now
 // LOW_LEVEL_RAID_ENABLED (Player.h:545, "pre-3.0.3 PLAYER_FLAGS_SANCTUARY"), so the unit's sanctuary pvp flag answers the question
-// (Unit.h:915). Different answer: the flag is set by the area in the one core and by the unit's pvp state in the other.
+// (Unit.h:924). Different answer: the flag is set by the area in the one core and by the unit's pvp state in the other.
 inline bool PlayerInSanctuaryCompat(Player const* player) { return player->IsInSanctuary(); }
 
 // The experience still needed for the next level. T update field PLAYER_NEXT_LEVEL_XP, F Player.h:1357.
@@ -41,15 +41,15 @@ inline TbMovementPos MovementPosCompat(MovementInfo const& info)
 // ---------------------------------------------------------------------------------------------------------------
 // Spell casting. T builds `new Spell(caster, SpellEntry const*, bool triggered)` (Spell.h:336) and fills a SpellCastTargets
 // with set*Target / setDestination; F builds `Spell(WorldObject*, SpellInfo const*, TriggerCastFlags)` (Spell.h:475) and its
-// targets have SetUnitTarget / SetGOTarget / SetItemTarget / SetDst (Spell.cpp:200-353). `triggered` is the full triggered mask:
+// targets have SetUnitTarget / SetGOTarget / SetItemTarget / SetDst (Spell.cpp:201-354). `triggered` is the full triggered mask:
 // the cast ignores cost, cooldown, cast time and the other checks (the old core's "triggered" flag did the same).
 // ---------------------------------------------------------------------------------------------------------------
 
-// T Spell::SetCastItem (Spell.h:492) stores the pointer; F has the public member the cast reads in prepare (Spell.cpp:3517-3520).
+// T Spell::SetCastItem (Spell.h:492) stores the pointer; F has the public member the cast reads in prepare (Spell.cpp:3578-3581).
 inline void SpellSetCastItemCompat(Spell* spell, Item* item) { spell->m_CastItem = item; }
 
 // Different answers: T setUnitTarget also copies the unit's position into the destination (Spell.cpp:95-106), F does not; T
-// setGOTarget does not set the target mask bit (Spell.cpp:125-130, line commented out) and F sets TARGET_FLAG_GAMEOBJECT; T
+// setGOTarget does not set the target mask bit (Spell.cpp:126-131, line commented out) and F sets TARGET_FLAG_GAMEOBJECT; T
 // setGOTarget(null) dereferences null, F ignores it. T setDestination has no orientation: 0 here.
 inline void SpellTargetsSetUnitCompat(SpellCastTargets& targets, Unit* unit) { targets.SetUnitTarget(unit); }
 inline void SpellTargetsSetGOCompat(SpellCastTargets& targets, GameObject* object) { targets.SetGOTarget(object); }
@@ -85,16 +85,16 @@ inline Aura* GetAuraCompat(Unit* unit, uint32 spellId, uint32 effectIndex)
 // stacks). F: the Aura itself, which answers GetCasterGUID, GetCharges, GetDuration, GetStackAmount (SpellAuras.h:187-238).
 inline Aura const* AuraHolderCompat(Aura const* aura) { return aura; }
 inline Aura* AuraHolderCompat(Aura* aura) { return aura; }
-// T Aura::IsAreaAura (SpellAuras.h:514); F: the spell carries an area aura effect (SpellInfo.h:465).
+// T Aura::IsAreaAura (SpellAuras.h:514); F: the spell carries an area aura effect (SpellInfo.h:468).
 inline bool AuraIsAreaCompat(Aura const* aura) { return aura->GetSpellInfo()->HasAreaAuraEffect(); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Teleports and logout the bot acknowledges for itself, through the core's own handlers (the way forever/src/TbBotSession.cpp does
 // for the spike: AcknowledgeTeleports). T hand-builds MSG_MOVE_TELEPORT_ACK (guid, the counter the core waits for, a time) and
-// calls HandleMoveTeleportAckOpcode; F's handler takes the typed packet (WorldSession.h:1377) and needs the mover guid only
+// calls HandleMoveTeleportAckOpcode; F's handler takes the typed packet (WorldSession.h:1379) and needs the mover guid only
 // (TbBotSession.cpp:69-72). The far teleport: T HandleMoveWorldportAckOpcode() with no argument, F HandleMoveWorldportAck()
-// (WorldSession.h:1465, "for server-side calls"). Logout cancel: T takes any packet (the handler reads none), F the typed
-// LogoutCancel (WorldSession.h:1404).
+// (WorldSession.h:1467, "for server-side calls"). Logout cancel: T takes any packet (the handler reads none), F the typed
+// LogoutCancel (WorldSession.h:1406).
 // ---------------------------------------------------------------------------------------------------------------
 inline void AckNearTeleportCompat(Player* bot)
 {
@@ -112,7 +112,7 @@ inline void CancelLogoutCompat(Player* bot)
 // ---------------------------------------------------------------------------------------------------------------
 // Chat, one helper per kind of message. T hand-builds the packets (ChatHandler::BuildChatPacket, or a CMSG_MESSAGECHAT the
 // session reads on its next update); F has the typed packet (ChatPackets::Chat, ChatPackets.h:151-171), the unit's Say / Yell /
-// Whisper (Player.h:1415-1425) and the session's own chat entry (WorldSession::HandleChatMessage, WorldSession.h:1724).
+// Whisper (Player.h:1416-1426) and the session's own chat entry (WorldSession::HandleChatMessage, WorldSession.h:1728).
 // Different answers, all kinds: F's Say / Yell / Whisper run the core's language and ignore-list rules; the "like a player" kinds
 // run now (F) and not on the next session update (T).
 // ---------------------------------------------------------------------------------------------------------------
@@ -141,7 +141,7 @@ inline void BotChatLikePlayerCompat(Player* bot, ChatMsg chatType, uint32 lang, 
     bot->GetSession()->HandleChatMessage(chatType, Language(lang), text);
 }
 // A line in the bot's guild chat (T: the speak right of its rank, then Guild::BroadcastToGuild). F's guild is the same class: the
-// member's rank id and the rank-right query are public (Guild.h:919 HasAnyRankRight, :929 GetMember, :358 Member::GetRankId), so
+// member's rank id and the rank-right query are public (Guild.h:925 HasAnyRankRight, :929 GetMember, :358 Member::GetRankId), so
 // the speak gate is the real one, not a copy of the client's. Failure value: false (not said).
 inline bool GuildSayCompat(Player* bot, Guild const* guild, std::string const& msg)
 {
@@ -153,7 +153,7 @@ inline bool GuildSayCompat(Player* bot, Guild const* guild, std::string const& m
     guild->BroadcastToGuild(bot->GetSession(), false, msg, LANG_UNIVERSAL);
     return true;
 }
-// The queue a raw packet goes to. T QueuePacket(WorldPacket*); F QueuePacket(WorldPacket&&) (WorldSession.h:1112). Transport only:
+// The queue a raw packet goes to. T QueuePacket(WorldPacket*); F QueuePacket(WorldPacket&&) (WorldSession.h:1114). Transport only:
 // the layout of the packet is its builder's.
 inline void BotQueuePacketCompat(Player* bot, WorldPacket const& packet) { bot->GetSession()->QueuePacket(WorldPacket(packet)); }
 
@@ -161,7 +161,7 @@ inline bool PlayerNameByGuidCompat(ObjectGuid guid, std::string& name) { return 
 inline ObjectGuid PlayerGuidByNameCompat(std::string const& name) { return sCharacterCache->GetCharacterGuidByName(name); }
 inline ObjectGuid PlayerGuidCompat(uint32 low) { return ObjectGuid::Create<HighGuid::Player>(low); }
 
-// A session that belongs to a headless bot (no client). T WorldSession::IsHeadless; F IsBot (WorldSession.h:1079), the flag
+// A session that belongs to a headless bot (no client). T WorldSession::IsHeadless; F IsBot (WorldSession.h:1081), the flag
 // the bot session sets when it is made. Different answer: T's flag is set by the Turtle bot manager, F's by BotSession.
 inline bool IsHeadlessCompat(WorldSession* session) { return session->IsBot(); }
 
@@ -245,7 +245,7 @@ inline MovementGenerator* MotionMasterTopCompat(MotionMaster* master)
 }
 
 // The auras applied to a unit, as (spell id, aura) pairs. T Player::GetSpellAuraHolderMap is a map of SpellAuraHolder (the holder of one
-// spell); F keeps AuraApplication per applied aura (Unit.h:1346), whose GetBase() is the Aura (SpellAuras.h:82: GetBase() of the
+// spell); F keeps AuraApplication per applied aura (Unit.h:1357), whose GetBase() is the Aura (SpellAuras.h:82: GetBase() of the
 // application). The aura answers what the bot asks the holder (GetSpellProto, caster, stacks, duration).
 inline std::vector<std::pair<uint32, Aura*>> AuraHolderMapCompat(Unit const* unit)
 {
@@ -263,9 +263,9 @@ inline uint32 ZoneIdAtCompat(uint32 mapId, float x, float y, float z)
 
 // ---------------------------------------------------------------------------------------------------------------
 // The bot cheats (health, cooldown, repair; BotCheatMask). T Unit::SetHealthPercent (Unit.h:446), Unit::RemoveAllSpellCooldown
-// (Unit.h:1036), Player::DurabilityRepairAll(cost, discount) (Player.h:1446, returns the cost); F: health as a share of the maximum,
+// (Unit.h:1047), Player::DurabilityRepairAll(cost, discount) (Player.h:1447, returns the cost); F: health as a share of the maximum,
 // SpellHistory::ResetAllCooldowns (SpellHistory.h:170), Player::DurabilityRepairAll(takeCost, discountMod, guildBank)
-// (Player.h:2466, no result). The repair cheat does not use the cost.
+// (Player.h:2469, no result). The repair cheat does not use the cost.
 // ---------------------------------------------------------------------------------------------------------------
 inline void SetHealthPercentCompat(Unit* unit, float percent) { unit->SetHealth(uint32(unit->GetMaxHealth() * percent / 100.0f)); }
 inline void RemoveAllSpellCooldownCompat(Unit* unit) { unit->GetSpellHistory()->ResetAllCooldowns(); }

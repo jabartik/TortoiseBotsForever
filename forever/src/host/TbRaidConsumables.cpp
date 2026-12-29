@@ -144,7 +144,7 @@ ai::raidcons::MainHand MainHandFacts(Item* equipped)
 }
 
 // The main hand's temporary enchantment when it is one of the table's own weapon rows (a stone or an oil), else 0: a rogue
-// poison or a shaman imbue sits in the same slot and is not this feature's.
+// poison or a shaman imbue has its own slot, and a fishing lure is not this feature's.
 std::uint32_t TableWeaponEnchant(Player* bot)
 {
     Item* const mainHand = MainHandItem(bot);

@@ -4,6 +4,7 @@
 #include "host/TbH3.h"
 #include "host/TbSnapshotPure.h"
 #include "host/TbTalents.h"
+#include "host/TbWeaponBuffSlot.h"
 #include "host/gear/TbGearOrigin.h"
 
 
@@ -136,7 +137,7 @@ bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 .N("req", item->GetRequiredLevel())
                 .N("quality", item->GetQuality())
                 .N("enchant", item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT))
-                .N("temp", item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+                .N("temp", item->GetEnchantmentId(::tbhost::ShownWeaponBuffSlot(item)))
                 .N("bonus", item->GetItemRandomBonusListId())
                 .LP("stats", StatPairs(stats))
                 .S("source", SourceWord(gear::origin::IsKitPiece(bot->GetGUID().GetCounter(), slot, item->GetEntry(),
