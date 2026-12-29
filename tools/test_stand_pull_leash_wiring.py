@@ -489,7 +489,7 @@ class ProximityMineWiringTest(unittest.TestCase):
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         fn = body(move, "bool AvoidAoeAction::StrafeToSafety(", "\n}\n")
         self.assertIn("MoveTo2(out, false, IsReaction(), false, true, nullptr, nullptr, &route)", fn)
-        self.assertIn("nullptr, nullptr, &landingRoutes[pick])", fn)  # the widened pick's landing route
+        self.assertIn("nullptr, nullptr, &landingRoutes[out.route])", fn)  # the widened pick's landing route
         # a lead-budget exit that does not exist falls back to the shortest clean one instead of standing still
         self.assertIn("MoveTo2(bestMineOut, false, IsReaction(), false, true, nullptr, nullptr, &bestMineRoute)", fn)
         mto2 = body(move, "bool MovementAction::MoveTo2(", "\n}\n")

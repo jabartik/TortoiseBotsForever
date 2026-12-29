@@ -324,12 +324,12 @@ class HazardStepOut(unittest.TestCase):
         self.assertLess(wide.index("routeOverLedge(route)"), wide.index("rememberMineExit(route, cand, exitYd)"))
         for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
-        ring_search = re.search(r"AoeRingSearch\(damagingHazards, current, corpseCloud \? corpseSteps : steps,\s*"
+        ring_search = re.search(r"AoeRingSearch\(damagingHazards, hazardCircle, corpseCloud \? corpseSteps : steps,\s*"
                                 r"ledgeLeftOut, collect, dispatch\)", wide)
         self.assertIsNotNone(ring_search)
         self.assertLess(wide.index("landings.push_back("), ring_search.start())
         self.assertIn("if (refusedOverLedge(out.x, out.y, out.z))", wide)
-        self.assertIn("return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;", wide)
+        self.assertIn("return dispatchLaunched && !packGuard ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;", wide)
         self.assertIn("AoeStepOutcome::LedgeHeld", wide)
 
     def test_the_glue_reads_the_row_and_its_exemptions(self):
