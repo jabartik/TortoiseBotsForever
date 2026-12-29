@@ -31,6 +31,7 @@ using namespace ai;
 using uint32 = std::uint32_t;
 using int32 = std::int32_t;
 constexpr float INVALID_HEIGHT = -100000.0f;
+WADE_SAMPLES
 struct Event {};
 enum { LINEOFSIGHT_ALL_CHECKS, FOLLOW_MOTION_TYPE, LIQUID_MAP_NO_WATER = kLiquidNoWater, BREATH_TIMER, MOVE_SWIM };
 enum { LIQUID_MAP_IN_WATER = kLiquidInWater, LIQUID_MAP_UNDER_WATER = kLiquidUnderWater,
@@ -413,6 +414,11 @@ bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard, bool = 
 }
 bool SurfacingForBreath(PlayerbotAI* brain) { return brain->breathHold; }
 bool GroundFollowOnFoot(Unit*, bool) { return true; }
+template <typename At>
+bool GroundWalkSupported(Player* bot, OwnerTrail const*, int32, int32, At, std::vector<int32> const&, GroundPathProof)
+{
+    return bot->map->mixedWalk;
+}
 static OwnerTrail* FollowWalkTrail(PlayerbotAI* brain, Player* bot, Player* player)
 {
     auto& steps = brain->GetOwnerSteps();
@@ -1780,13 +1786,14 @@ class WaterFollowReplay(unittest.TestCase):
 
     def test_w1_wading_uses_the_exact_recorded_entry(self):
         entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
-        self.assertIn("start.distance(end) <= kPlayerSwimJoinYd", entry)
-        self.assertIn("(near || !wading) && enter(end, true, near)", entry)
+        self.assertIn("join(true, kPlayerSwimJoinYd)", entry)
+        self.assertIn("trail->swimWaypoint = index", entry)
 
     def test_wet_retry_discards_the_previous_waypoint_before_choosing(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         retry = swim[swim.index("bool const retryHeld"):swim.index("trail.FailureReady(now)")]
         self.assertIn("trail.ResetProgress()", retry)
+        self.assertIn("TryPlayerSwimEntry(followTarget, first, retryHeld)", swim)
 
     def test_timed_retry_checks_full_line_before_rejoining(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
@@ -1913,7 +1920,7 @@ class WaterFollowReplay(unittest.TestCase):
 
     def test_mixed_trail_uses_ground_steps_and_requires_a_complete_walk(self):
         entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
-        for check in ("FollowWalkTrail(", "kPathTypeNormal", "groundWaypoint"):
+        for check in ("FollowWalkTrail(", "kPathTypeNormal", "GroundPathProof::Complete"):
             with self.subTest(check=check):
                 self.assertIn(check, entry)
 
@@ -1977,8 +1984,9 @@ class WaterFollowReplay(unittest.TestCase):
     def test_w4_entry_aims_at_the_nearby_recorded_swim(self):
         entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
         self.assertIn("PlayerSwimInLiquid(target)", entry)
-        self.assertIn("playerLedDungeon && trail ? mixedTrack()", entry)
-        self.assertIn("enter(end, false)", entry)
+        self.assertRegex(entry, r"join\(true, kPlayerSwimJoinYd\) \|\| \(!wading && join\(true\)\) \|\| join\(false\) \|\|"
+                         r"\s*\(!wading && enter\(goal, true\)\) \|\| enter\(goal, false\)")
+        self.assertRegex(entry, r"if \(!entered && playerLedDungeon && trail\)\s+entered = mixedTrack\(\);")
 
     def test_w4_first_leg_reads_phased_liquid(self):
         leg = body(MOVE, "bool MovementAction::SwimLegClear(")
@@ -2016,7 +2024,6 @@ class WaterFollowReplay(unittest.TestCase):
         for source, signature in (
             (MOVE, "std::optional<bool> MovementAction::TrySwimApproach("),
             (MOVE, "std::optional<bool> MovementAction::TrySwimLeg("),
-            (MOVE, "static ShoreSample PlayerTrailFootAt("),
             (MOVE, "bool MovementAction::SwimLegClear("),
             (MOVE, "static bool TrackedShoreLineClear("),
             (MOVE, "bool MovementAction::TryPlayerSwimEntry("),
@@ -2034,6 +2041,11 @@ class WaterFollowReplay(unittest.TestCase):
         sample = body(brain, "void PlayerbotAI::UpdatePlayerSwimTrail(")
         clock = sample[sample.index("    if (playerSwimTrail.failedSince"):sample.rindex("}")]
         stubs = FIXTURE.replace("SWIM_DECLARATIONS", "\n    ".join(declarations)).replace("SWIM_CLOCK", clock.rstrip())
+        liquid_policy = (ROOT / "forever/src/host/run/TbRunLiquid.h").read_text()
+        start = liquid_policy.index("template <class Refused>\ninline bool SegmentRefused(")
+        end = liquid_policy.index("// ---- a MOVE", start)
+        stubs = stubs.replace("WADE_SAMPLES", "namespace TortoiseBots::run::liquid {\n"
+                              + "constexpr float kSegmentSampleYd = 1.5f;\n" + liquid_policy[start:end] + "}\n")
         catch_up = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(").replace(
             'ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', "ai->lastMove"
         )

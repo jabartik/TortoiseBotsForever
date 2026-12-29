@@ -214,8 +214,6 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (wetTrail && TryPlayerSwimEntry(followTarget))
         return true;
-    if (playerLedDungeon && (wetTrail->groundWaypoint || wetTrail->swimWaypoint))
-        return false;
     if (ai->OwnerShoreReady() && FollowOwnerShore(followTarget))
         return true;
     if (SwimStalledRunFollow(followTarget))
@@ -315,7 +313,12 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     }
 
     if (retryHeld && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true))
-        return RescueStalledDungeonFollow(followTarget, moved, true) && moved;
+    {
+        if (RescueStalledDungeonFollow(followTarget, moved, true) && moved)
+            return true;
+        ai::NoteFollowPlace(bot, followTarget, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            "follow-retry-refused");
+    }
 
     bool const refusedWalk = RefusedFollowWalkPending(followTarget);
     // The player's own way, his jumps included, where the navmesh has no route to him: a walk the bot's own update started.
@@ -804,8 +807,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         return false;
     }
     uint32 const now = WorldTimer::getMSTime();
-    bool const retryHeld = playerLedDungeon && !trail.groundWaypoint &&
-        ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
+    bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
     auto const previousWaypoint = trail.swimWaypoint;
     bool const wasOnTrail = trail.swimOnTrail;
     if (retryHeld)
@@ -886,7 +888,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             ++first;
         first = std::min(first + 1, trail.end);
     }
-    if (playerLedDungeon && !trail.groundWaypoint && (!trail.swimWaypoint || *trail.swimWaypoint < trail.Begin()))
+    if (playerLedDungeon && (!trail.swimWaypoint || *trail.swimWaypoint < trail.Begin()))
     {
         std::size_t index = 0;
         auto const* point = trail.Waypoint(here, 0.0f, [&](FollowTrailPoint const& p) {
@@ -903,9 +905,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
                 return true;
         }
     }
-    bool const pending = playerLedDungeon && (trail.groundWaypoint ||
-        (trail.swimWaypoint && *trail.swimWaypoint < trail.end &&
-            (*trail.swimWaypoint + 1 < trail.end || SwimTrailDistanceSq(here, *trail.Last()) > arrival * arrival)));
+    bool const pending = playerLedDungeon && trail.swimWaypoint && *trail.swimWaypoint < trail.end &&
+        (*trail.swimWaypoint + 1 < trail.end || SwimTrailDistanceSq(here, *trail.Last()) > arrival * arrival);
     if (!retryHeld && !pending && clear(goal) && swim(end))
     {
         trail.swimWaypoint.reset();
@@ -913,13 +914,13 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     }
 
     std::optional<float> const forwardArrival = playerLedDungeon ? std::optional<float>{arrival} : std::nullopt;
-    auto const leg = (retryHeld && !trail.swimWaypoint) || trail.groundWaypoint ? std::nullopt :
+    auto const leg = retryHeld && !trail.swimWaypoint ? std::nullopt :
         trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
             return clear(position(p)) && (!recorded || swim(position(p)));
         }, &recorded, forwardArrival);
     bool const moved = (leg && (recorded || swim(position(*leg)))) ||
-        ((playerLedDungeon || !InSwimmableWater(bot, true)) &&
-            TryPlayerSwimEntry(followTarget, first));
+        ((retryHeld || !pending) && (playerLedDungeon || !InSwimmableWater(bot, true)) &&
+            TryPlayerSwimEntry(followTarget, first, retryHeld));
     if (moved)
         return true;
     if (retryHeld && !trail.swimWaypoint)
@@ -1863,13 +1864,11 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     if (pack && packHold.pack != holdToldPack &&
         (!holdToldAt || now - holdToldAt >= (time_t)kDungeonFollowHoldTellCooldownSec))
     {
-        // Whisper the master, not party chat: only they can act on it (pull the
-        // pack or come back), and four bots saying it in party would be noise.
         if (Player* master = GetMaster())
         {
             std::ostringstream out;
             out << "Pack in the way: " << pack->GetName() << ". Waiting here - pull it or come back for me.";
-            ai->TellPlayerNoFacing(master, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+            ai->TellPlayerNoFacing(master, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, !player, false);
         }
         holdToldPack = packHold.pack;
         holdToldAt = now;

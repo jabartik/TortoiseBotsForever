@@ -1152,15 +1152,20 @@ static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
     Player* const leader = PlayerDungeonGroundLeader(ai, bot);
     if (!leader || GroundTrailWalkArrived(bot, move) || ai::GroundTrailSupports(FollowWalkTrail(ai, bot, leader), feet))
         return false;
-    float const floor = ai::GroundMeshProbe(bot).Height(feet.x, feet.y, feet.z + 0.1f, 3.1f);
+    ai::GroundMeshProbe mesh(bot);
+    if (move.groundMeshSpline == id && ai::GroundPathFloor(feet,
+            [&](ai::TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); },
+            [&](ai::TrailStep const& p) { return mesh(p, 1.5f); }, true))
+        return false;
+    float const floor = mesh.Height(feet.x, feet.y, feet.z + 0.1f, 3.1f);
     return !ai::LedgeHoldFloorBelow(floor > INVALID_HEIGHT, feet.z, floor);
 }
 
 template <typename At>
 static bool GroundWalkSupported(Player* bot, ai::OwnerTrail const* trail, int32 first, int32 end, At at,
-    std::vector<int32> const& links = {})
+    std::vector<int32> const& links = {}, ai::GroundPathProof proof = ai::GroundPathProof::Unchecked)
 {
-    return ai::GroundWalkBlockedAt(bot, trail, first, end, at, nullptr, links) == end;
+    return ai::GroundWalkBlockedAt(bot, trail, first, end, at, nullptr, links, nullptr, proof) == end;
 }
 
 bool ai::PlayerGroundRouteBlocked(PlayerbotAI* ai, Player* bot, Movement::PointsArray const& points)
@@ -1481,12 +1486,14 @@ static bool FollowWalkWakesIdlePack(Player* bot, Movement::PointsArray const& ro
 }
 
 static ai::GroundWalkFailure<ai::TrailStep> NoteUnsupportedFollowWalk(Player* bot, Player* leader,
-    ai::OwnerTrail const* trail, Movement::PointsArray const& route, char const* trace, bool lower = false)
+    ai::OwnerTrail const* trail, Movement::PointsArray const& route, char const* trace, bool lower,
+    ai::GroundPathProof proof)
 {
     auto const& end = route.back();
     ai::GroundWalkFailure<ai::TrailStep> failure{{end.x, end.y, end.z}, 0.0f, "lower floor"};
     if (!lower)
-        ai::GroundWalkBlockedAt(bot, trail, 1, route.size(), [&](int32 i) { return route[i]; }, nullptr, {}, &failure);
+        ai::GroundWalkBlockedAt(bot, trail, 1, route.size(), [&](int32 i) { return route[i]; },
+            nullptr, {}, &failure, proof);
     if (!failure.reason)
         failure = {{end.x, end.y, end.z}, 0.0f, "unconfirmed floor"};
     auto const& p = failure.point;
@@ -1967,7 +1974,9 @@ bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
     auto const& links = move.followMapLinkSpline == id ? move.followMapLinks : noLinks;
     bool const lowerEnd = first < end && (followLeader || move.gapTrailSpline == id) &&
         FollowFallbackDrops(ai, bot, leader, spline.getPoint(end - 1).z);
-    int32 const blocked = lowerEnd ? first : GroundSplineBlockedAt(bot, trail, first, end, links);
+    // This spline's floor was checked from its actual launch point. Core replans have a different spline ID.
+    int32 const blocked = lowerEnd ? first :
+        move.groundMeshSpline == id ? end : GroundSplineBlockedAt(bot, trail, first, end, links);
     if (blocked == end)
         return false;
 
@@ -2891,8 +2900,14 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
     LastMovement& lastMove = botAi->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
 
     auto points = botPos.toPointsArray(path);
+    Player* const following = !fightTarget && dropTarget && actionName && std::strcmp(actionName, "follow") == 0 ?
+        dropTarget->ToPlayer() : nullptr;
+    Player* const leader = followLeader ? followLeader : following;
+    auto groundProof = ai::GroundPathProof::Unchecked;
+    if (leader && !redirected && CanTryPlayerGroundTrail(botAi, bot, leader))
+        groundProof = type == PATHFIND_NORMAL && pathReaches ? ai::GroundPathProof::Complete : ai::GroundPathProof::Partial;
     bool drop = dropGoal && pathReaches &&
-        !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }) &&
+        !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }, {}, groundProof) &&
         ai::GroundDropRoute(bot, dropGoal, points, true);
     // Apply the same shaft and airborne guards as DispatchMovement so single-point
     // land walks cannot drop down a shaft or walk onto an airborne point.
@@ -2973,24 +2988,23 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
             return false;
         }
         points = std::move(*replacement);
+        groundProof = ai::GroundPathProof::Unchecked;
     }
     points.front() = botPos.getVector3();
-    Player* const following = !fightTarget && dropTarget && actionName && std::strcmp(actionName, "follow") == 0 ?
-        dropTarget->ToPlayer() : nullptr;
-    Player* const leader = followLeader ? followLeader : following;
     if (FollowFallbackDrops(botAi, bot, leader, points.back().z))
         return false;
     ai::FollowFloorRepair repair;
     bool refusedPrefix = false;
     if (groundLeader && !drop &&
-        !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }) &&
+        !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }, {}, groundProof) &&
         !(drop = pathReaches && ai::GroundDropRoute(bot, dropGoal, points, !replacement)) &&
         !(repair = replacement ? ai::FollowFloorRepair{} : TryFollowFloorPoints(botAi, bot, following, nullptr, points)))
     {
         if (leader && (followLeader || ai::GroundFollowLeader(botAi, bot, leader) == leader))
         {
             lastMove.BlockFollow(leader->GetGUID(), false, WorldTimer::getMSTime());
-            auto const failure = NoteUnsupportedFollowWalk(bot, leader, nullptr, points, "follow-unsupported-walk");
+            auto const failure = NoteUnsupportedFollowWalk(bot, leader, nullptr, points, "follow-unsupported-walk",
+                false, groundProof);
             if (following == leader)
                 refusedPrefix = TryRefusedFollowPrefix(botAi, bot, leader, lastMove, points, failure,
                     type == PATHFIND_NORMAL && pathReaches && !replacement && !redirected);
@@ -3022,7 +3036,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
         if ((repair || refusedPrefix) && (WorldPosition(bot).getVector3() - points.front()).squaredLength() > 0.0f)
             return false;
         if (groundLeader && (drop ? !ai::GroundDropLine(bot, dropGoal, points.back()) :
-            !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }, repair.links)))
+            !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }, repair.links,
+                groundProof)))
             return false;
         reachedX = points.back().x;
         reachedY = points.back().y;
@@ -3048,6 +3063,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
         lastMove.followRefusal.unsupportedSinceMs.reset();
     if (followLaunch)
         followLaunch->Record(points, launchMs);
+    if (launchMs > 0 && groundLeader && !drop && groundProof == ai::GroundPathProof::Complete)
+        lastMove.groundMeshSpline = bot->movespline->GetId();
     if (launchMsOut)
         *launchMsOut = launchMs;
     lastMove.splineId = bot->movespline->GetId();
@@ -3117,6 +3134,9 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
         if (!followLeader || lastMove.moveFailReason != MOVE_FAIL_LEAD_UNREACHABLE)
             lastMove.moveFailReason = cloudRefused ? MOVE_FAIL_GROUND_CLOUD : MOVE_FAIL_NO_LAND_PATH;
         lastMove.movePathType = type;
+        if (!type && (followLeader || followTarget) && bot->GetMap()->IsNonRaidDungeon())
+            ai::NoteFollowPlace(bot, followLeader ? followLeader : followTarget,
+                endPos.x, endPos.y, endPos.z, "follow-no-land-query");
         return false;
     }
     dispatchLaunched = launchMs > 0;
@@ -3973,6 +3993,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     LastMovement& replayLog = AI_VALUE(LastMovement&, "last movement");
     bool usedStoredFallback = false;
     std::size_t navmeshPointCount = 0;
+    uint32 groundPathType = dispatchMove.movePathType;
     if (!exactRoute && !leadTrackPath && !hazardRewrote && ai::RouteReplayApplies(hazardRewrote,
             bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ||
             sServerFacade.IsUnderwater(bot)))
@@ -3985,6 +4006,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             // it: progress (makeShortCut, leg chaining) still matches the
             // bot's position to stored points within TooCloseDistance.
             navmeshPointCount = replayPath.size();
+            groundPathType = WorldPosition::LastPathStepType();
             replayPath.insert(replayPath.end(), path.begin() + replayedGoal + 1, path.end());
             path = std::move(replayPath);
         }
@@ -3997,6 +4019,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     if (!navmeshPointCount && !exactRoute && !hazardRewrote && !usedStoredFallback && liveNavmeshType)
         navmeshPointCount = path.size();
     auto const* groundTrail = following && followTarget == following ? FollowWalkTrail(ai, bot, following) : nullptr;
+    auto groundProof = ai::GroundPathProof::Unchecked;
+    if (following && navmeshPointCount == path.size() && CanTryPlayerGroundTrail(ai, bot, following))
+        groundProof = groundPathType == PATHFIND_NORMAL &&
+            ai::GroundDropPathReaches(groundPathType, path.back().distance(requested)) ?
+            ai::GroundPathProof::Complete : ai::GroundPathProof::Partial;
     bool const reaches = followIsland || !(dispatchMove.movePathType & ai::kPathTypeIncomplete) ||
         (dispatchMove.plannedRouteEndSet &&
             ai::GroundDropPathReaches(dispatchMove.movePathType, dispatchMove.plannedRouteEnd.distance(requested)));
@@ -4006,7 +4033,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         nullptr;
     bool drop = followRim;
     if (!drop && dropTarget && !GroundWalkSupported(bot, groundTrail, 1, path.size(),
-            [&](int32 i) { return path[i].getVector3(); }))
+            [&](int32 i) { return path[i].getVector3(); }, {}, groundProof))
     {
         auto line = botPos.toPointsArray(path);
         if ((drop = ai::GroundDropRoute(bot, dropTarget, line, followIsland, followIsland)))
@@ -4321,10 +4348,14 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     bool const lowerFollow = !followLanding && FollowFallbackDrops(ai, bot, dropCheckLeader, pointPath.back().z);
     bool const repairableFollow = following && following == followTarget && getName() == "follow" && !groundFightTarget &&
         !exactRoute && !hazardRewrote && !usedStoredFallback && !walkTrimmed && !approachingDoor && !followDetourReplaced;
+    if (approachingDoor || followDetourReplaced)
+        groundProof = ai::GroundPathProof::Unchecked;
+    else if (walkTrimmed && groundProof == ai::GroundPathProof::Complete)
+        groundProof = ai::GroundPathProof::Partial;
     ai::FollowFloorRepair repair;
     bool refusedPrefix = false;
     if (lowerFollow || (groundLeader && !drop && !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(),
-            [&](int32 i) { return pointPath[i]; }) &&
+            [&](int32 i) { return pointPath[i]; }, {}, groundProof) &&
         !(drop = !approachingDoor && ai::GroundDropRoute(bot, dropTarget, pointPath, followIsland, followIsland)) &&
         !(repair = repairableFollow ? TryFollowFloorPoints(ai, bot, following, groundTrail, pointPath) :
             ai::FollowFloorRepair{})))
@@ -4335,7 +4366,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             dispatchMove.BlockFollow(leader->GetGUID(), false,
                 lowerFollow ? std::nullopt : std::optional{WorldTimer::getMSTime()});
             auto const failure = NoteUnsupportedFollowWalk(bot, leader, groundTrail, pointPath, "follow-unsupported-walk",
-                lowerFollow);
+                lowerFollow, groundProof);
             if (following == leader && getName() == "follow" && !groundFightTarget && !exactRoute && !approachingDoor)
                 refusedPrefix = TryRefusedFollowPrefix(ai, bot, leader, dispatchMove, pointPath, failure,
                     !lowerFollow && repairableFollow && routeEndFull && navmeshPointCount == path.size() &&
@@ -4489,7 +4520,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         // The launch starts at the place where the stop left the bot, so the ground is asked once more from there.
         if (groundLeader && !followRim && (drop ? !ai::GroundDropLine(bot, dropTarget, pointPath.back(), followIsland) :
             !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(), [&](int32 i) { return pointPath[i]; },
-                repair.links)))
+                repair.links, groundProof)))
             return false;
     }
     else
@@ -4538,6 +4569,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             dispatchMove.plannedRouteSplineEndSet = true;
             dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor && !followDetourReplaced && !refusedPrefix;
         }
+        if (groundLeader && !drop && groundProof == ai::GroundPathProof::Complete)
+            dispatchMove.groundMeshSpline = bot->movespline->GetId();
     }
     // dmn-r10: the guarded route is the spline just launched, dispatched unchanged. The point generator left under it re-paths in the core
     // after a speed change or a root; the supervision (StandLeashRouteSupervise, every engine tick) judges any other spline that takes its
@@ -6822,20 +6855,6 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
     return TrySwimLeg(end, site, true);
 }
 
-static ShoreSample PlayerTrailFootAt(Player* bot, WorldPosition const& point)
-{
-    float const floor = GroundCrossingFloor(bot, point.x, point.y, point.z);
-    if (floor <= INVALID_HEIGHT || std::fabs(point.z - floor) > 0.5f)
-        return ShoreSample::Refuse;
-    LiquidData water{};
-    auto const status = bot->GetMap()->GetLiquidStatus(bot->GetPhaseShift(), point.x, point.y, point.z, {}, &water);
-    if (status == LIQUID_MAP_NO_WATER || std::min(point.z, floor) > water.level)
-        return ShoreSample::Dry;
-    return RunSwimWaterOfData(water) && SwimSampleInWater(kLiquidInWater, ClassicLiquidFlags(water.type_flags)) &&
-        !BotSwimPolicy::IsDeep(water.level, water.depth_level, bot->GetCollisionHeight()) ?
-        ShoreSample::Water : ShoreSample::Refuse;
-}
-
 bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface,
     bool playerSwim, bool fromShore, bool toShore, bool recorded, char const** refusal, bool joining)
 {
@@ -6852,7 +6871,6 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
         return refuse("swim-leg-refused: length or map");
 
     bool const phased = playerSwim && TortoiseBots::aoe::PlayerLedDungeon(bot);
-    toShore |= phased && recorded && PlayerTrailFootAt(bot, end) == ShoreSample::Dry;
     float const bodyHeight = bot->GetCollisionHeight();
     auto const sees = [&](float height)
     {
@@ -6889,6 +6907,8 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
         flags = kLiquidTypeWater;
         return (recorded ? shoreAt(x, y, z) == ShoreSample::Water : waterAt(x, y, z)) ? kLiquidInWater : kLiquidNoWater;
     };
+    toShore |= phased && recorded && shoreAt(end.x, end.y, end.z) == ShoreSample::Dry &&
+        std::fabs(end.z - GroundCrossingFloor(bot, end.x, end.y, end.z)) <= 0.5f;
     bool const shoreEntry = fromShore && (!joining || end.z <= start.z);
     bool const wetLine = toShore ? ShoreSwimLine(end, start, shoreAt, kUnderwaterShortcutMaxStraightYd) :
         shoreEntry ? ShoreSwimLine(start, end, shoreAt, phased ? kSwimMaxLineYd : kShoreSwimMaxLineYd) :
@@ -6910,7 +6930,7 @@ static bool TrackedShoreLineClear(PlayerbotAI* ai, Player* bot, WorldPosition co
     return sees(0.5f) && sees(bot->GetCollisionHeight()) && !RunLeadLineBlocked(ai, bot, false, from, to);
 }
 
-bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
+bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint, bool retryHeld)
 {
     if (!ai->PlayerDungeonSwimFollow(target) || SurfacingForBreath(ai) || !bot->movespline->Finalized() ||
         bot->IsFalling() || ai->IsJumping() || ai->HasStrategy("stay", ai->GetState()))
@@ -6921,11 +6941,12 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
     bool hazard;
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     auto* const trail = ai->GetPlayerSwimTrail(target);
+    bool const wetTarget = !playerLedDungeon || PlayerSwimInLiquid(target);
     bool const wading = BotLiquidRead(bot, level, floor, hazard, playerLedDungeon);
     float const height = bot->GetCollisionHeight();
     if (!GroundFollowOnFoot(bot, wading) || (wading ? hazard || BotSwimPolicy::IsDeep(level, floor, height) ||
         std::fabs(start.z - floor) > 0.5f : InSwimmableWater(bot, true)) ||
-        (playerLedDungeon ? !trail && !PlayerSwimInLiquid(target) :
+        (playerLedDungeon ? !trail && !wetTarget :
             !InWaterForApproach(target) && !InSwimmableWater(target)))
         return false;
     bool const targetLiquid = BotLiquidRead(target->ToPlayer(), targetLevel, targetFloor, hazard, playerLedDungeon);
@@ -6940,6 +6961,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         return false;
     }
     char const* refusal = "swim-entry-refused: no safe water in range";
+    if (trail && trail->swimWaypoint && !trail->At(*trail->swimWaypoint).wet)
+        firstWaypoint = std::max(firstWaypoint, *trail->swimWaypoint);
     auto const launch = [&](std::vector<WorldPosition> const& leg, bool dive, bool trackedWalk = false)
     {
         auto const& end = leg.back();
@@ -7020,118 +7043,87 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         }
         return leg.size() >= 2 && launch(leg, dive);
     };
-    auto const join = [&](bool exact)
+    auto const join = [&](bool exact, float radius = 0.0f)
     {
         unsigned probes = 0;
-        return trail && trail->Waypoint({start.x, start.y, start.z}, 0.0f, [&](auto const& p) {
-            return (exact || probes++ < 4) && enter({start.GetMapId(), p.x, p.y, p.z}, exact);
-        }, nullptr, nullptr, 0.0f, firstWaypoint);
-    };
-    auto const walkRoute = [&](std::vector<WorldPosition> const& route, bool complete)
-    {
-        bool wades = wading;
-        for (std::size_t i = 1; i < route.size(); ++i)
+        std::size_t index = 0;
+        auto const* point = trail ? trail->Waypoint({start.x, start.y, start.z}, 0.0f, [&](auto const& p) {
+            return p.wet && (exact || probes++ < 4) &&
+                enter(WorldPosition(start.GetMapId(), p.x, p.y, p.z), exact, radius > 0);
+        }, nullptr, &index, radius, firstWaypoint) : nullptr;
+        if (point && radius)
         {
-            if (!TrackedShoreLineClear(ai, bot, route[i - 1], route[i]))
-                return false;
-            auto const count = std::max(1u, uint32(std::ceil(route[i - 1].distance(route[i]))));
-            for (uint32 j = 1; j <= count; ++j)
-            {
-                auto const sample = route[i - 1] + (route[i] - route[i - 1]) * (float(j) / count);
-                auto const foot = PlayerTrailFootAt(bot, sample);
-                if (foot == ShoreSample::Refuse)
-                    return false;
-                wades |= foot == ShoreSample::Water;
-            }
+            trail->swimWaypoint = index;
+            trail->swimOnTrail = false;
         }
-        return (complete || wades) && launch(route, false, true);
+        return point != nullptr;
+    };
+    auto const walkRoute = [&](std::vector<WorldPosition> route, bool complete)
+    {
+        route.front() = start;
+        if (complete && !GroundWalkSupported(bot, nullptr, 1, route.size(),
+                [&](int32 i) { return route[i].getVector3(); }, {}, GroundPathProof::Complete))
+            return false;
+        bool wades = wading;
+        auto const blocked = [&](auto const& a, auto const& b) { return !TrackedShoreLineClear(ai, bot, a, b); };
+        auto const unsafe = [&](float x, float y, float z) {
+            float const ground = complete ? z : GroundCrossingFloor(bot, x, y, z);
+            if (ground <= INVALID_HEIGHT || std::fabs(z - ground) > 0.5f)
+                return true;
+            LiquidData water{};
+            auto const status = bot->GetMap()->GetLiquidStatus(bot->GetPhaseShift(), x, y, std::min(z, ground), {}, &water);
+            if (status == LIQUID_MAP_NO_WATER || std::min(z, ground) > water.level)
+                return false;
+            wades = true;
+            return !RunSwimWaterOfData(water) || !SwimSampleInWater(kLiquidInWater, ClassicLiquidFlags(water.type_flags)) ||
+                BotSwimPolicy::IsDeep(water.level, water.depth_level, height);
+        };
+        return std::adjacent_find(route.begin(), route.end(), blocked) == route.end() &&
+            !TortoiseBots::run::liquid::PathRefused(route, route.size(), unsafe) && (complete || wades) &&
+            launch(route, false, true);
     };
     auto const walk = [&](WorldPosition const& end)
     {
-        if (PlayerTrailFootAt(bot, end) == ShoreSample::Refuse)
-            return false;
         auto route = end.getPathStepFrom(start, bot, true);
-        if (WorldPosition::LastPathStepType() == kPathTypeNormal && route.size() >= 2 &&
-            route.front().distance(start) <= 0.5f && route.back().distance(end) <= 0.5f)
-        {
-            route.front() = start;
-            route.back() = end;
-            if (walkRoute(route, true))
-                return true;
-        }
-        return walkRoute({start, end}, false);
+        return (WorldPosition::LastPathStepType() == kPathTypeNormal && route.size() >= 2 &&
+            route.front().distance(start) <= 0.5f && route.back().distance(end) <= 0.5f &&
+            walkRoute(std::move(route), true)) || walkRoute({start, end}, false);
     };
     auto const mixedTrack = [&]
     {
-        if (!trail->Last() || !ai->CanMove() || ai->ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
+        if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
             ai::StandLeashHoldsMember(ai, bot) || ai->LiquidEscapeRunning())
             return false;
         uint32 const now = WorldTimer::getMSTime();
-        auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer());
-        auto const groundWaypoint = trail->groundWaypoint;
-        bool const retry = (groundWaypoint || !InWaterForApproach(bot)) && GroundFollowCatchUpNeeded(ai, bot, target, true);
-        if (retry)
-        {
-            trail->groundWaypoint.reset();
-            firstWaypoint = trail->swimWaypoint ? *trail->swimWaypoint + 1 : firstWaypoint;
-            trail->swimWaypoint.reset();
-        }
-        std::vector<TrailStep const*> ground;
-        if (owner && !trail->swimWaypoint && firstWaypoint <= trail->Begin())
+        auto const first = std::max({firstWaypoint, trail->Begin(), trail->swimWaypoint.value_or(0)});
+        bool const retry = retryHeld || GroundFollowCatchUpNeeded(ai, bot, target, true);
+        std::vector<WorldPosition> candidates;
+        auto const offer = [&](auto const& p) { candidates.emplace_back(start.GetMapId(), p.x, p.y, p.z); };
+        if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()); owner && first == trail->Begin())
             for (auto const& p : owner->steps)
-                if (int32(p.ms - trail->At(trail->Begin()).ms) < 0 && now - p.ms <= kTrailKeepMs &&
-                    (!groundWaypoint || int32(p.ms - *groundWaypoint) >= (retry ? 1 : 0)))
-                    ground.push_back(&p);
-        auto const first = std::min(trail->end, std::max({firstWaypoint, trail->Begin(), trail->swimWaypoint.value_or(0)}));
-        auto const count = ground.size() + trail->end - first;
-        auto const point = [&](std::size_t i)
-        {
-            auto const* p = i < ground.size() ? ground[i] : nullptr;
-            if (p)
-                return WorldPosition(start.GetMapId(), p->x, p->y, p->z);
-            auto const& wet = trail->At(first + i - ground.size());
-            return WorldPosition(start.GetMapId(), wet.x, wet.y, wet.z);
-        };
-        auto const pin = [&](std::size_t i)
-        {
-            trail->groundWaypoint = i < ground.size() ? std::optional{ground[i]->ms} : std::nullopt;
-            if (i >= ground.size())
-                trail->swimWaypoint = first + i - ground.size();
-        };
-        auto const take = [&](std::size_t i)
-        {
-            while (i < count && start.distance(point(i)) <= 0.5f)
-                pin(i++);
-            if (i == count)
-                return false;
-            auto const end = point(i);
-            bool const wet = i >= ground.size() && trail->At(first + i - ground.size()).wet;
-            bool const near = start.distance(end) <= kPlayerSwimJoinYd;
-            if (!walk(end) && !(wet && (((near || !wading) && enter(end, true, near)) || enter(end, false))))
-                return false;
-            pin(i);
-            return true;
-        };
-        if (trail->groundWaypoint || trail->swimWaypoint)
-            return take(0);
-        std::vector<std::pair<float, std::size_t>> candidates;
-        for (std::size_t i = 0; i < count; ++i)
-            candidates.emplace_back(start.sqDistance(point(i)), i);
-        std::sort(candidates.begin(), candidates.end(), [](auto a, auto b) {
-            return a.first == b.first ? a.second > b.second : a.first < b.first;
+                if (!p.jump && now - p.ms <= kTrailKeepMs && int32(p.ms - trail->At(first).ms) < 0)
+                    offer(p);
+        for (auto i = first; i < trail->end; ++i)
+            offer(trail->At(i));
+        auto const reached = std::find_if(candidates.rbegin(), candidates.rend(),
+            [&](auto const& p) { return start.sqDistance(p) <= 0.25f; });
+        auto const next = reached.base();
+        if (reached != candidates.rend() && !retry)
+            return next != candidates.end() && walk(*next);
+        std::sort(next, candidates.end(), [&](auto const& a, auto const& b) {
+            return start.sqDistance(a) < start.sqDistance(b);
         });
-        return std::any_of(candidates.begin(), candidates.end(), [&](auto const& candidate) {
-            return !trail->groundWaypoint && !trail->swimWaypoint && take(candidate.second);
-        });
+        return std::any_of(next, candidates.end(), walk);
     };
-    bool const entered = playerLedDungeon && trail ? mixedTrack() :
-        ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false));
+    bool entered = wetTarget && (playerLedDungeon ?
+        (join(true, kPlayerSwimJoinYd) || (!wading && join(true)) || join(false) ||
+            (!wading && enter(goal, true)) || enter(goal, false)) :
+        ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false)));
+    if (!entered && playerLedDungeon && trail)
+        entered = mixedTrack();
     if (!entered)
     {
-        FollowTrailPoint const aim = playerLedDungeon && trail && trail->Last() ?
-            trail->At(std::clamp(trail->swimWaypoint.value_or(trail->Begin()), trail->Begin(), trail->end - 1)) :
-            FollowTrailPoint{goal.x, goal.y, goal.z};
-        ai::NoteFollowPlace(bot, target, aim.x, aim.y, aim.z, refusal);
+        ai::NoteFollowPlace(bot, target, goal.x, goal.y, goal.z, refusal);
         return false;
     }
     movement.directFollowerSplineId = bot->movespline->GetId();
@@ -8941,8 +8933,8 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         if (!target->IsInFlight()/* || bot->GetTransport()*/)
         {
             if (ai::PlayerDungeonHasShutDoor(ai, bot) ||
-                (AI_VALUE(LastMovement&, "last movement").gapBlocked == target->GetGUID() &&
-                    !bot->IsInCombat() && !target->IsInCombat() && PlayerDungeonGroundLeader(ai, bot) == target))
+                (!bot->IsInCombat() && !target->IsInCombat() && PlayerDungeonGroundLeader(ai, bot) == target &&
+                    ai::GroundFollowOnFoot(target->ToPlayer()) && !target->IsFalling()))
                 return GuardedFollow(target, 0.0f, angle);
             return MoveTo(target, ai->GetRange("follow"), "follow");
         }

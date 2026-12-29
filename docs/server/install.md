@@ -27,7 +27,7 @@ For what the settings mean, see [How configuration works](configuration.md).
 Measured on our test servers with the shipped settings:
 
 - **Memory:** at least 12 GB of RAM for the world server and its database on one machine, 16 GB recommended.
-  The world server takes 6 to 7.5 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
+  The world server takes 6 to 7.8 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
   **restart the database once after the first import**, before the bots spread over the world. On less memory the machine swaps
   heavily and the world server can stop; see [Memory and swapping](settings/performance.md#memory-and-swapping).
 - **Time:** the server reaches `ready` in 7 to 8 minutes; the first database import takes about 50 minutes
@@ -285,7 +285,7 @@ The version is baked in when the server is built, from `VERSION.txt` (the last r
 
 ### Checking a first start on empty databases
 
-After a first start on empty databases, keep the worldserver log and run this once the server has been up for 10 minutes:
+After a first start on empty databases, keep the worldserver log and run this once the server has been up for 10 minutes. The log needs a time on each line. With the shipped settings `Server.log` has none and the answer is `NOT SEEN`; in a container, save the output of `docker logs -t` and use that file:
 ```bash
 python3 "${CORE:?}/src/modules/TortoiseBots/forever/tools/first_start_check.py" \
   --log Server.log --conf-dir "${CONF:?}" --db-defaults ~/.my.cnf \
