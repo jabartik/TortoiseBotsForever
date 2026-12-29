@@ -17,8 +17,8 @@ namespace ai
     // roomAdd gets the guardian entry.
     bool SideRoomFight(Player* bot, std::uint32_t* roomAdd = nullptr);
 
-    // SideRoomFight and the route to the boss or player leader crosses a shut published door. The answer is cached
-    // per bot for kSideRoomCacheMs. Also logs the change in a `side-room` run event.
+    // SideRoomFight and a shut door on the route to the boss in a bot-led run or to the main chamber in a player-led party.
+    // The answer is cached per bot for kSideRoomCacheMs. Also logs the change in a `side-room` run event.
     bool SideRoomCutOff(PlayerbotAI* ai, Player* bot);
 
     // SideRoomFight and the given route, walked from the bot's own spot, crosses a shut door. No exemption, hazard steps too.

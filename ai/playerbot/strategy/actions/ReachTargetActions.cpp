@@ -6281,20 +6281,26 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
     Map* const map = bot->GetMap();
     if (!map || !map->IsNonRaidDungeon())
         return false;
-    Group* const group = bot->GetGroup();
     bool const botLed = !TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty();
-    Player* const lead = !botLed && bot->GetMapId() == 289 && group && !group->isRaidGroup() && group->GetMembersCount() <= 5
+    if (!botLed && bot->GetMapId() != 289)
+        return false;
+    Group* const group = bot->GetGroup();
+    Player* const lead = !botLed && group && !group->isRaidGroup() && group->GetMembersCount() <= 5
         ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
-    bool allBots = group != nullptr;
-    if (group)
+    if (!botLed && (!lead || !lead->GetSession() || lead->GetSession()->IsBot() ||
+        (lead->FindMap() != map && !TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot, lead->GetGUID()) &&
+            !TortoiseBots::BotMgr::DungeonReleaseCopy(lead, map))))
+        return false;
+    if (lead && !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
+        return false;
+    if (botLed)
+    {
+        if (!group)
+            return false;
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (!TortoiseBots::BotMgr::Instance().IsBot(slot.guid))
-            {
-                allBots = false;
-                break;
-            }
-    if (botLed ? !allBots : !lead || !lead->GetSession() || lead->GetSession()->IsBot() || lead->FindMap() != map)
-        return false;
+                return false;
+    }
     std::vector<ai::BossTacticRow> const rows = ai::GetBossTactics().RowsOnMap(bot->GetMapId());
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bosses;
     for (ai::BossTacticRow const& row : rows)
@@ -6331,9 +6337,9 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
             bossFights = true;
             foundTarget = boss.second;
             foundGuid = lead ? ObjectGuid() : creature->GetGUID();
-            fx = lead ? lead->GetPositionX() : creature->GetPositionX();
-            fy = lead ? lead->GetPositionY() : creature->GetPositionY();
-            fz = lead ? lead->GetPositionZ() : creature->GetPositionZ();
+            fx = lead ? ai::kSideRoomChamber.x : creature->GetPositionX();
+            fy = lead ? ai::kSideRoomChamber.y : creature->GetPositionY();
+            fz = lead ? ai::kSideRoomChamber.z : creature->GetPositionZ();
             break;
         }
         if (bossFights)

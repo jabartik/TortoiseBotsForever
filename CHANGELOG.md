@@ -73,7 +73,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
 - Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.
 - A healer can walk around corners to reach hurt allies, take a clear detour to a body, and tell you if the way is blocked.
-- In Scholomance, a bot trapped behind a side-room gate fights the guardians even before they attack, heals itself first when below half health, and returns to its player when the gate opens.
+- In Scholomance, a trapped bot fights idle guardians even when its player is trapped with it, heals itself first when below half health, and resumes following when the gate opens.
+- In Scholomance, a healer who runs out of mana behind a shut side-room gate can start fighting a visible guardian with a wand.
+- Bot-led Scholomance runs use the bot-led side-room rules even when a player leads the party.
+- In Scholomance, a trapped bot keeps fighting visible guardians after you release outside while the dungeon waits for your return.
+- Side-room checks search the active runs only in Scholomance when a player leads the party.
 - In dungeons and raids you lead, bots retry blocked walks to attack, heal or raise after two seconds or two yards of movement.
 - Dead bots can wait up to 15 seconds longer for a resurrection that a party member is already casting.
 - After you release in a five-player dungeon you lead, bots get two seconds to release together once the fight is over and a wipe is confirmed. A member with self-resurrection ready gets up to 30 seconds.
