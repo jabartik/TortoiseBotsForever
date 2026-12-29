@@ -218,6 +218,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Between fights in a five-player dungeon, followers on foot cross gaps in the walking map along your trail.
 - Followers try your trail after two seconds of refusals for missing floor support, even when the map shows a route.
 - If you jump farther along the trail, followers can walk up to where you jumped and stop there.
+- Followers already past where you jumped try to rejoin at or beyond where you landed on a clear walk within 15 yards.
 - Followers check where each trail section ends and refuse sections that end over four yards below both of you.
 - Followers stop if a door closes ahead during a trail walk.
 - Followers use the usual idle-pack checks on trail sections up to seven yards and try another way if a section fails.

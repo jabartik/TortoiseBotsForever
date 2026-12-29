@@ -140,6 +140,37 @@ int main()
     CHECK(ai::FollowGroundTrailWalk(withJump, withJump.steps[4], withJump.steps.back(), deck, advance));
     CHECK(here.x == 42.0f);
 
+    ai::OwnerTrail passedJump;
+    passedJump.steps = {{-5, 0, 80}, {-2, 0, 80}, {3.5f, 0, 80, 0, true}, {14.5f, 0, 80}};
+    ai::TrailStep const middle{0, 0, 80};
+    here = middle;
+    auto const forward = [&](ai::TrailStep const& step)
+    {
+        CHECK(step.x >= 3.5f && step.x > here.x);
+        here = step;
+    };
+    for (float x : {7.0f, 14.0f, 14.5f})
+    {
+        CHECK(ai::FollowGroundTrailWalk(passedJump, here, passedJump.steps.back(), deck, forward));
+        CHECK(here.x == x);
+    }
+
+    auto const behindOnly = [](ai::TrailStep const&, ai::TrailStep const& to) { return to.x <= -2.0f; };
+    walked.clear();
+    for (int attempt = 0; attempt < 2; ++attempt)
+        CHECK(!ai::FollowGroundTrailWalk(passedJump, middle, passedJump.steps.back(), behindOnly, append));
+    CHECK(walked.empty());
+
+    auto const clearLanding = [](ai::TrailStep const&, ai::TrailStep const& to) { return to.x != 3.5f; };
+    for (float landing : {14.5f, 15.5f})
+    {
+        passedJump.steps.back().x = landing;
+        here = middle;
+        CHECK(ai::FollowGroundTrailWalk(passedJump, here, passedJump.steps.back(), clearLanding, advance) ==
+            (landing <= 15.0f));
+        CHECK(here.x == (landing <= 15.0f ? 7.0f : 0.0f));
+    }
+
     ai::OwnerTrail dip;
     dip.steps = {{0, 0, 80}, {8, 0, 72}, {14, 0, 72}, {24, 0, 76}, {35, 0, 80}};
     auto const blockedAhead = [](ai::TrailStep const& from, ai::TrailStep const& to)

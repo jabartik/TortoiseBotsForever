@@ -47,9 +47,18 @@ class FollowIslandWiring(unittest.TestCase):
     def test_ground_trail_can_join_before_a_jump_and_stops_at_takeoff(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
         reverse, forward = policy.split("float remaining =")
-        self.assertNotIn("&& !step(i).jump", reverse)
-        self.assertIn("b.jump ? a : between(", reverse)
+        self.assertIn("b.jump || passedJump ? a : projected", reverse)
         self.assertRegex(forward, r"if \(i != first && step\(i\).jump\)\s*break;")
+
+    def test_passed_jump_limits_the_join_and_a_refusal_allows_the_landing_search(self):
+        policy = body(POLICY, "bool FollowGroundTrailWalk(")
+        self.assertIn("i > passedJump", policy)
+        self.assertIn("b.jump && dot > 0.0f && distance(from, projected) <= nearest", policy)
+        self.assertIn("float nearest = kOwnerGapHopYd;", policy)
+        recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertRegex(recovery, r"if \(!launchGuard && TryFollowGroundTrail\(leader, floorReaches\)\)\s*return true;")
+        self.assertLess(recovery.index("TryFollowGroundTrail("), recovery.index("if (trail)"))
+        self.assertIn("(point - from).length() <= range && PathTurnPointOnMesh(bot, point) && walk(point, true)", recovery)
 
     def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")

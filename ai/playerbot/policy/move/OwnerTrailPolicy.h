@@ -124,19 +124,24 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
     if (trail.falling || distance(from, leader) > kFollowTrailLeaderYd)
         return false;
     auto const step = [&](std::size_t i) -> TrailStep const& { return i < trail.steps.size() ? trail.steps[i] : leader; };
-    std::size_t first = trail.steps.size() + 1;
-    float nearest = kFollowTrailJoinYd;
+    std::size_t first = trail.steps.size() + 1, passedJump = 0;
+    float nearest = kOwnerGapHopYd;
     TrailStep join;
-    // A piece can end between samples, so reconnect to the recorded segment itself.
-    for (std::size_t i = trail.steps.size(); i > 0; --i)
+    // A passed jump leaves only later steps as alternatives to the nearest segment.
+    for (std::size_t i = trail.steps.size(); i > passedJump; --i)
     {
         auto const &a = step(i - 1), &b = step(i);
         float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         float const lengthSquared = dx * dx + dy * dy + dz * dz;
-        if (lengthSquared == 0.0f && !b.jump)
-            continue;
         float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
-        auto const point = b.jump ? a : between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f));
+        auto const projected = lengthSquared > 0.0f ? between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
+        if (!passedJump && b.jump && dot > 0.0f && distance(from, projected) <= nearest)
+        {
+            passedJump = i;
+            i = trail.steps.size() + 1;
+            continue;
+        }
+        auto const& point = b.jump || passedJump ? a : projected;
         float const gap = distance(from, point);
         if (gap > nearest || (first < trail.steps.size() && gap == nearest) || (gap > 0.001f && !clear(from, point)))
             continue;
@@ -145,7 +150,8 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         first = i - 1;
     }
     float remaining = kFollowGroundTrailPieceYd;
-    for (std::size_t i = first; i <= trail.steps.size() && remaining > 0.001f; ++i)
+    for (std::size_t i = first; (passedJump || nearest <= kFollowTrailJoinYd) && i <= trail.steps.size() &&
+        remaining > 0.001f; ++i)
     {
         if (i != first && step(i).jump)
             break;
