@@ -41,7 +41,7 @@ class LeaderFloorWiringTest(unittest.TestCase):
         station = body(TRIGGERS, "class FormationStationTrigger", "class ExitFollowTrigger")
         self.assertIn("!(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle)", station)
         self.assertLess(station.index("FormationStationWalksToLeader("), station.index("formation->GetLocation()"))
-        self.assertIn("}, apartYd, correcting);", station)
+        self.assertIn("}, apartYd);", station)
         due = station[station.index("FormationStationWalksToLeader("):station.index("formation->GetLocation()")]
         for key in ("memory.slotX = leaderX;", "memory.slotY = leaderY;", "memory.slotFresh = true;",
                     "memory.wantWalk = true;", "return true;"):

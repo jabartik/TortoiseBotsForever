@@ -1630,10 +1630,10 @@ bool ai::HoldRefusedDungeonFormation(PlayerbotAI* ai, Player* bot, Unit* target)
         (!move.formationStand.placed && !bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS)))
         return false;
     ai::LeaderFloorPoint const feet{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (!move.formationStand.placed && (FormationWalkRefused(ai, bot, feet.x, feet.y, feet.z) ||
-        !move.formationStation.floorChecks.Reaches(feet, feet, WorldTimer::getMSTime(), [&] {
-            return ai::DungeonFollowFloorReaches(ai, bot, {feet.x, feet.y, feet.z}, leader, true, true);
-        }, true).value_or(true)))
+    // The slot can use this tick's floor probe before the bot's feet are checked.
+    if (!move.formationStand.placed && !move.formationStation.floorChecks.Reaches(feet, feet, WorldTimer::getMSTime(), [&] {
+        return ai::DungeonFollowFloorReaches(ai, bot, {feet.x, feet.y, feet.z}, leader, true, true);
+    }, true).value_or(true))
         return false;
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
@@ -1693,11 +1693,8 @@ bool ai::DungeonFollowPointRefused(Player* leader, WorldPosition const& point, b
     return (standing && leader->GetExactDist(point.x, point.y, point.z) > 5.0f) ||
         std::any_of(packs.begin(), packs.end(), [&](auto const& pack) {
             float const gap = leader->GetExactDist(pack.x, pack.y, pack.z);
-            float const distance = ai::StandPullLeashDistance(point.x, point.y, point.z, pack.x, pack.y, pack.z);
-            return gap <= 30.0f && distance < gap &&
-                ((standing && distance + 0.5f < gap &&
-                    std::fabs(leader->GetPositionZ() - pack.z) <= kFormationPackFloorYd) ||
-                    IdlePackLegWakes(leader, spot, spot, pack));
+            return gap <= 30.0f && ai::StandPullLeashDistance(point.x, point.y, point.z, pack.x, pack.y, pack.z) < gap &&
+                IdlePackLegWakes(leader, spot, spot, pack);
         });
 }
 
@@ -1717,7 +1714,7 @@ bool ai::FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, fl
     ai::CollisionIdlePacksRead(ai, bot, packs);
     if (leader)
         return ai::DungeonFollowPointRefused(leader, WorldPosition(bot->GetMapId(), x, y, z),
-            move.formationStand.stands && bot->GetExactDist(leader) <= 10.0f, packs);
+            move.formationStand.stands, packs);
     if (packs.empty() || !ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), packs))
     {
         memory.wakeRetrySet = false;

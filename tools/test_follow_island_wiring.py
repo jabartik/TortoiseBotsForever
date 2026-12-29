@@ -79,7 +79,7 @@ class FollowIslandWiring(unittest.TestCase):
                 self.assertNotIn("RunFormationStationApplies(", scope)
                 self.assertIn(f"leader = {'ai::' if source == MOVE else ''}GroundFollowLeader(ai, bot, {target});", scope)
         checked = STATION[STATION.index("auto const read = FormationStationCheckedSlot("):
-                          STATION.index("bool const allowed = allowedSpot(")]
+                          STATION.index("bool const allowed = onFloor(")]
         self.assertNotIn("onFloor(", checked)
 
     def test_intermediate_floor_crossing_does_not_need_a_mesh_landing(self):
@@ -122,13 +122,13 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_cached_no_spot_returns_before_the_back_search(self):
         checked = STATION[STATION.index("auto const read = FormationStationCheckedSlot("):
-                          STATION.index("bool const allowed = allowedSpot(")]
+                          STATION.index("bool const allowed = onFloor(")]
         self.assertNotIn("return FormationSlotRead::NoSpot;", checked)
         self.assertIn("return read;", checked)
         self.assertNotIn("DungeonFormationTrailSpot(", STATION)
 
     def test_settling_on_a_shelf_requires_a_paced_walk_from_the_bots_feet(self):
-        tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd, correcting);", 1)[0]
+        tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd);", 1)[0]
         self.assertIn("FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationEnterYd", tick)
         self.assertIn("floorChecks.Reaches(feet, feet, nowMs", tick)
         self.assertIn("DungeonFollowFloorReaches(ai, bot, {botX, botY, botZ}, floorLeader, true)", tick)
@@ -136,7 +136,7 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertIn("LeaderFloorStraightYd(memory.floorChecks.feet->end, {botX, botY, botZ}) <= 0.1f", STATION)
 
     def test_definite_feet_refusal_arms_player_recovery(self):
-        tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd, correcting);", 1)[0]
+        tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd);", 1)[0]
         self.assertIn("bool const proveAtFeet = floorLeader", STATION)
         self.assertRegex(tick, r"if \(reaches == false\)\s+"
                                r"lastMove.BlockFollow\(floorLeader->GetGUID\(\), true\);")

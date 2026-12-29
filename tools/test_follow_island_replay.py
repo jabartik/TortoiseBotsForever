@@ -17,7 +17,6 @@ FIXTURE = r"""
 #include <cassert>
 #include <functional>
 #include <string_view>
-#include <tuple>
 
 namespace G3D
 {
@@ -79,7 +78,6 @@ struct MotionMaster
     unsigned int spline = 1;
     Vector3 destination{};
     bool Finalized() const { return finalized; }
-    Vector3 FinalDestination() const { return destination; }
     unsigned int GetId() const { return spline; }
     void Clear() { followActive = false; }
     void Clear(int) {}
@@ -263,8 +261,6 @@ void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>&)
 }
 namespace ai { bool FormationPlayerLedApplies(PlayerbotAI*, Player*) { return false; } }
 bool FormationPackSeen(Player*, float, float, float, StandPullIdlePack const&) { return true; }
-void CollisionIdlePacksRead(PlayerbotAI*, Player*, std::vector<StandPullIdlePack>&) {}
-bool DungeonFollowPointRefused(Player*, WorldPosition const&, bool, std::vector<StandPullIdlePack> const&) { return false; }
 bool RunFormationStationRouteClear(Player* bot, LastMovement const&, float, float, float, float, unsigned int& left)
 {
     ++bot->slotSearches;
@@ -303,7 +299,7 @@ bool StationTick(FormationStationMemory& memory, LastMovement& lastMove, Playerb
     STATION_FEET
     auto const before = memory.slotRead;
     STATION_TICK
-    if ((refusedLanding || FormationStationDropsSlot(before, memory.slotRead)) &&
+    if (FormationStationDropsSlot(before, memory.slotRead) &&
         FormationWalkInFlight(memory, !bot->motion.finalized, bot->motion.destination.x, bot->motion.destination.y))
         bot->motion.finalized = true;
     STATION_STAY
@@ -959,7 +955,7 @@ class FollowIslandReplay(unittest.TestCase):
         stop = dispatch.index("mm.Update(0); // Idle initialization", start)
         trigger_start = STATION.index("            std::vector<StandPullIdlePack> idle;\n", STATION.index(
             "// #1265: a slot an idle enemy would wake at is refused"))
-        trigger_end = STATION.index("}, apartYd, correcting);", trigger_start) + len("}, apartYd, correcting);")
+        trigger_end = STATION.index("}, apartYd);", trigger_start) + len("}, apartYd);")
         trigger_entry = STATION.index("\n", STATION.index('LastMovement& lastMove =')) + 1
         trigger_scope = STATION[trigger_entry:STATION.index("if (ai->IsStateActive(", trigger_entry)]
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
@@ -979,14 +975,14 @@ class FollowIslandReplay(unittest.TestCase):
             "LANDING_RESET": off_mesh[off_mesh.index("movement.directFollowerSplineId ="):
                                       off_mesh.index("auto const& actual = checkLanding")],
             "STATION_ENTRY": trigger_scope.replace("FormationStationMemory& memory = lastMove.formationStation;", ""),
-            "STATION_REST": STATION[STATION.index("Player* const standLeader ="):
+            "STATION_REST": STATION[STATION.index("bool const resting ="):
                                     STATION.index("std::uint32_t doorRevision =")],
             "STATION_CURRENT": STATION[STATION.index(" : leader;\n") + len(" : leader;\n"):
                                        STATION.index("// The common case after a walk:")],
             "STATION_FEET": STATION[STATION.index("bool const leaderStillSinceSettle ="):
                                     STATION.index("WorldPosition loc = formation->GetLocation();")],
             "STATION_TICK": STATION[trigger_start:trigger_end],
-            "STATION_STAY": STATION[STATION.index("if (standLeader && memory.settled"):
+            "STATION_STAY": STATION[STATION.index("if (resting && memory.settled"):
                                     STATION.index("if (!memory.wantWalk)")],
             "RETURN_PROOF": body(MOVE, "bool ai::DungeonFollowFloorReaches(") + "\n}",
             "FOLLOW_SPOT": body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(").replace(

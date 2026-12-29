@@ -2079,13 +2079,14 @@ bool FormationStationAction::Execute(Event& event)
     FormationStationMemory& memory = AI_VALUE(LastMovement&, "last movement").formationStation;
     if (memory.formation != formation->GetSerial() || !memory.slotFresh || !memory.wantWalk)
         return false;
-    if (ai::FormationWalkRefused(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
+    bool const holding = memory.slotRead == FormationSlotRead::Replaced && ai::HoldRefusedDungeonFormation(ai, bot, leader);
+    if (holding || ai::FormationWalkRefused(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
     {
-        if (ai::HoldRefusedDungeonFormation(ai, bot, leader))
+        if (holding || ai::HoldRefusedDungeonFormation(ai, bot, leader))
             memory.slotRead = FormationSlotRead::NoSpot;
         memory.walking = false;
         memory.wantWalk = false;
-        if (!bot->IsStopped())
+        if (!holding && !bot->IsStopped())
             ai->StopMoving();
         return false;
     }
@@ -2150,7 +2151,7 @@ bool FormationStationAction::Execute(Event& event)
         bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
         launchGuard = [&, playerLedDungeon](std::vector<G3D::Vector3> const& points) {
             return !points.empty() && checkFloor(points.back()) &&
-                ((points.back() - slot.getVector3()).length() == 0.0f ||
+                ((points.back() - slot.getVector3()).length() < 0.01f ||
                     !ai::FormationWalkRefused(ai, bot, points.back().x, points.back().y, points.back().z)) &&
                 (!playerLedDungeon || !ai::HealSightWalkWakes(ai, bot, slot, &points, true));
         };
@@ -2165,8 +2166,7 @@ bool FormationStationAction::Execute(Event& event)
         checkFloor(WorldPosition(bot).getVector3(), true);
     if (noRoute || moved || !checkedLanding || floorReaches == true)
         FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
-    if (moved && lastMove.formationStand.stands && floorLeader && bot->GetExactDist(floorLeader) <= 10.0f &&
-        ai::FormationStationSameFloor(floorLeader->GetPositionZ(), bot->GetPositionZ()))
+    if (moved && lastMove.formationStand.stands && floorLeader && bot->GetExactDist(floorLeader) <= 10.0f)
         lastMove.formationStand.placed = true;
     memory.wantWalk = false;
     if (!moved && checkedLanding && !floorReaches.value_or(false))

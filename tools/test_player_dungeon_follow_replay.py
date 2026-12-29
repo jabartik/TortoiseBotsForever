@@ -188,7 +188,7 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
         guard = body(REACH, "bool ai::DungeonFollowPointRefused(")
         self.assertIn("leader->GetExactDist(point.x, point.y, point.z) > 5.0f", guard)
         self.assertIn("gap <= 30.0f", guard)
-        self.assertIn("distance < gap", guard)
+        self.assertIn("pack.x, pack.y, pack.z) < gap", guard)
         self.assertIn("DungeonFollowPointRefused(", body(REACH, "bool ai::FormationWalkRefused("))
         sidestep = body(MOVE, "bool MoveOutOfCollisionAction::Execute(")
         self.assertIn("DungeonFollowPointRefused(", sidestep)
@@ -241,82 +241,6 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
         hold = body(REACH, "bool ai::HoldRefusedDungeonFormation(")
         for check in ("bot->GetExactDist(leader) > 10.0f", "IsWithinLOSInMap(", "DungeonFollowFloorReaches("):
             self.assertIn(check, hold)
-
-
-class StandingStationReplay(unittest.TestCase):
-    # The recordings supply the station and landing points. The nearby pack and free places are fixtures.
-    pack = PACK[0]
-    back_spot = (3522.6, -3413.1, PLAYER[2])
-    after_refusal = (3521.7, -3412.9, PLAYER[2])
-    moving_slot = (3519.8, -3415.5, PLAYER[2])
-    after_walking = (3521.9, -3413.3, PLAYER[2])
-    near_place = (3520.1, -3410.1, PLAYER[2])
-    far_place = (3520.1, -3407.1, PLAYER[2])
-
-    def replay(self, feet, candidate, free, pack, *, replaced=False):
-        station = STATION[STATION.index("class FormationStationTrigger"):STATION.index("class ExitFollowTrigger")]
-        guard = body(REACH, "bool ai::DungeonFollowPointRefused(")
-        relative = "standing &&" in guard and "0.5f < gap" in guard
-        floor = "kFormationPackFloorYd" in guard
-        shared = "DungeonFollowPointRefused(standLeader," in station
-        searches = all(check in station for check in ("return pointAllowed(px, py, pz)",
-                       "sees, allowedSpot)", "allowedSpot(fx, fy, fz)"))
-        checks_feet = "correcting = !pointAllowed(botX, botY, botZ)" in station
-        fallback = "WorldPosition(correcting ? standLeader : bot)" in station
-        action = body(FOLLOW, "bool FormationStationAction::Execute(")
-        once = "formationStand.placed = true" in action and "formationStand.placed)" in station
-
-        def allowed(point):
-            if not (shared and relative and pack) or floor and abs(pack[2] - PLAYER[2]) > 5:
-                return True
-            return math.dist(pack, PLAYER) > 30 or math.dist(pack, point) + 0.5 >= math.dist(pack, PLAYER)
-
-        walks = []
-        for elapsed_ms in range(1500, 5501, 1000):
-            if (walks and once) or (not replaced and not (checks_feet and not allowed(feet))):
-                continue
-            end = candidate
-            if (searches and not allowed(end)) or (checks_feet and not replaced and not allowed(feet)):
-                end = next((point for point in free if allowed(point)), None)
-                if end is None:
-                    end = (feet if allowed(feet) else PLAYER) if fallback else feet
-            if end != feet:
-                walks.append((elapsed_ms, end))
-                feet = end
-        return feet, walks
-
-    def test_try_five_replaces_only_with_a_place_far_enough_away(self):
-        self.assertAlmostEqual(math.dist(self.after_refusal, self.pack), math.dist(PLAYER, self.pack) - 1.8, places=1)
-        end, walks = self.replay(self.after_refusal, self.back_spot, (self.near_place, self.far_place), self.pack,
-                                 replaced=True)
-        self.assertEqual((end, walks), (self.near_place, [(1500, self.near_place)]))
-
-    def test_try_three_rechecks_the_landing_kept_after_walking(self):
-        self.assertAlmostEqual(math.dist(self.after_walking, self.pack), math.dist(PLAYER, self.pack) - 2.1, places=1)
-        end, walks = self.replay(self.after_walking, self.moving_slot, (self.near_place, self.far_place), self.pack)
-        self.assertEqual((end, walks), (self.near_place, [(1500, self.near_place)]))
-
-    def test_no_pack_nearby_and_pack_on_another_floor_leave_the_place_alone(self):
-        for pack in (None, (self.pack[0] + 30, *self.pack[1:]), (*self.pack[:2], PLAYER[2] + 9)):
-            with self.subTest(pack=pack):
-                self.assertEqual(self.replay(self.after_walking, self.moving_slot, (), pack), (self.after_walking, []))
-
-    def test_no_free_place_keeps_safe_feet_or_goes_beside_the_player_once(self):
-        for feet, expected in ((self.near_place, self.near_place), (self.after_refusal, PLAYER)):
-            with self.subTest(feet=feet):
-                end, walks = self.replay(feet, self.back_spot, (), self.pack, replaced=True)
-                self.assertEqual((end, walks), (expected, [(1500, expected)] if feet != expected else []))
-
-    def test_station_yields_beyond_ten_yards_and_checks_the_final_landing(self):
-        station = STATION[STATION.index("class FormationStationTrigger"):STATION.index("class ExitFollowTrigger")]
-        far = station[station.index("bot->GetExactDist(standLeader) > 10.0f"):
-                      station.index("if (standLeader && lastMove.formationStand.placed)")]
-        self.assertIn("memory.walking = memory.settled = false", far)
-        self.assertIn("return false;", far)
-        self.assertIn("pointAllowed(spot.x, spot.y, spot.z)", station)
-        self.assertIn("pointAllowed(end.x, end.y, end.z)", station)
-        action = body(FOLLOW, "bool FormationStationAction::Execute(")
-        self.assertIn("!ai::FormationWalkRefused(ai, bot, points.back().x", action)
 
 
 class RefusedFollowWalkReplay(unittest.TestCase):
