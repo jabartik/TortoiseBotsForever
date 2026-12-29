@@ -31,6 +31,7 @@ struct Vector3
 using G3D::Vector3;
 using namespace ai;
 using uint32 = std::uint32_t;
+using int32 = std::int32_t;
 namespace Movement { using PointsArray = std::vector<Vector3>; }
 constexpr int FOLLOW_MOTION_TYPE = 1;
 
