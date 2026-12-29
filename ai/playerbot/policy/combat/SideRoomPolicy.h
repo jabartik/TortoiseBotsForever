@@ -1,6 +1,6 @@
 #pragma once
-// Pure rules for TortoiseBots.Run.SideRoomGates: a bot of a bot-only dungeon run never walks through a shut side-room gate
-// during a boss fight whose tank_ignore row names the room's adds. No core types (tools/test_side_room_policy.cpp).
+// Pure rules for shut side-room gates. The boss tactic names the room's guardians.
+// No core types (tools/test_side_room_policy.cpp).
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -8,6 +8,12 @@
 namespace ai
 {
     constexpr std::uint32_t kSideRoomCacheMs = 500;
+    constexpr std::uint32_t kSideRoomGuardian = 11598;
+
+    inline bool SideRoomPlayerGuardianAllowed(bool playerLed, bool cutOff, bool alive, bool seen)
+    {
+        return playerLed && cutOff && alive && seen;
+    }
 
     struct SideRoomScope
     {

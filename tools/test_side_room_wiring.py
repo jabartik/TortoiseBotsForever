@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for TortoiseBots.Run.SideRoomGates (default off): no walk through a shut side-room gate during Gandling.
+"""Wiring checks for TortoiseBots.Run.SideRoomGates, enabled by default.
 
 Pure rules: tools/test_side_room_policy.cpp. This file pins the key, the glue's cheap checks and door read, every call site
 and the removed wrappers of the previous commit.
@@ -161,6 +161,27 @@ class CallSites(unittest.TestCase):
     def setUp(self):
         self.impl = text(REACH)
         self.moves = text(MOVES)
+
+    def test_player_led_room_admits_idle_guardians_to_normal_combat(self):
+        scan = function_body(self.impl, "static bool SideRoomFightScan(")
+        self.assertIn("ObjectAccessor::FindPlayer(group->GetLeaderGUID())", scan)
+        self.assertIn("lead->GetSession()->IsBot()", scan)
+        self.assertIn("lead ? boss.second : boss.first", scan)
+        self.assertIn("lead ? !bot->IsWithinLOSInMap(creature) : !creature->IsInCombat()", scan)
+        self.assertIn("lead ? lead->GetPositionX() : creature->GetPositionX()", scan)
+        guard = function_body(self.impl, "bool ai::SideRoomPlayerGuardian(")
+        self.assertIn("SideRoomCutOff(ai, bot)", guard)
+        self.assertIn("SideRoomPlayerGuardianAllowed(", guard)
+        attackers = text("ai/playerbot/strategy/values/AttackersValue.cpp")
+        self.assertIn("!SideRoomPlayerGuardian(viewerAi, playerToCheckAgainst, target)", attackers)
+        possible = function_body(text("ai/playerbot/strategy/values/PossibleAttackTargetsValue.cpp"),
+                                 "bool PossibleAttackTargetsValue::IsValid(")
+        guard = "SideRoomPlayerGuardian(viewerAi, player, target)"
+        self.assertIn(guard, possible)
+        self.assertLess(possible.index("if (!IsPossibleTarget("), possible.index(guard))
+        self.assertLess(possible.index(guard), possible.index("GetLastVictim()"))
+        chase = function_body(self.impl, "bool ai::PlayerChaseHeld(")
+        self.assertIn("SideRoomPlayerGuardian(ai, bot, target)", chase)
 
     def test_movement_refusals_sit_beside_the_ledge_ones(self):
         dispatch = function_body(self.moves, "bool MovementAction::DispatchMovement(")

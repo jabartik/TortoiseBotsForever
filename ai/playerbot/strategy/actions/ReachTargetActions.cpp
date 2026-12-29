@@ -3686,6 +3686,7 @@ bool ai::PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopY
         return false;
     Player* const leader = PlayerChaseLeader(ai, bot);
     if (!leader || StandPullPlayerOrdered(ai, target) || PlayerChaseMarked(bot, target) ||
+        SideRoomPlayerGuardian(ai, bot, target) ||
         target->ToCreature()->IsDungeonBoss() || IsBossUnit(target))
         return false;
     bool const fleeing = TortoiseBots::run::UnitIsFleeing(target);
@@ -6278,9 +6279,10 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
     Map* const map = bot->GetMap();
     if (!map || !map->IsNonRaidDungeon())
         return false;
-    if (TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
-        return false;
     Group* const group = bot->GetGroup();
+    bool const botLed = !TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty();
+    Player* const lead = !botLed && bot->GetMapId() == 289 && group && !group->isRaidGroup() && group->GetMembersCount() <= 5
+        ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
     bool allBots = group != nullptr;
     if (group)
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
@@ -6289,12 +6291,12 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
                 allBots = false;
                 break;
             }
-    if (!allBots)
+    if (botLed ? !allBots : !lead || !lead->GetSession() || lead->GetSession()->IsBot() || lead->FindMap() != map)
         return false;
     std::vector<ai::BossTacticRow> const rows = ai::GetBossTactics().RowsOnMap(bot->GetMapId());
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bosses;
     for (ai::BossTacticRow const& row : rows)
-        if (row.kind == ai::BossTacticKind::TankIgnore)
+        if (row.kind == ai::BossTacticKind::TankIgnore && (!lead || row.targetEntry == ai::kSideRoomGuardian))
         {
             bool seen = false;
             for (auto const& boss : bosses)
@@ -6315,20 +6317,21 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
     for (auto const& boss : bosses)
     {
         std::list<Creature*> creatures;
-        Trinity::AllCreaturesOfEntryInRange check(bot, boss.first, 150.0f);
+        Trinity::AllCreaturesOfEntryInRange check(bot, lead ? boss.second : boss.first, 150.0f);
         Trinity::CreatureListSearcher<Trinity::AllCreaturesOfEntryInRange> searcher(bot, creatures, check);
         Cell::VisitGridObjects(bot, searcher, 150.0f);
         for (Creature* creature : creatures)
         {
-            if (!creature || !creature->IsInWorld() || !creature->IsAlive() || !creature->IsInCombat() ||
+            if (!creature || !creature->IsInWorld() || !creature->IsAlive() ||
+                (lead ? !bot->IsWithinLOSInMap(creature) : !creature->IsInCombat()) ||
                 creature->IsInEvadeMode())
                 continue;
             bossFights = true;
             foundTarget = boss.second;
-            foundGuid = creature->GetGUID();
-            fx = creature->GetPositionX();
-            fy = creature->GetPositionY();
-            fz = creature->GetPositionZ();
+            foundGuid = lead ? ObjectGuid() : creature->GetGUID();
+            fx = lead ? lead->GetPositionX() : creature->GetPositionX();
+            fy = lead ? lead->GetPositionY() : creature->GetPositionY();
+            fz = lead ? lead->GetPositionZ() : creature->GetPositionZ();
             break;
         }
         if (bossFights)
@@ -6340,7 +6343,7 @@ static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* b
     scope.botLedRun = true;
     scope.allBots = true;
     scope.bossFights = bossFights;
-    if (!ai::SideRoomOn(scope))
+    if (!(lead ? bossFights : ai::SideRoomOn(scope)))
         return false;
     if (roomAdd)
         *roomAdd = foundTarget;
@@ -6623,6 +6626,14 @@ void ai::SideRoomNet(PlayerbotAI* ai, Player* bot)
             TortoiseBots::run::NoteSideRoom(bot, why);
         }
     }
+}
+
+bool ai::SideRoomPlayerGuardian(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!unit || unit->GetEntry() != kSideRoomGuardian || !SideRoomCutOff(ai, bot))
+        return false;
+    auto const& room = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().sideRoom;
+    return SideRoomPlayerGuardianAllowed(room.bossGuid.IsEmpty(), room.cutOff, unit->IsAlive(), bot->IsWithinLOSInMap(unit));
 }
 
 bool ai::SideRoomRefusesTarget(PlayerbotAI* ai, Player* bot, Unit* unit)

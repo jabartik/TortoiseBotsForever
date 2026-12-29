@@ -403,7 +403,7 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     if (!IsPossibleTarget(target, player, range, ignoreCC))
         return false;
 
-    if (target->GetThreatManager().GetLastVictim())
+    if (SideRoomPlayerGuardian(viewerAi, player, target) || target->GetThreatManager().GetLastVictim())
         return true;
 
     if (!target->GetTarget().IsEmpty())
