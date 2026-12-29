@@ -1359,6 +1359,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         nullptr, false, false, followTarget);
     if (!moved && !inWater)
         moved = RetryRunFollowAfterMagma(followTarget, destination);
+    if (!moved && !deepWater)
+        moved = TryPlayerSwimEntry(followTarget);
     if (ground && moved)
         watch.groundSpline = bot->movespline->GetId();
     watch.Walked(nowMs, moved);

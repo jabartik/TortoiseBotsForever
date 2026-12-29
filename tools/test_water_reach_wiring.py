@@ -130,6 +130,50 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("StepUpToLeaderInDungeon(followTarget, moved, watch)", steps)
         self.assertIn("StepDownOffLedge(followTarget)", steps)
 
+    def test_pool_edge_entry_follows_a_refused_walk_on_the_rescue_clock(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        walk = rescue.index("moved = MoveTo2(destination,")
+        self.assertIn("TryPlayerSwimEntry(followTarget)", rescue[walk:])
+        entry = rescue.index("TryPlayerSwimEntry(followTarget)", walk)
+        self.assertLess(rescue.index("if (!ground && !watch.WalkDue(nowMs))"), walk)
+        self.assertLess(entry, rescue.index("watch.Walked(nowMs, moved)", entry))
+        self.assertRegex(rescue[walk:entry], r"if \(!moved && !inWater\)\s+"
+                                            r"moved = RetryRunFollowAfterMagma\([^;]+\);\s+"
+                                            r"if \(!moved && !deepWater\)\s+moved = $")
+
+        swim = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        launch = swim.index('MoveTo2(end, false, false, true, false, nullptr, "move_follow", &leg,')
+        for guard in ("PlayerDungeonSwimFollow(target)", "movement.gapBlocked != target->GetGUID()",
+                      "GroundFollowOnFoot(bot, wading)", "BotLiquidRead(target->ToPlayer()", "InWaterForApproach(target)",
+                      "RunSwimWaterOfData(water)", "PlayerSwimEntryAllowed(", "SwimLegClear(end, goal, true, true)",
+                      "SwimLegClear(start, end, false, true, true)",
+                      "PlayerDungeonShutDoorOnWay(", "PathCrossesExit("):
+            with self.subTest(guard=guard):
+                self.assertIn(guard, swim[:launch])
+        self.assertIn("WaterMovementResult(MoveTo2(", swim)
+        self.assertIn("movement.directFollowerSplineId =", swim[launch:])
+        leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
+        self.assertIn("SwimLegClear(start, end, allowAboveSurface, playerSwim, fromShore)", leg)
+        self.assertIn("RunLeadLineBlocked(", body(MOVE, "bool MovementAction::SwimLegClear("))
+        move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")
+        self.assertIn("CloudWalkVerdict(clouds, landing.", move)
+
+    def test_pool_shallows_probe_in_order_and_only_wade_downhill(self):
+        wader = (-468.5, 258.9, -55.9)
+        swimmer = (-505.2, 243.0, -63.0)
+        self.assertGreater(math.dist(wader[:2], swimmer[:2]), 39.0)
+        self.assertLess(abs(wader[2] - (-55.5)), 0.5)
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        self.assertIn("BotLiquidRead(bot, level, floor, hazard)", entry)
+        self.assertIn("wading ? hazard || BotSwimPolicy::IsDeep(level, floor, height)", entry)
+        self.assertIn("std::fabs(start.z - floor) > 0.5f", entry)
+        self.assertIn("for (float step = wading ? 1.0f : 6.0f; step <= 6.0f", entry)
+        self.assertIn("dive ? start.z : floor", entry)
+        self.assertIn("floor = end.z", entry)
+        self.assertIn("start.getPathLength(leg) + leg.back().distance(end) > 6.0f", entry)
+        self.assertIn("WalkCloudLandingRefused(", entry)
+        self.assertIn("TrackedShoreLineClear(", entry)
+
     def test_surface_detour_prefers_checked_swim_using_the_existing_route(self):
         policy = (ACTIONS.parents[1] / "SwimPathPolicy.h").read_text()
         ratio = re.search(r"kPlayerFollowSwimPathRatio\s*=\s*([\d.]+)f", policy)
