@@ -11964,10 +11964,10 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     auto const routeHazards = damagingHazards;
     damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
     bool creatureLaunchVetoed = false;
-    auto moveToLanding = [&](WorldPosition const& out)
+    auto moveToLanding = [&](WorldPosition const& out, bool skipCreatureGuard = false)
     {
         creatureLaunchVetoed = false;
-        if (creatureEscape)
+        if (creatureEscape && !skipCreatureGuard)
             launchGuard = [&](Movement::PointsArray const& path) {
                 auto const enters = [&](AoeHazardCircle const& area, bool canExit) {
                     return std::adjacent_find(path.begin(), path.end(), [&](auto const& from, auto const& to) {
@@ -12570,23 +12570,22 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         char const* ringBranch = "ring";
         auto dispatch = [&](AoeLanding const& out)
         {
-            std::size_t const pick = out.route;
             if (doorVetoed(out.x, out.y, out.z))
                 return ai::AoeDispatch::NotLaunched;
             ledgeStepRefused = false;
             dispatchLaunched = true;
             bool const moved = hazardIsMine
                 ? MoveTo2(WorldPosition(bot->GetMapId(), out.x, out.y, out.z), false, IsReaction(), false, true,
-                    nullptr, nullptr, &landingRoutes[pick])
-                : packGuard ? guardedMove(out.x, out.y, out.z, landingRoutes[pick])
-                : moveToLanding(WorldPosition(bot->GetMapId(), out.x, out.y, out.z));
+                    nullptr, nullptr, &landingRoutes[out.route])
+                : packGuard ? guardedMove(out.x, out.y, out.z, landingRoutes[out.route])
+                : moveToLanding(WorldPosition(bot->GetMapId(), out.x, out.y, out.z), out.skipCreatureGuard);
             if (!moved)
             {
                 if (refusedOverLedge(out.x, out.y, out.z))
                     return ai::AoeDispatch::OverLine;
-                if (packGuard || creatureLaunchVetoed)
-                    return ai::AoeDispatch::NotLaunched; // the launch's own verdict: the next landing
-                return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;
+                if (creatureLaunchVetoed)
+                    return ai::AoeDispatch::Postponed;
+                return dispatchLaunched && !packGuard ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;
             }
             lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                 bot->GetMapId(), botPos.GetAngleTo(WorldPosition(bot->GetMapId(), out.x, out.y, out.z)),
@@ -12595,10 +12594,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 NotePackStep(ringBranch, hazardCenter, radius, out.x, out.y, sleepers, sleeperUnits);
             return ai::AoeDispatch::Moved;
         };
-        AoeHazardCircle const current = hazardCircle;
         auto searchRing = [&]()
         {
-            return AoeRingSearch(damagingHazards, current, corpseCloud ? corpseSteps : steps,
+            return AoeRingSearch(damagingHazards, hazardCircle, corpseCloud ? corpseSteps : steps,
                 ledgeLeftOut, collect, dispatch);
         };
         bool found = !anchorFailed && searchRing();

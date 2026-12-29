@@ -162,8 +162,8 @@ stays and can keep casting. Some boss mechanics need specific movement, such as 
 
 Bots keep their escape destination in player-led five-player dungeons and in five-player runs.
 Bots can walk out of overlapping creature auras that already surround them.
-The route must avoid entering or re-entering hazards, including creature pulses and movement rings.
-If a hazard blocks the route, the bot can try the next escape direction.
+Bots prefer routes that avoid entering or re-entering creature pulses and movement rings.
+If the creature route check blocks every direction, the bot tries the first eligible exit again.
 A walk headed for the chosen safe spot is held until the bot arrives, the spot becomes harmful or time runs out.
 Ground effects use the same combat reach and floor checks for held escapes in player-led dungeons and bot-led runs.
 For a ground cloud judged on the floor, its own radius sets how far above and below it can deal damage.

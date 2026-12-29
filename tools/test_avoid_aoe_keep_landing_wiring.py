@@ -434,6 +434,51 @@ int main()
 }
 """
 
+FOUR_SLUDGE_RING_REPLAY = r"""
+int main()
+{
+    Spline spline;
+    Bot bot{&spline, 0, true, false};
+    Brain brain{false};
+    Event event;
+    AvoidAoeAction action{&brain, &bot};
+    action.cloud = false;
+    action.creature = action.straightPath = true;
+    action.launchId = 2;
+    action.chosen = {};
+    action.SetSludges({{{-3, 0, 0}, 9, true}, {{-1, -5, 0}, 9, true}, {{0, 8, 0}, 9, true}, {{7, -2, 0}, 9, true}});
+    assert(action.Execute(event) && action.OwnsHazardWalk());
+    assert(action.attempts.size() == 4 && action.launches == 1);
+    float headings[kAoeFallbackHeadings];
+    AoeFallbackHeadings(headings);
+    assert(std::abs(std::hypot(spline.destination.x, spline.destination.y) - 12.0f) < 0.01f);
+    assert(std::abs(std::atan2(spline.destination.y, spline.destination.x) - headings[7]) < 0.001f);
+}
+"""
+
+BLOCKED_RING_REPLAY = r"""
+int main()
+{
+    Spline spline;
+    Bot bot{&spline, 0, true, false};
+    Brain brain{false};
+    Event event;
+    AvoidAoeAction action{&brain, &bot};
+    action.cloud = false;
+    action.creature = action.straightPath = true;
+    action.launchId = 2;
+    action.chosen = {};
+    action.SetSludges({{{-3, 0, 0}, 9, true}, {{10, 0, 0}, 9, true}, {{0, 10, 0}, 9, true},
+        {{-10, 0, 0}, 9, true}, {{0, -10, 0}, 9, true}});
+    assert(action.Execute(event) && action.OwnsHazardWalk());
+    constexpr int vetoes = 2 + 4 + kAoeFallbackHeadings; // Eligible at 8, 12 and 20 yards.
+    assert(action.attempts.size() == vetoes + 1 && action.launches == 1);
+    assert(std::abs(spline.destination.x - std::sqrt(32.0f)) < 0.01f);
+    assert(std::abs(spline.destination.y - std::sqrt(32.0f)) < 0.01f);
+    assert(action.attempts.front().sqDistance(action.attempts.back()) < 0.01f);
+}
+"""
+
 
 def run_replay(source):
     with tempfile.TemporaryDirectory() as folder:
@@ -496,6 +541,12 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
     def test_creature_ring_veto_tries_the_next_fallback_heading(self):
         replay_execute(RING_RETRY_REPLAY, ring=True)
 
+    def test_three_creature_vetoes_leave_room_for_the_fourth_heading(self):
+        replay_execute(FOUR_SLUDGE_RING_REPLAY, ring=True)
+
+    def test_a_fully_vetoed_ring_uses_the_first_heading_the_base_picked(self):
+        replay_execute(BLOCKED_RING_REPLAY, ring=True)
+
     def test_creature_launch_checks_pulses_and_retries_a_veto(self):
         step = body("bool AvoidAoeAction::StrafeToSafety(")
         launch = step[step.index("auto moveToLanding = "):step.index("bool const moved = MoveTo(out,")]
@@ -503,7 +554,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         with self.subTest("pulse crossing"):
             self.assertIn("std::any_of(creaturePulses.begin(), creaturePulses.end(),", launch)
         with self.subTest("veto retry"):
-            self.assertIn("if (packGuard || creatureLaunchVetoed)\n                    return ai::AoeDispatch::NotLaunched;",
+            self.assertIn("if (creatureLaunchVetoed)\n                    return ai::AoeDispatch::Postponed;",
                           retry)
 
     def test_creature_escape_checks_the_route_after_waypoint_processing(self):
@@ -539,7 +590,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
             self.assertIn("creaturePulses.push_back(CreaturePulseCircle(", source)
             self.assertIn("row->pulseRadius, bot->GetCombatReach()));", source)
         self.assertIn("damagingHazards.end(), creaturePulses.begin(), creaturePulses.end()", choose)
-        self.assertIn("AoeRingSearch(damagingHazards, current,", choose)
+        self.assertIn("AoeRingSearch(damagingHazards, hazardCircle,", choose)
         self.assertIn("LandingInsideHazard(creaturePulses, away.getX(), away.getY(), awayZ)", choose)
 
     def test_cloud_and_trap_landings_are_checked_against_creature_pulses(self):

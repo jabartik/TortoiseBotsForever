@@ -187,8 +187,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   Player-led dungeons and bot-led runs check held escapes using the bot's reach and the cloud's own height limit.
   A held escape destination must also stay clear of creature pulses, which are checked by horizontal reach and height.
 - A bot can leave overlapping creature auras in one walk and keeps the destination only if the walk ends there safely.
-  The route avoids entering or re-entering creature pulses and movement rings.
-  If a hazard blocks the route, the bot can try the next escape direction.
+  Bots prefer routes that avoid entering or re-entering creature pulses and movement rings.
+  If the creature route check blocks every direction, the bot tries the first eligible exit again.
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
 - When escaping a cloud left by a defeated enemy, bots check the route past the ledge line for other damaging clouds.
 - In dungeons and raids you lead, bots can take a checked drop of up to eight yards to follow, fight, heal or

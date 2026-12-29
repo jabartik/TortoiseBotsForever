@@ -8,8 +8,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bots keep their escape destination in five-player dungeons led by a player, as they do in bot-led runs.
 - Bots can leave overlapping creature auras in one walk and keep the chosen safe destination.
-- Bots leaving a creature aura avoid crossing another damaging pulse or returning through one they left.
-- Bots leaving a creature aura try the next escape direction when a hazard blocks the route.
+- Bots leaving a creature aura prefer routes that avoid entering or re-entering damaging pulses.
+- If every escape direction is blocked by the creature route check, bots try the first eligible exit again.
 - In player-led dungeons, bots use the same combat reach and floor checks for ground effects as in bot-led runs.
 - Bots use a ground cloud's own radius to judge how far above and below it can deal damage.
 - Bots check the height and horizontal reach of a creature's damaging pulse when choosing or rechecking an escape destination.
