@@ -164,9 +164,14 @@ class CallSites(unittest.TestCase):
 
     def test_human_group_leader_with_a_bot_led_run_keeps_run_rules(self):
         scan = function_body(self.impl, "static bool SideRoomFightScan(")
-        self.assertIn("bool const botLed = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();", scan)
-        self.assertIn("Player* const lead = !botLed &&", scan)
-        self.assertIn("if (botLed ? !allBots :", scan)
+        before_party_lookup = scan[:scan.index("BotLedRunLeadOfParty(bot)")]
+        self.assertRegex(before_party_lookup, r"BotLedRunLead\(bot\)\.IsEmpty\(\);\s*"
+                         r"if \(!botLed && bot->GetMapId\(\) != 289\)\s*return false;")
+        self.assertIn("Player* const lead = !botLed && group && !group->isRaidGroup() && group->GetMembersCount() <= 5",
+                      before_party_lookup)
+        self.assertIn("!lead || !lead->GetSession() || lead->GetSession()->IsBot()", before_party_lookup)
+        self.assertRegex(scan, r"if \(lead && !TortoiseBots::BotCommands::BotLedRunLeadOfParty\(bot\)\.IsEmpty\(\)\)"
+                         r"\s*return false;")
         run = text(RUN)
         lookup = function_body(run, "ObjectGuid BotLedRunLeadOfParty(")
         self.assertIn("RunOfGroupLeader(group->GetLeaderGUID())", lookup)
@@ -177,7 +182,7 @@ class CallSites(unittest.TestCase):
         scan = function_body(self.impl, "static bool SideRoomFightScan(")
         self.assertRegex(scan, r"\(lead->FindMap\(\) != map &&\s*"
                               r"!TortoiseBots::BotMgr::Instance\(\).HoldsDungeonExit\(bot, lead->GetGUID\(\)\) &&\s*"
-                              r"!TortoiseBots::BotMgr::DungeonReleaseCopy\(lead, map\)\)\)\s*return false;")
+                              r"!TortoiseBots::BotMgr::DungeonReleaseCopy\(lead, map\)\)\)\)\s*return false;")
 
     def test_player_led_room_admits_idle_guardians_to_normal_combat(self):
         scan = function_body(self.impl, "static bool SideRoomFightScan(")
