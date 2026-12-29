@@ -50,6 +50,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot-led Scholomance runs use the bot-led side-room rules even when a player leads the party.
 - In Scholomance, a trapped bot keeps fighting visible guardians after you release outside while the dungeon waits for your return.
 - Side-room checks search the active runs only in Scholomance when a player leads the party.
+- With the player-tank guide on, bots trapped in Scholomance can attack visible guardians before the tank hits them.
 - In dungeons and raids you lead, bots retry blocked walks to attack, heal or raise after two seconds or two yards of movement.
 - Dead bots can wait up to 15 seconds longer for a resurrection that a party member is already casting.
 - After you release in a five-player dungeon you lead, bots get two seconds to release together once the fight is over and a wipe is confirmed. A member with self-resurrection ready gets up to 30 seconds.
