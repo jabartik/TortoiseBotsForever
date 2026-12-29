@@ -47,8 +47,9 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
 In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward you in checked legs of up to 15 yards.
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
-Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before looking for the next one.
-When a leg cannot start, bots use their usual follow routes, including your recorded trail, and their usual warnings.
+Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
+If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
+When no route is found, bots can wait up to a second before checking again.
 After five seconds of failed follow in a dungeon, a swimmer can try a clear route to you or to your recent swim trail.
 When you lead a dungeon between fights, a follower takes a clear direct swim, including during rescue, if the route it found is more than 1.5 times the direct distance and you are in the same pool or on a reachable edge.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.

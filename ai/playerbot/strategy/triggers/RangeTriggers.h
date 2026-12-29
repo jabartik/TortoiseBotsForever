@@ -18,6 +18,7 @@
 #include "host/ModuleLog.h"
 #include "host/run/TbRunHooks.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
+#include "MoveSpline.h"
 #include <ctime>
 
 namespace ai
@@ -564,6 +565,9 @@ namespace ai
             // This tick's verdict only: a stale walk is never replayed.
             memory.slotFresh = false;
             memory.wantWalk = false;
+            if (lastMove.directFollowerSplineId && !bot->movespline->Finalized() &&
+                bot->movespline->GetId() == lastMove.directFollowerSplineId)
+                return false;
 
             if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))
             {

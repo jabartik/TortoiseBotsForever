@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include "playerbot/playerbot.h"
 #include "FollowActions.h"
 #include "ReachTargetActions.h"
@@ -34,7 +35,6 @@
 #include "Map.h"
 #include "MoveSplineInit.h"
 #include "Phasing/PhasingHandler.h"
-#include <cmath>
 namespace ai
 {
     // Defined in ReachTargetActions.cpp.
@@ -227,9 +227,6 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (SwimStalledRunFollow(followTarget))
         return true;
     if (FollowClimbOut(followTarget)) return true;
-    if (ownerLegSpline == bot->movespline->GetId() && !bot->movespline->Finalized())
-        return true;
-    ownerLegSpline.reset();
     bool moved = false;
     Formation* formation = AI_VALUE(Formation*, "formation");
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
@@ -943,12 +940,16 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
     ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), nullptr, 0, completeFollow);
     if (!completeFollow && leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
+    auto& move = AI_VALUE(LastMovement&, "last movement");
+    auto saved = std::make_tuple(move.moveFailReason, move.movePathType, move.cachedMovePathType,
+        completeFollow && leg.hasLeg ? move.lastPath : TravelPath{});
     uint32 const before = bot->movespline->GetId();
     moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, nullptr, false);
-    if (completeFollow)
-        moved = moved && before != bot->movespline->GetId() && !bot->movespline->Finalized();
+    moved = moved && (!completeFollow || (before != bot->movespline->GetId() && !bot->movespline->Finalized()));
     if (completeFollow && moved)
-        ownerLegSpline = bot->movespline->GetId();
+        move.directFollowerSplineId = bot->movespline->GetId();
+    else if (completeFollow && leg.hasLeg)
+        std::tie(move.moveFailReason, move.movePathType, move.cachedMovePathType, move.lastPath) = std::move(saved);
     if (moved)
         ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
     return moved || (!completeFollow && (leg.hasLeg || leg.blocked || leg.pending || leg.unreachable));

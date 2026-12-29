@@ -1895,7 +1895,6 @@ std::vector<WorldPosition> WorldPosition::GetRaisePathTo(WorldPosition const& en
     // One query, no chain: the core's path for a bot player holds far more points than such a way needs.
     std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
     std::vector<WorldPosition> path = end.PathStepFrom(*this, pathfinder, bot, false);
-    // Nothing found: an empty list, which PartyWays keeps for its second (a lone point it would search again at each ask).
     if (path.size() < 2)
         return {};
     return path;

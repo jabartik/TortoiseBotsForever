@@ -169,27 +169,49 @@ class RaiseWhilePlayerOut(unittest.TestCase):
     def test_long_way_launches_once_until_the_spline_finishes_or_is_replaced(self):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
         execute = between(follow, "bool FollowAction::ExecuteFollow", "bool FollowAction::FollowOwnerShore")
-        guard = re.search(r"if \((ownerLegSpline.*?)\)\n +return true;", execute)
-        self.assertIsNotNone(guard, "Keep a walking leg before looking for another route")
-        self.assertLess(guard.start(), execute.index("FollowOwnerLegs(followTarget, moved)"))
-        rule = guard[1].replace("bot->movespline->GetId()", "spline").replace("&&", "and")
-        rule = rule.replace("!bot->movespline->Finalized()", "not finished")
+        self.assertLess(execute.index("DirectFollowerSplineRunning("), execute.index("FollowOwnerLegs(followTarget, moved)"))
+        self.assertIn("lastMove.directFollowerSplineId", execute)
 
         helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
-        self.assertIn("moved = moved && before != bot->movespline->GetId() && !bot->movespline->Finalized();", helper)
-        self.assertRegex(helper, r"if \(completeFollow && moved\)\s+ownerLegSpline = bot->movespline->GetId\(\);")
+        self.assertIn("moved = moved && (!completeFollow ||", helper)
+        self.assertIn("before != bot->movespline->GetId() && !bot->movespline->Finalized()", helper)
+        self.assertRegex(helper, r"if \(completeFollow && moved\)\s+"
+                         r"\w+\.directFollowerSplineId = bot->movespline->GetId\(\);")
+        header = text("ai/playerbot/strategy/actions/FollowActions.h")
+        self.assertNotIn("ownerLegSpline", header)
 
-        for end_id, finished in ((41, True), (42, False)):
-            with self.subTest(end_id=end_id, finished=finished):
-                owner_leg = None
-                launches = 0
-                for spline, done in ((40, True), (41, False), (41, False), (41, False)):
-                    if not eval(rule, {"__builtins__": {}}, dict(ownerLegSpline=owner_leg, spline=spline, finished=done)):
-                        launches += 1
-                        owner_leg = spline + 1
-                self.assertEqual(launches, 1)
-                self.assertFalse(eval(rule, {"__builtins__": {}}, dict(
-                    ownerLegSpline=owner_leg, spline=end_id, finished=finished)))
+        triggers = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
+        trigger = between(triggers, "class FormationStationTrigger", "class ExitFollowTrigger")
+        action = follow[follow.index("bool FormationStationAction::Execute"):]
+        rules = []
+        for body, result, before in ((trigger, "false", "FormationStationInReach("), (action, "true", "MoveTo")):
+            guard = re.search(r"if \(([^;]+lastMove\.directFollowerSplineId)\)\n +return " + result + ";", body)
+            self.assertIsNotNone(guard)
+            self.assertLess(guard.start(), body.index(before))
+            rule = " ".join(guard[1].split())
+            rule = rule.replace("bot->movespline->GetId()", "spline").replace("&&", "and")
+            rule = rule.replace("!bot->movespline->Finalized()", "not finished")
+            rules.append(rule.replace("lastMove.directFollowerSplineId", "marked"))
+
+        def protected(rule, spline, finished, marked):
+            return bool(eval(rule, {"__builtins__": {}}, dict(spline=spline, finished=finished, marked=marked)))
+
+        reach = 8 + 5  # Wide dungeon slot and the follow dead zone.
+        player = (202, 125, 110)
+        launch_count, marked = 0, 0
+        turns = ((40, True, 187.0), (41, False, 188.0), (41, False, 190.8), (41, False, 193.0))
+        for spline, finished, x in turns:
+            if not protected(rules[1], spline, finished, marked):
+                launch_count += 1
+                marked = spline + 1
+            bot = (x, 126.3, 137.2)
+            if math.dist(bot[:2], player[:2]) <= reach:
+                self.assertGreater(math.dist(bot, player), reach)
+                self.assertTrue(protected(rules[0], spline, finished, marked))
+        self.assertEqual(launch_count, 1)
+        for rule in rules:
+            self.assertFalse(protected(rule, 41, True, marked))
+            self.assertFalse(protected(rule, 42, False, marked))
 
     def test_complete_owner_way_uses_the_checked_leg_before_formation(self):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
@@ -227,6 +249,62 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         self.assertIn("GroundWalkSupported(", repair)
         self.assertIn("repairableFollow ? TryFollowFloorPoints(", repair)
         self.assertIn("dispatchMove.moveFailReason = MOVE_FAIL_NO_LAND_PATH;", repair)
+        helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
+        snapshot = re.search(r"auto saved = std::make_tuple\((.*?)\);", helper, re.S)
+        restore = re.search(r"else if \(completeFollow && leg.hasLeg\)\s+std::tie\((.*?)\) = std::move\(saved\);", helper)
+        self.assertIsNotNone(snapshot, "A speculative leg saves the ordinary movement state before dispatch")
+        self.assertIsNotNone(restore)
+        dispatch = helper.index("WalkPartyRaiseLeg(")
+        self.assertLess(snapshot.start(), dispatch)
+        self.assertGreater(restore.start(), dispatch)
+
+        recovery = between(move, "std::optional<bool> MovementAction::RecoverPlayerFollow", "if (moved)\n    {")
+        order = re.search(r"bool const moved = (.*?);", recovery)[1]
+        fields = ("moveFailReason", "movePathType", "cachedMovePathType", "lastPath")
+        for field in fields:
+            self.assertIn(f"move.{field}", snapshot[1])
+        restored = re.findall(r"move\.(\w+)", restore[1])
+        self.assertEqual(restored, list(fields))
+        base = dict(zip(fields, ("MOVE_FAIL_NONE", 1, 1, "stored stair route")))
+        movement = dict(zip(fields, ("MOVE_FAIL_NO_LAND_PATH", 0, 0, "")))
+        movement.update((field, base[field]) for field in restored)
+        self.assertEqual(movement, base)
+        attempts = []
+
+        def try_destination():
+            attempts.append("ordinary stair repair")
+            return True
+
+        def try_recovery():
+            attempts.append("trail or gap recovery")
+            return False
+
+        rule = order.replace("!refused", "not refused").replace("&&", "and").replace("||", "or")
+        self.assertTrue(eval(rule, {"__builtins__": {}}, dict(
+            refused=movement["moveFailReason"] == "MOVE_FAIL_NO_LAND_PATH",
+            tryDestination=try_destination, tryRecovery=try_recovery)))
+        self.assertEqual(attempts, ["ordinary stair repair"])
+
+    def test_unreachable_owner_does_not_search_again_within_one_second(self):
+        policy = text("ai/playerbot/policy/death/PartyWayPolicy.h")
+        path = between(policy, "        WayRoute Path(", "        void ForgetPath(")
+        self.assertIn("route.path.empty() ? WayDistance(kept.from, bot) <= kWayOffPathYd", path)
+        self.assertIn("static_cast<std::uint32_t>(nowMs - kept.madeMs) < kWayKeptMs", path)
+        self.assertIn("WayDistance(kept.goalAt, goalAt) <= kWayGoalMovedYd", path)
+        kept_ms = int(re.search(r"kWayKeptMs = (\d+);", policy)[1])
+        self.assertEqual(kept_ms, 1000)
+        normalize = re.search(r"if \(kept.route.path.size\(\) == (\d+)\)\s+kept.route.path.clear\(\);", path)
+        origin = (196, 128, 136)
+        searches = 0
+        made, cached = None, None
+        for now, expected in ((100, 1), (200, 1), (1099, 1), (1100, 2)):
+            if made is None or now - made >= kept_ms or cached:
+                searches += 1
+                made, cached = now, [origin]
+                if normalize and len(cached) == int(normalize[1]):
+                    cached.clear()
+            self.assertEqual(searches, expected)
+        self.assertEqual(cached, [])
 
     def test_the_living_owners_leg_uses_the_route_pack_scan(self):
         reach_cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
