@@ -16,6 +16,7 @@ TRACE = (ROOT / "runtime/RunTrace.cpp").read_text()
 TRAIL = (ACTIONS.parents[1] / "policy/move/OwnerTrailPolicy.h").read_text()
 STATION = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
 COLLISION = (ACTIONS.parent / "values/CollisionValue.cpp").read_text()
+AI = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
 
 PLAYER = (3521.1, -3409.1, 134.9)
 PACK = ((3535.8, -3416.2, 134.7), (3540.3, -3413.6, 134.4), (3548.0, -3427.4, 135.7))
@@ -44,6 +45,87 @@ ATTEMPTS = (
 def body(text, signature):
     start = text.index(signature)
     return text[start:text.index("\n}", start)]
+
+
+class ScholomanceFollowReplay(unittest.TestCase):
+    def test_a_stair_uses_the_last_floor_height_when_the_path_chord_misses(self):
+        departure = body(POLICY, "int32_t FirstGroundDeparture(")
+        retries_at_floor = "probe.z = *support;" in departure
+        width = math.ceil(math.hypot(9, 4) * 2)
+
+        def walk(height):
+            support = 135.5
+            for step in range(1, width + 1):
+                x = 9 * step / width
+                z = 135.5 - 4 * step / width
+                ground = height(x)
+                if ground is not None and z - 2 <= ground <= z + 0.1:
+                    sampled = ground
+                elif retries_at_floor and step < width and ground is not None and support - 2 <= ground <= support + 0.1:
+                    sampled = ground
+                else:
+                    sampled = None
+                if sampled is None or support - sampled > 2:
+                    return False
+                support = sampled
+            return True
+
+        # A stair tread can extend past where the path chord drops below it.
+        self.assertTrue(walk(lambda x: 135.5 if x < 5 else 134.5 - min(3, int(x - 5))))
+        self.assertFalse(walk(lambda x: None if 4 <= x < 6 else 135.5 if x < 6 else 131.5))
+        self.assertFalse(walk(lambda x: 135.5 if x < 5 else 129.5))
+
+    def test_a_two_yard_hole_on_flat_ground_still_refuses_a_join(self):
+        crossing = body(GROUND, "bool GroundCrossingLineClear(")
+        self.assertIn('return blocked("join floor", p);', crossing)
+        self.assertIn("std::ceil((to - from).length())", crossing)
+        span = 8
+        floor = [0.0 if not 3.5 <= x < 5.5 else None for x in range(span + 1)]
+        self.assertFalse(all(height is not None for height in floor))
+
+    def test_b_return_pack_check_uses_only_the_walked_route(self):
+        way = body(REACH, "bool ai::PartyWayWakes(")
+        entrance = (190.8, 126.3, 137.2)
+        end_of_partial = (193.3, 125.0, 135.9)
+        player = (259.0, 101.0, 110.0)
+        sleeper = tuple((a + b) / 2 for a, b in zip(end_of_partial, player))
+        route = [entrance, end_of_partial]
+        pack_check = way.find("return !RaiseRoutePacks(")
+        if pack_check == -1 or way.index("route.push_back(spot)") < pack_check:
+            route.append(player)
+        samples = (tuple(a + (b - a) * i / 20 for a, b in zip(start, end))
+                   for start, end in zip(route, route[1:]) for i in range(21))
+        self.assertFalse(any(math.dist(sleeper, sample) < 8 for sample in samples))
+        self.assertIn("RaiseRoutePacks", way)
+
+    def test_b_failed_entrance_retry_records_a_reason_and_allows_other_checked_routes(self):
+        retry = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        retry = retry[retry.index("if (retryHeld && ai::GroundFollowCatchUpNeeded"):retry.index("bool const refusedWalk")]
+        self.assertIn('"follow-retry-refused"', retry)
+        self.assertNotIn("return RescueStalledDungeonFollow", retry)
+
+    def test_b_entrance_and_player_on_different_floors_use_guarded_follow_beyond_sight(self):
+        entrance, player = (193.3, 125.0, 135.9), (259.0, 101.0, 110.0)
+        self.assertGreater(math.dist(entrance[:2], player[:2]), 60)
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        far = follow[follow.index("if (tDist > sPlayerbotAIConfig.sightDistance"):follow.index("// Handle water transition")]
+        self.assertIn("PlayerDungeonGroundLeader(ai, bot) == target", far)
+        self.assertNotIn("gapBlocked == target->GetGUID()", far)
+        self.assertIn("return GuardedFollow(target, 0.0f, angle);", far)
+
+    def test_c_stalled_raise_yields_to_follow_and_buff_cannot_send_the_bot_back(self):
+        hold = body(AI, "bool PlayerbotAI::PartyRaiseShouldSuppressFollow(")
+        buff = body(REACH, "bool ai::BuffWalkRefused(")
+        leader, healer, ally = (259, 101, 110), (259.2, 74.5, 110), (236, 44, 116)
+        self.assertGreater(math.dist(leader, ally), math.dist(leader, healer))
+        self.assertIn("GroundFollowCatchUpNeeded(this, bot, followTarget)", hold)
+        self.assertIn("EndPartyRaiseFollowHold();", hold)
+        self.assertIn("ClearPartyRaiseWalkGoal();", hold)
+        party_hold = body(AI, "bool PlayerbotAI::PartyHoldFollow(")
+        self.assertLess(party_hold.index("PartyRaiseShouldSuppressFollow()"),
+                        party_hold.index("!partyRaiseWalkGoal_.IsEmpty()"))
+        self.assertIn("leader->GetExactDist(target) > leader->GetExactDist(bot)", buff)
+        self.assertIn('"follow-return-pack"', body(AI, "bool PlayerbotAI::PartyReturnHoldsMovement("))
 
 
 class PlayerDungeonFollowReplay(unittest.TestCase):

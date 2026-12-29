@@ -3108,6 +3108,9 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
         if (!followLeader || lastMove.moveFailReason != MOVE_FAIL_LEAD_UNREACHABLE)
             lastMove.moveFailReason = cloudRefused ? MOVE_FAIL_GROUND_CLOUD : MOVE_FAIL_NO_LAND_PATH;
         lastMove.movePathType = type;
+        if (!type && (followLeader || followTarget) && bot->GetMap()->IsNonRaidDungeon())
+            ai::NoteFollowPlace(bot, followLeader ? followLeader : followTarget,
+                endPos.x, endPos.y, endPos.z, "follow-no-land-query");
         return false;
     }
     dispatchLaunched = launchMs > 0;
@@ -8798,8 +8801,8 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         if (!target->IsInFlight()/* || bot->GetTransport()*/)
         {
             if (ai::PlayerDungeonHasShutDoor(ai, bot) ||
-                (AI_VALUE(LastMovement&, "last movement").gapBlocked == target->GetGUID() &&
-                    !bot->IsInCombat() && !target->IsInCombat() && PlayerDungeonGroundLeader(ai, bot) == target))
+                (!bot->IsInCombat() && !target->IsInCombat() && PlayerDungeonGroundLeader(ai, bot) == target &&
+                    ai::GroundFollowOnFoot(target->ToPlayer()) && !target->IsFalling()))
                 return GuardedFollow(target, 0.0f, angle);
             return MoveTo(target, ai->GetRange("follow"), "follow");
         }

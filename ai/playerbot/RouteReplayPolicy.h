@@ -453,7 +453,15 @@ namespace ai
                 {
                     float const t = float(j) / float(samples);
                     Point const point{from.x + dx * t, from.y + dy * t, from.z + dz * t};
-                    auto const nextFloor = floor(point);
+                    auto nextFloor = floor(point);
+                    // A stair tread can extend above the chord between the mesh vertices.
+                    if (support && j < samples && (!nextFloor || std::fabs(*nextFloor - *support) > kGroundDepartureYd))
+                    {
+                        Point probe = point;
+                        probe.z = *support;
+                        if (auto const tread = floor(probe); tread && std::fabs(*tread - *support) <= kGroundDepartureYd)
+                            nextFloor = tread;
+                    }
                     if (nextFloor && (!support || *support - *nextFloor <= kGroundDepartureYd))
                     {
                         support = nextFloor;

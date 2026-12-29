@@ -391,6 +391,30 @@ static void TestLowerBlackrockSpireDeck()
     CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return lowerFloor; }, twoFloors) == 0);
 }
 
+static void TestScholomanceStairDeparture()
+{
+    GroundPoint const start{193.9f, 124.0f, 135.5f};
+    GroundPoint const end{200.0f, 117.4f, 131.5f};
+    auto const pathEnd = [&](int32_t) { return end; };
+    auto const leavesGround = [&](bool hole, bool ledge)
+    {
+        return FirstGroundDeparture(start, 0, 1, pathEnd, [&](GroundPoint const& p) -> std::optional<float>
+        {
+            float const walked = std::hypot(p.x - start.x, p.y - start.y);
+            if (hole && walked >= 4.0f && walked < 6.0f)
+                return std::nullopt;
+            float const z = walked < 5.0f ? 135.5f :
+                ledge ? 129.5f : 134.5f - std::min(3.0f, std::floor(walked - 4.75f));
+            if (z > p.z + 0.1f || z < p.z - kGroundDepartureYd)
+                return std::nullopt;
+            return z;
+        }) == 0;
+    };
+    CHECK(!leavesGround(false, false));
+    CHECK(leavesGround(true, false));
+    CHECK(leavesGround(false, true));
+}
+
 static void TestGroundMeshSupport()
 {
     GroundPoint const legs[][2] = {
@@ -677,6 +701,7 @@ static void TestFollowMapLink()
 int main()
 {
     TestRazorfenKraulFollowDetour();
+    TestScholomanceStairDeparture();
     TestGroundMeshSupport();
     TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();
