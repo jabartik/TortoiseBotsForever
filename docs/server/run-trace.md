@@ -104,6 +104,10 @@ and `-1` when no launch was recorded. `priorFollow` gives the previous follow la
 `follow-floor-points` marks a launched player-follow walk that added floor points. The `to` fields give the first added point.
 `follow-map-link` marks a short connection used by a launched player-follow walk. The `to` fields give the far end.
 `follow-map-link-refused` marks such a connection that was found but has no floor at an end or no clear sight.
+`follow-no-land-query` marks a checked follow walk that failed before its path query returned flags.
+`follow-retry-refused` marks a failed rescue attempt before follow tries other routes.
+`follow-return-pack` marks a return held by idle enemies on the available route.
+`follow-raise-stalled` marks a stalled resurrection attempt that yields to follow.
 `run-track-refused` reports the first refusal of a fresh track in `s2` as `check <reason>`.
 `link` reports a break in the trail with both recorded heights (`from-z`, `to-z`)
 and the gap in yards and milliseconds (`gap-yd`, `gap-ms`).

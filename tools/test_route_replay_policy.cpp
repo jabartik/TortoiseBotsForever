@@ -391,6 +391,44 @@ static void TestLowerBlackrockSpireDeck()
     CHECK(FirstGroundDeparture(rampStart, 0, 1, [&](int32_t) { return lowerFloor; }, twoFloors) == 0);
 }
 
+static void TestCompleteGroundPathDeparture()
+{
+    GroundPoint const start{193.9f, 124.0f, 135.5f};
+    GroundPoint const end{200.0f, 117.4f, 131.5f};
+    auto const missing = std::numeric_limits<float>::quiet_NaN();
+    auto const refuses = [&](GroundPoint const& goal, float terrain, bool complete, auto const& mesh)
+    {
+        GroundWalkFailure<GroundPoint> failure;
+        return FirstGroundDeparture(start, 0, 1, [&](int32_t) { return goal; }, [&](GroundPoint const& p)
+        {
+            return GroundPathFloor(p, [&](GroundPoint const& at, float) { return at.x == start.x ? start.z : terrain; },
+                mesh, complete);
+        }, &failure, true) == 0;
+    };
+    auto const meshFloor = [](GroundPoint const& p) -> std::optional<float> { return p.z; };
+    auto const stairs = [](GroundPoint const& p) -> std::optional<float> { return std::floor(p.z); };
+    CHECK(!refuses(end, 56.0f, true, stairs));
+    CHECK(refuses(end, 56.0f, false, stairs));
+
+    GroundPoint const flat{start.x + 8.0f, start.y, start.z};
+    auto const twoYardHole = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        return p.x - start.x >= 3.0f && p.x - start.x < 5.0f ? std::nullopt : meshFloor(p);
+    };
+    CHECK(!refuses(flat, flat.z, false, meshFloor));
+    CHECK(refuses(flat, missing, true, twoYardHole));
+    CHECK(!refuses(flat, missing, true, meshFloor)); // Thorn bridge: mesh deck with no collision floor.
+    // A missing plank can still have a mesh polygon above the lower floor.
+    for (float drop : {2.0f, 10.0f, 30.0f})
+        CHECK(refuses(flat, flat.z - drop, true, meshFloor));
+
+    auto const ledge = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        return p.x - start.x < 3.0f ? start.z : start.z - 6.0f;
+    };
+    CHECK(refuses({flat.x, flat.y, start.z - 6.0f}, missing, true, ledge));
+}
+
 static void TestGroundMeshSupport()
 {
     GroundPoint const legs[][2] = {
@@ -677,6 +715,7 @@ static void TestFollowMapLink()
 int main()
 {
     TestRazorfenKraulFollowDetour();
+    TestCompleteGroundPathDeparture();
     TestGroundMeshSupport();
     TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();

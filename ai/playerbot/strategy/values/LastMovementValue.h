@@ -171,6 +171,7 @@ namespace ai
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
+            groundMeshSpline = other.groundMeshSpline;
             followGroundTrailSpline = other.followGroundTrailSpline;
             followMapLinkSpline = other.followMapLinkSpline;
             followMapLinks = other.followMapLinks;
@@ -469,6 +470,7 @@ namespace ai
         std::optional<uint32> blinkFloorRefusedLogMs;
         GroundFollowRead gapRead;
         std::optional<uint32> gapDropSpline;
+        std::optional<uint32> groundMeshSpline;
         uint32 followMapLinkSpline = 0;
         std::vector<int32> followMapLinks;
         std::optional<uint32> gapTrailSpline;

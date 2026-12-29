@@ -74,12 +74,12 @@ public:
         return ready_ ? &*query_ : nullptr;
     }
 
-    std::optional<float> operator()(TrailStep const& point)
+    std::optional<float> operator()(TrailStep const& point, float vertical = kGroundMeshVerticalYd)
     {
         MMAP::NavMeshReadLock lock;
         auto const* query = Query();
         float nearest[3];
-        if (query && GroundMeshNearFloor(*query, point, nearest) &&
+        if (query && GroundMeshNearFloor(*query, point, nearest, kGroundMeshHorizontalYd, vertical) &&
             GroundMeshFloorNear(point, TrailStep{nearest[2], nearest[0], nearest[1]}))
             return nearest[1];
         return std::nullopt;
@@ -210,7 +210,7 @@ inline bool GroundFightHopTarget(Player* bot, Unit* target)
 template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
     TrailStep const* legStart = nullptr, std::vector<int32> const& links = {},
-    GroundWalkFailure<TrailStep>* failure = nullptr)
+    GroundWalkFailure<TrailStep>* failure = nullptr, GroundPathProof proof = GroundPathProof::Unchecked)
 {
     TrailStep start = legStart ? *legStart : GroundFollowPoint(bot);
     auto const point = [&](int32 i)
@@ -222,13 +222,23 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
     {
         if (link < first || link >= end)
             continue;
-        auto const blocked = GroundWalkBlockedAt(bot, trail, first, link, at, &start, {}, failure);
+        auto const blocked = GroundWalkBlockedAt(bot, trail, first, link, at, &start, {}, failure, proof);
         if (blocked != link)
             return blocked;
         start = point(link);
         first = link + 1;
     }
     GroundMeshProbe mesh(bot);
+    // A complete path over ground that the height data does not know. This only adds a yes: every other walk keeps the check below.
+    auto const meshFloor = [&](TrailStep const& p) { return mesh(p, 1.5f); };
+    if (first < end && proof == GroundPathProof::Complete && meshFloor(start) && meshFloor(point(end - 1)))
+    {
+        auto const height = [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); };
+        GroundWalkFailure<TrailStep>* const noNote = nullptr;
+        if (FirstGroundDeparture(start, first, end, point,
+                [&](TrailStep const& p) { return GroundPathFloor(p, height, meshFloor, true); }, noNote, true) == end)
+            return end;
+    }
     int32 const departure = FirstGroundDeparture(start, first, end, point,
         [&](TrailStep const& p) { return GroundFootFloor(mesh, p); }, failure);
     bool const leftFloor = departure != end && !(trail && OwnerTrailFollowsDrop(*trail, start, point(departure)));
