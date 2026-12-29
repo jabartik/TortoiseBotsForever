@@ -35,7 +35,7 @@ class PlayerChase(unittest.TestCase):
         recent = body(AI, "Player* PlayerbotAI::RecentPlayerChaseVictim(")
         self.assertRegex(recent, r"WorldTimer::getMSTime\(\) - hit->second.second > 5000\b")
         outcome = body("forever/src/TbScripts.cpp", "void OnHitOutcome(")
-        self.assertIn("tbhost::botai::NotePlayerChaseContact(attacker, victim)", outcome)
+        self.assertIn("tbhost::botai::NotePlayerChaseContact(attacker, victim,", outcome)
         self.assertNotRegex(outcome, r"if \([^\n]*\bdamage\b")
         self.assertIn("playerKeepClearOfIdle", body(FEED, "void NotePlayerChaseContact("))
 
@@ -88,7 +88,7 @@ class PlayerChase(unittest.TestCase):
         self.assertIn("playerKeepClearOfIdle", scope)
         self.assertIn("IsNonRaidDungeon()", scope)
         self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", scope)
-        self.assertIn("PlayerDungeonRealPlayer(ai, bot)", scope)
+        self.assertIn("PlayerDungeonRealPlayer(ai, bot, leaderOnly)", scope)
         held = body(REACH, "bool ai::PlayerChaseHeld(")
         pack_read = held.index("PlayerChaseWalkWakes(")
         for exemption in ("IsBossUnit(target)", "PlayerChasePartyHit(", "StandPullPlayerOrdered(ai, target)",
@@ -142,7 +142,7 @@ class PlayerChase(unittest.TestCase):
         for needle in ("victim->ToPlayer()", "LiveGroupMembers(group)", "PlayerChaseCandidate(attacker)",
                        "NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID())"):
             self.assertIn(needle, feed)
-        self.assertIn("NotePlayerChaseContact(attacker, victim)", body(FEED, "void NoteDamager("))
+        self.assertIn("NotePlayerChaseContact(attacker, victim, true)", body(FEED, "void NoteDamager("))
         party_hit = body(REACH, "bool PlayerChasePartyHit(")
         self.assertIn("RecentPlayerChaseVictim(target)", party_hit)
         self.assertIn("leader->GetExactDist(member) <= kPlayerChaseHelpYd", party_hit)

@@ -33,6 +33,9 @@ inline bool PlayerChaseChecksPacks(float botYd, float endYd)
 {
     return endYd > kPlayerChaseLimitYd && endYd > botYd;
 }
+inline bool OpeningHold(float tankYd, float playerYd, float sleeperYd, float wakeYd, bool meleeHit, std::uint32_t ageMs) {
+    return ageMs < 6000 && tankYd > 8.f && playerYd > 8.f && !meleeHit && wakeYd > 0.f && sleeperYd <= wakeYd + 5.f;
+}
 
 inline bool PlayerChaseHoldsRunner(bool held, bool fleeing, float targetYd, float endYd)
 {

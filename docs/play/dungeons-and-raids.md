@@ -65,6 +65,7 @@ Your orders and a healer's walk to a party member take priority.
 
 The same setting limits chases in any five-player dungeon you lead.
 
+- For up to six seconds from the first damage to or from a pack, bots hold their ground if the target is over 8 yards from you and the tank, an idle enemy is within its waking range plus 5 yards of the target, and no living party member has taken a melee hit in the last three seconds. Bots can attack from where they stand, and healing, escapes, following and direct orders still work.
 - Tanks and melee bots stop a chase, charge or leap toward a non-boss if it takes them farther from you, past 20 yards, and the way or landing would wake an idle enemy.
 - They stop chasing runners past 20 yards even when the way is clear. Bots can slow, stun or shoot a runner in reach from where they stand.
 - Tanks and melee bots fight another enemy on the party or return to you. They can take the runner again when it comes within 15 yards of you.

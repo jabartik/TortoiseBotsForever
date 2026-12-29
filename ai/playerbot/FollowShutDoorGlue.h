@@ -39,7 +39,7 @@ namespace ai
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
     // The real player of this bot's five-man group in this copy of the map: its master, else the group's leader;
     // nullptr when neither is a real player here. Alive or dead. The door rules and the tank's rescue ask this one.
-    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
+    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot, bool leaderOnly = false);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr, Unit* followed = nullptr);
     // A player's dungeon group: whether these points cross a shut door. False without a shut door near.
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,

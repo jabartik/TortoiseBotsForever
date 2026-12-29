@@ -11,6 +11,7 @@
 #include <ctime>
 #include <mutex>
 
+inline void const* OpeningPack(Creature* mob) { if (auto* pack = mob->GetFormation()) return pack; return mob; }
 // (PhasingHandler.h is one of the core headers botpch_forever.h includes before the shim.)
 
 // Line of sight between two objects of one map. T Object.cpp:1514: `IsWithinLOSInMap(obj, bool checkDynLos)`, the bool adds

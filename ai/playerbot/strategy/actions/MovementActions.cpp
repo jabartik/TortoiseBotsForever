@@ -13109,7 +13109,7 @@ bool SetBehindTargetAction::isUseful()
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target)
+    if (!target || OpeningHoldFor(ai, bot, target, playerOrder))
         return false;
 
     // Mirror isPossible/Execute (donor): while the mob attacks the bot or is
@@ -13161,7 +13161,7 @@ bool RearFlankAction::isUseful()
     if (!MovementAction::isUseful())
         return false;
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsCreature() || !sServerFacade.IsAlive(target))
+    if (!target || !target->IsCreature() || !sServerFacade.IsAlive(target) || OpeningHoldFor(ai, bot, target, playerOrder))
         return false;
     // Front-arc-only (mirrors the trigger): the tail clause would re-fire
     // at set-behind's exact-rear destination and ping-pong every tick.
