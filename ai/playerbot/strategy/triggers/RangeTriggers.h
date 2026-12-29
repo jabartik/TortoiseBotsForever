@@ -29,7 +29,6 @@ namespace ai
     bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target);
-    bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     Player* DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
@@ -590,7 +589,9 @@ namespace ai
                 return false;
             }
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
-            if (ai::GroundFollowTrailDue(ai, bot, followTarget))
+            if (ai::GroundFollowTrailDue(ai, bot, followTarget) ||
+                (lastMove.groundFollowStall.rescuing && DungeonFormationLeader(ai, bot, followTarget) &&
+                    ai::GroundFollowCatchUpNeeded(ai, bot, followTarget)))
                 return false;
             auto const* wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
             if (!followTarget || !ai->IsSafe(followTarget) || wetTrail)
@@ -861,7 +862,8 @@ namespace ai
             });
             if (exitSlot || FormationStationDropsSlot(before, memory.slotRead))
                 FormationEndSlotMove(bot, followTarget, memory);
-            if (resting && !memory.wantWalk && memory.slotRead != FormationSlotRead::Waiting && !sServerFacade.isMoving(bot))
+            if (resting && memory.settled && !memory.wantWalk && !sServerFacade.isMoving(bot) &&
+                (memory.slotRead == FormationSlotRead::Clear || memory.slotRead == FormationSlotRead::Replaced))
                 lastMove.formationStand.placed = true;
             if (!memory.wantWalk)
                 return false;

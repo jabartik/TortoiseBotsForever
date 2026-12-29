@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <type_traits>
 
 namespace ai
 {
@@ -149,6 +150,14 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
     bool nearestIsJump = false;
     bool recordedJoin = false;
     TrailStep join;
+    auto const firstJump = std::find_if(trail.steps.begin(), trail.steps.end(), [](auto const& p) { return p.jump; });
+    auto const clearJoin = [&](TrailStep const& to, bool resume, bool afterJump)
+    {
+        if constexpr (std::is_invocable_v<Clear, TrailStep const&, TrailStep const&, bool, bool>)
+            return clear(from, to, resume, afterJump);
+        else
+            return clear(from, to, resume);
+    };
     for (std::size_t i = trail.steps.size(); i > 0; --i)
     {
         auto const &a = step(i - 1), &b = step(i);
@@ -159,12 +168,13 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
             between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
         float const gap = distance(from, point);
         bool const pastTakeoff = !joinRecordedStep && b.jump && dot > 0.0f;
-        bool const resume = continuing && gap <= kFollowGroundTrailResumeYd;
+        bool const afterJump = trail.steps.begin() + (i - 1) >= firstJump;
+        bool const resume = continuing && gap <= kFollowGroundTrailResumeYd && !afterJump;
         if (gap >= nearest || gap > (pastTakeoff ? kOwnerGapHopYd : kFollowTrailJoinYd))
             continue;
         if (joinRecordedStep && (a.jump || std::fabs(from.z - point.z) > kGroundTrailHeightYd))
             continue;
-        if ((joinRecordedStep || (!pastTakeoff && gap > 0.001f)) && !clear(from, point, resume))
+        if ((joinRecordedStep || (!pastTakeoff && gap > 0.001f)) && !clearJoin(point, resume, afterJump))
             continue;
         nearest = gap;
         nearestIsJump = pastTakeoff;

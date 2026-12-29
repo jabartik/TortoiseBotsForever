@@ -17,6 +17,7 @@ namespace ai
     FormationStationShutDoors RunFormationStationShutDoors(Player* bot);
     bool RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ,
         float x, float y, float z, unsigned int& searchesLeft);
+    bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target, bool takeRetry = false);
     Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed);
     bool DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader,
         bool station = false, bool exact = true);

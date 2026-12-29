@@ -221,7 +221,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (FollowClimbOut(followTarget)) return true;
     bool moved = false;
     Formation* formation = wetTrail ? nullptr : AI_VALUE(Formation*, "formation");
-    if (formation && !ai->OwnerStepsWalking() &&
+    bool const retryHeld = ai::GroundFollowCatchUpNeeded(ai, bot, followTarget);
+    if (!retryHeld && formation && !ai->OwnerStepsWalking() &&
         (lastMove.formationStand.placed || lastMove.gapFloorBlocked ||
             (lastMove.formationStation.formation == formation->GetSerial() &&
                 lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
@@ -229,8 +230,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return false;
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
-    bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation) &&
-        !ai::GroundFollowCatchUpNeeded(ai, bot, followTarget);
+    bool const stationStop = !retryHeld && PlayerLedFormationStop(ai, bot, followTarget, formation);
     if (followTarget && followTarget != bot && followTarget->IsInWorld() && followTarget->GetMapId() == bot->GetMapId())
     {
         float destX = followTarget->GetPositionX(), destY = followTarget->GetPositionY(), destZ = followTarget->GetPositionZ();
@@ -312,39 +312,23 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         }
     }
 
-    bool const refusedWalk = RefusedFollowWalkPending(followTarget);
-    if (refusedWalk && bot->movespline->Finalized() && ai->CanMove() && !ai->IsFollowDrinkHold() &&
-        !ai::ExitLatchBlocks(ai, bot) && !ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
-    {
-        auto& refusal = AI_VALUE(LastMovement&, "last movement").refusedFollowWalk;
-        uint32 const now = WorldTimer::getMSTime();
-        refusal.Observe(ai::GroundFollowPoint(bot), now);
-        if (refusal.TrailDue(now) || ai::GroundFollowTrailDue(ai, bot, followTarget))
-        {
-            refusal.trailCheckedMs = now;
-            std::optional<bool> floorReaches;
-            if (TryFollowGroundTrail(followTarget->ToPlayer(), floorReaches))
-                return true;
-        }
-        bool const separated = bot->GetExactDist(followTarget) > ai::kGroundFollowDistanceYd ||
-            !ai::FormationStationSameFloor(followTarget->GetPositionZ(), bot->GetPositionZ());
-        if (refusal.RescueDue(now) && separated &&
-            RescueStalledDungeonFollow(followTarget, moved, true))
-            return moved;
-        if (lastMove.gapBlocked == followTarget->GetGUID() && !ai::GroundFollowRetryDue(ai, bot, followTarget))
-            return false;
-    }
+    if (retryHeld && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true))
+        return RescueStalledDungeonFollow(followTarget, moved, true) && moved;
 
+    bool const refusedWalk = RefusedFollowWalkPending(followTarget);
     // The player's own way, his jumps included, where the navmesh has no route to him: a walk the bot's own update started.
     if (!refusedWalk && FollowOwnerSteps(followTarget, moved))
         return moved;
 
-    if (!refusedWalk && ai::GroundFollowTrailDue(ai, bot, followTarget))
+    if (ai::GroundFollowTrailDue(ai, bot, followTarget))
     {
         std::optional<bool> floorReaches;
         if (TryFollowGroundTrail(followTarget->ToPlayer(), floorReaches))
             return true;
     }
+
+    if (refusedWalk && lastMove.gapBlocked == followTarget->GetGUID() && !ai::GroundFollowRetryDue(ai, bot, followTarget))
+        return false;
 
     if (!refusedWalk && !stationStop && lastMove.gapBlocked.IsEmpty() && TryFollowFromOffMesh(followTarget))
         return true;
@@ -816,7 +800,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         return false;
     }
     uint32 const now = WorldTimer::getMSTime();
-    if (trail.failedSince && !trail.FailureReady(now))
+    bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
+    if (!retryHeld && trail.failedSince && !trail.FailureReady(now))
         return false;
 
     LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
@@ -875,13 +860,16 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
 
     auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
     FollowTrailPoint const here{start.x, start.y, start.z};
-    std::optional<float> const forwardArrival = playerLedDungeon ?
+    std::optional<float> const forwardArrival = playerLedDungeon && !retryHeld ?
         std::optional<float>{std::max(sPlayerbotAIConfig.targetPosRecalcDistance, 0.01f)} : std::nullopt;
     auto const leg = trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
         return clear(position(p)) && (!recorded || swim(position(p)));
     }, &recorded, forwardArrival);
-    if ((leg && (recorded || swim(position(*leg)))) ||
-        ((playerLedDungeon || !InSwimmableWater(bot, true)) && TryPlayerSwimEntry(followTarget)))
+    bool const moved = (leg && (recorded || swim(position(*leg)))) ||
+        ((playerLedDungeon || !InSwimmableWater(bot, true)) && TryPlayerSwimEntry(followTarget));
+    if (moved && retryHeld)
+        trail.swimWaypoint.reset();
+    if (moved)
         return true;
     trail.failedSince = now;
     ai::NoteFollowPlace(bot, followTarget, goal.x, goal.y, goal.z, refusal);
@@ -1276,13 +1264,13 @@ void FollowAction::RestartRunTrackStall()
 // 34-36 yd from the leader. Once the watch has seen that (DungeonFollowStallPolicy.h),
 // the rescue tries a short step up when the leader is close and in sight on a
 // nearby floor, then the ledge step-down, else the navmesh walk below.
-bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, bool refusedWalk)
+bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, bool retryHeld)
 {
-    if (!refusedWalk && RefusedFollowWalkPending(followTarget))
+    if (!retryHeld && RefusedFollowWalkPending(followTarget))
         return false;
-    bool const stalled = refusedWalk || ObserveDungeonFollowStall(followTarget);
+    bool const stalled = retryHeld || ObserveDungeonFollowStall(followTarget);
     auto& groundWatch = AI_VALUE(LastMovement&, "last movement").groundFollowStall;
-    bool const ground = refusedWalk || groundWatch.ground;
+    bool const ground = retryHeld || groundWatch.ground;
     auto& watch = ground ? groundWatch : followStallWatch;
     if (ground && watch.groundSpline && watch.groundSpline == bot->movespline->GetId() && !bot->movespline->Finalized())
     {
@@ -1366,7 +1354,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, b
     // unless the destination moved 10% of the way, so feet would be re-walked
     // every 2 s for a moving leader; the spot only moves with it.
     WorldPosition destination(followTarget);
-    if (Formation* formation = AI_VALUE(Formation*, "formation"); formation && !ai->GetPlayerSwimTrail(followTarget, true))
+    if (Formation* formation = AI_VALUE(Formation*, "formation");
+        !retryHeld && formation && !ai->GetPlayerSwimTrail(followTarget, true))
     {
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
@@ -1415,19 +1404,12 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, b
             return true;
         }
     }
-    if (refusedWalk)
-    {
-        AI_VALUE(LastMovement&, "last movement").refusedFollowWalk.rescued = true;
-        ai::NoteFollowPlace(bot, followTarget, destination.x, destination.y, destination.z, "follow-rescue");
-        moved = RecoverPlayerFollow(followTarget, &destination, true).value_or(false);
-        if (moved)
-            watch.groundSpline = bot->movespline->GetId();
-        return true;
-    }
     if (ground)
     {
         // No answer (a mounted bot, for example) means that the recovery is not for this bot: the walk below gets its turn.
-        if (auto const recovered = RecoverPlayerFollow(followTarget, &destination))
+        auto const recovered = retryHeld ? RecoverPlayerFollow(followTarget, &destination, true) :
+            RecoverPlayerFollow(followTarget, &destination);
+        if (recovered)
         {
             moved = *recovered;
             if (moved)
@@ -1706,7 +1688,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     auto const& lastMove = AI_VALUE(LastMovement&, "last movement");
     bool const standing = player && lastMove.formationStand.stands;
     float const startGap = player ? bot->GetExactDist(player) : 0.0f;
-    if (standing && startGap <= 10.0f && !lastMove.gapFloorBlocked)
+    if (!lastMove.gapFloorBlocked && standing && ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
         return true;
     // The destination is the leader's follow spot, not the leader's feet:
     // MoveTo2 reuses the cached route unless the destination moved 10% of

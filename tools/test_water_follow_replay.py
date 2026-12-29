@@ -226,7 +226,6 @@ struct LastMovement
     struct { uint32 splineId = 0; } playerDungeonDoors;
     uint32 directFollowerSplineId = 0;
     uint32 gapDropSpline = 0;
-    struct { bool rescued = false; } refusedFollowWalk;
 };
 struct Formation
 {
@@ -267,7 +266,7 @@ struct PlayerbotAI
     Context* aiObjectContext = &context;
     Unit*& bot = movingBot;
     OwnerShoreTrail shore;
-    bool botLed = false;
+    bool botLed = false, retryHeld = false;
     bool IsSafe(Unit* unit) const { return unit != nullptr; }
     bool IsRealPlayer(Unit*) const { return true; }
     bool IsStateActive(BotState) const { return combat; }
@@ -513,6 +512,10 @@ struct ReachLeaderFightAction : MovementAction
     }
     bool Execute(Event&);
 };
+namespace ai
+{
+    bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Unit*, Unit*, bool) { return ai->retryHeld; }
+}
 struct FollowAction : MovementAction
 {
     using MovementAction::MovementAction;
@@ -724,6 +727,40 @@ static void TestRecordedStop()
     map.clear = false;
     WorldTimer::now = 10100;
     assert(!follow.Execute(event) && follow.followCalls == oldFollows && follow.rescueCalls == oldRescues);
+}
+
+static void TestPinnedSwimRetry()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -55}, player{&map, 6, 11, -55};
+    map.sight = [](float x1, float, float x2, float y2)
+    {
+        return (y2 == 0 && x2 <= 5.0f) || (x1 >= 4.99f && y2 > 0 && y2 <= 5.0f);
+    };
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({0, 0, -55});
+    trail.Record({6, 0, -55});
+    trail.Record({6, 5, -55});
+    trail.Record({6, 11, -55});
+    FollowAction follow(&brain, &bot, &player);
+    WorldTimer::now = 1000;
+    assert(follow.FollowPlayerSwim(&player, trail, false, true));
+    assert(follow.swimEnd.x == 5.0f && follow.swimEnd.y == 0 && trail.swimWaypoint == 1);
+    bot.x = follow.swimEnd.x;
+    bot.spline.finalized = true;
+    for (uint32 now : {2000u, 7000u, 11999u})
+    {
+        WorldTimer::now = now;
+        assert(!follow.FollowPlayerSwim(&player, trail, false, true));
+        assert(trail.swimWaypoint == 1);
+    }
+    WorldTimer::now = 12000;
+    brain.retryHeld = true;
+    assert(follow.FollowPlayerSwim(&player, trail, false, true));
+    assert(follow.swimEnd.x == 6.0f && follow.swimEnd.y == 5.0f && !trail.swimWaypoint);
 }
 
 static void TestRecordedEntry()
@@ -1288,6 +1325,7 @@ int main(int argc, char** argv)
     TestThornBridge();
     TestRecordedStop();
     TestRecordedEntry();
+    TestPinnedSwimRetry();
     TestSurfaceRescueDetour();
     Map map;
     PlayerbotAI brain;

@@ -1017,45 +1017,59 @@ bool ai::GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target)
         return false;
     Player* const leader = GroundFollowLeader(ai, bot, target);
     if (!leader || leader->GetGUID() != move.gapBlocked || !ai::GroundFollowOnFoot(leader) || leader->IsFalling() ||
-        (!move.refusedFollowWalk.stoppedAt && !move.gapFloorBlocked && bot->GetDistance(leader) <= ai->GetRange("follow") &&
+        (!move.refusedFollowWalk.pending && !move.gapFloorBlocked && bot->GetDistance(leader) <= ai->GetRange("follow") &&
             std::fabs(bot->GetPositionZ() - leader->GetPositionZ()) <= ai::kGroundWalkCheckDz))
         return false;
     auto const goal = GroundFollowPoint(leader);
     return move.followRefusal.ProbeDue(WorldTimer::getMSTime(), goal.x, goal.y, goal.z);
 }
 
-bool ai::GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target, bool takeRetry)
 {
     LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     auto& watch = movement.groundFollowStall;
     auto const* map = bot->FindMap();
     if (!map || !map->IsDungeon() || !target || !bot->IsAlive() || !target->IsAlive() || !ai->IsSafe(target) ||
-        bot->IsInCombat() || target->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT) ||
-        InWaterForApproach(bot) || InWaterForApproach(target))
+        bot->IsInCombat() || target->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT))
     {
         watch.Reset();
         return false;
     }
+    bool const playerLed = !ai->IsRealPlayer() && target->IsPlayer() && target->FindMap() == map &&
+        TortoiseBots::aoe::PlayerLedDungeon(bot) && bot->GetGroup()->IsLeader(target->GetGUID());
+    if (takeRetry && !playerLed)
+        return false;
     float const distance = bot->GetExactDist(target);
     float const dz = bot->GetPositionZ() - target->GetPositionZ();
-    Player* const leader = GroundFollowSeparated(distance, dz) ? GroundFollowLeader(ai, bot, target) : nullptr;
-    if (!leader || leader != target || !GroundFollowOnFoot(leader) || leader->IsFalling())
+    bool const separated = playerLed && (distance > 5.0f || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS));
+    Player* const leader = !playerLed && GroundFollowSeparated(distance, dz) ? GroundFollowLeader(ai, bot, target) : nullptr;
+    if (playerLed ? !separated || bot->IsBeingTeleported() || target->ToPlayer()->IsBeingTeleported() :
+        !leader || leader != target || !GroundFollowOnFoot(leader) || leader->IsFalling() ||
+            InWaterForApproach(bot) || InWaterForApproach(target))
     {
         watch.Reset();
         return false;
     }
-    if (movement.groundFollowTarget != target->GetGUID() || movement.groundFollowInstance != bot->GetInstanceId())
+    uint32 const now = WorldTimer::getMSTime();
+    if (movement.groundFollowTarget != target->GetGUID() || movement.groundFollowInstance != bot->GetInstanceId() ||
+        (playerLed && (movement.groundFollowTransition != ai->GetTransitionGeneration() ||
+            (movement.playerOrderMs && now - movement.playerOrderMs < now - watch.anchorMs))))
     {
         watch.Reset();
         movement.groundFollowTarget = target->GetGUID();
         movement.groundFollowInstance = bot->GetInstanceId();
+        movement.groundFollowTransition = ai->GetTransitionGeneration();
     }
     bool const held = ai->HasStrategy("stay", ai->GetState()) || ai->IsFollowDrinkHold() || !ai->CanMove() ||
+        (playerLed && (ai->HasStrategy("guard", ai->GetState()) || bot->GetTransport() || bot->IsInFlight())) ||
         FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true));
-    uint32 const now = WorldTimer::getMSTime();
     // A leader who runs ahead leaves the distance as it is. A bot that gets nearer to where they stood is not stalled.
     float const advanced = watch.ground ? watch.goalAway - bot->GetExactDist(watch.goalX, watch.goalY, watch.goalZ) : 0.0f;
-    bool const stalled = watch.ObserveGround(now, distance, dz, held, advanced);
+    bool const stalled = watch.ObserveGround(now, distance, dz, held, advanced, playerLed);
+    bool const ready = stalled && (!playerLed || bot->movespline->Finalized() ||
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE);
+    if (ready && takeRetry)
+        watch.ObserveGround(now, distance, dz, true, advanced, true);
     if (watch.ground && watch.anchorMs == now)
     {
         watch.goalX = target->GetPositionX();
@@ -1063,7 +1077,7 @@ bool ai::GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target)
         watch.goalZ = target->GetPositionZ();
         watch.goalAway = distance;
     }
-    return stalled;
+    return ready;
 }
 
 static ai::OwnerTrail* FollowWalkTrail(PlayerbotAI* ai, Player* bot, Player* leader)
@@ -1159,15 +1173,24 @@ static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(PlayerbotAI* 
     if (footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId())
         footing = {bot->GetMapId(), bot->GetInstanceId(), {}, {}};
     auto const id = bot->movespline->GetId();
+    auto const feet = ai::GroundFollowPoint(bot);
+    if (footing.trailEnd && ai::GroundWalkDistance(*footing.anchor.last, feet) > 1.0f)
+        footing.trailEnd = false;
     if (Player* const leader = PlayerDungeonGroundLeader(ai, bot); leader && ai::GroundStopOnFoot(bot))
     {
-        auto const feet = ai::GroundFollowPoint(bot);
+        if (GroundTrailWalkArrived(bot, move))
+        {
+            footing.anchor = {feet, false};
+            footing.trailEnd = true;
+        }
         if (auto const* step = ai::GroundTrailSupport(FollowWalkTrail(ai, bot, leader), feet);
-            step && (!footing.anchor.last || bot->GetExactDist(step->x, step->y, step->z) <= 0.1f))
+            !footing.trailEnd && step && (!footing.anchor.last || bot->GetExactDist(step->x, step->y, step->z) <= 0.1f))
             footing.anchor = {*step, false};
-        if (move.followGroundTrailSpline == id)
+        if (footing.trailEnd || move.followGroundTrailSpline == id)
             return nullptr;
     }
+    if (footing.trailEnd)
+        return nullptr;
     if (move.followGroundTrailSpline == id || !ai::GroundStopOnFoot(bot) || !GroundWalkLeader(ai, bot) ||
         move.gapDropSpline == id || (move.followMapLinkSpline == id && ai::GroundSplineOnMapLink(bot, move.followMapLinks)))
     {
@@ -1370,8 +1393,9 @@ bool ai::GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target)
         return false;
     if (move.followGroundTrailSpline == bot->movespline->GetId())
         return true;
+    bool const refused = move.refusedFollowWalk.pending && SameRefusedFollow(bot, move, target);
     if ((move.followStartProbeMs && WorldTimer::getMSTime() - *move.followStartProbeMs < kOwnerStepsProbeMs) ||
-        !GroundFollowRetryDue(ai, bot, target) || !CanReadFollowTrail(bot, target->ToPlayer()))
+        (!refused && !GroundFollowRetryDue(ai, bot, target)) || !CanReadFollowTrail(bot, target->ToPlayer()))
         return false;
     auto const* trail = FollowWalkTrail(ai, bot, target->ToPlayer());
     return trail && !trail->falling && trail->steps.size() >= 2 && GroundTrailSupports(trail, GroundFollowPoint(bot));
@@ -1478,9 +1502,9 @@ static bool TryRefusedFollowPrefix(PlayerbotAI* ai, Player* bot, Player* leader,
     uint32 const now = WorldTimer::getMSTime();
     auto const goal = ai::GroundFollowPoint(leader);
     move.followRefusal.Probed(now, goal.x, goal.y, goal.z);
-    refusal.Observe(ai::GroundFollowPoint(bot), now);
+    refusal.pending = true;
     refusal.refusedAt = failure.walked > 0.0f ? std::optional{failure.point} : std::nullopt;
-    if (!complete || refusal.rescued)
+    if (!complete)
         return false;
     auto prefix = ai::RefusedFollowPrefix(points, failure.walked);
     if (prefix.empty() || ai::GroundWalkDistance(prefix.front(), prefix.back()) < 1.0f ||
@@ -1659,12 +1683,20 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
     if (!shortDetour)
         return std::nullopt;
 
+    bool returnRefused = false;
     auto const straightClear = [&](G3D::Vector3 const& end, bool checkFloor = true)
     {
         float const distance = (end - start).length();
         if (distance < sPlayerbotAIConfig.targetPosRecalcDistance || distance > spotLimit ||
             !FollowGroundLineClear(ai, bot, start, end, 0.5f, checkFloor))
             return false;
+        if (checkFloor && spotLimit == ai::kPlayerFollowDetourSpotYd &&
+            leader->GetExactDist(end.x, end.y, end.z) > 0.1f &&
+            !ai::DungeonFollowFloorReaches(ai, bot, end, leader, true, true))
+        {
+            returnRefused = true;
+            return false;
+        }
         Movement::PointsArray const line{start, end};
         return routeClear(line, checkFloor);
     };
@@ -1684,7 +1716,8 @@ static std::optional<Movement::PointsArray> FollowDetourReplacement(PlayerbotAI*
 
     if (replacementOnly)
         return std::nullopt;
-    if (ai::FollowDetourHoldNear(WorldPosition(bot).distance(WorldPosition(leader)), bot->IsWithinLOSInMap(leader)))
+    if (!returnRefused &&
+        ai::FollowDetourHoldNear(WorldPosition(bot).distance(WorldPosition(leader)), bot->IsWithinLOSInMap(leader)))
     {
         auto const& end = points.back();
         if (CanTryPlayerGroundTrail(ai, bot, leader) && straightClear(end, false))
@@ -1780,11 +1813,15 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
             bot->GetPositionZ(), "follow-ground-trail-end: interrupted");
     }
     auto& footing = move.groundFooting;
+    if (move.groundFollowStall.ground && TortoiseBots::aoe::PlayerLedDungeon(bot))
+        GroundFollowCatchUpNeeded(ai, bot, AI_VALUE(Unit*, "follow target"));
+    if (footing.trailEnd && GroundWalkDistance(*footing.anchor.last, GroundFollowPoint(bot)) > 1.0f)
+        footing.trailEnd = false;
     Player* const dungeonLeader = PlayerDungeonGroundLeader(ai, bot);
     if (dungeonLeader && GroundStopOnFoot(bot))
     {
         if (footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId() ||
-            spline.isFalling() || move.gapDropSpline == id)
+            (!footing.trailEnd && (spline.isFalling() || move.gapDropSpline == id)))
             footing = {bot->GetMapId(), bot->GetInstanceId(), {}, {}};
         if (GroundFloorMissing(ai, bot))
         {
@@ -1795,7 +1832,8 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
             return true;
         }
     }
-    if (!GroundStopOnFoot(bot) || ai->IsJumping())
+    if ((!GroundStopOnFoot(bot) || ai->IsJumping()) &&
+        (!footing.trailEnd || footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId()))
         footing = {};
     else if ((footing.anchor.last || move.followGroundTrailSpline == id) &&
         bot->movespline->Finalized() && footing.checkedStop != id)
@@ -1813,7 +1851,7 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
             return true;
     }
     auto& fight = move.groundFight;
-    if (move.refusedFollowWalk.stoppedAt &&
+    if (move.refusedFollowWalk.pending &&
         (!bot->IsAlive() || bot->IsInCombat() || bot->GetMapId() != move.refusedFollowMap ||
             bot->GetInstanceId() != move.refusedFollowInstance))
         move.refusedFollowWalk = {};
@@ -1864,13 +1902,12 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
         if (move.refusedFollowWalk.prefixSpline == id && spline.Finalized())
         {
             move.refusedFollowWalk.prefixSpline.reset();
-            move.refusedFollowWalk.Observe(GroundFollowPoint(bot), now);
             return true;
         }
         if (!move.gapBlocked.IsEmpty() && bot->movespline->Finalized())
         {
             Player* const leader = GroundFollowLeader(ai, bot);
-            if (!move.refusedFollowWalk.stoppedAt && !move.gapFloorBlocked && leader &&
+            if (!move.refusedFollowWalk.pending && !move.gapFloorBlocked && leader &&
                 leader->GetGUID() == move.gapBlocked && bot->GetDistance(leader) <= ai->GetRange("follow") &&
                 std::fabs(bot->GetPositionZ() - leader->GetPositionZ()) <= kGroundWalkCheckDz)
                 move.ClearFollowRefusal();
@@ -7731,10 +7768,10 @@ bool MovementAction::RefusedFollowWalkPending(Unit* target)
 {
     auto& move = AI_VALUE(LastMovement&, "last movement");
     auto& refusal = move.refusedFollowWalk;
-    if (!refusal.stoppedAt)
+    if (!refusal.pending)
         return false;
     if (!SameRefusedFollow(bot, move, target) || !RefusedFollowWalkApplies(ai, bot, target->ToPlayer()) ||
-        (bot->GetExactDist(target) <= ai::kGroundFollowDistanceYd && bot->GetDistance(target) <= ai->GetRange("follow") &&
+        (bot->GetExactDist(target) <= 5.0f && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) &&
             ai::FormationStationSameFloor(target->GetPositionZ(), bot->GetPositionZ())))
     {
         refusal = {};
@@ -7769,6 +7806,8 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     bool const continuing = playerLedDungeon && bot->movespline->Finalized() &&
         move.followGroundTrailSpline == bot->movespline->GetId();
+    if (continuing)
+        PlayerGroundStopAnchor(ai);
     auto const refuse = [&](char const* reason, ai::TrailStep const* point = nullptr)
     {
         if (continuing)
@@ -7815,7 +7854,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     auto const* clouds = CloudsForWalk();
     auto const* trailSupport = playerLedDungeon ? trail : nullptr;
     ai::GroundWalkFailure<ai::TrailStep> failure;
-    auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded)
+    auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded, bool afterJump = false)
     {
         G3D::Vector3 const a(from.x, from.y, from.z), b(to.x, to.y, to.z);
         if (refusedWalk && !RefusedFollowLineClear(move.refusedFollowWalk, a, b, trail))
@@ -7831,7 +7870,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         }
         return ai::GroundCrossingLineClear(bot, a, b, [&](auto const& p)
             { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); },
-            false, recorded, trailSupport, &failure);
+            false, recorded, afterJump ? nullptr : trailSupport, &failure);
     };
     Movement::PointsArray points{start.getVector3()};
     bool usesLiveStep = false;
@@ -8451,7 +8490,7 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     if (!retryDestination && !refused)
         return std::nullopt;
     uint32 const now = WorldTimer::getMSTime();
-    if (movement.gapFloorBlocked && ai::HoldRefusedDungeonFormation(ai, bot, target))
+    if (!refusedWalkRescue && movement.gapFloorBlocked && ai::HoldRefusedDungeonFormation(ai, bot, target))
         return false;
     auto const goal = ai::GroundFollowPoint(leader);
     if (!refusedWalkRescue && movement.gapBlocked == leader->GetGUID() &&
@@ -8467,7 +8506,7 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     }
     movement.BlockFollow(leader->GetGUID());
     movement.followRefusal.Probed(now, goal.x, goal.y, goal.z);
-    if (std::optional<bool> floorReaches; !refusedWalkRescue && TryFollowGroundTrail(leader, floorReaches))
+    if (std::optional<bool> floorReaches; TryFollowGroundTrail(leader, floorReaches))
         return true;
 
     std::vector<ai::StandPullIdlePack> packs;
