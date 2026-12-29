@@ -19,9 +19,11 @@ namespace ai
     constexpr float kHealSightDropYd = 2.0f;     // a path leg falling more than this, and more than it runs, is a ledge
     constexpr float kHealSightMaxWalkYd = 40.0f; // of walking: a friend a floor below is near in yards and far by path
 
-    inline bool HealSightUrgentPatient(bool playerDungeonHealer, std::uint32_t mana, float healthPct, bool fighting)
+    inline bool HealSightUrgentPatient(bool playerDungeonHealer, std::uint32_t mana, float healthPct, bool fighting,
+        float ordinaryHealth = 100.0f, float bestHealth = 100.0f)
     {
-        return playerDungeonHealer && mana > 0 && fighting && healthPct < 80.0f;
+        return playerDungeonHealer && mana && fighting &&
+            ordinaryHealth >= 80.0f && healthPct < 80.0f && healthPct < bestHealth;
     }
 
     struct HealSightFacts

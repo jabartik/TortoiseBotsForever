@@ -1,4 +1,4 @@
-"""TortoiseBots.Run.RangedWalkForSight: the real supervise, fence, action and walk, compiled against doubles.
+"""The ranged sight walk and player-led healing target selection compiled against doubles.
 
 Cannon Master Willey (find-willey-L-1224): a hunter stood 52 s without sight of the boss, "reach spell" useless because
 the boss was in range. The cold review of 12-24: the walk must keep inside what the run holds the bot to (a stand's
@@ -91,6 +91,7 @@ struct Creature;
 struct Unit
 {
     float x = 0, y = 0, z = 0;
+    float health = 100;
     ObjectGuid guid;
     bool alive = true, combat = true, friendly = false;
     Unit* victim = nullptr;
@@ -102,6 +103,9 @@ struct Unit
     ObjectGuid GetGUID() const { return guid; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return combat; }
+    float GetHealthPct() const { return health; }
+    bool InSamePhase(Unit const*) const { return true; }
+    std::list<Unit*> getAttackers() const { return {}; }
     bool IsFriendlyTo(Unit const*) const { return friendly; }
     Unit* GetVictim() const { return victim; }
     float GetCombatReach() const { return 1.0f; }
@@ -118,7 +122,7 @@ struct Creature : Unit
     float GetAttackDistance(Unit const*) const { return 20.0f; }
     Creature* ToCreature() override { return this; }
 };
-enum { CLASS_HUNTER = 3, CLASS_MAGE = 8 };
+enum { POWER_MANA = 0, CLASS_HUNTER = 3, CLASS_MAGE = 8 };
 enum class Role { Ranged, Healer, Tank, Melee };
 struct Player : Unit
 {
@@ -126,10 +130,12 @@ struct Player : Unit
     Spline spline;
     Spline* movespline = &spline;
     int cls = CLASS_MAGE;
+    uint32 mana = 100;
     Role role = Role::Ranged;
     Map* GetMap() { return &map; }
     uint32 GetMapId() const { return 329; }
     int GetClass() const { return cls; }
+    uint32 GetPower(int) const { return mana; }
     void* GetTransport() const { return nullptr; }
     bool IsStopped() const { return true; }
     float GetDistance(Unit const* o) const { return std::hypot(x - o->x, y - o->y) - 2.0f; }
@@ -155,7 +161,8 @@ struct LastMovement
     uint32 reachWalkSplineId = 0;
     float reachWalkRange = 0;
     ObjectGuid reachWalkTarget;
-    bool reachWalkSight = false, reachWalkHealPick = false, reachWalkHostile = false, reachWalkLedge = false;
+    bool reachWalkSight = false, reachWalkHostile = false, reachWalkLedge = false;
+    enum class HealPick { None, Triage, Urgent } reachWalkHealPick = HealPick::None;
     float reachWalkEndX = 0, reachWalkEndY = 0, reachWalkEndZ = 0;
     ai::RangedSightClock sightClock;
     ai::RangedSightClock ledgeSightClock;
@@ -167,8 +174,16 @@ struct UnitValue { Unit* Get() { return gTarget; } };
 template <class T> struct ValueOf;
 template <> struct ValueOf<LastMovement&> { static LastMovementValue* Get() { static LastMovementValue v; return &v; } };
 template <> struct ValueOf<Unit*> { static UnitValue* Get() { static UnitValue v; return &v; } };
+struct PartyMemberToHeal : UnitValue
+{
+    std::vector<Player*> eligible;
+    std::vector<Player*> const& GetPartyMembers() const { return eligible; }
+    bool Check(Unit* member) const { return member->IsAlive(); }
+};
 struct Context
 {
+    PartyMemberToHeal heals;
+    PartyMemberToHeal* GetUntypedValue(char const*) { return &heals; }
     template <class T> auto GetValue(char const*) { return ValueOf<T>::Get(); }
     template <class T> auto GetValue(std::string const&) { return ValueOf<T>::Get(); }
 };
@@ -301,7 +316,11 @@ static int gDispatchSearches = 0;
 static float gToX = 0, gToY = 0;
 static struct { float targetPosRecalcDistance = 0.1f; } sPlayerbotAIConfig;
 
-static bool GroundReachHeld(PlayerbotAI*, Unit*) { return false; } // only true with a player leading (MovementActions.cpp)
+static Unit* gRefused = nullptr;
+static bool GroundReachHeld(PlayerbotAI*, Unit* target) { return gRefused && target == gRefused; }
+static bool PlayerDungeonHealer(PlayerbotAI*, Player* bot) { return gKey && !gBotLed && bot->role == Role::Healer; }
+static bool InWaterForApproach(Unit*) { return false; }
+static bool SideRoomWalkRefused(PlayerbotAI*, Player*, float x, float, float) { return gShutDoor && x == 24.0f; }
 
 class MovementAction
 {
@@ -424,6 +443,45 @@ static bool Walks()
     return ai::gWalked;
 }
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
+static int HealingCases()
+{
+    int failed = 0;
+    Scene();
+    gBotLed = false;
+    gBot.role = Role::Healer;
+    gBot.combat = false;
+    gBot.mana = 88;
+    Player tank, first, second;
+    tank.x = 2;
+    first.x = 24;
+    second.x = 19;
+    second.z = 8;
+    first.victim = second.victim = &gBoss;
+    first.health = 55;
+    second.health = 79;
+    auto& roster = gAi.context.heals.eligible;
+    roster = {&tank, &second};
+    gTarget = nullptr;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
+    gTarget = &tank;
+    tank.health = 15;
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &tank);
+    CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
+    tank.health = 85;
+    roster = {&first, &second, &tank};
+    gShutDoor = true;
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &second);
+    gShutDoor = false;
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &first);
+    gRefused = &first;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
+    gRefused = nullptr;
+    roster = {&tank};
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &tank);
+    CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
+    return failed;
+}
+
 static int LedgeCases()
 {
     int failed = 0;
@@ -528,7 +586,7 @@ static int LedgeCases()
 
 int main()
 {
-    int failed = LedgeCases();
+    int failed = LedgeCases() + HealingCases();
     Scene();
     CHECK(Walks());                               // no hold: round the corner
     CHECK(ai::gToY > 9.0f);
@@ -624,6 +682,7 @@ class RangedSightWalkTest(unittest.TestCase):
     def test_the_walk_keeps_inside_what_the_run_holds(self):
         walk = block(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,")
         functions = "\n".join([
+            block(REACH_CPP, "Unit* ai::HealSightTarget(").replace("ai::HealSightTarget", "HealSightTarget"),
             block(REACH_H, "inline float RangedSightRange(PlayerbotAI* ai, Player* bot)"),
             block(REACH_H, "class RangedSightWalkAction"),
             block(REACH_CPP, "bool ai::SightCastSees(Player* bot, Unit* target)").replace("ai::SightCastSees", "SightCastSees"),

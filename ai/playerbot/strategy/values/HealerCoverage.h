@@ -17,6 +17,5 @@ namespace ai
     // The same limit the reach trigger and action use: heal range less the
     // contact distance.
     float HealReachLimit(PlayerbotAI* ai);
-    // A positive range limits the pick to members who need the checked walk.
-    Unit* HealSightUrgentTarget(PlayerbotAI* ai, Player* bot, float range = 0.0f);
+    Unit* HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly = false);
 }

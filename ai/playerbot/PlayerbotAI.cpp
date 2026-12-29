@@ -812,7 +812,6 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bool newHold = false;
         bool breakHold = false;
         bool seatKeep = false;
-        bool orderStand = false;
         bool const validMaster = master && master != bot;
         bool const orderMaybe = orderedMs != 0 && nowMs - orderedMs < ai::kDrinkHoldOrderGapMs;
         followDrinkHoldOrderOff = false;
@@ -874,8 +873,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;
                     newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
                     breakHold = ai::FollowDrinkHoldBreaks(in);
-                    orderStand = ai::FollowDrinkHoldOrderBlocks(in);
-                    followDrinkHoldOrderOff = orderStand;
+                    followDrinkHoldOrderOff = ai::FollowDrinkHoldOrderBlocks(in);
                     seatKeep = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,
                         newHold, breakHold);
                 }
@@ -884,9 +882,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 breakHold = true;
         }
         bool const healNow = seatedMeal && HasSeatedMeal(true) && !isWaiting && !HasStrategy("stay", GetState()) &&
-            ai::HealSightUrgentTarget(this, bot);
-        if ((healNow || (followDrinkHold && breakHold) || orderStand) && bot && bot->IsSitState() &&
-            (HasSeatedMeal(true) || HasSeatedMeal(false)))
+            ai::HealSightTarget(this, bot, true);
+        if (seatedMeal && (healNow || (followDrinkHold && breakHold) || followDrinkHoldOrderOff))
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
             ResetAIInternalUpdateDelay();

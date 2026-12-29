@@ -108,8 +108,12 @@ static void TestPlayerDungeonHealer()
     std::vector<ai::HealingCandidate> triage = { visibleMember, tankCandidate };
     ai::FilterHealingLineOfSight(triage, false, true, true);
     CHECK(triage.size() == 1 && triage[0].guid == visibleMember.guid);
-    CHECK(!ai::HealSightUrgentPatient(true, 88, visibleMember.health, false));
+    CHECK(ai::HealSightUrgentPatient(true, 88, tankCandidate.health, true, visibleMember.health));
     CHECK(step(true, 88, tankCandidate.health, true) == std::make_pair(true, ai::HealSightStep::Walk));
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 79, true, 15)); // the visible tank already has the heal pick
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 65, true, 79)); // an ordinary pick below 80 % keeps its place
+    CHECK(ai::HealSightUrgentPatient(true, 88, 65, true, 85, 79));
+    CHECK(!ai::HealSightUrgentPatient(true, 88, 79, true, 85, 65));
 }
 
 // The route is capped: a friend a floor below can be 15 yd off and 120 yd by path.

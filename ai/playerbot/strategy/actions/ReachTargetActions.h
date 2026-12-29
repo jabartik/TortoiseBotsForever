@@ -201,7 +201,7 @@ namespace ai
         // One BossReachHover row per bot per 5 s (see MoveIntoRangeUnderHover).
         uint32 lastHoverLogMs = 0;
         static uint32 const kHoverLogMs = 5000;
-        uint32 healSightFailMs = 0;   // a sight walk that found no spot or was refused is not searched again for a second
+        uint32 healSightFailMs = 0;   // Urgent detours use the per-target retry so a refusal only delays that patient.
 
         static uint32 const kNoHeadwayMs = 15000;
         static uint32 const kNoMoveMs = 10000;
@@ -1166,7 +1166,8 @@ namespace ai
         }
 
         // Walk the navmesh to a spot with sight. A ledge walk can begin inside a hunter's minimum range.
-        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr, bool playerDetour = false)
+        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr,
+            bool playerDetour = false, bool urgent = false)
         {
             Map* map = bot->GetMap();
             if (!map || bot->GetTransport())
@@ -1176,9 +1177,10 @@ namespace ai
                 return true;
 
             uint32 const nowMs = WorldTimer::getMSTime();
-            if (!ai->CanMove() || !ai->IsSafe(target) || (healSightFailMs && nowMs - healSightFailMs < kRangedLosSearchCooldownMs))
+            if (!ai->CanMove() || !ai->IsSafe(target) ||
+                (!urgent && healSightFailMs && nowMs - healSightFailMs < kRangedLosSearchCooldownMs))
                 return false;
-            healSightFailMs = nowMs;
+            healSightFailMs = urgent ? 0 : nowMs;
 
             WorldPosition const botPosition(bot);
             WorldPosition const targetPosition(target);
@@ -1371,8 +1373,8 @@ namespace ai
                 lm.reachWalkSight = true;
                 lm.reachWalkHostile = hostile;
                 lm.reachWalkLedge = ledge != nullptr;
-                lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target &&
-                    (!playerDetour || !qualifier.empty() || HealSightUrgentTarget(ai, bot, range) != target);
+                lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target ?
+                    LastMovement::HealPick::Triage : urgent ? LastMovement::HealPick::Urgent : LastMovement::HealPick::None;
                 lm.reachWalkEndX = choice.point.x;
                 lm.reachWalkEndY = choice.point.y;
                 lm.reachWalkEndZ = choice.point.z;
@@ -2504,12 +2506,7 @@ namespace ai
     public:
         ReachPartyMemberToHealAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach party member to heal", ai->GetRange("heal")) {}
         virtual std::string GetTargetName() override { return "party member to heal"; }
-        Unit* GetTarget() override
-        {
-            if (Unit* target = qualifier.empty() ? HealSightUrgentTarget(ai, bot, range) : nullptr)
-                return target;
-            return ReachTargetAction::GetTarget();
-        }
+        Unit* GetTarget() override { return qualifier.empty() ? HealSightTarget(ai, bot) : ReachTargetAction::GetTarget(); }
 
         // The boss movement owner first, before the base Execute's ledge step or spline stop (HealReachHeld).
         bool ExecuteReach(Event& event) override
@@ -2529,7 +2526,8 @@ namespace ai
                 return false;
             if (PlayerDetour(target))
                 return !HealSightHeldByPull(HealSightFactsOf(ai, bot, target, range)) &&
-                    WalkIntoSight(target, false, nullptr, true);
+                    WalkIntoSight(target, false, nullptr, true,
+                        qualifier.empty() && target != AI_VALUE(Unit*, "party member to heal"));
             return ReachTargetAction::MoveIntoRange(target, distance);
         }
 
@@ -2544,17 +2542,12 @@ namespace ai
         // (issue #904, HealReachPolicy.h); with no covering healer it stays.
         virtual bool isUseful() override
         {
-            if (BossOwnerHoldsHealReach(ai, bot, GetTarget()) ||
-                (!bot->GetPower(POWER_MANA) && PlayerDungeonHealer(ai, bot)))
+            Unit* const target = GetTarget();
+            if (BossOwnerHoldsHealReach(ai, bot, target) ||
+                (!bot->GetPower(POWER_MANA) && PlayerDungeonHealer(ai, bot)) || !ReachTargetAction::isUseful())
                 return false;
-            if (!ReachTargetAction::isUseful())
-                return false;
-
-            if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT))
-                return true;
-
-            Unit* target = GetTarget();
-            return !target || !AnotherHealerCoversAlly(ai, target, HealReachLimit(ai));
+            return !ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !target ||
+                !AnotherHealerCoversAlly(ai, target, HealReachLimit(ai));
         }
 
     private:
@@ -2563,7 +2556,7 @@ namespace ai
             return sPlayerbotAIConfig.healerSightWalk && target && target->IsAlive() &&
                 !InWaterForApproach(bot) && !InWaterForApproach(target) &&
                 (ai->InPlayerLedDungeon() || (bot->GetMap()->IsNonRaidDungeon() && ai::GroundFollowLeader(ai, bot)) ||
-                    HealSightUrgentTarget(ai, bot, range) == target);
+                    HealSightTarget(ai, bot, true) == target);
         }
     };
 

@@ -73,7 +73,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         self.assertIn("playerLed && !raid && !breakHold && (seatedMeal || holding)", seat)
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         self.assertIn("breakHold = ai::FollowDrinkHoldBreaks(in);", ai)
-        self.assertIn("if (followDrinkHold && breakHold && bot && bot->IsSitState() &&", ai)
+        self.assertIn("if (seatedMeal && (healNow || (followDrinkHold && breakHold)", ai)
         self.assertIn("FollowDrinkHoldNext(followDrinkHold, in)", ai)
 
     def test_resume_gap_and_five_seconds(self):
@@ -116,9 +116,8 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         self.assertIn("orderedMs = nowMs ? nowMs : 1;", note)
         self.assertIn("in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;", ai)
         self.assertIn("in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;", ai)
-        self.assertIn("orderStand = ai::FollowDrinkHoldOrderBlocks(in);", ai)
-        self.assertIn("followDrinkHoldOrderOff = orderStand;", ai)
-        self.assertIn("else if (orderStand && bot && bot->IsSitState() &&", ai)
+        self.assertIn("followDrinkHoldOrderOff = ai::FollowDrinkHoldOrderBlocks(in);", ai)
+        self.assertIn("if (seatedMeal && (healNow || (followDrinkHold && breakHold) || followDrinkHoldOrderOff))", ai)
         header = read("ai/playerbot/PlayerbotAI.h")
         self.assertIn("bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }", header)
         self.assertIn("uint32 orderedMs = 0;", header)
