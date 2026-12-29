@@ -10,8 +10,29 @@
     } \
 } while (0)
 
+static bool ClearsRim(ai::LedgePoint from, ai::LedgePoint landing, float rimZ)
+{
+    auto const clear = [&](ai::LedgePoint a, ai::LedgePoint b)
+    {
+        if (ai::LedgeHorizontalDistance(a, b) < 0.01f)
+            return true;
+        return (a.z + b.z) * 0.5f > rimZ;
+    };
+    CHECK(!clear(from, landing));
+    return ai::FollowIslandRimClear(from, landing, clear);
+}
+
 int main()
 {
+    CHECK(ClearsRim({946.9f, -118.5f, -59.8f}, {948.9f, -118.5f, -62.4f}, -58.4f));
+    CHECK(ClearsRim({914.1f, -70.4f, -55.3f}, {912.1f, -70.4f, -59.1f}, -54.3f));
+    CHECK(ClearsRim({-192.6f, -470.3f, 56.6f}, {-191.5f, -471.5f, 54.3f}, 56.6f));
+    CHECK(!ClearsRim({0, 0, 0}, {2, 0, -3}, 3));
+    CHECK(!ClearsRim({0, 0, 0}, {2, 0, -5.1f}, 1));
+    CHECK(!ClearsRim({0, 0, 0}, {4.1f, 0, -3}, 1));
+    CHECK(!ai::FollowIslandRimClear(ai::LedgePoint{0, 0, 0}, ai::LedgePoint{2, 0, -3},
+        [](ai::LedgePoint a, ai::LedgePoint b) { return a.z <= b.z; }));
+
     ai::LedgePoint const bot{0, 0, 83}, leader{10, 18, 83};
     int floorReads = 0;
     auto const floor = [&](ai::LedgePoint& point)

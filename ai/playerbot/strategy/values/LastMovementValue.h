@@ -72,6 +72,7 @@ namespace ai
         MOVE_FAIL_TRACK_START = 28,
         MOVE_FAIL_TRACK_STOP = 29,
         MOVE_FAIL_EXIT_TRIGGER = 30,
+        MOVE_FAIL_DISCONNECTED_LANDING = 31,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -108,6 +109,7 @@ namespace ai
             case MOVE_FAIL_TRACK_START: return "track-start";
             case MOVE_FAIL_TRACK_STOP: return "track-stop";
             case MOVE_FAIL_EXIT_TRIGGER: return "exit-trigger";
+            case MOVE_FAIL_DISCONNECTED_LANDING: return "disconnected-landing";
             default: return "none";
         }
     }
@@ -493,6 +495,7 @@ namespace ai
         void ClearFollowRefusal()
         {
             gapBlocked.Clear();
+            gapFloorBlocked = false;
             gapWaitSaid.Clear();
             followRefusal = {};
         }
@@ -506,6 +509,7 @@ namespace ai
             }
         }
 
+        bool gapFloorBlocked = false;
         ai::DungeonFollowStallWatch groundFollowStall;
         ObjectGuid groundFollowTarget;
         uint32 groundFollowInstance = 0;
@@ -574,16 +578,7 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
-        struct FormationReturnRead
-        {
-            WorldPosition slot, player;
-            uint32 ms, instance, doorRevision;
-            uint64 transition;
-            ObjectGuid leader;
-            bool clear;
-            FormationStationShutDoors shutDoors;
-        };
-        std::optional<FormationReturnRead> followReturn;
+        FormationStationFloorChecks followReturn;
         // The running underwater climb-out (UnderwaterShorePolicy.h): its spline, start and attempt watch.
         // clear() leaves it alone: a move's clear must not end a climb-out or restart the retry clock.
         ai::UnderwaterClimbMemory underwaterClimb;

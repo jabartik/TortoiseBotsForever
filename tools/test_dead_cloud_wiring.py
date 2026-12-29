@@ -69,7 +69,9 @@ class DeadCloudWiringTest(unittest.TestCase):
         self.assertIn("auto const* clouds = CloudsForWalk();", recovery)
         self.assertIn("CloudWalkVerdict(clouds, end.x, end.y, end.z) != CloudWalk::Allow", recovery)
         guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved =")]
-        self.assertIn("safe(points.back())", guard)
+        self.assertIn("safe(points.back(), blocked)", guard)
+        self.assertIn("points != rim", guard)
+        self.assertIn("&& clearLeg(a, b, true)", recovery)
 
     def test_the_dry_walk_to_a_dive_edge_checks_clouds(self):
         dive = body(MOVE, "bool MovementAction::LaunchTrackedDive(")

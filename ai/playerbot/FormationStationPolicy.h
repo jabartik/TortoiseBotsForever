@@ -114,6 +114,7 @@ namespace ai
         std::uint64_t guid;
         std::uint32_t doorRevision = 0;
         FormationStationShutDoors shutDoors = {};
+        std::uint64_t transition = 0;
     };
 
     inline bool FormationFollowNeedsFloorProof(float leaderX, float leaderY, float leaderZ, float x, float y, float z)
@@ -121,20 +122,11 @@ namespace ai
         return std::fabs(z - leaderZ) > 1.5f && std::hypot(x - leaderX, y - leaderY) <= 6.0f;
     }
 
-    inline bool FormationFloorPathReaches(bool complete, float startGap, float endGap)
-    {
-        return complete && startGap <= 1.0f && endGap <= 1.0f;
-    }
-
     struct FormationStationFloorChecks
     {
-        // Three slot reads, up to eleven back spots and one trail spot.
-        static constexpr std::size_t MaxChecks = 15;
-        struct Check
-        {
-            LeaderFloorPoint slot, end;
-            bool reaches;
-        };
+        // Three slot reads and up to eleven back spots.
+        static constexpr std::size_t MaxChecks = 14;
+        struct Check { LeaderFloorPoint slot, end; bool reaches; };
         std::optional<FormationStationLeader> leader;
         std::optional<std::uint32_t> probeMs;
         LeaderFloorPoint original;
@@ -143,7 +135,8 @@ namespace ai
         bool LeaderCurrent(FormationStationLeader const& next) const
         {
             return leader && next.guid == leader->guid && next.map == leader->map && next.instance == leader->instance &&
-                next.doorRevision == leader->doorRevision && next.shutDoors == leader->shutDoors &&
+                next.transition == leader->transition && next.doorRevision == leader->doorRevision &&
+                next.shutDoors == leader->shutDoors &&
                 LeaderFloorStraightYd({next.x, next.y, next.z}, {leader->x, leader->y, leader->z}) <=
                     kFormationStationReaimYd;
         }
@@ -158,10 +151,7 @@ namespace ai
             return true;
         }
 
-        bool HasRefusal() const
-        {
-            return std::any_of(checks.begin(), checks.end(), [](Check const& check) { return !check.reaches; });
-        }
+        bool HasRefusal() const { return std::any_of(checks.begin(), checks.end(), [](auto& c) { return !c.reaches; }); }
 
         bool Refused(LeaderFloorPoint const& slot) const
         {
@@ -185,9 +175,8 @@ namespace ai
             if (probeMs && nowMs - *probeMs < kFormationStationReaimMs)
                 return std::nullopt;
             probeMs = nowMs;
-            bool const reaches = walk();
-            checks.push_back({slot, end, reaches});
-            return reaches;
+            checks.push_back({slot, end, walk()});
+            return checks.back().reaches;
         }
     };
 

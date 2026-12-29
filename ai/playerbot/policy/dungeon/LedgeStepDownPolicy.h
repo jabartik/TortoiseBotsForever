@@ -98,6 +98,15 @@ namespace ai
     inline constexpr float kFollowIslandDropYd = 6.0f;
     inline constexpr float kFollowIslandRiseYd = 1.5f;
 
+    template <typename Point, typename Clear>
+    bool FollowIslandRimClear(Point from, Point landing, Clear clear)
+    {
+        Point const up{from.x, from.y, from.z + 1.6f}, across{landing.x, landing.y, up.z};
+        return landing.z < from.z && from.z - landing.z <= 5.0f &&
+            std::hypot(landing.x - from.x, landing.y - from.y) <= 4.0f &&
+            clear(from, up) && clear(up, across) && clear(across, landing);
+    }
+
     inline bool FollowIslandLandingHeight(float fromZ, float landingZ)
     {
         return landingZ >= fromZ - kFollowIslandDropYd && landingZ <= fromZ + kFollowIslandRiseYd;

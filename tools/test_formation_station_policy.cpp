@@ -1234,7 +1234,7 @@ static void TestDisconnectedDungeonStations()
     int searches = 0;
     auto const noReturn = [&] {
         ++searches;
-        return FormationFloorPathReaches(false, 0.0f, 6.0f);
+        return false;
     };
     CHECK(floor.Reaches(slot, perch, 1000, noReturn) == false);
     CHECK(floor.Refused(slot));
@@ -1250,7 +1250,7 @@ static void TestDisconnectedDungeonStations()
     LeaderFloorPoint const next{x, y, z};
     auto const connected = [&] {
         ++searches;
-        return FormationFloorPathReaches(true, 0.4f, 0.3f);
+        return true;
     };
     CHECK(floor.Reaches(next, next, 3100, connected) == true && searches == 2);
 
@@ -1261,7 +1261,6 @@ static void TestDisconnectedDungeonStations()
     CHECK(!floor.Reaches(shelf, shelf, 3150, noReturn).has_value() && searches == 2);
     CHECK(floor.Reaches(shelf, shelf, 3600, noReturn) == false && searches == 3);
     CHECK(floor.Refused(shelf) && !floor.Refused(slot));
-    CHECK(!FormationFloorPathReaches(true, 2.0f, 0.0f));
 }
 
 static void TestConnectedDungeonStations()
@@ -1272,7 +1271,7 @@ static void TestConnectedDungeonStations()
         CHECK(floor.Refresh(leader, slot));
         return !floor.Refused(slot);
     };
-    auto const walk = [] { return FormationFloorPathReaches(true, 0.46f, 0.25f); };
+    auto const walk = [] { return true; };
 
     // Nearby points on the west stairs and the starting slope, with complete paths.
     LeaderFloorPoint const stair{-586.6f, 59.9f, -65.5f};

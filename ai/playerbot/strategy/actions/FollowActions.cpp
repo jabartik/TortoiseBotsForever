@@ -331,6 +331,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return moved;
     if (RescueStalledDungeonFollow(followTarget, moved))
         return moved;
+    if (lastMove.gapFloorBlocked && ai::GroundFollowRetryDue(ai, bot, followTarget))
+        return RecoverPlayerFollow(followTarget).value_or(false);
 
     // A far follower in a raid or dungeon walks the leader's own path: the
     // direct route to its formation slot cuts the inside of stairs and corners
@@ -1978,14 +1980,15 @@ bool FormationStationAction::Execute(Event& event)
                 return false;
             if (!runStation)
                 return true;
-            WorldPosition const lead(leader);
-            bool const toLeader = slot.distance(lead) == 0.0f;
+            WorldPosition const goal(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ);
+            bool const toLeader = goal.distance(WorldPosition(leader)) == 0.0f;
             std::vector<WorldPosition> route{WorldPosition(bot)};
             for (std::size_t i = 1; i < points.size(); ++i)
                 route.emplace_back(memory.slotMap, points[i].x, points[i].y, points[i].z);
-            bool const shortWalk = ai::FormationStationSameFloor(lead.z, points.back().z) &&
-                ai::FormationStationRouteShort(route.front().distance(slot), route.front().GetPathLength(route));
-            bool const blocked = ai::RouteCrossesShutDoor(bot, route, slot);
+            bool const shortWalk = !points.empty() &&
+                ai::FormationStationSameFloor(leader->GetPositionZ(), points.back().z) &&
+                ai::FormationStationRouteShort(route.front().distance(goal), route.front().GetPathLength(route));
+            bool const blocked = ai::RouteCrossesShutDoor(bot, route, goal);
             if (blocked && toLeader)
                 ai::RunWalkDoorVetoed(ai, bot, points, "formation station");
             bool const clear = (toLeader || shortWalk) && !blocked;
@@ -2012,6 +2015,9 @@ bool FormationStationAction::Execute(Event& event)
         memory.sightWait.reset();
         memory.slotRead = FormationSlotRead::NoSpot;
         memory.walking = memory.settled = false;
+        lastMove.BlockFollow(floorLeader->GetGUID());
+        lastMove.gapFloorBlocked = true;
+        lastMove.moveFailReason = MOVE_FAIL_DISCONNECTED_LANDING;
         return RecoverPlayerFollow(leader).value_or(false);
     }
     FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);

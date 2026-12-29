@@ -38,11 +38,12 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("GroundFollowLeader(ai, bot, followed)", scope)
         self.assertIn("IsNonRaidDungeon()", scope)
         self.assertIn("movement.followReturn", spot)
-        self.assertLess(spot.index("FormationStationSameFloor("), spot.index("PathGenerator path(bot)"))
-        self.assertLess(spot.index("age < kFormationStationReaimMs"), spot.index("PathGenerator path(bot)"))
-        self.assertIn("path.CalculatePath(goal.x, goal.y, goal.z, player.x, player.y, player.z, false)", spot)
-        self.assertIn("PathIsCompleteCompat(path)", spot)
-        self.assertIn("FormationStationReturnShort(", spot)
+        self.assertLess(spot.index("FormationStationSameFloor("), spot.index("read.Reaches("))
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true, nearbyHeight)", spot)
+        path = body(MOVEMENT, "bool ai::DungeonFollowFloorReaches(", "\n}\n")
+        self.assertIn("path.CalculatePath(from.x, from.y, from.z, goal.x, goal.y, goal.z, false)", path)
+        self.assertIn("path.GetPathType() != PATHFIND_NORMAL", path)
+        self.assertIn("FormationStationReturnShort(", path)
         self.assertIn("goal = player;", spot)
 
     def test_player_dungeon_formation_looks_from_the_slot_toward_the_player(self):
@@ -116,7 +117,7 @@ class FormationStationWiringTest(unittest.TestCase):
         dispatch = walk[walk.index("if (!DispatchMovement("):]
         self.assertRegex(dispatch, r"fixedSpline \|\| playerDungeonDoor, swimLeg,\s*"
                                    r"readDetour \? followLeader : nullptr, followTarget, "
-                                   r"allowShortDetour, followLanding\)\)")
+                                   r"allowShortDetour\)\)")
         self.assertIn("if (!fixedSpline && !(followWalk && ai::GroundFollowLeader(ai, bot, followTarget)))\n"
                       "            TryPlaceUnstick(lastMove);", dispatch)
 
@@ -213,7 +214,7 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr)", station)
         self.assertIn("FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing", station)
         self.assertIn("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ", station)
-        self.assertIn("!playerLed && (!floorLeader || !memory.floorChecks.HasRefusal())", station)
+        self.assertIn("if (read != FormationSlotRead::NoSpot || !playerLed)", station)
 
     def test_the_removed_round_one_files_stay_gone(self):
         self.assertFalse((ROOT / "ai/playerbot/FormationSlotClearPolicy.h").exists())

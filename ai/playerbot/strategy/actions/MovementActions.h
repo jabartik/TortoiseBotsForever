@@ -433,7 +433,7 @@ namespace ai
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
             std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
             bool swimLeg = false, Player* followLeader = nullptr, Unit* followTarget = nullptr,
-            bool allowShortDetour = true, bool followLanding = false);
+            bool allowShortDetour = true);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -448,6 +448,7 @@ namespace ai
         bool dispatchLaunched = false;
         bool recordRunFollowLaunch = false;
         bool runUnstickPointWalk = false;
+        bool followLanding = false, followRim = false;
         RunFollowLaunch runFollowLaunch;
         ObjectGuid waterMovementTarget;
         uint32 waterMovementSplineId = 0;
@@ -494,12 +495,11 @@ namespace ai
         // the clip and the hazard rewrite (the mine step-out scores the route it will walk).
         // keepWalkStart: a guarded leg the clip shortened to its destination keeps the member's own origin point.
         // fixedSpline: keep the core from replacing the ledge walk with a route that bypasses its guards.
-        // followLanding: the exact leg joins disconnected floor and its guard proves the landing before launch.
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false,
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
             bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
-            bool meshHoleChecked = false, bool recordedRunFollow = false, bool followLanding = false);
+            bool meshHoleChecked = false, bool recordedRunFollow = false);
         bool WalkRunFollowUnstick(Unit* target, std::optional<RunFollowUnstickWatch::Point>& retryPoint);
         std::string RunFollowStallState() const;
         void NoteRunFollowStall(Unit* target, WorldPosition const& point, char const* event, char const* reason,

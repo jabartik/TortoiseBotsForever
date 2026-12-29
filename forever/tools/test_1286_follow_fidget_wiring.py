@@ -44,14 +44,14 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
     def test_a_slot_by_an_idle_enemy_is_refused_in_a_server_led_dungeon_run(self):
         # #1265: the station reads the leash's idle enemies and the follow takes no refused slot.
         station = RANGE_TRIGGERS[RANGE_TRIGGERS.index("class FormationStationTrigger"):]
-        safe_slot = "FormationStationSafeSlot(sx, sy, sz, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"
+        safe_slot = "FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"
         self.assertLess(station.index("FormationIdlePacksRead(ai, bot, followTarget, idle);"), station.index(safe_slot))
         self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
         self.assertIn("taken.data(), taken.size(), memory.sight,", station)  # the rays are kept over ticks
         self.assertIn("memory.slotRead != FormationSlotRead::Waiting", station)
         # while the leader walks no spot is looked for, and what moves toward a slot just taken away is ended
         self.assertIn("sServerFacade.isMoving(followTarget),", station)
-        self.assertIn("return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);", station)
+        self.assertIn("return allowed ? FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees)", station)
         self.assertEqual(station.count("FormationEndSlotMove(bot, followTarget, memory);"), 2)
         self.assertIn("return FormationPackSeen(bot, px, py, pz, pack);", station)
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()

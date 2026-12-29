@@ -476,7 +476,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertLess(recovery.index("getPathStepFrom("), recovery.index("FollowWalkTrail("))
         self.assertLess(recovery.index("FollowWalkTrail("), recovery.index("queryPolygons("))
         self.assertLess(recovery.index("std::sort(points.begin()"), recovery.index("std::any_of(points.begin()"))
-        self.assertIn("std::vector<WorldPosition> const leg{start, end}", recovery)
+        self.assertIn("rim.empty() ? std::vector<WorldPosition>{start, end}", recovery)
         self.assertNotIn("Teleport", recovery)
         for check in ("GroundWalkSupported(", "directFollowerSplineId"):
             self.assertIn(check, recovery)
