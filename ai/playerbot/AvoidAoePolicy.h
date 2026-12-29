@@ -354,6 +354,7 @@ namespace ai
         std::size_t route = 0;      // the caller's index of the route scored for it (a mine's)
         float exitYd = 0.0f;        // the walk to leave the effect (AvoidAoePackGuard); 0 for every landing without it
         bool nearIdle = false;      // within aggro range of an enemy nobody has pulled (read without AvoidAoePackGuard)
+        bool skipCreatureGuard = false;
     };
 
     // A step-out's landing must clear every damaging circle, not only the one it
@@ -513,7 +514,7 @@ namespace ai
 
     // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it);
     // NotLaunched = the core dropped the walk (Launch() returned 0) where only a launched step counts.
-    enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched };
+    enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched, Postponed };
     constexpr float kAoeLineShortStepsYd[2] = { 3.0f, 6.0f };
     constexpr int kAoeLineDispatchTries = 3;            // picks of one ring refused over the line before it is given up
     constexpr int kAoeLineRefusedTries = 5;             // with a line: picks the move refused outright before the search gives up
@@ -531,6 +532,7 @@ namespace ai
         bool& lineLeftOut, Collect collect, Dispatch dispatch)
     {
         std::vector<AoeLanding> landings;
+        std::optional<AoeLanding> postponed;
         int refused = 0;
         for (int ring = 0; ring < 2; ++ring)
         {
@@ -566,11 +568,16 @@ namespace ai
                 }
                 if (result == AoeDispatch::OverLine)
                     lineLeftOut = true;
+                if (result == AoeDispatch::Postponed && !postponed)
+                    postponed = landings[pick];
                 landings.erase(landings.begin() + pick);
-                ++tries;
+                tries += result != AoeDispatch::Postponed;
             }
         }
-        return false;
+        if (!postponed)
+            return false;
+        postponed->skipCreatureGuard = true;
+        return dispatch(*postponed) == AoeDispatch::Moved;
     }
 
     // The trap hold (the avoid_cast CastHoldsMove shape): a move whose destination

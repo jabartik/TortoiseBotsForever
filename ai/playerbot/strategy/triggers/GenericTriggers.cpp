@@ -2152,7 +2152,7 @@ bool AoeThreatNearbyTrigger::IsActive()
             // A tank in combat is exempt from the rows that give tanks a pass.
             if (CreatureAuraCombatExempt(*row, PlayerbotAI::IsTank(bot), bot->IsInCombat()))
                 continue;
-            Hazard hazard(guid, kCreatureAuraHazardSeconds, CreatureAuraHazardRadius(*row));
+            Hazard hazard(guid, kCreatureAuraHazardSeconds, CreatureAuraHazardRadius(*row), true);
             hazard.SetRefreshOnReAdd();
             SET_AI_VALUE(Hazard, "add hazard", std::move(hazard));
         }

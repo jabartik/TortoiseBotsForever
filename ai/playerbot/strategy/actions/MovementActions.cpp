@@ -5505,7 +5505,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
 
     std::size_t const pathSizeBeforeClip = movePath.getPath().size();
     if (!exactPath)
-        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, escapeSource);
+        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, creatureEscape);
 
     if (!cloudRoute.empty() && movePath.getPath().size() < 2)
     {
@@ -11494,7 +11494,7 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
 bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& movePath)
 {
     std::list<HazardPosition> hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
-    if (hazards.empty())
+    if (creatureEscape || hazards.empty())
         return false;
 
     std::vector<WorldPosition> collidingHazards;
@@ -11514,10 +11514,8 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
     {
         bool pointInserted = false;
         WorldPosition pathPoint = movePath[i];
-        for (auto const& [hazardPosition, hazardRange, source] : hazards)
+        for (auto const& [hazardPosition, hazardRange, creatureAura] : hazards)
         {
-            if (escapeSource && source == *escapeSource)
-                continue;
             const float hazardRangeOffset = hazardRange * 1.5f;
 
             // Check if the path point is inside a hazard
@@ -11875,10 +11873,10 @@ bool AvoidAoeAction::Execute(Event& event)
     bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
     bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
     bool const keepCreatureWalk = keepLanding && fromKeepout;
-    escapeSource = keepCreatureWalk ? &keepoutSource : nullptr;
+    creatureEscape = keepCreatureWalk;
     bool const moved = StrafeToSafety(center, radius,
         keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(), &outcome);
-    escapeSource = nullptr;
+    creatureEscape = false;
     // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
     if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
         ai->NoteReactionHazardOrder(center.getX(), center.getY());
@@ -12345,10 +12343,33 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     }
     auto const routeHazards = damagingHazards;
     damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
-    auto moveToLanding = [&](WorldPosition const& out)
+    bool creatureLaunchVetoed = false;
+    auto moveToLanding = [&](WorldPosition const& out, bool skipCreatureGuard = false)
     {
+        creatureLaunchVetoed = false;
+        if (creatureEscape && !skipCreatureGuard)
+            launchGuard = [&](Movement::PointsArray const& path) {
+                auto const enters = [&](AoeHazardCircle const& area, bool canExit) {
+                    return std::adjacent_find(path.begin(), path.end(), [&](auto const& from, auto const& to) {
+                        if (canExit && AoeHazardDistance(area, from.x, from.y, from.z) <= area.radius)
+                            return false;
+                        return AoeHazardDistance(area, to.x, to.y, to.z) <= area.radius ||
+                            WalkEntersAoeHazard(area, from.x, from.y, from.z, to.x, to.y, to.z);
+                    }) != path.end();
+                };
+                auto const& hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
+                bool const vetoed = std::any_of(hazards.begin(), hazards.end(), [&](HazardPosition const& hazard) {
+                    auto const& [center, radius, creatureAura] = hazard;
+                    return enters({center.getX(), center.getY(), center.getZ(), radius}, creatureAura);
+                }) || std::any_of(creaturePulses.begin(), creaturePulses.end(),
+                    [&](AoeHazardCircle const& pulse) { return enters(pulse, true); });
+                creatureLaunchVetoed |= vetoed;
+                return !vetoed;
+            };
         bool const moved = MoveTo(out, false, IsReaction(), false, true);
-        if (!moved || !escapeSource || !bot->movespline->Initialized() || bot->movespline->Finalized())
+        if (creatureEscape)
+            launchGuard = nullptr;
+        if (!moved || !creatureEscape || !bot->movespline->Initialized() || bot->movespline->Finalized())
             return moved;
         auto const to = bot->movespline->FinalDestination();
         keptStep.keepout = AoePointDistance(to.x, to.y, to.z, out.getX(), out.getY(), out.getZ()) <= 1.0f &&
@@ -12929,23 +12950,22 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         char const* ringBranch = "ring";
         auto dispatch = [&](AoeLanding const& out)
         {
-            std::size_t const pick = out.route;
             if (doorVetoed(out.x, out.y, out.z))
                 return ai::AoeDispatch::NotLaunched;
             ledgeStepRefused = false;
             dispatchLaunched = true;
             bool const moved = hazardIsMine
                 ? MoveTo2(WorldPosition(bot->GetMapId(), out.x, out.y, out.z), false, IsReaction(), false, true,
-                    nullptr, nullptr, &landingRoutes[pick])
-                : packGuard ? guardedMove(out.x, out.y, out.z, landingRoutes[pick])
-                : moveToLanding(WorldPosition(bot->GetMapId(), out.x, out.y, out.z));
+                    nullptr, nullptr, &landingRoutes[out.route])
+                : packGuard ? guardedMove(out.x, out.y, out.z, landingRoutes[out.route])
+                : moveToLanding(WorldPosition(bot->GetMapId(), out.x, out.y, out.z), out.skipCreatureGuard);
             if (!moved)
             {
                 if (refusedOverLedge(out.x, out.y, out.z))
                     return ai::AoeDispatch::OverLine;
-                if (packGuard)
-                    return ai::AoeDispatch::NotLaunched; // the launch's own verdict: the next landing
-                return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;
+                if (creatureLaunchVetoed)
+                    return ai::AoeDispatch::Postponed;
+                return dispatchLaunched && !packGuard ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;
             }
             lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                 bot->GetMapId(), botPos.GetAngleTo(WorldPosition(bot->GetMapId(), out.x, out.y, out.z)),
@@ -12954,10 +12974,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 NotePackStep(ringBranch, hazardCenter, radius, out.x, out.y, sleepers, sleeperUnits);
             return ai::AoeDispatch::Moved;
         };
-        AoeHazardCircle const current = hazardCircle;
         auto searchRing = [&]()
         {
-            return AoeRingSearch(damagingHazards, current, corpseCloud ? corpseSteps : steps,
+            return AoeRingSearch(damagingHazards, hazardCircle, corpseCloud ? corpseSteps : steps,
                 ledgeLeftOut, collect, dispatch);
         };
         bool found = !anchorFailed && searchRing();
