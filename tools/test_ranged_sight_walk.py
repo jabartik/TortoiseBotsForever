@@ -36,11 +36,13 @@ STUBS = r"""
 #include <list>
 #include <string>
 #include <vector>
+#include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/policy/combat/OwnSideReachPolicy.h"
+#include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/DungeonPlanPolicy.h"
 
 using uint32 = std::uint32_t;
@@ -203,8 +205,9 @@ template <> struct ValueOf<Unit*> { static UnitValue* Get() { static UnitValue v
 struct PartyMemberToHeal : UnitValue
 {
     std::vector<Player*> eligible;
+    Unit* unhealable = nullptr;
     std::vector<Player*> const& GetPartyMembers() const { return eligible; }
-    bool Check(Unit* member) const { return member->IsAlive(); }
+    bool Check(Unit* member) const { return member->IsAlive() && member != unhealable; }
 };
 struct Context
 {
@@ -352,10 +355,15 @@ static bool ReachTargetInRange(PlayerbotAI*, Player*, Unit*, std::string const&,
 static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return false; }
 
 static Unit* gRefused = nullptr;
+static Unit* gCovered = nullptr;
+static std::vector<AoeHazardCircle> gGroundClouds;
 static bool GroundReachHeld(PlayerbotAI*, Unit* target) { return gRefused && target == gRefused; }
 static bool PlayerDungeonHealer(PlayerbotAI*, Player* bot) { return gKey && !gBotLed && bot->role == Role::Healer; }
 static bool InWaterForApproach(Unit*) { return false; }
 static bool SideRoomWalkRefused(PlayerbotAI*, Player*, float x, float, float) { return gShutDoor && x == 24.0f; }
+float HealReachLimit(PlayerbotAI*) { return 30.0f; }
+bool AnotherHealerCoversAlly(PlayerbotAI*, Unit* target, float) { return target == gCovered; }
+static std::vector<AoeHazardCircle> const& CreatureGroundCloudsThisTurn(PlayerbotAI*, Player*) { return gGroundClouds; }
 
 class MovementAction
 {
@@ -511,6 +519,18 @@ static int HealingCases()
     gRefused = &first;
     CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
     gRefused = nullptr;
+
+    first.health = 35;
+    second.health = 55;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == &first);
+    gCovered = &first;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
+    gCovered = nullptr;
+    gGroundClouds = {{first.x, first.y, first.z, 12.0f}};
+    gGroundClouds.front().effectRadius = 2.0f;
+    CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
+    gGroundClouds.clear();
+
     roster = {&tank};
     CHECK(HealSightTarget(&gAi, &gBot, false) == &tank);
     CHECK(HealSightTarget(&gAi, &gBot, true) == nullptr);
@@ -555,6 +575,16 @@ static int HealingCases()
         CHECK(gAi.clockCleared == stops);
         CHECK((gMove.reachWalkSplineId == 0) == stops);
     };
+    supervise(false);
+    roster = {&tank};
+    supervise(true);
+    roster = {&tank, &second};
+    gAi.context.heals.unhealable = &second;
+    supervise(true);
+    gAi.context.heals.unhealable = nullptr;
+    gAi.walkTarget = nullptr;
+    supervise(true);
+    gAi.walkTarget = &second;
     supervise(false);
     tank.health = 80;
     supervise(false);

@@ -17,5 +17,5 @@ namespace ai
     // The same limit the reach trigger and action use: heal range less the
     // contact distance.
     float HealReachLimit(PlayerbotAI* ai);
-    Unit* HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly = false);
+    Unit* HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly = false, Unit* walkingTo = nullptr);
 }
