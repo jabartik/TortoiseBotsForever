@@ -18,6 +18,8 @@ namespace ai
     bool RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ,
         float x, float y, float z, unsigned int& searchesLeft);
     Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed);
+    bool DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader,
+        bool station = false);
     bool DungeonFormationTrailSpot(PlayerbotAI* ai, Player* bot, Player* leader, float& x, float& y, float& z);
     // True when the formation goal had to move to the leader's feet.
     bool PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal);

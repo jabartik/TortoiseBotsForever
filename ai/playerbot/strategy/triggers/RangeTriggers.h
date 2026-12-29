@@ -607,13 +607,14 @@ namespace ai
 
             float const botX = bot->GetPositionX();
             float const botY = bot->GetPositionY();
+            float const botZ = bot->GetPositionZ();
             float const leaderX = followTarget->GetPositionX();
             float const leaderY = followTarget->GetPositionY();
             float const leaderZ = followTarget->GetPositionZ();
             bool const checkedStation = RunFormationStationApplies(bot, followTarget);
             Player* const floorLeader = DungeonFormationLeader(ai, bot, followTarget);
             std::uint32_t doorRevision = 0;
-            bool const doorNearby = PlayerDungeonHasShutDoor(ai, bot, &doorRevision);
+            bool const doorNearby = PlayerDungeonHasShutDoor(ai, bot, &doorRevision, floorLeader);
             if (memory.doorRevision != doorRevision)
             {
                 memory.doorRevision = doorRevision;
@@ -628,11 +629,11 @@ namespace ai
             std::uint32_t const nowMs = WorldTimer::getMSTime();
             FormationStationLeader const leader{leaderX, leaderY, leaderZ, bot->GetMapId(), bot->GetInstanceId(),
                 followTarget->GetGUID().GetCounter()};
-            FormationStationLeader const floorGuide = floorLeader ? FormationStationLeader{floorLeader->GetPositionX(),
-                floorLeader->GetPositionY(), floorLeader->GetPositionZ(), leader.map, leader.instance,
-                floorLeader->GetGUID().GetCounter()} : leader;
             FormationStationShutDoors const shutDoors = checkedStation
                 ? RunFormationStationShutDoors(bot) : FormationStationShutDoors{};
+            FormationStationLeader const floorGuide = floorLeader ? FormationStationLeader{floorLeader->GetPositionX(),
+                floorLeader->GetPositionY(), floorLeader->GetPositionZ(), leader.map, leader.instance,
+                floorLeader->GetGUID().GetCounter(), doorRevision, shutDoors} : leader;
             bool const checkCurrent = checkedStation && memory.formation == formation->GetSerial() &&
                 FormationStationCheckCurrent(memory.checkedSlot, leader, shutDoors, nowMs);
 
@@ -649,11 +650,17 @@ namespace ai
                     kFormationStationExitYd;
             // #1319: straight above or below the player is not his place.
             float const apartYd = ai::LeaderFloorApartYd(ai, bot, followTarget);
+            bool const proveAtFeet = floorLeader && (!FormationStationSameFloor(floorGuide.z, botZ) ||
+                FormationFollowNeedsFloorProof(floorGuide.x, floorGuide.y, floorGuide.z, botX, botY, botZ));
             if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
                 memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
                 memory.slotRead != FormationSlotRead::NoSpot && // a slot passed over while he walked is looked at again
                 (!checkedStation || (checkCurrent && FormationStationSameFloor(leaderZ, memory.slotZ))) &&
                 (!floorLeader || !memory.floorChecks.leader || memory.floorChecks.LeaderCurrent(floorGuide)) &&
+                (!proveAtFeet || std::any_of(memory.floorChecks.checks.begin(), memory.floorChecks.checks.end(),
+                    [&](auto const& check) {
+                        return check.reaches && LeaderFloorStraightYd(check.end, {botX, botY, botZ}) <= 0.1f;
+                    })) &&
                 leaderStillSinceSettle && !(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle))
                 return false;
 
@@ -718,11 +725,14 @@ namespace ai
             // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run and a real player's party:
             // nothing is read elsewhere).
             std::vector<StandPullIdlePack> idle;
-            if (!checkCurrent)
-                FormationIdlePacksRead(ai, bot, followTarget, idle);
             std::vector<FormationStationSpot> taken;
-            if (!checkCurrent && (!idle.empty() || checkedStation))
-                FormationTakenSpotsRead(bot, taken);
+            auto const readPacks = [&] {
+                FormationIdlePacksRead(ai, bot, followTarget, idle);
+                if (!idle.empty() || checkedStation)
+                    FormationTakenSpotsRead(bot, taken);
+            };
+            if (!checkCurrent)
+                readPacks();
             bool const playerLed = !idle.empty() && ai::FormationPlayerLedApplies(ai, bot);
             auto const readSlot = [&](float& x, float& y, float& z, bool leaderStands) {
                 if (floorLeader)
@@ -774,6 +784,8 @@ namespace ai
                     return read;
                 if (!playerLed && (!floorLeader || !memory.floorChecks.HasRefusal()))
                     return FormationSlotRead::NoSpot;
+                if (checkCurrent)
+                    readPacks();
                 auto const pathClear = [&](float& px, float& py, float& pz) {
                     float fx = px, fy = py, fz = pz;
                     if (!FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz))
@@ -815,6 +827,18 @@ namespace ai
                     }
                     if (floorLeader && memory.floorChecks.Refused({spot.x, spot.y, spot.z}))
                         return FormationSlotRead::NoSpot;
+                    if (proveAtFeet && !(apartYd > 0.0f) &&
+                        FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationExitYd)
+                    {
+                        auto const reaches = memory.floorChecks.Reaches(memory.floorSlot, {botX, botY, botZ}, nowMs, [&] {
+                            return DungeonFollowFloorReaches(ai, bot, {botX, botY, botZ}, floorLeader, true);
+                        });
+                        if (!reaches.value_or(false))
+                        {
+                            memory.settled = false;
+                            return reaches ? FormationSlotRead::NoSpot : FormationSlotRead::Waiting;
+                        }
+                    }
                     x = spot.x;
                     y = spot.y;
                     z = spot.z;

@@ -577,10 +577,11 @@ namespace ai
         struct FormationReturnRead
         {
             WorldPosition slot, player;
-            uint32 ms, instance;
+            uint32 ms, instance, doorRevision;
             uint64 transition;
             ObjectGuid leader;
             bool clear;
+            FormationStationShutDoors shutDoors;
         };
         std::optional<FormationReturnRead> followReturn;
         // The running underwater climb-out (UnderwaterShorePolicy.h): its spline, start and attempt watch.

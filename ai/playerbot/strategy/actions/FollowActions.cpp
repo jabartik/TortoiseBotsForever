@@ -1957,14 +1957,17 @@ bool FormationStationAction::Execute(Event& event)
     uint32 const now = WorldTimer::getMSTime();
     if (floorLeader)
     {
+        uint32 doorRevision = 0;
+        ai::PlayerDungeonHasShutDoor(ai, bot, &doorRevision, floorLeader);
         memory.floorChecks.Refresh({floorLeader->GetPositionX(), floorLeader->GetPositionY(), floorLeader->GetPositionZ(),
-            bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter()},
+            bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter(), doorRevision,
+            runStation ? ai::RunFormationStationShutDoors(bot) : ai::FormationStationShutDoors{}},
             memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot);
     }
     auto const checkFloor = [&](G3D::Vector3 const& end) {
         checkedLanding = end;
         floorReaches = memory.floorChecks.Reaches(memory.floorSlot, {end.x, end.y, end.z}, now, [&] {
-            return ai::DungeonFollowFloorReaches(bot, end, WorldPosition(floorLeader).getVector3());
+            return ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
         });
         return floorReaches.value_or(false);
     };

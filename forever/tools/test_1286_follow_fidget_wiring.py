@@ -44,8 +44,8 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
     def test_a_slot_by_an_idle_enemy_is_refused_in_a_server_led_dungeon_run(self):
         # #1265: the station reads the leash's idle enemies and the follow takes no refused slot.
         station = RANGE_TRIGGERS[RANGE_TRIGGERS.index("class FormationStationTrigger"):]
-        self.assertLess(station.index("FormationIdlePacksRead(ai, bot, followTarget, idle);"),
-                        station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"))
+        safe_slot = "FormationStationSafeSlot(sx, sy, sz, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"
+        self.assertLess(station.index("FormationIdlePacksRead(ai, bot, followTarget, idle);"), station.index(safe_slot))
         self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
         self.assertIn("taken.data(), taken.size(), memory.sight,", station)  # the rays are kept over ticks
         self.assertIn("memory.slotRead != FormationSlotRead::Waiting", station)

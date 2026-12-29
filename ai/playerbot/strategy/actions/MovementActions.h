@@ -33,7 +33,6 @@ class Pet;
 namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
-    bool DungeonFollowFloorReaches(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& goal);
     Player* GroundDropLeader(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);

@@ -3520,9 +3520,13 @@ bool ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed
     auto& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     auto& read = movement.followReturn;
     uint32 const now = WorldTimer::getMSTime();
+    uint32 doorRevision = 0;
+    PlayerDungeonHasShutDoor(ai, bot, &doorRevision, leader);
+    auto const shutDoors = RunFormationStationShutDoors(bot);
     auto const hasReturn = [&] {
         if (read && read->leader == leader->GetGUID() && read->slot.GetMapId() == goal.GetMapId() &&
-            read->instance == bot->GetInstanceId() && read->transition == ai->GetTransitionGeneration())
+            read->instance == bot->GetInstanceId() && read->transition == ai->GetTransitionGeneration() &&
+            read->doorRevision == doorRevision && read->shutDoors == shutDoors)
         {
             uint32 const age = now - read->ms;
             if (age < 2000u && goal.distance(read->slot) <= 0.1f &&
@@ -3539,14 +3543,17 @@ bool ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed
         G3D::Vector3 const start(goal.x, goal.y, goal.z), end(player.x, player.y, player.z);
         bool const complete = PathIsCompleteCompat(path);
         bool const clear = found && points.size() >= 2 &&
-            (nearbyHeight ? FormationFloorPathReaches(complete, (points.front() - start).length(),
-                (points.back() - end).length()) :
+            (!nearbyHeight || FormationFloorPathReaches(complete, (points.front() - start).length(),
+                (points.back() - end).length())) &&
+            (FormationStationSameFloor(player.z, goal.z) ||
                 FormationStationReturnShort(complete, goal.distance(player), PathLengthCompat(path),
-                    (points.front() - start).length(), (PathActualEndCompat(path) - end).length())) &&
-            !PlayerDungeonShutDoorOnWay(ai, bot, goal.fromPointsArray(points), followed);
-        read = LastMovement::FormationReturnRead{goal, player, now, bot->GetInstanceId(), ai->GetTransitionGeneration(),
-            leader->GetGUID(), clear};
-        return clear;
+                    (points.front() - start).length(), (PathActualEndCompat(path) - end).length()));
+        auto const route = clear ? goal.fromPointsArray(points) : std::vector<WorldPosition>{};
+        bool const reaches = clear && !PlayerDungeonShutDoorOnWay(ai, bot, route, leader) &&
+            !RouteCrossesShutDoor(bot, route, player);
+        read = LastMovement::FormationReturnRead{goal, player, now, bot->GetInstanceId(), doorRevision,
+            ai->GetTransitionGeneration(), leader->GetGUID(), reaches, shutDoors};
+        return reaches;
     };
     if (hasReturn())
         return false;
@@ -3971,7 +3978,7 @@ Player* PlayerDungeonFollowLeader(PlayerbotAI* ai, Player* bot, Unit* followed =
 }
 
 std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Player* bot, Player* leader,
-    LastMovement::PlayerDungeonDoors& doors, uint32 nowMs)
+    LastMovement::PlayerDungeonDoors& doors, uint32 nowMs, bool readState = false)
 {
     if (doors.leader != leader->GetGUID() || doors.map != bot->GetMapId() || doors.instance != bot->GetInstanceId() ||
         doors.transition != ai->GetTransitionGeneration())
@@ -3986,7 +3993,9 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
         doors.splineId = splineId;
         doors.revision = revision;
     }
-    if (!doors.scannedMs || nowMs - doors.scannedMs >= kPlayerDungeonDoorRetryMs)
+    bool const scan = !doors.scannedMs || nowMs - doors.scannedMs >= kPlayerDungeonDoorRetryMs;
+    std::vector<ObjectGuid> shut;
+    if (scan)
     {
         doors.scannedMs = nowMs;
         std::list<GameObject*> nearby;
@@ -3994,7 +4003,6 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
         options.GameObjectType = GAMEOBJECT_TYPE_DOOR;
         options.IsSpawned = true;
         bot->GetGameObjectListWithOptionsInGrid(nearby, DoorWatch::kNearYd, options);
-        std::vector<ObjectGuid> shut;
         doors.nearby.clear();
         for (GameObject* door : nearby)
             if (door->m_model)
@@ -4009,6 +4017,13 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
                         TortoiseBots::run::NotePlayerGateShut(leader->GetGUID(), doors.nearby.back());
                 }
             }
+    }
+    else if (readState)
+        for (auto const& spot : doors.nearby)
+            if (auto* const door = FollowDoorObject(bot, spot); FollowDoorShut(door))
+                shut.push_back(door->GetGUID());
+    if (scan || readState)
+    {
         std::sort(shut.begin(), shut.end());
         if (shut != doors.shut)
         {
@@ -4146,7 +4161,7 @@ bool ai::PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision
     if (!leader)
         return false;
     auto& doors = FollowDoorMemoryOf(ai)->playerDungeonDoors;
-    if (HasNearbyShutDoor(bot, PlayerDungeonGates(ai, bot, leader, doors, WorldTimer::getMSTime())))
+    if (HasNearbyShutDoor(bot, PlayerDungeonGates(ai, bot, leader, doors, WorldTimer::getMSTime(), revision != nullptr)))
     {
         if (revision)
             *revision = doors.revision;

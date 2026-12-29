@@ -1,5 +1,6 @@
 """Dungeon followers only step onto floor with a route back to the leader."""
 from pathlib import Path
+import re
 import unittest
 
 
@@ -9,6 +10,7 @@ MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.cpp").read_text()
 TRIGGERS = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
+STATION = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
 
 
 def body(source, signature):
@@ -17,10 +19,64 @@ def body(source, signature):
 
 
 class FollowIslandWiring(unittest.TestCase):
+    def test_finalized_native_follow_cannot_interrupt_landing(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        start = dispatch.index("if (fixedSpline || approachingDoor || groundLeader)")
+        checked = dispatch[start:dispatch.rindex("init.Launch()")]
+        self.assertRegex(checked, r"if \(followLanding && groundLeader\)\s+mm\.Clear\(\);")
+        self.assertIn("if (groundLeader && !followLanding)\n            ai->StopMoving();", checked)
+
+    def test_cached_no_spot_with_refused_floor_reads_packs_again_before_fallback(self):
+        self.assertRegex(STATION, r"if \(checkCurrent\)\s+readPacks\(\);\s+"
+                         r"auto const pathClear")
+        read = STATION[STATION.index("auto const readPacks"):STATION.index("auto const readSlot")]
+        self.assertIn("FormationIdlePacksRead(ai, bot, followTarget, idle);", read)
+        self.assertIn("FormationTakenSpotsRead(bot, taken);", read)
+        trail = STATION[STATION.index("if (floorLeader && DungeonFormationTrailSpot("):]
+        self.assertIn("FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees)", trail)
+
+    def test_settling_on_a_shelf_requires_a_paced_walk_from_the_bots_feet(self):
+        tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd);", 1)[0]
+        self.assertIn("FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationExitYd", tick)
+        self.assertIn("floorChecks.Reaches(memory.floorSlot, {botX, botY, botZ}, nowMs", tick)
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, {botX, botY, botZ}, floorLeader, true)", tick)
+        self.assertIn("return reaches ? FormationSlotRead::NoSpot : FormationSlotRead::Waiting;", tick)
+        self.assertIn("check.reaches && LeaderFloorStraightYd(check.end, {botX, botY, botZ}) <= 0.1f", STATION)
+
+    def test_a_matching_endpoint_cannot_make_a_long_return_valid(self):
+        spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
+        self.assertRegex(spot, r"FormationFloorPathReaches\([^;]+\)\)\s*&&\s*"
+                         r"\(FormationStationSameFloor\(player\.z, goal\.z\) \|\|\s*FormationStationReturnShort\(")
+        floor = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
+        self.assertIn("!FormationStationReturnShort(", floor)
+        self.assertIn("PathLengthCompat(path)", floor)
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, end, floorLeader, true)",
+                      body(FOLLOW, "bool FormationStationAction::Execute("))
+
+    def test_bent_return_route_crossing_a_closed_gate_is_refused_and_rechecked(self):
+        floor = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
+        for check in ("fromPointsArray(points)", "PlayerDungeonShutDoorOnWay(", "RouteCrossesShutDoor("):
+            self.assertIn(check, floor)
+        policy = (ACTIONS.parents[1] / "FormationStationPolicy.h").read_text()
+        self.assertIn("next.doorRevision == leader->doorRevision && next.shutDoors == leader->shutDoors", policy)
+        direct = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
+        self.assertIn("read->doorRevision == doorRevision && read->shutDoors == shutDoors", direct)
+        gates = body(REACH, "std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(")
+        self.assertRegex(gates, r"else if \(readState\)\s+for \(auto const& spot : doors.nearby\)")
+        self.assertIn("revision != nullptr", body(REACH, "bool ai::PlayerDungeonHasShutDoor("))
+
+    def test_zero_distance_uses_the_native_near_point_before_follow(self):
+        follow = body(MOVE, "bool MovementAction::GuardedFollow(")
+        before = follow[:follow.index("if (target && target->GetMap()")]
+        self.assertRegex(before, r"if \(target\)\s*\{\s*if \(Player\* const leader = ai::DungeonFormationLeader")
+        self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z)", before)
+        self.assertIn("bot->UpdateAllowedPositionZ(spot.x, spot.y, spot.z);", before)
+        self.assertIn("PlayerDungeonFormationSpot(ai, bot, target, landing)", before)
+
     def test_landing_path_is_checked_at_the_spline_end(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         guard = recovery[recovery.index("launchGuard ="):recovery.index("bool const moved = MoveTo2(")]
-        self.assertIn("DungeonFollowFloorReaches(bot, points.back(), goal.getVector3())", guard)
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, points.back(), leader)", guard)
         self.assertIn("checkedEnd", guard)
         complete = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
         for check in ("ExcludeSteepSlopes", "== PATHFIND_NORMAL", "points.front()", "points.back()"):
@@ -46,7 +102,7 @@ class FollowIslandWiring(unittest.TestCase):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
         self.assertIn("memory.floorChecks.Reaches(", station)
         self.assertIn("checkFloor(points.back())", station)
-        self.assertIn("DungeonFollowFloorReaches(bot, end,", station)
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, end, floorLeader, true)", station)
         self.assertLess(station.index("memory.floorChecks.Reaches("), station.index("MoveTo(memory.slotMap"))
         self.assertIn('"station-floor-refused"', station)
 

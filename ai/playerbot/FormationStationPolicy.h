@@ -112,6 +112,8 @@ namespace ai
         float x, y, z;
         unsigned int map, instance;
         std::uint64_t guid;
+        std::uint32_t doorRevision = 0;
+        FormationStationShutDoors shutDoors = {};
     };
 
     inline bool FormationFollowNeedsFloorProof(float leaderX, float leaderY, float leaderZ, float x, float y, float z)
@@ -141,6 +143,7 @@ namespace ai
         bool LeaderCurrent(FormationStationLeader const& next) const
         {
             return leader && next.guid == leader->guid && next.map == leader->map && next.instance == leader->instance &&
+                next.doorRevision == leader->doorRevision && next.shutDoors == leader->shutDoors &&
                 LeaderFloorStraightYd({next.x, next.y, next.z}, {leader->x, leader->y, leader->z}) <=
                     kFormationStationReaimYd;
         }

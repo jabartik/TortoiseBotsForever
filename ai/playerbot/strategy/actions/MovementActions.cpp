@@ -4111,6 +4111,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         // A landing step starts from a stopped bot. Ground correction can move those checked feet.
         if (groundLeader && !followLanding)
             ai->StopMoving();
+        if (followLanding && groundLeader)
+            mm.Clear();
         mm.Clear(MOTION_SLOT_DEFAULT);
         mm.MoveIdle();
         mm.Update(0); // Idle initialization calls StopMoving.
@@ -7134,7 +7136,7 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         return false;
     if (target && ai->KeepTrackedShore())
         return true;
-    if (target && distance > 0.0f)
+    if (target)
     {
         if (Player* const leader = ai::DungeonFormationLeader(ai, bot, target))
         {
@@ -7223,15 +7225,26 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
     return true;
 }
 
-bool ai::DungeonFollowFloorReaches(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& goal)
+bool ai::DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader, bool station)
 {
+    WorldPosition const destination(leader);
+    auto const goal = destination.getVector3();
     PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
     if (!path.CalculatePath(from.x, from.y, from.z, goal.x, goal.y, goal.z, false))
         return false;
     auto const& points = path.GetPath();
-    return points.size() >= 2 && ai::FormationFloorPathReaches(path.GetPathType() == PATHFIND_NORMAL,
-        (points.front() - from).length(), (points.back() - goal).length());
+    if (points.size() < 2)
+        return false;
+    float const startGap = (points.front() - from).length(), endGap = (points.back() - goal).length();
+    if (!FormationFloorPathReaches(path.GetPathType() == PATHFIND_NORMAL, startGap, endGap) ||
+        (station && !FormationStationSameFloor(goal.z, from.z) &&
+            !FormationStationReturnShort(true, (goal - from).length(), PathLengthCompat(path), startGap, endGap)))
+        return false;
+    auto route = destination.fromPointsArray(points);
+    route.insert(route.begin(), WorldPosition(bot->GetMapId(), from.x, from.y, from.z));
+    route.push_back(destination);
+    return !PlayerDungeonShutDoorOnWay(ai, bot, route, leader) && !RouteCrossesShutDoor(bot, route, destination);
 }
 
 bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
@@ -7363,7 +7376,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             {
                 --searchesLeft;
                 checkedEnd = points.back();
-                connected = ai::DungeonFollowFloorReaches(bot, points.back(), goal.getVector3());
+                connected = ai::DungeonFollowFloorReaches(ai, bot, points.back(), leader);
             }
             return (!checkLanding || (connected && *checkedEnd == points.back())) && (!savedGuard || savedGuard(points));
         };
@@ -7382,7 +7395,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
 
     if (stalled)
     {
-        bool const connected = ai::DungeonFollowFloorReaches(bot, from, goal.getVector3());
+        bool const connected = ai::DungeonFollowFloorReaches(ai, bot, from, leader);
         auto const floor = [&](ai::LedgePoint& point)
         {
             float const z = map->GetHeight(bot->GetPhaseShift(), point.x, point.y, from.z + ai::kFollowIslandRiseYd,

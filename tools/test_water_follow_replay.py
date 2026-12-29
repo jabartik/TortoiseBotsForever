@@ -333,6 +333,7 @@ struct MovementAction
             !ai->botLed && !ai->combat && !bot->fighting && !target->fighting;
     }
     std::optional<bool> RecoverPlayerFollow(Unit*, WorldPosition const* = nullptr) { return std::nullopt; }
+    bool TryFollowFromOffMesh(Unit*, bool = false) { return false; }
     std::optional<bool> WalkStalledRunFollow(Unit*) { return std::nullopt; }
     bool RetryRunFollowAfterMagma(Unit*, WorldPosition const&) { return false; }
     bool CorrectRunFollowGoal(Unit*, float&, float&, float&) const { return false; }
