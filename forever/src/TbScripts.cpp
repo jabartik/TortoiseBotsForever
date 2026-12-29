@@ -893,7 +893,7 @@ public:
             tbhost::botai::NoteDungeonPullHit(attacker, victim);
 #endif
     }
-    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, uint32 damage) override
+    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, uint32 /*damage*/) override
     {
         TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -909,9 +909,10 @@ public:
         if (victim && victim->IsPlayer())
         {
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);
-            auto const* spell = spellId && damage ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+            auto const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
             tbhost::botai::NotePlayerChaseContact(attacker, victim, false,
-                damage && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)));
+                outcome != HIT_OUTCOME_MISS && outcome != HIT_OUTCOME_DODGE && outcome != HIT_OUTCOME_PARRY &&
+                outcome != HIT_OUTCOME_RESIST && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)));
         }
 #endif
     }

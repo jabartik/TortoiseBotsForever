@@ -3007,7 +3007,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::StandLeashRouteSupervise(ai, bot);
     // A ranged bot stops where it first sees its target in reach (not a dungeon run's member).
     ai::RangedReachWalkSupervise(ai, bot);
-    if (ai->openingFight.startedMs && !bot->IsInCombat() && !GroupMemberInCombat(bot))
+    if ((ai->openingFight.startedMs || ai->openingFight.ended) && !bot->IsInCombat() && !GroupMemberInCombat(bot))
     {
         ai->openingFight = {};
         ai->openingRead = {};

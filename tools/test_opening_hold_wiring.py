@@ -52,15 +52,27 @@ class OpeningHoldWiring(unittest.TestCase):
         self.assertLess(prowl.index("OpeningHoldFor"), prowl.index("approachSinceMs = nowMs"))
         self.assertIn("OpeningHoldFor", body(HUNTER, "bool HunterFreezeTrapStepAction::isUseful("))
 
-    def test_existing_chase_is_stopped_without_booking_a_failure(self):
+    def test_chase_installed_before_damage_stops_once_and_cannot_restart_while_held(self):
+        dispatch = body(MOVEMENT, "bool MovementAction::GuardedChase(")
+        self.assertIn("playerChaseWait.chaseTarget = playerOrder ? ObjectGuid() : target->GetGUID()",
+                      " ".join(dispatch.split()))
+        self.assertNotIn("openingFight", dispatch)
         supervise = body(REACH + ".cpp", "void ai::PlayerChaseSupervise(")
-        held = supervise.index("OpeningHoldFor")
-        for guard in ("reachSplineId", "IsFalling()", "IsJumping()"):
-            self.assertLess(supervise.index(guard), held)
-        opening = supervise[held:supervise.index("FightTetherRemainingRoute", held)]
+        self.assertIn("== CHASE_MOTION_TYPE", supervise)
+        self.assertIn("target = sServerFacade.GetChaseTarget(bot)", supervise)
+        start = supervise.index("if (chasing &&")
+        opening = supervise[start:supervise.index("FightTetherRemainingRoute", start)]
+        for guard in ("wait.chaseTarget == target->GetGUID()", "IsFalling()", "IsJumping()"):
+            self.assertLess(opening.index(guard), opening.index("OpeningHoldFor"))
+        self.assertNotIn("reachSplineId", opening)
+        self.assertLess(opening.index("wait.chaseTarget.Clear()"), opening.index("StopMoving(false)"))
         self.assertIn("StopMoving(false)", opening)
         self.assertNotIn("refused", opening)
         self.assertNotIn("NoteGroundReachRefused", opening)
+        stop = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::StopMoving(")
+        self.assertIn("bot->GetMotionMaster()->MoveIdle();", stop)
+        reach = useful_in(REACH + ".h", "ReachTargetAction")
+        self.assertIn("OpeningHoldFor(ai, bot, target, playerOrder)", reach)
 
     def test_scope_and_damage(self):
         glue = REACH + ".cpp"
@@ -76,15 +88,40 @@ class OpeningHoldWiring(unittest.TestCase):
         self.assertIn("pack.id != tbhost::GuidKey(target->GetGUID())", policy)
         feed = "forever/src/host/TbHostBehaviourFeed.cpp"
         self.assertIn("NotePlayerChaseContact(attacker, victim, true)", body(feed, "void NoteDamager("))
+
+    def test_absorbed_melee_releases_without_starting_the_damage_clock(self):
         hit = body("forever/src/TbScripts.cpp", "void OnHitOutcome(")
-        self.assertIn("NotePlayerChaseContact(attacker, victim, false,", hit)
-        self.assertIn("damage && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE))", hit)
+        melee = hit[hit.index("NotePlayerChaseContact(attacker, victim, false,"):]
+        for outcome in ("MISS", "DODGE", "PARRY", "RESIST"):
+            self.assertIn("outcome != HIT_OUTCOME_" + outcome, melee)
+        self.assertIn("!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)", melee)
+        self.assertNotIn("damage &&", hit)
+        self.assertNotIn("&& damage", hit)
+        contact = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NotePlayerChaseContact(")
+        self.assertRegex(contact, r"if \(damage && !startedMs\)\s+startedMs = WorldTimer::getMSTime\(\);")
+        self.assertIn("ended = melee", contact)
+
+    def test_wounded_victim_bypasses_reach_and_charge_hold_even_with_a_cached_hold(self):
+        policy = body(REACH + ".cpp", "bool ai::OpeningHoldFor(")
+        for guard in ("LiveGroupMembers(bot->GetGroup())", "member->IsAlive()", "member == target->GetVictim()"):
+            self.assertIn(guard, policy)
+            self.assertLess(policy.index(guard), policy.index("held.find("))
+        self.assertRegex(policy, r"member->GetHealthPct\(\) < 60\.f\) return false;")
+        rescue = body(ACTIONS + "ChooseTargetActions.cpp", "bool TankAssistAction::Execute(")
+        self.assertIn("TankPlayerRescueTarget(ai)", rescue)
+        self.assertNotIn("OpeningHoldFor", rescue)
+
+    def test_near_then_far_and_a_second_target_do_not_restart_the_hold(self):
+        policy = body(REACH + ".cpp", "bool ai::OpeningHoldFor(")
+        proximity = "ended = (tankYd >= 0.f && tankYd <= 8.f) || playerYd <= 8.f;"
+        self.assertIn(proximity, policy)
+        self.assertLess(policy.index("|| ended ||"), policy.index(proximity))
+        self.assertLess(policy.index(proximity), policy.index("held.find("))
 
     def test_assistants_share_the_first_damage_clock(self):
         feed = "forever/src/host/TbHostBehaviourFeed.cpp"
         contact = body(feed, "void NotePlayerChaseContact(")
         self.assertIn("(!melee && (!damage || startedMs))", contact)
-        self.assertRegex(contact, r"if \(!startedMs\)\s+startedMs = WorldTimer::getMSTime\(\);")
         policy = body(REACH + ".cpp", "bool ai::OpeningHoldFor(")
         self.assertIn("now - *startedMs", policy)
         for name in ("openingHits", "OpeningPack"):
@@ -93,13 +130,15 @@ class OpeningHoldWiring(unittest.TestCase):
     def test_melee_and_expiry_end_the_hold_until_the_party_leaves_combat(self):
         contact = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NotePlayerChaseContact(")
         self.assertIn("if (ended ||", contact)
-        self.assertIn("ended = melee;", contact)
+        self.assertIn("ended = melee", contact)
         policy = body(REACH + ".cpp", "bool ai::OpeningHoldFor(")
         self.assertLess(policy.index("|| ended ||"), policy.index("held.find("))
-        self.assertRegex(policy, r"if \(age >= kOpeningHoldMs\)\s*\{\s+ended = true;")
+        self.assertIn("age >= kOpeningHoldMs", policy)
         orders = "forever/src/host/TbOrders.cpp"
         source = read(orders)
-        reset = source[source.index("if (ai->openingFight.startedMs"):source.index("ai::PlayerChaseSupervise(ai, bot)")]
+        reset = source[source.rindex("    if (", 0, source.index("ai->openingFight = {};")):
+                       source.index("ai::PlayerChaseSupervise(ai, bot)")]
+        self.assertIn("ai->openingFight.ended", reset)
         self.assertIn("!bot->IsInCombat() && !GroupMemberInCombat(bot)", reset)
         self.assertIn("ai->openingFight = {};", reset)
         self.assertIn("member->IsInCombat()", body(orders, "bool GroupMemberInCombat("))

@@ -86,9 +86,9 @@ void NotePlayerChaseContact(Unit* attacker, Unit* victim, bool damage, bool mele
                 auto& [startedMs, ended] = botAI->openingFight;
                 if (ended || (!melee && (!damage || startedMs)) || !::ai::PlayerChaseLeader(botAI, bot, true))
                     continue;
-                if (!startedMs)
+                if (damage && !startedMs)
                     startedMs = WorldTimer::getMSTime();
-                ended = melee;
+                ended = melee && member->IsAlive();
             }
 }
 

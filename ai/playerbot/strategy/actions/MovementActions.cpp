@@ -7768,6 +7768,9 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle, boo
         MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
         behindChaseTarget.Clear();
     }
+    if (bot->GetMap()->IsNonRaidDungeon())
+        AI_VALUE(LastMovement&, "last movement").playerChaseWait.chaseTarget =
+            playerOrder ? ObjectGuid() : target->GetGUID();
     return true;
 }
 

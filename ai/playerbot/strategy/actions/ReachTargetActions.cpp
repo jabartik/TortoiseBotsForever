@@ -3569,19 +3569,19 @@ bool ai::OpeningHoldFor(PlayerbotAI* ai, Player* bot, Unit* target, bool playerO
         return false;
     uint32 const now = WorldTimer::getMSTime();
     uint32 const age = now - *startedMs;
-    if (age >= kOpeningHoldMs) {
-        ended = true;
-        return false;
-    }
+    ended = age >= kOpeningHoldMs;
+    if (ended) return false;
     Player* const leader = PlayerChaseLeader(ai, bot, true);
     if (!leader || !bot->IsValidAttackTarget(target) || StandPullPlayerOrdered(ai, target)) return false;
-    float tankYd = 0.f;
-    for (Player* member : LiveGroupMembers(bot->GetGroup()))
-        if (member->IsAlive() && member->FindMap() == bot->FindMap() && PlayerbotAI::IsTank(member))
-            tankYd = target->GetExactDist(member);
+    float tankYd = -1.f;
+    for (Player* member : LiveGroupMembers(bot->GetGroup())) {
+        if (!member->IsAlive() || member->FindMap() != bot->FindMap()) continue;
+        if (member == target->GetVictim() && member->GetHealthPct() < 60.f) return false;
+        if (PlayerbotAI::IsTank(member)) tankYd = target->GetExactDist(member);
+    }
     float const playerYd = target->GetExactDist(leader);
-    if (tankYd <= 8.f || playerYd <= 8.f)
-        return false;
+    ended = (tankYd >= 0.f && tankYd <= 8.f) || playerYd <= 8.f;
+    if (ended || tankYd < 0.f) return false;
     auto& [readMs, packs, held] = ai->openingRead;
     if (!readMs || now - *readMs >= 250) ai->openingRead = {now, ai->PlayerChaseIdlePacks(), {}};
     if (auto answer = held.find(target->GetGUID()); answer != held.end())
@@ -3745,8 +3745,7 @@ bool ai::PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopY
 
 void ai::PlayerChaseSupervise(PlayerbotAI* ai, Player* bot)
 {
-    if (!tbhost::livekeys::Get().playerKeepClearOfIdle || !bot->IsInWorld() || bot->movespline->Finalized() ||
-        !bot->GetMap()->IsNonRaidDungeon())
+    if (!tbhost::livekeys::Get().playerKeepClearOfIdle || !bot->IsInWorld() || !bot->GetMap()->IsNonRaidDungeon())
         return;
     LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     auto& wait = movement.playerChaseWait;
@@ -3754,13 +3753,14 @@ void ai::PlayerChaseSupervise(PlayerbotAI* ai, Player* bot)
     bool const chasing = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE;
     if (chasing)
         target = sServerFacade.GetChaseTarget(bot);
-    else if (wait.reachSplineId && wait.reachSplineId == bot->movespline->GetId())
+    else if (!bot->movespline->Finalized() && wait.reachSplineId && wait.reachSplineId == bot->movespline->GetId())
         target = ai->GetUnit(wait.reachTarget);
-    if (!target)
-        return;
-    if (chasing && wait.reachSplineId == bot->movespline->GetId() && !bot->IsFalling() && !ai->IsJumping() &&
-        OpeningHoldFor(ai, bot, target))
+    if (chasing && target && wait.chaseTarget == target->GetGUID() && !bot->IsFalling() && !ai->IsJumping() &&
+        OpeningHoldFor(ai, bot, target)) {
+        wait.chaseTarget.Clear();
         return ai->StopMoving(false);
+    }
+    if (!target || bot->movespline->Finalized()) return;
     auto const route = FightTetherRemainingRoute(bot);
     if (!PlayerChaseHeld(ai, bot, target, -1.0f, &route))
         return;
