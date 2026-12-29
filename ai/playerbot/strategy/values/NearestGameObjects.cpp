@@ -205,7 +205,7 @@ bool IsDamagingTrap(GameObject* go, Player* bot)
     if (!go)
         return false;
     GameObjectTemplate const* goInfo = go->GetGOInfo();
-    if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
+    if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP || HarmlessTrapEntry(go->GetEntry()))
         return false;
     // Hunter/snare traps owned by a friendly stay; only ownerless (or
     // hostile-owned) damage traps mark a zone.

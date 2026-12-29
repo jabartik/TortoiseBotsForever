@@ -28,6 +28,7 @@ namespace ai
         std::optional<std::uint32_t> failedSince;
         std::optional<std::uint32_t> swimSpline;
         std::optional<std::size_t> swimWaypoint;
+        std::optional<std::size_t> swimJoin;
         bool swimOnTrail = false;
 
         std::size_t Begin() const { return end - std::min(end, points.size()); }
@@ -39,6 +40,7 @@ namespace ai
             failedSince.reset();
             swimSpline.reset();
             swimWaypoint.reset();
+            swimJoin.reset();
             swimOnTrail = false;
         }
 

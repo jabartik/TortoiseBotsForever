@@ -58,6 +58,10 @@ namespace ai
         return spellRadiusYd > 0.0f ? spellRadiusYd + kTrapHazardMarginYd : trapRadius;
     }
 
+    // Trap objects that cast without a break and hurt nobody. 176211 Cannonball (spell 17278 Cannon Fire) lies between Cannon Master
+    // Willey's riflemen in Stratholme: played on 30 December 2026, 40 casts beside a player and 1540 in two fights, no hit.
+    inline bool HarmlessTrapEntry(std::uint32_t entry) { return entry == 176211; }
+
     constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
 
     // A damaging ground effect as plain numbers (a trap GO's spell circle, a
@@ -68,8 +72,7 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         float radius = 0.0f;
-        // The spell that lays it (a dynamic object's or ring's own spell id), 0 when the reader does not know it.
-        // Only the run's hazard rest names it in its event; no circle test reads it.
+        // The spell that lays the hazard, or 0 when unknown.
         unsigned spellId = 0;
         // Its caster is a friend of the reader (a dynamic object or ring a friendly creature or player laid). Only the run's hazard rest
         // reads it (an own side's effect never holds a rest); no circle test does.

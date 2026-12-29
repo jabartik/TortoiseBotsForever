@@ -55,8 +55,8 @@ It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 After ten seconds without progress, separated followers in a five-player dungeon you lead clear this progress, try a checked rescue
 and keep checking other routes if it fails.
-They can step down a short distance onto your recorded floor, including where the map misses a bridge.
-Solid walls stop the walk between recorded steps. Followers can pass thorns or rejoin beyond a wall if they can reach the route there.
+Followers can pass through thorns to rejoin your recorded floor within five yards sideways and five yards up or down.
+Solid walls and floors block the join.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 Returning followers check for idle enemies along the available path and report a blocked return in party chat.
 When a healer's walk to resurrect another bot stalls, the healer resumes following you.
@@ -71,6 +71,8 @@ One clear sight line is enough for the short entry. The follower then checks eac
 When the follower can swim directly to you, it checks the whole line before moving.
 A swimming follower waits if a leg is refused. After 10 seconds without 2 yards of progress, it tries a checked
 straight swim to you, then the nearest reachable point past the blocked leg, then a water entry.
+A follower joining your recorded swim in several legs uses the same entry checks until it reaches the point it chose.
+If those checks fail, the follower can try a later point and drops the refused point if the retry finds no way forward.
 The wait still counts while you fight if the bot is out of combat and has an active swim track.
 Within follow range and in sight, the bot stops beside you. It tries an entry there only if you are in water deep enough
 to swim and the bot still needs to enter it.
@@ -78,6 +80,7 @@ Between fights, a follower can replace a long walking route to your edge of the 
 A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
 If those entries fail, a follower uses a complete walk or clear wade to reach the nearest point on your route, even past 5 yards.
 It follows your steps across land and water in order and can try a later point after 10 seconds without progress.
+After crossing a dry island, the follower resumes your swim from the new shore.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
 If the straight walk is blocked, they can take a normal route of up to 25 yards to the edge before diving.
@@ -294,13 +297,15 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - They retry after two seconds or when you move a yard, and whisper once after at least ten seconds without a way.
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
-- In those dungeons, bots that sink over 1.5 yards with no floor within three yards below return to confirmed floor or one of your recorded steps, even in combat.
+- Followers keep their original footing check along a walk. Doors and other hazards still stop unsafe walks.
+- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders
   take priority.
 - After a refused resurrection walk, the healer waits two seconds or until the healer or fallen member moves two yards.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
+- Tanks and melee companions can approach a visible enemy that stands and shoots when the path leaves sleeping groups alone.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
 - While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.
 - During that wait, a bot can continue its own walk out of a ground hazard when its escape attempt repeats.

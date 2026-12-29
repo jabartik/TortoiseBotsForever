@@ -411,6 +411,8 @@ class ThornBridgeReplay(unittest.TestCase):
         self.crossing = body(GROUND, "bool GroundCrossingLineClear(")
         self.join_support = bool(re.search(r"false, recorded, (?:afterJump \? nullptr : )?trail\w*\b", self.walk))
         self.solid_sight = "VMAP::ModelIgnoreFlags::M2" in self.crossing
+        join = re.search(r"GroundTrailJoinNear\([\s\S]*?<= ([\d.]+)f &&[^\n]*<= ([\d.]+)f", GROUND)
+        self.short_join = tuple(map(float, join.groups())) if join else (0, 0)
 
     @staticmethod
     def steps(route, spacing):
@@ -430,12 +432,16 @@ class ThornBridgeReplay(unittest.TestCase):
 
     def cross(self, start, end, steps, *, recorded=False, wall=False, thorns=False,
               start_floor=False, mesh=False, water=None):
+        height, flat = self.short_join
+        nearby = math.dist(start[:2], end[:2]) <= flat and abs(start[2] - end[2]) <= height and end in steps
         if wall and (not recorded or self.solid_sight):
             return "sight" if recorded else "join sight"
-        if thorns and not recorded:
+        if thorns and not recorded and not nearby:
             return "foot sight"
         if water and not (water == "surface" and recorded and "dryRecordedFloor" in self.crossing):
             return "liquid"
+        if nearby and abs(start[2] - end[2]) > 1.5:
+            return None
         if "trailLanding" in self.crossing and not recorded and end in steps:
             if 1.5 < start[2] - end[2] <= 3.1 and math.dist(start[:2], end[:2]) <= 3:
                 return None
@@ -472,7 +478,55 @@ class ThornBridgeReplay(unittest.TestCase):
         deck = ((2058.0, 1544.0, 80.5), (2056.0, 1542.5, 80.4), (2052.0, 1542.5, 80.0))
         self.assertIsNone(self.cross(bot, deck[1], deck))
         self.assertEqual(self.cross(bot, deck[1], deck, wall=True), "join sight")
-        self.assertEqual(self.cross((bot[0], bot[1], 85), deck[1], deck), "join floor")
+        self.assertEqual(self.cross((bot[0], bot[1], 85.5), deck[1], deck), "join floor")
+
+    def test_ag9_tank_steps_down_after_the_upper_walk_hits_a_gap(self):
+        tank = (2054.1, 1542.6, 84.4)
+        gap = (2059.4, 1543.9, 84.0)
+        deck = ((2052.5, 1543, 78.9), (2056, 1543, 78.2), (2058, 1544, 80.4), (2060.1, 1546.8, 80.4))
+        self.assertEqual(self.cross(tank, gap, deck), "join floor")
+        landings = [step for step in deck if self.cross(tank, step, deck, thorns=True) is None]
+        self.assertEqual(landings, [deck[2]])
+        self.assertIn("shortLanding->ms", self.walk)
+
+    def test_ag9_mage_keeps_its_approved_walk_or_steps_down_to_the_deck(self):
+        start = (2057.1, 1541.6, 83.4)
+        frames = ((330000, (2078.2, 1548.9, 82.1)), (335500, (2077.7, 1548.1, 82.1)),
+                  (341000, (2079.0, 1548.5, 82.0)), (346500, (2078.9, 1550.2, 82.0)))
+        self.assertIsNone(self.cross(start, (2058, 1544, 80.4), self.OUT, thorns=True))
+        footing = body(MOVE, "static bool GroundFloorMissing(")
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        for signature in ("bool MovementAction::LaunchLandWalk(", "bool MovementAction::DispatchMovement("):
+            launch = body(MOVE, signature)
+            self.assertIn("groundCheckedSpline = ", launch[launch.index("init.Launch()"):])
+        self.assertIn("move.groundCheckedSpline == id", brake)
+        self.assertIn("move.groundCheckedSpline == id", footing)
+        on_spline = float(re.search(r"ComputePosition\(0\).z\) <= ([\d.]+)f", footing)[1])
+        for ms, point in frames:
+            with self.subTest(ms=ms):
+                expected_z = point[2] + 0.1
+                stayed = point if abs(point[2] - expected_z) <= on_spline else start
+                self.assertGreater(math.dist(start, stayed), 18)
+        self.assertLess(on_spline, 1.6)
+
+    def test_missing_floor_tries_the_step_then_caps_returns_in_a_rolling_window(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertLess(update.index("TryFollowGroundTrail("), update.index("NearTeleportTo("))
+        window = int(re.search(r"now - \*footing.olderReturn >= (\d+)", update)[1])
+        self.assertIn("footing.olderReturn = footing.lastReturn", update)
+        self.assertIn("footing.lastReturn = now", update)
+        returns = []
+        for ms in (0, 5000, 10000, 15000, 29999, 30000, 31000, 35000):
+            if len(returns) < 2 or ms - returns[-2] >= window:
+                returns.append(ms)
+        self.assertEqual(returns, [0, 5000, 30000, 35000])
+
+    def test_short_join_cannot_cross_a_stone_floor_or_balcony_wall(self):
+        deck = ((0, 0, 0), (4, 0, 0))
+        for bot, step in (((0, 0, 5), deck[0]), ((4, 3, 3), deck[1])):
+            with self.subTest(bot=bot):
+                self.assertEqual(self.cross(bot, step, deck, wall=True, thorns=True), "join sight")
+        self.assertIn("!sees(0.05f, ignore)", self.crossing)
 
     def test_replay_c_joins_the_floor_and_walks_above_the_surface(self):
         join = (-708.3, -24.7, -31.0)
@@ -538,10 +592,11 @@ class ThornBridgeReplay(unittest.TestCase):
         self.assertEqual(self.cross((x, y - 2, z), steps[0], steps, wall=True), "join sight")
         self.assertIsNone(self.cross(steps[0], steps[1], steps, recorded=True, thorns=True))
 
-    def test_thorns_allow_recorded_walks_and_still_block_a_join(self):
+    def test_thorns_allow_recorded_walks_and_only_nearby_joins(self):
         start, end = self.OUT[4:6]
         self.assertIsNone(self.cross(start, end, self.OUT, recorded=True, thorns=True))
-        self.assertEqual(self.cross(start, end, self.OUT, thorns=True), "foot sight")
+        self.assertIsNone(self.cross(start, end, self.OUT, thorns=True))
+        self.assertEqual(self.cross((end[0], end[1] - 5.1, end[2]), end, self.OUT, thorns=True), "foot sight")
 
     def test_refused_gap_uses_recorded_support_and_keeps_other_gap_checks(self):
         line = body(MOVE, "static bool RefusedFollowLineClear(")

@@ -608,7 +608,7 @@ SHORE_EXIT
 
 REPLAY = r"""
 static void ReplayMixedTrail(std::vector<FollowTrailPoint> const& points, Map& map, Unit& bot,
-    float firstWalkYd, bool crossesIsland)
+    float firstWalkYd, bool crossesIsland, std::optional<FollowTrailPoint> firstStep = {})
 {
     map.mixedWalk = true;
     Unit player{&map, points.front().x, points.front().y, points.front().z};
@@ -644,6 +644,10 @@ static void ReplayMixedTrail(std::vector<FollowTrailPoint> const& points, Map& m
         walked |= follow.walks > walks;
         auto const& p = bot.spline.end;
         WorldPosition const end(map.id, p.x, p.y, p.z);
+        if (leg == 0 && firstStep)
+            assert(SwimTrailDistanceSq(p, *firstStep) < 0.01f && follow.walks > walks);
+        if (crossesIsland && dryIsland && p.z <= map.terrain.surface)
+            assert(!brain.swimTrail.swimWaypoint || brain.swimTrail.At(*brain.swimTrail.swimWaypoint).wet);
         for (auto const& point : visited)
             assert(point.distance(end) > 0.01f);
         visited.push_back(end);
@@ -694,6 +698,42 @@ static void TestW3Stand(unsigned index)
     if (index == 0)
         WorldPosition::pathType = kPathTypeIncomplete;
     ReplayMixedTrail(track, map, bot, index == 0 ? 5.0f : 0.1f, false);
+}
+
+static void TestW3Ag10Stand(unsigned index)
+{
+    FollowTrailPoint const stands[] = {{-449.7f, 255.6f, -55.1f}, {-450.4f, 253.9f, -55.0f},
+        {-452.0f, 272.3f, -54.7f}};
+    std::vector<FollowTrailPoint> const track{{-454.3f, 244.9f, -54.5f}, {-452.5f, 249.0f, -54.8f},
+        {-450.4f, 253.9f, -55.0f}, {-448.3f, 258.8f, -55.3f}, {-446.4f, 263.7f, -56.4f},
+        {-444.1f, 269.8f, -58.2f}, {-442.2f, 274.9f, -59.7f}, {-439.3f, 282.8f, -62.1f},
+        {-435.2f, 290.2f, -63.6f}, {-426.6f, 301.6f, -65.0f}, {-418.5f, 308.8f, -65.6f},
+        {-412.7f, 318.4f, -66.2f}};
+    auto const& stand = stands[index];
+    Map map;
+    map.id = 48;
+    map.terrain.surface = -56.0f;
+    map.terrain.floor = [&](float x, float y) {
+        if (index == 2 && y > track[3].y && y <= stand.y)
+        {
+            float const t = (y - track[3].y) / (stand.y - track[3].y);
+            if (std::fabs(x - (track[3].x + t * (stand.x - track[3].x))) < 0.1f)
+                return track[3].z + t * (stand.z - track[3].z);
+        }
+        for (std::size_t i = 1; i < 6 && y < 267.0f; ++i)
+            if (y <= track[i].y)
+                return track[i - 1].z + (track[i].z - track[i - 1].z) * (y - track[i - 1].y) /
+                    (track[i].y - track[i - 1].y);
+        return -75.0f;
+    };
+    map.sight = [&](float x, float y, float toX, float toY) {
+        if (index == 2 && x == stand.x && y == stand.y)
+            return toX == track[3].x && toY == track[3].y;
+        return std::fabs(toY - y) <= 14.0f;
+    };
+    Unit bot{&map, stand.x, stand.y, stand.z};
+    bot.wet = false;
+    ReplayMixedTrail(track, map, bot, 0.1f, false, track[index == 0 ? 2 : 3]);
 }
 
 static void TestDryIsland()
@@ -916,6 +956,56 @@ static void TestPinnedSwimRetry()
     WorldTimer::now = 12000;
     assert(follow.FollowPlayerSwim(&player, trail, false, true));
     assert(follow.swimEnd.x == 5.0f && follow.swimEnd.y == 5.0f && trail.swimWaypoint == 2);
+}
+
+static void TestCutSwimJoin(float corner, bool closed)
+{
+    Map map;
+    float const turn = closed ? 12.0f : corner;
+    Unit bot{&map, 0, 0, -55}, player{&map, turn, 25, -55};
+    bool checkedClosedArch = false;
+    map.sight = [&](float x1, float y1, float x2, float y2) {
+        return (y1 == 0 && y2 == 0) || (x1 == turn && x2 == turn &&
+            (y1 > 0 || (y2 <= 10 && (!closed || WorldTimer::now >= 32000))));
+    };
+    map.rim = [&](float x1, float z1, float x2, float) {
+        if (x1 == turn && x2 == turn)
+            return true;
+        if (closed && x1 == 12.0f && x2 == corner)
+        {
+            checkedClosedArch |= z1 == -54.0f;
+            return false;
+        }
+        return z1 == -54.0f;
+    };
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({corner, 0, -55});
+    trail.Record({turn, 10, -55});
+    trail.Record({player.x, player.y, player.z});
+    FollowAction follow(&brain, &bot, &player);
+    for (WorldTimer::now = 1000; WorldTimer::now <= 66000; WorldTimer::now += 1000)
+    {
+        if (follow.FollowPlayerSwim(&player, trail, false, true))
+        {
+            assert(follow.swimEnd.distance(WorldPosition(&bot)) <= 12.01f);
+            if (bot.y == 0)
+            {
+                if (follow.swimEnd.y == 0)
+                    assert(std::fabs(follow.swimEnd.x - std::min(bot.x + 12.0f, corner)) < 0.01f);
+                else
+                    assert(bot.x == turn && follow.swimEnd.x == turn && follow.swimEnd.y == 10);
+            }
+            bot.x = follow.swimEnd.x;
+            bot.y = follow.swimEnd.y;
+            bot.spline.finalized = true;
+        }
+        if (closed && WorldTimer::now == 27000)
+            assert(bot.x == 12 && bot.y == 0 && checkedClosedArch && !trail.swimWaypoint);
+    }
+    assert(bot.GetExactDist(&player) <= brain.GetRange("follow") + 0.01f);
 }
 
 static void TestW1Swimmer(bool rock, bool halfHeight)
@@ -1659,7 +1749,9 @@ int main(int argc, char** argv)
     if (argc > 1)
     {
         std::string_view const replay = argv[1];
-        if (replay.substr(0, 3) == "w3-")
+        if (replay.substr(0, 8) == "w3-ag10-")
+            TestW3Ag10Stand(replay[8] - '1');
+        else if (replay.substr(0, 3) == "w3-")
             TestW3Stand(replay[3] - '1');
         else if (replay == "dry-island")
             TestDryIsland();
@@ -1679,6 +1771,14 @@ int main(int argc, char** argv)
             TestStopBesideWadingPlayer();
         else if (replay == "swim-return")
             TestSwimmerReturnsPastBot();
+        else if (replay == "arch-18")
+            TestCutSwimJoin(18, false);
+        else if (replay == "arch-25")
+            TestCutSwimJoin(25, false);
+        else if (replay == "arch-40")
+            TestCutSwimJoin(40, false);
+        else if (replay == "arch-closed")
+            TestCutSwimJoin(18, true);
         else if (replay == "shallows")
             TestCombinedShallowStatus();
         else
@@ -1799,6 +1899,23 @@ class WaterFollowReplay(unittest.TestCase):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertRegex(swim, r"if \(retryHeld && clear\(goal\) && swim\(end\)\)\s+return true;")
         self.assertLess(swim.index("retryHeld && clear(goal)"), swim.index("trail.Waypoint("))
+
+    def test_cut_join_reuses_join_checks_before_skipping(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        self.assertIn("auto const swimJoin =", swim)
+        join = body(swim, "auto const swimJoin =")
+        self.assertIn("clear(waypoint, true)", join)
+        self.assertIn("waypoint, true)", join)
+        self.assertLess(swim.index("swimJoin(position(point), true)"), swim.index("first = *previousWaypoint"))
+        self.assertIn("trail.swimJoin = index", swim)
+        policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
+        self.assertIn("swimJoin.reset()", body(policy, "void ResetProgress()"))
+
+    def test_failed_swim_retry_drops_its_waypoint(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        failure = swim[swim.index("if (moved)"):]
+        self.assertIn("if (retryHeld)\n        trail.ResetProgress();", failure)
+        self.assertNotIn("previousWaypoint", failure)
 
     def test_fighting_player_keeps_an_active_swim_retry(self):
         retry = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
@@ -1923,6 +2040,12 @@ class WaterFollowReplay(unittest.TestCase):
         for check in ("FollowWalkTrail(", "kPathTypeNormal", "GroundPathProof::Complete"):
             with self.subTest(check=check):
                 self.assertIn(check, entry)
+
+    def test_dry_island_entry_advances_past_the_dry_waypoint(self):
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        launch = body(entry, "auto const launch =")
+        self.assertIn("trail->swimWaypoint = nextWet;", launch)
+        self.assertLess(launch.index("if (moved && dive"), launch.index("trail->swimWaypoint = nextWet;"))
 
     def test_wet_dungeon_follow_yields_to_breath_and_takes_over_from_the_walking_map(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
@@ -2093,7 +2216,9 @@ class WaterFollowReplay(unittest.TestCase):
             )
             for replay in (None, "shallows", "wall", "w1-swimmer", "w1-half-height", "w1-ledge", "w1-rock",
                            "water-retry", "retry-direct", "retry-fighting", "wading-stop", "swim-return",
-                           "w3-1", "w3-2", "w3-3", "w3-4", "w3-5", "w3-6", "dry-island", "dry-ledge-join"):
+                           "arch-18", "arch-25", "arch-40", "arch-closed",
+                           "w3-1", "w3-2", "w3-3", "w3-4", "w3-5", "w3-6",
+                           "w3-ag10-1", "w3-ag10-2", "w3-ag10-3", "dry-island", "dry-ledge-join"):
                 with self.subTest(replay=replay):
                     subprocess.run([str(executable)] + ([replay] if replay else []), check=True)
 

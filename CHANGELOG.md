@@ -7,11 +7,13 @@ All notable changes to TortoiseBotsForever are documented here.
 ### For players
 
 - Followers can use a complete walking route on stairs when the height data misses the floor.
+- Melee bots no longer step away from the harmless cannonball between Cannon Master Willey's riflemen.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
 - Healers resume following you when a resurrection walk stalls.
 - Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
 - Followers on shore look for a way into the water near the closest point on your recorded swim.
+- In five-player dungeons you lead, followers can walk to your route and continue across shallows and dry islands.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
 - Followers remember how far they walked along your recorded route when they have to join it again.
@@ -61,6 +63,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
 - In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
 - A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.
+- Swimming followers keep using the entry checks to finish a long join and can try later points if rock blocks it.
 - A refused walk can try another checked route after ten seconds without getting two yards nearer.
 - Followers rest within ten yards on your floor when they can see you or have a formation place.
 - Followers keep their recorded landing as a recovery point within one yard in the same instance.
@@ -152,6 +155,9 @@ All notable changes to TortoiseBotsForever are documented here.
   - The wait ends for the fight when an enemy comes within 8 yards of you or the tank.
   - A landed melee hit on a party member ends the wait even if it is fully absorbed.
   - Bots stop their own chases during the wait, including chases that start moving after the pull.
+- Tanks and melee bots approach enemies that stand and shoot as soon as they can see them and the way is clear of sleeping groups.
+- After ten seconds of refused approaches, tanks and melee bots try a reachable enemy in the same fight or stay near you.
+- In dungeons you lead, melee bots give a useless approach a quarter second before trying the same enemy again.
 - In dungeons and raids you lead, bots can use nearby walkable ground when the floor is hard to find and step down short, checked drops to follow, fight, heal or raise.
 - Bots can turn back to nearby solid ground if they lose their footing. They avoid unsupported climbs or drops of more than six yards while following you.
 - Between fights, bots that fall behind can catch up while others keep their places. If a walk fails, followers try your steps and can then try another bot's steps or move aside in five-player dungeons.
@@ -254,6 +260,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
 - Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.
 - Run traces give the check and location when a section of a recorded walk is refused.
+- Run traces name the spell, source type, location and radius when a bot tries to step out of an area effect.
 - The dashboard keeps saved fight replays after a restart.
 - The server clears old records from area spell checks and walks to buff party members.
 - The route guard tools run on Python 3.9.

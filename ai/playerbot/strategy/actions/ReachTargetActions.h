@@ -266,7 +266,7 @@ namespace ai
             {
                 if (paced)
                     NoteGroundReachRefused(ai, target);
-                return false;
+                return RecoverRefusedMelee(target);
             }
             bool const water = InWaterForApproach(bot) || InWaterForApproach(target);
             if (water && SurfacingForBreath(ai))
@@ -284,6 +284,8 @@ namespace ai
                     RestorePlayerGroundWalk(ai);
                 if (paced)
                     NoteGroundReachRefused(ai, target);
+                if (RecoverRefusedMelee(target))
+                    return true;
             }
             else if (paced && moved && splineBefore != splineAfter && !bot->movespline->Finalized())
                 NoteGroundReachSpline(ai, target, splineAfter);
@@ -303,6 +305,7 @@ namespace ai
 
     protected:
         bool WaitNearPlayer(Unit* target);
+        bool RecoverRefusedMelee(Unit* target);
 
         virtual bool ExecuteReach(Event& event)
         {
@@ -349,8 +352,9 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
-                if (!isFriend && PlayerChaseHeld(ai, bot, target))
-                    return WaitNearPlayer(target);
+                if (!isFriend && PlayerChaseHeld(ai, bot, target, -1.0f, nullptr, true))
+                    return getName() == "reach melee" ? NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE)
+                                                     : WaitNearPlayer(target);
                 // A player's dungeon group: no walk to an enemy through a shut door.
                 if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_SHUT_DOOR);

@@ -1152,6 +1152,11 @@ static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
     Player* const leader = PlayerDungeonGroundLeader(ai, bot);
     if (!leader || GroundTrailWalkArrived(bot, move) || ai::GroundTrailSupports(FollowWalkTrail(ai, bot, leader), feet))
         return false;
+    auto const& spline = *bot->movespline;
+    if (move.groundCheckedSpline == id && move.groundMeshSpline != id && (spline.Finalized() ?
+        (WorldPosition(bot).getVector3() - spline.FinalDestination()).squaredLength() <= 0.01f :
+        std::fabs(feet.z - spline.ComputePosition(0).z) <= 0.5f))
+        return false;
     ai::GroundMeshProbe mesh(bot);
     if (move.groundMeshSpline == id && ai::GroundPathFloor(feet,
             [&](ai::TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); },
@@ -1274,7 +1279,7 @@ void ai::NoteGroundReachRefused(PlayerbotAI* ai, Unit* target)
     // The time is fixed for the world update, even if a stop changes position within it.
     uint32 const now = GameTime::GetGameTimeMS();
     for (auto it = refusals.begin(); it != refusals.end();)
-        it = it->second.Waiting(now) ? std::next(it) : refusals.erase(it);
+        it = it->second.Recent(now) ? std::next(it) : refusals.erase(it);
     auto& retry = refusals[target->GetGUID()];
     auto const from = GroundFollowPoint(ai->GetBot()), goal = GroundFollowPoint(target);
     if (retry.Due(now, from, goal))
@@ -1844,9 +1849,22 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
         if (GroundFloorMissing(ai, bot))
         {
             auto const safe = *footing.anchor.last;
+            if (std::optional<bool> floorReaches; AI_VALUE(Unit*, "follow target") == dungeonLeader &&
+                MovementAction(ai, "follow").TryFollowGroundTrail(dungeonLeader, floorReaches, true))
+                return true;
             ai->StopMoving(false);
             move.BlockFollow(dungeonLeader->GetGUID(), false, now);
-            bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
+            if (GroundWalkDistance(footing.returnedAnchor, safe) > 0.5f)
+                footing.olderReturn = footing.lastReturn = std::nullopt;
+            if (!footing.olderReturn || now - *footing.olderReturn >= 30000)
+            {
+                footing.returnedAnchor = safe;
+                footing.olderReturn = footing.lastReturn;
+                footing.lastReturn = now;
+                bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
+            }
+            else
+                footing.anchor = {};
             return true;
         }
     }
@@ -1976,7 +1994,8 @@ bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
         FollowFallbackDrops(ai, bot, leader, spline.getPoint(end - 1).z);
     // This spline's floor was checked from its actual launch point. Core replans have a different spline ID.
     int32 const blocked = lowerEnd ? first :
-        move.groundMeshSpline == id ? end : GroundSplineBlockedAt(bot, trail, first, end, links);
+        (move.groundMeshSpline == id || move.groundCheckedSpline == id) ? end :
+        GroundSplineBlockedAt(bot, trail, first, end, links);
     if (blocked == end)
         return false;
 
@@ -3065,6 +3084,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
         followLaunch->Record(points, launchMs);
     if (launchMs > 0 && groundLeader && !drop && groundProof == ai::GroundPathProof::Complete)
         lastMove.groundMeshSpline = bot->movespline->GetId();
+    if (launchMs > 0 && groundLeader && !drop && CanTryPlayerGroundTrail(botAi, bot, leader))
+        lastMove.groundCheckedSpline = lastMove.playerDungeonDoors.splineId = bot->movespline->GetId();
     if (launchMsOut)
         *launchMsOut = launchMs;
     lastMove.splineId = bot->movespline->GetId();
@@ -4571,6 +4592,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         }
         if (groundLeader && !drop && groundProof == ai::GroundPathProof::Complete)
             dispatchMove.groundMeshSpline = bot->movespline->GetId();
+        if (!drop && CanTryPlayerGroundTrail(ai, bot, dropCheckLeader))
+            dispatchMove.groundCheckedSpline = bot->movespline->GetId();
     }
     // dmn-r10: the guarded route is the spline just launched, dispatched unchanged. The point generator left under it re-paths in the core
     // after a speed change or a root; the supervision (StandLeashRouteSupervise, every engine tick) judges any other spline that takes its
@@ -6961,7 +6984,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
         return false;
     }
     char const* refusal = "swim-entry-refused: no safe water in range";
-    if (trail && trail->swimWaypoint && !trail->At(*trail->swimWaypoint).wet)
+    bool const hasDryWaypoint = trail && trail->swimWaypoint && !trail->At(*trail->swimWaypoint).wet;
+    if (hasDryWaypoint)
         firstWaypoint = std::max(firstWaypoint, *trail->swimWaypoint);
     auto const launch = [&](std::vector<WorldPosition> const& leg, bool dive, bool trackedWalk = false)
     {
@@ -6984,6 +7008,18 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
             false, false, target, true, dive, false, trackedWalk), before, target, true);
         if (moved && dive && !wading)
             movement.gapDropSpline = bot->movespline->GetId();
+        if (moved && dive && hasDryWaypoint)
+        {
+            auto nextWet = *trail->swimWaypoint + 1;
+            while (nextWet < trail->end && !trail->At(nextWet).wet)
+                ++nextWet;
+            if (nextWet < trail->end)
+            {
+                trail->swimWaypoint = nextWet;
+                trail->swimJoin.reset();
+                trail->swimOnTrail = false;
+            }
+        }
         return moved;
     };
     auto const enter = [&](WorldPosition const& aim, bool exact, bool joining = false)
@@ -7054,6 +7090,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
         if (point && radius)
         {
             trail->swimWaypoint = index;
+            trail->swimJoin.reset();
             trail->swimOnTrail = false;
         }
         return point != nullptr;
@@ -7085,9 +7122,12 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
     auto const walk = [&](WorldPosition const& end)
     {
         auto route = end.getPathStepFrom(start, bot, true);
-        return (WorldPosition::LastPathStepType() == kPathTypeNormal && route.size() >= 2 &&
+        bool const walked = (WorldPosition::LastPathStepType() == kPathTypeNormal && route.size() >= 2 &&
             route.front().distance(start) <= 0.5f && route.back().distance(end) <= 0.5f &&
             walkRoute(std::move(route), true)) || walkRoute({start, end}, false);
+        if (walked)
+            ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, "follow-mixed-track");
+        return walked;
     };
     auto const mixedTrack = [&]
     {
@@ -7938,7 +7978,7 @@ static bool RefusedFollowLineClear(ai::RefusedFollowWalk<ai::TrailStep> const& r
     return (from + leg * t - refused).squaredLength() >= 0.25f;
 }
 
-bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches)
+bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches, bool recoverFooting)
 {
     auto& move = AI_VALUE(LastMovement&, "last movement");
     bool const refusedWalk = RefusedFollowWalkPending(leader);
@@ -7984,7 +8024,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         move.followRefusal.SupportRefusalDue(WorldTimer::getMSTime());
     if (refusedWalk)
         floorReaches.reset();
-    supportRefused |= refusedWalk;
+    supportRefused |= refusedWalk || recoverFooting;
     if (!continuing && !supportRefused)
         floorReaches = ai::DungeonFollowFloorReaches(ai, bot, start.getVector3(), leader);
     if (!continuing && floorReaches.value_or(false))
@@ -7993,7 +8033,8 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     auto const* clouds = CloudsForWalk();
     auto const* trailSupport = playerLedDungeon ? trail : nullptr;
     ai::GroundWalkFailure<ai::TrailStep> failure;
-    auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded, bool afterJump = false)
+    auto const clear = [&](ai::TrailStep const& from, ai::TrailStep const& to, bool recorded, bool afterJump = false,
+        bool shortJoin = false)
     {
         G3D::Vector3 const a(from.x, from.y, from.z), b(to.x, to.y, to.z);
         if (refusedWalk && !RefusedFollowLineClear(move.refusedFollowWalk, a, b, trail))
@@ -8009,16 +8050,34 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         }
         return ai::GroundCrossingLineClear(bot, a, b, [&](auto const& p)
             { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); },
-            false, recorded, afterJump ? nullptr : trailSupport, &failure, true);
+            false, recorded, afterJump ? nullptr : trailSupport, &failure, true, shortJoin);
     };
     Movement::PointsArray points{start.getVector3()};
     bool usesLiveStep = false;
     auto const append = [&](auto const& p, bool liveStep) { points.emplace_back(p.x, p.y, p.z); usesLiveStep = liveStep; };
     ai::GroundTrailPiece piece;
-    for (;;)
+    auto const feet = ai::GroundFollowPoint(bot);
+    ai::TrailStep const* shortLanding = nullptr;
+    if (trailSupport && !continuing && !trail->falling && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot) &&
+        ai::GroundStopOnFoot(bot))
+        for (auto const& step : trail->steps)
+        {
+            if (step.jump)
+                break;
+            float const dz = feet.z - step.z;
+            if ((recoverFooting ? dz > 0.0f : std::fabs(dz) > ai::kGroundTrailHeightYd) &&
+                trail->steps.back().ms - step.ms <= trail->steps.back().ms - trail->ground.reached.value_or(step.ms) &&
+                ai::GroundTrailJoinNear(feet, step) && clear(feet, step, false, false, true))
+                shortLanding = &step;
+        }
+    if (shortLanding)
+        append(*shortLanding, false);
+    else if (recoverFooting)
+        return false;
+    while (!shortLanding)
     {
         auto const firstJoin = piece.nextJoin;
-        if (ai::FollowGroundTrailWalk(*trail, ai::GroundFollowPoint(bot), {goal.x, goal.y, goal.z},
+        if (ai::FollowGroundTrailWalk(*trail, feet, {goal.x, goal.y, goal.z},
             clear, append, continuing || refusedWalk, &piece))
             break;
         if (piece.nextJoin > firstJoin && failure.reason && std::string_view(failure.reason) == "sight")
@@ -8046,7 +8105,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     if (hold.hold || FollowWalkWakesIdlePack(bot, points, packs))
         return refuse("follow-ground-trail-end: pack");
 
-    ai->StopMoving();
+    ai->StopMoving(!recoverFooting);
     bot->GetMotionMaster()->Update(0);
     if ((WorldPosition(bot).getVector3() - points.front()).squaredLength() > 0.0f)
         return refuse("follow-ground-trail-end: start");
@@ -8057,8 +8116,9 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         return refuse("follow-ground-trail-end: launch");
     if (usesLiveStep)
         ai::TrailPush(*trail, goal.x, goal.y, goal.z, WorldTimer::getMSTime(), false, 0);
-    trail->ground.end = usesLiveStep && (points.back() - goal.getVector3()).squaredLength() <= 0.01f ?
-        std::optional<uint32>(trail->steps.back().ms) : piece.reached;
+    trail->ground.end = shortLanding ? std::optional{shortLanding->ms} : piece.reached;
+    if (usesLiveStep && (points.back() - goal.getVector3()).squaredLength() <= 0.01f)
+        trail->ground.end = trail->steps.back().ms;
     move.followGroundTrailSpline = move.directFollowerSplineId = move.playerDungeonDoors.splineId = bot->movespline->GetId();
     move.ClearFollowRefusal();
     ai::NoteFollowPlace(bot, leader, points.back().x, points.back().y, points.back().z, "follow-ground-trail");
@@ -8374,6 +8434,11 @@ bool MovementAction::TryGroundGapHop(Player* leader, Unit* target)
         bot->movespline->GetId() != before && !bot->movespline->Finalized();
 }
 
+bool MovementAction::AttackGroundFightTarget(Player* leader, Unit* target)
+{
+    return AttackAction(ai, "ground fight recovery").Attack(leader, target);
+}
+
 bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
 {
     if (!bot->IsValidAttackTarget(target) || target->FindMap() != bot->FindMap() ||
@@ -8393,7 +8458,6 @@ bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
     }
 
     CcGuard cc(ai);
-    AttackAction attack(ai, "ground fight recovery");
     bool const canWalk = ai->CanMove();
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
     {
@@ -8405,7 +8469,7 @@ bool MovementAction::RecoverGroundFight(Player* leader, Unit* target)
             continue;
         if (ai::GroundFightReachable(bot, other, canWalk, sPlayerbotAIConfig.sightDistance,
                 !meleeFloor && ai::GroundDropLeader(ai, bot)) &&
-            !ai::PlayerChaseHeld(ai, bot, other) && attack.Attack(leader, other))
+            !ai::PlayerChaseHeld(ai, bot, other) && AttackGroundFightTarget(leader, other))
         {
             AI_VALUE(LastMovement&, "last movement").groundFight.wakeAtRetry = false;
             return true;
@@ -12521,6 +12585,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
 bool AvoidAoeAction::Execute(Event& event)
 {
     (void)event;
+    traceHazard = {};
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Hazard); // a hazard step wins over the stand (the keep-out ring's rule)
     float radius = 0.0f;
     WorldPosition center;
@@ -12584,6 +12649,16 @@ bool AvoidAoeAction::Execute(Event& event)
     return moved;
 }
 
+std::string AvoidAoeAction::ReactionHazardTrace() const
+{
+    if (!traceHazard.kind || !TortoiseBots::RunTraceService::Instance().Active())
+        return {};
+    char detail[128];
+    snprintf(detail, sizeof(detail), "%s %u %.1f %.1f %.1f %.1f", traceHazard.kind, traceHazard.spellId,
+        traceHazard.x, traceHazard.y, traceHazard.z, traceHazard.radius);
+    return detail;
+}
+
 void AvoidAoeAction::LogLedgeStay()
 {
     // The reaction pick asks again while the effect lasts: one line per member per 2 s.
@@ -12595,7 +12670,8 @@ void AvoidAoeAction::LogLedgeStay()
     ai::LedgeHoldStepOutNote(bot, ledgeStayX, ledgeStayY, ledgeStayZ);
     sLog.outBasic("[BOT] ledge-step %s stays in the ground effect at (%.1f %.1f %.1f): no step out on this side of the ledge line",
         bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), "stays: no step on this side of the ledge line");
+    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(),
+        "stays: no step on this side of the ledge line", ReactionHazardTrace());
 }
 
 void AvoidAoeAction::RecallPetFromHazard(float radius, const WorldPosition& center)
@@ -12679,6 +12755,7 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
             outRadius = std::max(outRadius, std::hypot(circle.x - bot->GetPositionX(), circle.y - bot->GetPositionY()) +
                 circle.landOutYd);
         outCenter = WorldPosition(bot->GetMapId(), circle.x, circle.y, z);
+        traceHazard = {"ground", circle.spellId, circle.x, circle.y, circle.z, circle.effectRadius};
         return true;
     }
     return false;
@@ -12705,6 +12782,7 @@ bool AvoidAoeAction::AvoidDamagingTrap(float& outRadius, WorldPosition& outCente
             continue;
         outRadius = radius;
         outCenter = WorldPosition(go->GetMapId(), go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
+        traceHazard = {"trap", GameObjectTrapSpellIdCompat(goInfo), circle.x, circle.y, circle.z, radius};
         return true;
     }
     return false;
@@ -12765,6 +12843,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
             keepoutRow = row;
             outRadius = row->keepoutRadius;
             outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+            traceHazard = {"list", row->auraSpellId, outCenter.getX(), outCenter.getY(), outCenter.getZ(), outRadius};
             return true;
         }
         // A listed proximity mine (Gnomeregan's Dark Iron Land Mine, #1080):
@@ -12803,6 +12882,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
                 continue;
             outRadius = circle.radius;
             outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+            traceHazard = {"trap", mine->armingAura, circle.x, circle.y, circle.z, circle.radius};
             hazardIsMine = true;
             hazardMine = guid;
             hazardMineArmed = armed;
@@ -12857,6 +12937,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
                     continue;
                 outRadius = circle.radius;
                 outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+                traceHazard = {"creature", triggerProto->Id, circle.x, circle.y, circle.z, radius};
                 hazardFound = true;
                 break;
             }
@@ -12894,7 +12975,8 @@ void AvoidAoeAction::NotePackStep(char const* branch, WorldPosition const& centr
         bot->GetName().c_str(), branch, centre.getX(), centre.getY(), radius, bot->GetPositionX(), bot->GetPositionY(), toX, toY,
         nearest < 0 ? 0u : uint32(units[nearest]->GetEntry()), slack);
     TortoiseBots::run::NoteCloudStep(bot, why);
-    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), std::string("cloud-step ") + why);
+    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), std::string("cloud-step ") + why,
+        ReactionHazardTrace());
 }
 
 bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk,
