@@ -2,7 +2,7 @@
 id: play-dungeons-the-shapers-terrace
 title: The Shaper's Terrace Guide
 category: play
-summary: "The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops."
+summary: "The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 168 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops."
 tags: [guide, dungeon, shapers-terrace, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -19,8 +19,8 @@ level: 60
 proof: "full run"
 proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 197 of 197 steps, 172 of 172 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
-players_blurb: "The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops."
-guide_blurb: "the six legs, 172 pulls and six boss steps, run to the end at level 60"
+players_blurb: "The route, six legs, 168 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops."
+guide_blurb: "the six legs, 168 pulls and six boss steps, run to the end at level 60"
 ---
 
 # The Shaper's Terrace Guide
@@ -29,13 +29,13 @@ guide_blurb: "the six legs, 172 pulls and six boss steps, run to the end at leve
 with no deaths, no wipes, no pauses and no help, in 155 minutes.
 
 The Shaper's Terrace is a Forever-only five-man on map 3001, run at the level-60 cap (its bosses are level 61-62).
-The `the_shapers_terrace` plan has been run end to end: a full self-driven run on core 0.1.44 finished all 197 steps
-and all 172 pulls, killed all six plan bosses, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 155 minutes.
+An earlier version of the `the_shapers_terrace` plan has been run end to end: a full self-driven run on core 0.1.44 finished
+all 197 steps and all 172 pulls, killed all six plan bosses, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 155 minutes.
 
 - **Recommended level:** 60. The full run and the segment both ran a level-60 party, trained, specced and geared for 60.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GM commander. The run of 19 December had a
   protection warrior tank, a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
-- **Plan:** `the_shapers_terrace` (6 legs, 204 steps, 172 pulls, 6 boss steps, 341 unit rows).
+- **Plan:** `the_shapers_terrace` (6 legs, 197 steps, 168 pulls, 6 boss steps, 336 unit rows).
 
 ## If you lead yourself
 
@@ -53,7 +53,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## Before you start
 
-A player who leads the party can start the run too: once the party is inside, type `.bot run start the_shapers_terrace`. The party needs a bot that can tank. GameMasters can also start the plan. The plan has 172 pulls, 6 boss steps and 26 moves, with no door, key or item
+A player who leads the party can start the run too: once the party is inside, type `.bot run start the_shapers_terrace`. The party needs a bot that can tank. GameMasters can also start the plan. The plan has 168 pulls, 6 boss steps and 23 moves, with no door, key or item
 rows. Bring the party into the instance before starting the run.
 
 1. **Enter the instance.** The instance table lists a server-side entrance for map 3001 and no client one, so a GM
@@ -82,12 +82,12 @@ The plan is six legs, one per boss, and the run plays them in order. Steps, pull
 
 | Leg | Name | Steps | Pulls | Unit rows | What it covers |
 | :---: | :--- | ---: | ---: | ---: | :--- |
-| 0 | `torrel_and_izharel` | 78 | 74 | 157 | The ledge drop, the landing pool, 74 pulls, then Tor'Rel with Izha'Rel (boss step at seq 77, -5628.3 -1223.8 33.8). |
-| 1 | `venomridge` | 37 | 21 | 48 | Dry walks between Tar Crawlers, then Venomridge (seq 36, -5908.8 -1192.2 6.8). |
-| 2 | `thunderhoof` | 30 | 24 | 38 | Two dry approaches to Tar Crawlers, then Thunderhoof (seq 29, -5952.4 -1463.5 8.6). |
-| 3 | `king_op` | 31 | 29 | 62 | 29 pulls, then King Op with his gorillas (seq 30, -6107.1 -1971.4 43.6). |
+| 0 | `torrel_and_izharel` | 79 | 74 | 157 | The ledge drop, the landing pool, 74 pulls, then Tor'Rel with Izha'Rel (boss step at seq 78, -5628.3 -1223.8 33.8). |
+| 1 | `venomridge` | 29 | 18 | 45 | Dry walks round the tar pit, 18 pulls, then Venomridge (seq 28, -5908.8 -1192.2 6.8). |
+| 2 | `thunderhoof` | 28 | 23 | 36 | Dry walks round the magma pool, 23 pulls, then Thunderhoof (seq 27, -5952.4 -1463.5 8.6). |
+| 3 | `king_op` | 32 | 29 | 62 | 29 pulls, then King Op with his gorillas (seq 31, -6107.1 -1971.4 43.6). |
 | 4 | `direhorn_matriarch` | 5 | 3 | 5 | A short leg: three pulls, then the Direhorn Matriarch (seq 4, -5862.1 -1739.6 13.2). |
-| 5 | `nanaya` | 23 | 21 | 31 | 21 pulls, then Nanaya (seq 22, -5854.2 -1587.5 37.3). |
+| 5 | `nanaya` | 24 | 21 | 31 | 21 pulls, then Nanaya (seq 23, -5854.2 -1587.5 37.3). |
 
 The plan uses only `move`, `pull` and `boss` rows. The row that leaves the landing pool carries the swim flag.
 
@@ -125,12 +125,12 @@ picks each boss up and the party fights with its ordinary class AI.
 
 | Encounter | Leg / step | What to watch |
 | :--- | :---: | :--- |
-| Tor'Rel (261811) with Izha'Rel (253218) | 0 / seq 77 | Pulled together. Tor'Rel claws the tank with Fiery Talons and goes Berserk 19.4 s in; Izha'Rel casts Chilled at a non-tank and Frost Shock at the party (Chilled's timing is inferred). |
-| Venomridge (261813) | 1 / seq 36 | Poison Bolt Volley around him and Tendon Rip on the tank; timers from the 1 Dec 2026 live capture. |
-| Thunderhoof (261812) | 2 / seq 29 | Thunderclap, Shock and Chain Lightning at the party. Lightning Cloud at a player. |
-| King Op (261993) | 3 / seq 30 | Shock at the party; the gorillas around him (262299, 262300, 262301) join the fight. Timers are inferred. |
+| Tor'Rel (261811) with Izha'Rel (253218) | 0 / seq 78 | Pulled together. Tor'Rel claws the tank with Fiery Talons and goes Berserk 19.4 s in; Izha'Rel casts Chilled at a non-tank and Frost Shock at the party (Chilled's timing is inferred). |
+| Venomridge (261813) | 1 / seq 28 | Poison Bolt Volley around him and Tendon Rip on the tank; timers from the 1 Dec 2026 live capture. |
+| Thunderhoof (261812) | 2 / seq 27 | Thunderclap, Shock and Chain Lightning at the party. Lightning Cloud at a player. |
+| King Op (261993) | 3 / seq 31 | Shock at the party; the gorillas around him (262299, 262300, 262301) join the fight. Timers are inferred. |
 | Direhorn Matriarch (262127) | 4 / seq 4 | Puncture on the tank, Tail Lash (stun around her) and Trihorn Charge at someone else; timers from the 1 Dec 2026 live capture. |
-| Nanaya (261809) | 5 / seq 22 | Roots herself every 17 s from 18 s and energizes from the next crystal (blue, red, green, yellow), then casts that crystal's ability (Blizzard, Blast Wave, an aura, Chain Lightning) 6 s later, plus Powerful Slam and Sonic Screech. Green and yellow timers are inferred. |
+| Nanaya (261809) | 5 / seq 23 | Roots herself every 17 s from 18 s and energizes from the next crystal (blue, red, green, yellow), then casts that crystal's ability (Blizzard, Blast Wave, an aura, Chain Lightning) 6 s later, plus Powerful Slam and Sonic Screech. Green and yellow timers are inferred. |
 
 A waived boss gives no kill credit. `.tb run status <leader>` names it. The run of 19 December killed Tor'Rel
 (dead by step 82) and, in its last segment, Nanaya, Thunderhoof, Venomridge, King Op and the Direhorn Matriarch, with 0
@@ -150,12 +150,12 @@ bot's way to that point crosses or ends in liquid`). Live runs on 2026-12-19 and
 
 Do not move these points back toward the pool: the clearance check and the navmesh path check both rely on them.
 
-### Tar Crawler approaches
+### Later walk points
 
-- Leg 1 uses five dry moves. The tank returns to the exact second stand before walking around the pool to the third.
-- Leg 2 uses two dry firing positions for its two Tar Crawler pulls.
-- Leg 1 killed all three crawlers in all three live tries, with no pauses, skips or deaths. One try needed help
-  bringing a follower to the group. Leg 2 passed all three tries. The 204-step route still needs a full run.
+- Leg 0 takes a via move before pull group 63, leg 1 one before pull group 3, leg 3 one before pull group 12,
+  and leg 5 one before pull group 14.
+- The separate Tar Crawler pulls are out of legs 1 and 2; the dry points that remain are kept.
+- The 197-step route still needs a full run.
 
 ## Known stops and their fixes
 
