@@ -1560,11 +1560,11 @@ void PlayerbotAI::UpdateLeadTrail()
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
-ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target, bool wet)
+ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target, bool active)
 {
     if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
         playerSwimInstance != bot->GetInstanceId() ||
-        (wet && !(PlayerDungeonSwimFollow(target) && InSwimmableWater(bot, true) && InSwimmableWater(target))))
+        (active && !PlayerDungeonSwimFollow(target)))
         return nullptr;
     return &playerSwimTrail;
 }
@@ -1586,7 +1586,8 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
     Player* const leader = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
     if (!leader || !bot->IsAlive() || !leader->IsAlive() || !leader->IsInWorld() || leader->GetVehicle() ||
         bot->IsBeingTeleported() || leader->IsBeingTeleported() || bot->FindMap() != leader->FindMap() ||
-        !ai::InSwimmableWater(leader) || TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+        (!ai::InSwimmableWater(leader) && !(GetPlayerSwimTrail(leader) && InWaterForApproach(leader))) ||
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
     {
         playerSwimTrail.Clear();
         playerSwimTarget = ObjectGuid();
