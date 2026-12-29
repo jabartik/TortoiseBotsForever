@@ -415,9 +415,11 @@ class ThornBridgeReplay(unittest.TestCase):
         self.assertIn("action == ai::TrailAction::Jump", owner_steps)
         self.assertIn("MoveJump(", owner_steps)
 
-    def test_a_nearer_jump_cannot_allow_a_walk_join_beyond_ten_yards(self):
+    def test_a_walk_join_keeps_ten_yards_unless_the_bot_is_past_a_takeoff(self):
+        # Past a takeoff the landing may be up to 15 yards on, every yard of it checked (test_follow_island_policy.cpp).
         walk = body(TRAIL, "bool FollowGroundTrailWalk(")
-        self.assertIn("gap > (pastTakeoff ? kOwnerGapHopYd : kFollowTrailJoinYd)", walk)
+        self.assertIn("if (gap >= nearest || gap > kOwnerGapHopYd)", walk)
+        self.assertIn("if (!nearestIsJump && nearest > kFollowTrailJoinYd)\n        return false;", walk)
 
 
 if __name__ == "__main__":

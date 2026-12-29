@@ -18620,11 +18620,11 @@ def test_razorfen_kraul_thorn_bridge_1229():
     if leg0 != list(range(99)) or len(leg0_units) != 56:
         problems.append(f'leg 0 has {len(leg0)} steps and {len(leg0_units)} unit rows, want 99 and 56')
     for seq, kind, x, y, z, flags, comment in (
-            (25, 'move', 2040.3499755859375, 1539.5, 77.80000305175781, '64', 'h-rfkb: thorn bridge there'),
-            (26, 'move_hop_exact', 2048.0, 1542.5, 79.69999694824219, '0', 'h-rfkb: thorn bridge there'),
-            (35, 'move', 2070.43994140625, 1565.5799560546875, 80.19999694824219, '0', 'h-rfkb: thorn bridge there'),
-            (49, 'move', 2070.43994140625, 1565.5799560546875, 80.19999694824219, '64', 'h-rfkb: thorn bridge back'),
-            (59, 'move', 2040.3499755859375, 1539.5, 77.80000305175781, '0', 'h-rfkb: thorn bridge back')):
+            (25, 'move', 2040.3499755859375, 1539.5, 77.80000305175781, '64', 'thorn bridge there'),
+            (26, 'move_hop_exact', 2048.0, 1542.5, 79.69999694824219, '0', 'thorn bridge there'),
+            (35, 'move', 2070.43994140625, 1565.5799560546875, 80.19999694824219, '0', 'thorn bridge there'),
+            (49, 'move', 2070.43994140625, 1565.5799560546875, 80.19999694824219, '64', 'thorn bridge back'),
+            (59, 'move', 2040.3499755859375, 1539.5, 77.80000305175781, '0', 'thorn bridge back')):
         row = rows.get((0, seq))
         if row is None or (row['kind'], str(row['flags']), row['comment']) != (kind, flags, comment) or \
                 not all(abs(float(row[c]) - v) < 1e-6 for c, v in (('x', x), ('y', y), ('z', z))):

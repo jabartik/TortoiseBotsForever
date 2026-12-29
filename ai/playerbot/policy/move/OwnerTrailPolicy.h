@@ -160,7 +160,7 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         float const gap = distance(from, point);
         bool const pastTakeoff = !joinRecordedStep && b.jump && dot > 0.0f;
         bool const resume = continuing && gap <= kFollowGroundTrailResumeYd;
-        if (gap >= nearest || gap > (pastTakeoff ? kOwnerGapHopYd : kFollowTrailJoinYd))
+        if (gap >= nearest || gap > kOwnerGapHopYd)
             continue;
         if (joinRecordedStep && (a.jump || std::fabs(from.z - point.z) > kGroundTrailHeightYd))
             continue;
@@ -188,7 +188,7 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
             continue;
         auto const to = length <= remaining ? end : between(from, end, remaining / length);
         // A clipped endpoint on a recorded walk inherits the height of that segment.
-        if (!clear(from, to, i == first ? recordedJoin : i < trail.steps.size()))
+        if (!clear(from, to, i != first || recordedJoin))
             return false;
         append(to, i == trail.steps.size());
         from = to;

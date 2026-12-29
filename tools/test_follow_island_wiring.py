@@ -269,7 +269,7 @@ class FollowIslandWiring(unittest.TestCase):
     def test_only_the_join_checks_map_height_when_replaying_the_bridge(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
         self.assertIn("clear(from, point, resume)", policy)
-        self.assertIn("clear(from, to, i == first ? recordedJoin : i < trail.steps.size())", policy)
+        self.assertIn("clear(from, to, i != first || recordedJoin)", policy)
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\},\s*false, recorded, trailSupport, &failure\)")
         crossing = body(GROUND, "bool GroundCrossingLineClear(")
