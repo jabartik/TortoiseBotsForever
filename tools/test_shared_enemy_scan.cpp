@@ -47,7 +47,7 @@ namespace
 
         Bot(bool on, std::uint32_t phase) : keyOn(on), phaseMs(phase) {}
 
-        void Read(List& list, std::uint32_t now, std::uint32_t update, bool fullRate)
+        void Read(List& list, std::uint32_t now, std::uint32_t update, bool fullRate, bool raiseRoute = false)
         {
             std::time_t const second = static_cast<std::time_t>(now / 1000);
             bool const due = ValueNeedsRefresh(second, list.checked, 2, false, true);
@@ -85,9 +85,10 @@ namespace
                     list.copy = EnemyScanCopy{ dataMs, transition, stored };
                     list.full = true;
                 }
-                else if (fullRate || !EnemyScanClockFresh(lastScanMs != 0, now - lastScanMs, now, phaseMs))
+                else if (raiseRoute || fullRate || !EnemyScanClockFresh(lastScanMs != 0, now - lastScanMs, now, phaseMs))
                 {
-                    lastScanMs = now;
+                    if (!raiseRoute)
+                        lastScanMs = now;
                     list.copy.dataMs = now;
                     list.full = true;
                     ++(list.range < kShared ? shortScans : wideScans);
@@ -148,6 +149,17 @@ int main()
     CHECK(!EnemyScanClockFresh(true, 1000, 500, 0), "a second old scan is renewed");
     CHECK(!EnemyScanClockFresh(true, 10, 1050, 0), "the bot's phase window renews");
     CHECK(!EnemyScanClockFresh(true, 1500, 500, 0), "never older than the cap");
+
+    {
+        Bot bot(false, 500);
+        List attack{8.0f}, ordinaryRoute{60.0f}, safetyRoute{60.0f};
+        bot.Read(attack, 100000, 1, false);
+        bot.Read(ordinaryRoute, 100001, 1, false);
+        bot.Read(safetyRoute, 100001, 1, false, true);
+        CHECK(attack.full && !ordinaryRoute.full, "the short list uses the clock before a cold ordinary route list");
+        CHECK(safetyRoute.full && safetyRoute.copy.dataMs == 100001, "the trail's first safety read scans independently");
+        CHECK(bot.lastScanMs == 100000, "the safety read leaves the ordinary clock alone");
+    }
 
     // Today (key off), one think a second and a phase window never hit: the first list is fresh, the others starve.
     for (int order = 0; order < 3; ++order)

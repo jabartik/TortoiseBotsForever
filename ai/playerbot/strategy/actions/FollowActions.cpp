@@ -318,8 +318,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (FollowOwnerSteps(followTarget, moved))
         return moved;
 
-    if (!stationStop && lastMove.gapBlocked.IsEmpty() && TryFollowFromOffMesh(followTarget))
-        return true;
+    if (auto const step = !stationStop && lastMove.gapBlocked.IsEmpty() ? TryFollowFromOffMesh(followTarget) : std::nullopt)
+        return *step;
 
     if (FollowOwnerLegs(followTarget, moved))
         return moved;
@@ -1268,12 +1268,12 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
             return true;
 
         // Own clock and throttle (LedgeStepDownPolicy.h): only fires on an island edge.
-        if (!ground && movement.gapBlocked.IsEmpty() &&
-            (TryFollowFromOffMesh(followTarget, true) || StepDownOffLedge(followTarget)))
-        {
-            moved = true;
-            return true;
-        }
+        if (!ground && movement.gapBlocked.IsEmpty())
+            if (auto const recovered = TryFollowFromOffMesh(followTarget, true); recovered || StepDownOffLedge(followTarget))
+            {
+                moved = recovered.value_or(true);
+                return true;
+            }
     }
 
     if (!ground && !watch.WalkDue(nowMs))

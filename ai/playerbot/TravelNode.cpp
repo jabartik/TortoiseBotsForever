@@ -1319,11 +1319,11 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
 // Dungeon "hold before a pack" follow (AiPlayerbot.DungeonFollowHoldBeforePacks):
 // end the route just outside the aggro radius (Creature::GetAttackDistance) of the
 // first unpulled hostile creature it passes. The melee-reach clip above only stops
-// a bot once it is already in the pack. Reads the cached "possible targets" list
-// (recalculated at most once a second by its own cache; the pull and step-out code
-// read the same list), so this adds no grid search of its own.
+// a bot once it is already in the pack. Ordinary follow shares its cached target
+// list with the pull and step-out code. The raise-route list keeps a recent attack
+// scan from hiding an enemy on the player's trail.
 void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult& packHold,
-    bool alongRoute, bool extraMargin)
+    bool alongRoute, bool extraMargin, bool freshTargets)
 {
     bool const reuseTargets = packHold.reuseTargets;
     packHold = PackHoldResult();
@@ -1345,7 +1345,7 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
     // SharedEnemyScan it refreshes standing too, to see a patrol arrive.
     std::list<ObjectGuid> nearby;
     if (alongRoute)
-        nearby = AI_VALUE2(std::list<ObjectGuid>, "possible targets no los", std::to_string(
+        nearby = AI_VALUE2(std::list<ObjectGuid>, "possible targets no los", freshTargets ? "raise route" : std::to_string(
             static_cast<int>(sPlayerbotAIConfig.sightDistance)) + ":1");
     else
         nearby = EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ?

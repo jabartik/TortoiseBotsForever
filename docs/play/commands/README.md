@@ -221,10 +221,13 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Followers check where each trail section ends and refuse sections that end over four yards below both of you.
 - Followers stop if a door closes ahead during a trail walk.
 - Followers check for idle packs before each trail section of up to seven yards.
+- A trail section checks for nearby enemies even when another target list was just checked.
 - They check beyond their attack range and leave extra space when pack holding is enabled.
+- If an idle pack blocks the trail, followers wait until the next recovery attempt.
 - With no complete route to you, follow and formation walks refuse landings over four yards below both of you
   while followers have your trail or you are on their level.
 - Followers look for another way to reach you after refusing a step that lands too low.
+- When checking several possible landings, followers reuse one floor check from where they stand to where you stand.
 - While stepping off a ledge, followers skip low landings and can try a shallower landing or a step sideways.
 - In five-player dungeons you lead, they then try another bot’s recent walk.
 - Followers then test a safe start two to five yards aside and can still take a short ledge step.
