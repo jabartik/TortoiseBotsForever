@@ -206,6 +206,7 @@ class CallSites(unittest.TestCase):
         self.assertLess(possible.index(guard), possible.index("GetLastVictim()"))
         chase = function_body(self.impl, "bool ai::PlayerChaseHeld(")
         self.assertIn("SideRoomPlayerGuardian(ai, bot, target)", chase)
+        self.assertIn("if (SideRoomPlayerGuardian(ai, bot, target))", chase)
 
     def test_grouped_healer_can_wand_an_idle_guardian_behind_a_shut_gate(self):
         triggers = text("ai/playerbot/strategy/triggers/GenericTriggers.cpp")

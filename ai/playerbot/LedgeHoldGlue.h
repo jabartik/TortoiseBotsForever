@@ -44,7 +44,7 @@ namespace ai
     // A tank whose chase is held and who has nothing in reach: true (once a second) when he is to take an enemy in reach.
     bool IdleClearEngageDue(PlayerbotAI* ai, Player* bot);
 
-    Player* PlayerChaseLeader(PlayerbotAI* ai, Player* bot, bool leaderOnly = false);
+    Player* PlayerChaseLeader(PlayerbotAI* ai, Player* bot, bool leaderOnly = true);
     bool PlayerChaseCandidate(Unit* target);
     bool OpeningHoldFor(PlayerbotAI* ai, Player* bot, Unit* target, bool playerOrder = false);
     bool PlayerChaseMarked(Player* bot, Unit* target);
