@@ -177,6 +177,10 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Automatic meals can wait up to eight seconds while a follower is stopped near the lead's recent trail
   where the height check finds no floor.
 - In a bot-led five-player run, if magma blocks a stalled follower's catch-up walk, it tries a checked walk to the lead.
+- In a dungeon run with only bots, a follower that repeatedly reports success while standing still can try a short walk
+  toward the leader up to three times. During a rest or wait, it can catch up once the leader stops.
+  Holds, stealth waits and active seated meals take priority. If the first launch fails, the next attempt tests a direct
+  walk to the same spot on the floor.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.

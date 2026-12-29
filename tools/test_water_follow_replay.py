@@ -408,6 +408,7 @@ struct FollowAction : MovementAction
         return true;
     }
     bool Execute(Event&);
+    bool ExecuteDryFollow(Unit* target) { return ExecuteFollow(target); }
     bool ExecuteFollow(Unit* target)
     {
         if (ai->shoreReady && ai->shore.Wet())

@@ -2516,13 +2516,23 @@ static bool LandWalkRouteRefused(PlayerbotAI* botAi, Player* bot, Movement::Poin
         (checkCloud && WalkCloudLandingRefused(botAi, bot, points.back()));
 }
 
+void MovementAction::RunFollowLaunch::Record(Movement::PointsArray const& path, int32 ms)
+{
+    points = path.size();
+    length = 0;
+    for (std::size_t i = 1; i < points; ++i)
+        length += (path[i] - path[i - 1]).length();
+    launchMs = ms;
+}
+
 // A short walk that never leaves the navmesh: the path comes from the same
 // query the routes use (steep ground excluded, stairs allowed), and with no
 // real path the bot does not move. The point generator under the spline only
 // marks a walk in flight and re-paths in the core when the bot's speed changes.
 bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested, bool walk, uint32* pathTypeOut,
     char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard, bool meshHoleChecked, Player* followLeader,
-    Unit* fightTarget, bool allowShortDetour, ai::LedgeHoldGate ledgeGate, bool checkCloud, WorldObject* dropTarget)
+    Unit* fightTarget, bool allowShortDetour, ai::LedgeHoldGate ledgeGate, bool checkCloud, WorldObject* dropTarget,
+    RunFollowLaunch* followLaunch)
 {
     PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
     if (!botAi || !botAi->GetAiObjectContext())
@@ -2705,6 +2715,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
     int32 const launchMs = init.Launch();
     if (launchMs > 0)
         RememberFollowFloorRepair(bot, following, lastMove, points, repair);
+    if (followLaunch)
+        followLaunch->Record(points, launchMs);
     if (launchMsOut)
         *launchMsOut = launchMs;
     lastMove.splineId = bot->movespline->GetId();
@@ -2767,7 +2779,8 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
     WorldObject* const dropTarget = followTarget ? followTarget :
         (IsPartyRaiseWalk() ? ai->PartyRaiseBody(groundFightTarget) : groundFightTarget);
     if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard, meshHoleChecked, followLeader,
-            groundFightTarget, allowShortDetour, ledgeGate, false, dropTarget))
+            groundFightTarget, allowShortDetour, ledgeGate, false, dropTarget,
+            recordRunFollowLaunch ? &runFollowLaunch : nullptr))
     {
         LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
         if (!followLeader || lastMove.moveFailReason != MOVE_FAIL_LEAD_UNREACHABLE)
@@ -4071,6 +4084,27 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         dispatchMove.setPath(TravelPath());
         return false;
     }
+    if (runUnstickPointWalk)
+    {
+        if (pointPath.size() != 2 || WalkStartLeft(bot, pointPath.front()))
+            return false;
+        auto const& end = pointPath.back();
+        uint32 const before = bot->movespline->GetId();
+        if (!ai::RunDoorPoint(ai, bot, bot->GetMapId(), end.x, end.y, end.z, false, getName().c_str(),
+                MovementWalkRunSpeedSelectionMode::ForceRun, true))
+            return false;
+        mm.Update(0);
+        dispatchLaunched = bot->movespline->GetId() != before && !bot->movespline->Finalized();
+        if (recordRunFollowLaunch)
+            runFollowLaunch.Record(pointPath, dispatchLaunched ? bot->movespline->Duration() : 0);
+        if (dispatchLaunched)
+        {
+            dispatchMove.splineId = bot->movespline->GetId();
+            dispatchMove.splineTravel = dispatchMove.splineWalk = false;
+            ai::StandLeashRouteRemember(bot, leashSource);
+        }
+        return dispatchLaunched;
+    }
     if (fixedSpline || approachingDoor || groundLeader)
     {
         // A point generator can replace the checked spline with a new path on a speed change.
@@ -4112,6 +4146,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     init.MovebyPath(pointPath);
     init.SetWalk(moveMode == FORCED_MOVEMENT_WALK);
     int32 const launchMs = init.Launch();
+    if (recordRunFollowLaunch)
+        runFollowLaunch.Record(pointPath, launchMs);
     if (launchMs <= 0 && enteredSwim)
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
     dispatchLaunched = launchMs > 0;
@@ -5087,7 +5123,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return true;
 
-    bool const checkClouds = !react && (!exactRoute || swimLeg || trackedShoreDispatch) &&
+    bool const checkClouds = !react && (!exactRoute || swimLeg || trackedShoreDispatch || runUnstickPointWalk) &&
         endPos.GetMapId() == bot->GetMapId();
     auto const* clouds = checkClouds ? CloudsForWalk() : nullptr;
     bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard) || clouds || swimLeg;
@@ -7413,6 +7449,129 @@ bool MovementAction::LaunchFollowRecovery(Player* leader, Movement::PointsArray 
     auto const& end = bot->movespline->FinalDestination();
     ai::NoteFollowPlace(bot, leader, end.x, end.y, end.z, reason);
     return true;
+}
+
+std::string MovementAction::RunFollowStallState() const
+{
+    return "flags " + std::to_string(static_cast<uint32>(bot->m_movementInfo.GetMovementFlags())) +
+        " stand " + std::to_string(static_cast<uint32>(bot->GetStandState())) +
+        " finalized " + std::to_string(bot->movespline->Finalized()) +
+        " rooted " + std::to_string(bot->HasUnitState(UNIT_STATE_ROOT)) +
+        " stunned " + std::to_string(bot->HasUnitState(UNIT_STATE_STUNNED)) +
+        " confused " + std::to_string(bot->HasUnitState(UNIT_STATE_CONFUSED)) +
+        " noFreeMove " + std::to_string(bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE)) +
+        " distracted " + std::to_string(bot->HasUnitState(UNIT_STATE_DISTRACTED)) +
+        " castingBlocksMove " + std::to_string(bot->IsMovementPreventedByCasting()) +
+        " runSpeed " + std::to_string(bot->GetSpeed(MOVE_RUN)) +
+        " walkSpeed " + std::to_string(bot->GetSpeed(MOVE_WALK));
+}
+
+void MovementAction::NoteRunFollowStall(Unit* target, WorldPosition const& point, char const* event,
+    char const* reason, std::string state, RunFollowLaunch const* prior)
+{
+    auto const launch = [](RunFollowLaunch const& sample)
+    {
+        return " points " + std::to_string(sample.points) + " length " + std::to_string(sample.length) +
+            " launchMs " + std::to_string(sample.launchMs);
+    };
+    if (state.empty())
+        state = RunFollowStallState();
+    state += " reason ";
+    state += reason;
+    state += launch(runFollowLaunch);
+    if (prior)
+        state += " priorFollow" + launch(*prior);
+    TortoiseBots::RunTraceService::Instance().NoteFollowPlace(bot, target, point.x, point.y, point.z, event, state.c_str());
+}
+
+bool MovementAction::WalkRunFollowUnstick(Unit* target, std::optional<RunFollowUnstickWatch::Point>& retryPoint)
+{
+    WorldPosition const start(bot);
+    auto const retry = retryPoint;
+    retryPoint.reset();
+    auto const prior = runFollowLaunch;
+    runFollowLaunch = {};
+    std::string const state = recordRunFollowLaunch ? RunFollowStallState() : std::string();
+    auto const note = [&](WorldPosition const& point, char const* outcome)
+    {
+        if (recordRunFollowLaunch)
+            NoteRunFollowStall(target, point, "follow-unstick", outcome, state, &prior);
+    };
+
+    WorldPosition goal;
+    if (retry)
+        goal = WorldPosition(start.GetMapId(), retry->x, retry->y, retry->z);
+    else
+    {
+        auto const path = WorldPosition(target).getPathStepFrom(start, bot);
+        auto const next = std::find_if(path.begin(), path.end(),
+            [&](WorldPosition const& p) { return p.distance(start) >= 3.0f; });
+        if (next == path.end())
+        {
+            note(start, "no-path");
+            return false;
+        }
+        WorldPosition const& previous = next == path.begin() ? start : *std::prev(next);
+        float const fraction = std::min(1.0f, (5.0f - previous.distance(start)) / previous.distance(*next));
+        goal = previous + (*next - previous) * fraction;
+    }
+    if (!SameLevelFloorHeight(bot->GetMap(), goal.x, goal.y, goal.z, goal.z, 1.0f) ||
+        ai::FormationWalkRefused(ai, bot, goal.x, goal.y, goal.z) || ai::LeadWayWaitBeforeWalk(ai, bot) ||
+        ai::FollowShutDoorWaitBeforeFollow(ai, bot, goal.x, goal.y, goal.z))
+    {
+        note(goal, retry ? "point-refused" : "refused");
+        return false;
+    }
+
+    auto& movement = AI_VALUE(LastMovement&, "last movement");
+    movement.ClearRoute();
+    movement.splineId = 0;
+    movement.plannedRouteSplineId = 0;
+    movement.directFollowerSplineId = 0;
+    movement.runFollowSplineId = 0;
+    movement.followShutDoor.pointSplineId = 0;
+    movement.plannedRouteSplineEndSet = false;
+    ai->StopMoving(false);
+    bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+    auto savedGuard = std::move(launchGuard);
+    launchGuard = [&](Movement::PointsArray const& points)
+    {
+        if (points.size() < 2)
+            return false;
+        float const reach = (points.back() - start.getVector3()).length();
+        if (reach < 3.0f || reach > 6.0f || (savedGuard && !savedGuard(points)))
+            return false;
+        if (retry && (points.size() != 2 || (points.back() - goal.getVector3()).squaredLength() > 0.0001f))
+            return false;
+        for (std::size_t i = 1; i < points.size(); ++i)
+            if (!FollowGroundLineClear(ai, bot, points[i - 1], points[i]))
+                return false;
+        return true;
+    };
+    LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
+    ai::FollowShutDoorWalkScope const doorWalk(ai, bot);
+    uint32 const before = bot->movespline->GetId();
+    dispatchLaunched = false;
+    bool accepted;
+    if (retry)
+    {
+        std::vector<WorldPosition> const route{start, goal};
+        runUnstickPointWalk = true;
+        accepted = MoveTo2(goal, false, false, false, false, nullptr, "move_follow",
+            &route, true, true, nullptr, true, false, true);
+        runUnstickPointWalk = false;
+    }
+    else
+        accepted = WalkChecked(goal, false, true, true, nullptr, false, true);
+    launchGuard = std::move(savedGuard);
+    if (!retry && accepted && !dispatchLaunched)
+        retryPoint = RunFollowUnstickWatch::Point{goal.x, goal.y, goal.z};
+    bool const moved = accepted && dispatchLaunched && bot->movespline->GetId() != before && !bot->movespline->Finalized();
+    if (moved)
+        movement.directFollowerSplineId = movement.followShutDoor.pointSplineId = bot->movespline->GetId();
+    note(goal, retry ? (moved ? "point-launched" : "point-refused") : (moved ? "launched" : "refused"));
+    return moved;
 }
 
 bool MovementAction::TryFollowStartAside(Player* leader)

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,6 +86,7 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowP
 // BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
 std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
 ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot);
+std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead, bool& waiting, char const*& block);
 ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch);
 bool BotRunSwimFollowDue(Player* bot, Unit* lead);
 // BotCommands::NoteDoorVeto: queues a rate-limited `door-veto` event for the member's run.

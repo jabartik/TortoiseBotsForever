@@ -82,6 +82,11 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
+`follow-unstick` records a short recovery attempt, including a point-generator retry. `follow-stall` gives the reason a
+stationary follower could not try, once per stall after eight seconds and at most three times per bot per run.
+Both give movement flags, stand state, spline finalization, control states and speeds. `points` and `length` describe the
+route handed to the core before it adjusts the vertices. `launchMs` is the launch duration, with `0` for a failed launch
+and `-1` when no launch was recorded. `priorFollow` gives the previous follow launch on a recovery row.
 `follow-run-track` marks a launched walk on the bot lead's recorded path.
 `follow-floor-points` marks a launched player-follow walk that added floor points. The `to` fields give the first added point.
 `follow-map-link` marks a short connection used by a launched player-follow walk. The `to` fields give the far end.

@@ -36,6 +36,7 @@
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
+#include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/PlayerSwimFollowPolicy.h"
 #include "playerbot/policy/move/OwnerShorePolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
@@ -489,6 +490,7 @@ public:
     // included, chat or `.tb order`).
     bool RunHoldActive() const { return runHoldActive_; }
     void SetRunHoldActive(bool on) { runHoldActive_ = on; }
+    ai::RunFollowUnstickWatch& RunFollowUnstick() { return runFollowUnstick_; }
     // Lift the run's hold: drop "stay" from every engine. restoreDefault puts the bot's own movement mode back when that leaves none. A lift in a fight of a run that is still going passes false,
     // because the default (`follow` of a real player master) runs in the reaction engine in combat and would walk the lead toward its commander mid-pull.
     // The hold's position entry stays; only the rooting goes. A player's own stay was never marked, so this never reaches it. The pull's anchor hold
@@ -1780,6 +1782,7 @@ protected:
     bool kitPending_ = false;
     bool kitAdoptionPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
+    ai::RunFollowUnstickWatch runFollowUnstick_;
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };
     SightHoldState sightHold_ = SightHoldState::None;   // see SightHoldInstalled

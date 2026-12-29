@@ -75,7 +75,7 @@ class DeadCloudWiringTest(unittest.TestCase):
         dive = body(MOVE, "bool MovementAction::LaunchTrackedDive(")
         self.assertLess(dive.index("trackedShoreDispatch = true"), dive.index("MoveTo2(approaching ? edge : goal"))
         move = body(MOVE, "bool MovementAction::MoveTo2(")
-        self.assertIn("(!exactRoute || swimLeg || trackedShoreDispatch)", move)
+        self.assertIn("(!exactRoute || swimLeg || trackedShoreDispatch || runUnstickPointWalk)", move)
 
 
 if __name__ == "__main__":

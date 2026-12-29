@@ -37,10 +37,96 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include "FollowDeadZonePolicy.h"
 
 namespace ai
 {
+    inline char const* RunFollowUnstickPause(float distance, bool waiting, bool leadMoving, bool seatedMeal)
+    {
+        if (distance <= 15.0f)
+            return "in-range";
+        if (seatedMeal)
+            return "seated-meal";
+        return waiting && leadMoving ? "lead-moving-during-wait" : nullptr;
+    }
+
+    struct RunFollowUnstickWatch
+    {
+        struct Point { float x, y, z; };
+        std::optional<Point> retryPoint;
+
+        bool Bind(uint32_t run, uint32_t map, uint32_t instance)
+        {
+            if (runId == run && mapId == map && instanceId == instance)
+                return false;
+            *this = {};
+            runId = run;
+            mapId = map;
+            instanceId = instance;
+            return true;
+        }
+
+        void ResetWindow()
+        {
+            anchorMs.reset();
+            successes = 0;
+            reported = false;
+            retryPoint.reset();
+        }
+
+        bool Observe(uint32_t now, float x, float y, float z, bool behind = true)
+        {
+            float const dx = x - anchorX, dy = y - anchorY, dz = z - anchorZ;
+            if (anchorMs && dx * dx + dy * dy + dz * dz < 1.0f)
+                return false;
+            ResetWindow();
+            if (behind)
+                anchorMs = now;
+            anchorX = x;
+            anchorY = y;
+            anchorZ = z;
+            return true;
+        }
+
+        void NoteSuccess(uint32_t now)
+        {
+            if (!successes)
+                firstSuccessMs = now;
+            if (successes < 5)
+                ++successes;
+        }
+
+        bool TakeStallReport(uint32_t now, bool blocked)
+        {
+            if ((!blocked && successes == 5 && !AttemptLimit()) || reported || stallReports >= 3 ||
+                !anchorMs || now - *anchorMs < 8000)
+                return false;
+            ++stallReports;
+            reported = true;
+            return true;
+        }
+
+        bool TakeAttempt(uint32_t now)
+        {
+            if (AttemptLimit() || successes < 5 || now - firstSuccessMs < 8000)
+                return false;
+            ++attempts;
+            successes = 0;
+            reported = true;
+            return true;
+        }
+
+        bool AttemptLimit() const { return attempts >= 3; }
+
+    private:
+        std::optional<uint32_t> runId, anchorMs;
+        uint32_t mapId = 0, instanceId = 0, firstSuccessMs = 0;
+        float anchorX = 0, anchorY = 0, anchorZ = 0;
+        uint8_t successes = 0, attempts = 0, stallReports = 0;
+        bool reported = false;
+    };
+
     // The bot counts as behind beyond its follow range plus this, and never
     // inside the shared follow dead zone (the open-world follow range is
     // narrower than that zone, so its slack alone would rescue a bot the

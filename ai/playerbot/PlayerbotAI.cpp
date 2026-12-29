@@ -5188,6 +5188,8 @@ void PlayerbotAI::ChangeEngine(BotState type)
 
     if (currentEngine != engine)
     {
+        if (type == BotState::BOT_STATE_COMBAT || type == BotState::BOT_STATE_DEAD)
+            runFollowUnstick_.ResetWindow();
         currentEngine = engine;
         currentState = type;
         ReInitCurrentEngine();

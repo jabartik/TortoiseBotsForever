@@ -303,6 +303,10 @@ A failed stand pull can retry its missing target with the existing body pull and
 After the usual pull attempts fail against an enemy that stayed in place, the run pauses with the reason.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 Bot-led followers keep the core's usual follow and use the lead's feet for a goal that falls over three yards below the lead on foot.
+A bot-only dungeon follower over 15 yards behind can clear its route and try a checked 3–6 yard floor walk after five
+reported follow successes and eight seconds with less than one yard of motion. Each bot gets three attempts per run.
+Rest and wait phases keep the watch. A follower can recover during those phases once the lead stops and any seated meal ends.
+If the checked launch fails, the next attempt uses the point generator on a checked straight segment to the same goal.
 After the two-second stall watch, a follower in a five-player run with only bots can join a fresh on-foot segment
 within six yards in 3D. Bot-led parties with a player use four yards.
 Gaps between follow actions preserve the track's stall time while the follower stays in place.
