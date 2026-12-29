@@ -7140,7 +7140,8 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         WorldPosition spot(target);
         StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
         bot->UpdateAllowedPositionZ(spot.x, spot.y, spot.z);
-        if (ai::FormationFollowNeedsFloorProof(leader->GetPositionX(), leader->GetPositionY(),
+        if (!ai::FormationStationSameFloor(leader->GetPositionZ(), spot.z) ||
+            ai::FormationFollowNeedsFloorProof(leader->GetPositionX(), leader->GetPositionY(),
                 leader->GetPositionZ(), spot.x, spot.y, spot.z))
         {
             bool refused = false;
@@ -7396,6 +7397,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
             return false;
         movement.directFollowerSplineId = bot->movespline->GetId();
         movement.ClearFollowRefusal();
+        movement.formationStation.ResetFloorChecks();
         auto const& actual = checkLanding ? bot->movespline->FinalDestination() : landing;
         ai::NoteFollowPlace(bot, leader, actual.x, actual.y, actual.z,
             stalled ? "follow-island-step" : "follow-from-off-mesh");
@@ -7859,6 +7861,7 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     {
         movement.directFollowerSplineId = bot->movespline->GetId();
         movement.ClearFollowRefusal();
+        movement.formationStation.ResetFloorChecks();
         return true;
     }
     if (movement.followRefusal.CanTell(now) && movement.gapWaitSaid != leader->GetGUID())

@@ -1964,7 +1964,7 @@ bool FormationStationAction::Execute(Event& event)
         memory.floorChecks.Refresh({floorLeader->GetPositionX(), floorLeader->GetPositionY(), floorLeader->GetPositionZ(),
             bot->GetMapId(), bot->GetInstanceId(), floorLeader->GetGUID().GetCounter(), doorRevision,
             runStation ? ai::RunFormationStationShutDoors(bot) : ai::FormationStationShutDoors{}},
-            memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot);
+            memory.floorChecks.leader ? memory.floorChecks.original : memory.floorSlot, bot->GetPositionZ());
     }
     auto const checkFloor = [&](G3D::Vector3 const& end, bool atFeet = false) {
         checkedLanding = end;
@@ -2006,7 +2006,8 @@ bool FormationStationAction::Execute(Event& event)
             lastMove.moveFailReason == MOVE_FAIL_DISPATCH_SHORT || lastMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY);
     if (noRoute)
         checkFloor(WorldPosition(bot).getVector3(), true);
-    if (noRoute || moved || !checkedLanding || floorReaches == true)
+    bool const leaderFallback = memory.checkedSlot && memory.checkedSlot->read == FormationSlotRead::NoSpot;
+    if (noRoute || (leaderFallback && floorReaches.has_value()) || moved || !checkedLanding || floorReaches == true)
         FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
     if (!moved && checkedLanding && !floorReaches.value_or(false))
@@ -2015,7 +2016,7 @@ bool FormationStationAction::Execute(Event& event)
             return false;
         auto const& end = *checkedLanding;
         ai::NoteFollowPlace(bot, floorLeader, end.x, end.y, end.z, "station-floor-refused");
-        if (!noRoute)
+        if (!noRoute && !leaderFallback)
         {
             memory.checkedSlot.reset();
             memory.sightWait.reset();

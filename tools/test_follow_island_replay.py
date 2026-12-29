@@ -45,6 +45,7 @@ enum MoveFailReason
 
 struct LastMovement
 {
+    FormationStationMemory formationStation;
     Guid gapBlocked;
     bool gapFloorBlocked = false;
     MoveFailReason moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
@@ -68,6 +69,7 @@ struct Player
     int backSearches = 0;
     int slotSearches = 0;
     int pathType = 1;
+    float combatReach = 1.5f, groundDrop = 3.0f;
     unsigned int GetMapId() const { return 47; }
     int GetMap() const { return 47; }
     float GetPositionX() const { return feet.x; }
@@ -77,7 +79,7 @@ struct Player
     Player* GetMotionMaster() { return this; }
     int GetCurrentMovementGeneratorType() const { return 0; }
     Guid GetGUID() const { return {1}; }
-    void UpdateAllowedPositionZ(float, float, float& z) { z -= 3; }
+    void UpdateAllowedPositionZ(float, float, float& z) { z -= groundDrop; }
 };
 using Unit = Player;
 
@@ -183,8 +185,8 @@ void StationTick(FormationStationMemory& memory, LastMovement& lastMove, Playerb
     FormationStationLeader const leader{leaderX, leaderY, leaderZ, bot->GetMapId(), 1, 1};
     auto const floorGuide = leader;
     FormationStationShutDoors const shutDoors;
-    bool const checkCurrent = FormationStationCheckCurrent(memory.checkedSlot, leader, shutDoors, nowMs);
-    bool const proveAtFeet = !FormationStationSameFloor(leaderZ, botZ);
+    STATION_CURRENT
+    STATION_FEET
     bool const doorNearby = false;
     float const apartYd = 0;
     auto const before = memory.slotRead;
@@ -213,9 +215,9 @@ void StartLanding(PlayerbotAI* ai, MotionMaster& mm)
     mm.finalized = false;
 }
 
-void StandLeashFollowDestination(Player*, Player*, float distance, float, float& x, float&, float&)
+void StandLeashFollowDestination(Player* leader, Player* bot, float distance, float, float& x, float&, float&)
 {
-    x += 3 + distance;
+    x += leader->combatReach + bot->combatReach + distance;
 }
 
 struct Follow
@@ -223,9 +225,11 @@ struct Follow
     PlayerbotAI* ai;
     Player* bot;
     Vector3 sent{};
+    std::vector<Vector3> attempted;
     std::function<bool(std::vector<Vector3> const&)> launchGuard;
     bool MoveTo2(WorldPosition spot, bool, bool, bool, bool, void*, char const*, void*, bool, bool, Unit*)
     {
+        attempted.push_back(spot.getVector3());
         if (!launchGuard({spot.getVector3()}))
             return false;
         sent = spot.getVector3();
@@ -240,12 +244,18 @@ struct Follow
 
 struct StationRecovery
 {
-    FormationStationMemory memory;
     LastMovement lastMove;
+    FormationStationMemory& memory = lastMove.formationStation;
     LedgeStepDownClock clock;
     unsigned int now = 1000;
     Player* bot;
     bool runStation = false;
+
+    void FinishLanding()
+    {
+        auto& movement = lastMove;
+        LANDING_RESET
+    }
 
     std::optional<bool> RecoverPlayerFollow(Player* leader, WorldPosition const* retryDestination = nullptr)
     {
@@ -341,9 +351,56 @@ int main(int argc, char** argv)
         {
             StationTick(memory, lastMove, &brain, &bot, &leader, slot, true, now);
             assert(memory.checkedSlot && memory.checkedSlot->read == FormationSlotRead::NoSpot);
-            assert(memory.slotRead == FormationSlotRead::NoSpot);
+            assert(memory.slotRead == FormationSlotRead::Replaced && memory.slotX == leader.feet.x);
         }
         assert(brain.packReads == 2 && bot.takenReads == 2 && bot.backSearches == 0 && bot.slotSearches == searches);
+    }
+    if (scenario == "kraul-stationary-perch")
+    {
+        leader.feet = {1985.1f, 1603.0f, 80.3f};
+        bot.feet = {1984.3f, 1597.2f, 83.0f};
+        WorldPosition const slot(47, 1983.0f, 1597.4f, 80.9f);
+        StationTick(lastMove.formationStation, lastMove, &brain, &bot, &leader, slot, false, 1000);
+        assert(lastMove.formationStation.leaderStands && !lastMove.formationStation.wantWalk);
+        assert(lastMove.formationStation.slotRead == FormationSlotRead::NoSpot);
+        assert(lastMove.gapFloorBlocked && lastMove.gapBlocked == leader.GetGUID());
+    }
+    if (scenario == "bot-led-leader-fallback")
+    {
+        WorldPosition const slot(47, 4, 0, 0);
+        bot.feet = {2, 0, 2.5f};
+        memory.floorChecks.Refresh({0, 0, 0, 47, 1, 1}, {slot.x, slot.y, slot.z}, bot.feet.z);
+        memory.floorChecks.Reaches({slot.x, slot.y, slot.z}, {2, 0, 2.5f}, 1000, [] { return false; });
+        StationTick(memory, lastMove, &brain, &bot, &leader, slot, true, 1500);
+        assert(memory.checkedSlot && memory.checkedSlot->read == FormationSlotRead::NoSpot);
+        assert(memory.slotRead == FormationSlotRead::Replaced && memory.wantWalk);
+        assert(memory.slotX == leader.feet.x && memory.slotY == leader.feet.y && memory.slotZ == leader.feet.z);
+        bot.feet.x = 1.315f;
+        StationTick(memory, lastMove, &brain, &bot, &leader, slot, true, 1600);
+        assert(memory.slotRead == FormationSlotRead::Replaced && !memory.floorChecks.feet);
+        assert(!lastMove.gapFloorBlocked);
+    }
+    if (scenario == "landing-clears-slot" || scenario == "floor-change-clears-slot")
+    {
+        bot.feet = {2, 0, 2.5f};
+        WorldPosition const slot(47, 4, 0, 0);
+        StationRecovery recovery;
+        recovery.bot = &bot;
+        auto& station = recovery.memory;
+        StationTick(station, recovery.lastMove, &brain, &bot, &leader, slot, false, recovery.now);
+        assert(station.wantWalk);
+        assert(!recovery.Finish(&brain, &leader, slot, {bot.feet, {3, 0, 2.5f}}));
+        LeaderFloorPoint const original{slot.x, slot.y, slot.z};
+        assert(station.floorChecks.Refused(original));
+        if (scenario == "landing-clears-slot")
+        {
+            recovery.FinishLanding();
+            assert(!station.floorChecks.Refused(original));
+        }
+        bot.feet.z = slot.z;
+        StationTick(station, recovery.lastMove, &brain, &bot, &leader, slot, false, 2000);
+        assert(!station.floorChecks.Refused(original));
+        assert(station.slotRead == FormationSlotRead::Clear && station.wantWalk);
     }
     if (scenario == "shelf")
     {
@@ -486,6 +543,15 @@ int main(int argc, char** argv)
         assert(follow.Start(&leader, 0, 0));
         assert(follow.sent.x == leader.feet.x && follow.sent.z == leader.feet.z);
     }
+    if (scenario == "combat-reach-offset")
+    {
+        bot.groundDrop = 2.5f;
+        Follow follow{&brain, &bot};
+        assert(follow.Start(&leader, 4.0f, 0));
+        assert(follow.attempted.size() == 2);
+        assert(follow.attempted.front().x == 7.0f && follow.attempted.front().z == -2.5f);
+        assert(follow.sent.x == leader.feet.x && follow.sent.z == leader.feet.z);
+    }
 }
 """
 
@@ -508,6 +574,12 @@ class FollowIslandReplay(unittest.TestCase):
         proximity = owner[owner.index("if (gapTrail && ownerUsable && gap <= GetRange"):owner.index("if (recordSteps)")]
         fixtures = {
             "LANDING_CLEAR": dispatch[start:stop],
+            "LANDING_RESET": off_mesh[off_mesh.index("movement.ClearFollowRefusal();"):
+                                      off_mesh.index("auto const& actual = checkLanding")],
+            "STATION_CURRENT": STATION[STATION.index(" : leader;\n") + len(" : leader;\n"):
+                                       STATION.index("// The common case after a walk:")],
+            "STATION_FEET": STATION[STATION.index("bool const proveAtFeet ="):
+                                    STATION.index("if (memory.formation", STATION.index("bool const proveAtFeet ="))],
             "STATION_TICK": STATION[trigger_start:trigger_end],
             "RETURN_PROOF": body(MOVE, "bool ai::DungeonFollowFloorReaches(") + "\n}",
             "RECOVERY_REFUSAL": recover[recover.index("bool const refused ="):recover.index("uint32 const now")],
@@ -531,7 +603,9 @@ class FollowIslandReplay(unittest.TestCase):
             fixture.write_text(source)
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT),
                             str(fixture), "-o", str(exe)], check=True)
-            scenarios = ("interrupted", "cached-no-second-search", "shelf", "nearby-feet-recovery",
+            scenarios = ("interrupted", "cached-no-second-search", "kraul-stationary-perch", "bot-led-leader-fallback",
+                         "landing-clears-slot", "floor-change-clears-slot", "combat-reach-offset",
+                         "shelf", "nearby-feet-recovery",
                          "station-recovery", "bot-led-recovery",
                          "empty-station-route", "unmeshed-deck", "detour", "gate", "zero")
             for scenario in scenarios:

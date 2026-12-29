@@ -1279,7 +1279,7 @@ static void TestConnectedDungeonStations()
     CHECK(floor.Reaches(stair, stair, 1000, walk) == true);
     LeaderFloorPoint const slope{-5912.7f, -979.2f, 61.5f};
     CHECK(retainsSlot({-5914.01f, -977.2f, 63.38f, 3001, 1, 1}, slope));
-    CHECK(floor.Reaches(slope, slope, 1500, walk) == true && !floor.HasRefusal());
+    CHECK(floor.Reaches(slope, slope, 1500, walk) == true && !floor.Refused(slope));
 }
 
 static void TestStationPathSearchCount()

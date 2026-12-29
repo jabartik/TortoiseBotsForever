@@ -634,6 +634,8 @@ namespace ai
             FormationStationLeader const floorGuide = floorLeader ? FormationStationLeader{floorLeader->GetPositionX(),
                 floorLeader->GetPositionY(), floorLeader->GetPositionZ(), leader.map, leader.instance,
                 floorLeader->GetGUID().GetCounter(), doorRevision, shutDoors} : leader;
+            if (floorLeader && memory.floorChecks.leader && std::fabs(botZ - memory.floorChecks.fromZ) > 1.0f)
+                memory.ResetFloorChecks();
             bool const checkCurrent = checkedStation && memory.formation == formation->GetSerial() &&
                 FormationStationCheckCurrent(memory.checkedSlot, leader, shutDoors, nowMs);
 
@@ -650,7 +652,7 @@ namespace ai
                     kFormationStationExitYd;
             // #1319: straight above or below the player is not his place.
             float const apartYd = ai::LeaderFloorApartYd(ai, bot, followTarget);
-            bool const proveAtFeet = floorLeader && (!FormationStationSameFloor(floorGuide.z, botZ) ||
+            bool const proveAtFeet = !checkedStation && floorLeader && (!FormationStationSameFloor(floorGuide.z, botZ) ||
                 FormationFollowNeedsFloorProof(floorGuide.x, floorGuide.y, floorGuide.z, botX, botY, botZ));
             if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
                 memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
@@ -731,7 +733,7 @@ namespace ai
             bool const playerLed = !idle.empty() && ai::FormationPlayerLedApplies(ai, bot);
             auto const readSlot = [&](float& x, float& y, float& z, bool leaderStands) {
                 if (floorLeader)
-                    memory.floorChecks.Refresh(floorGuide, {x, y, z});
+                    memory.floorChecks.Refresh(floorGuide, {x, y, z}, botZ);
                 auto const onFloor = [&](float px, float py, float pz) {
                     return !floorLeader || !memory.floorChecks.Refused({px, py, pz});
                 };
@@ -749,10 +751,6 @@ namespace ai
                             return onFloor(px, py, pz) &&
                                 RunFormationStationRouteClear(bot, lastMove, leaderZ, px, py, pz, searchesLeft);
                         });
-                    if (read != FormationSlotRead::Waiting && floorLeader && (!onFloor(x, y, z) ||
-                        (memory.checkedSlot && memory.checkedSlot->read == FormationSlotRead::NoSpot &&
-                            memory.floorChecks.HasRefusal())))
-                        return FormationSlotRead::NoSpot;
                     if (!checkCurrent && !memory.gaveUp &&
                         (before == FormationSlotRead::Replaced || read == FormationSlotRead::Replaced) &&
                         FormationStationDistance(x, y, memory.slotX, memory.slotY) > kFormationStationExitYd)
@@ -804,16 +802,16 @@ namespace ai
                         if (doorRead == FormationSlotRead::Replaced)
                             read = doorRead;
                     }
-                    if (floorLeader && memory.floorChecks.Refused({spot.x, spot.y, spot.z}))
+                    if (!checkedStation && floorLeader && memory.floorChecks.Refused({spot.x, spot.y, spot.z}))
                         return FormationSlotRead::NoSpot;
                     if (proveAtFeet && !(apartYd > 0.0f) &&
-                        FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationExitYd)
+                        FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationEnterYd)
                     {
                         LeaderFloorPoint const feet{botX, botY, botZ};
                         auto const reaches = memory.floorChecks.Reaches(feet, feet, nowMs, [&] {
                             return DungeonFollowFloorReaches(ai, bot, {botX, botY, botZ}, floorLeader, true);
                         }, true);
-                        if (reaches == false && !checkedStation)
+                        if (reaches == false)
                             lastMove.BlockFollow(floorLeader->GetGUID(), true);
                         if (!reaches.value_or(false))
                         {

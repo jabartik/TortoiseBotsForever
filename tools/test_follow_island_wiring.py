@@ -70,7 +70,7 @@ class FollowIslandWiring(unittest.TestCase):
     def test_missing_station_route_spends_an_attempt_before_yielding(self):
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
         self.assertRegex(station, r"if \(noRoute \|\| [^\n]+\)\s+FormationStationAimed\(")
-        self.assertRegex(station, r"if \(!noRoute\)\s*\{[^}]+memory.walking = memory.settled = false;")
+        self.assertRegex(station, r"if \(!noRoute && !leaderFallback\)\s*\{[^}]+memory.walking = memory.settled = false;")
 
     def test_finalized_native_follow_cannot_interrupt_landing(self):
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
@@ -82,14 +82,13 @@ class FollowIslandWiring(unittest.TestCase):
     def test_cached_no_spot_returns_before_the_back_search(self):
         checked = STATION[STATION.index("auto const read = FormationStationCheckedSlot("):
                           STATION.index("bool const allowed = onFloor(")]
-        self.assertIn("memory.checkedSlot->read == FormationSlotRead::NoSpot", checked)
-        self.assertIn("return FormationSlotRead::NoSpot;", checked)
+        self.assertNotIn("return FormationSlotRead::NoSpot;", checked)
         self.assertIn("return read;", checked)
         self.assertNotIn("DungeonFormationTrailSpot(", STATION)
 
     def test_settling_on_a_shelf_requires_a_paced_walk_from_the_bots_feet(self):
         tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd);", 1)[0]
-        self.assertIn("FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationExitYd", tick)
+        self.assertIn("FormationStationDistance(botX, botY, spot.x, spot.y) <= kFormationStationEnterYd", tick)
         self.assertIn("floorChecks.Reaches(feet, feet, nowMs", tick)
         self.assertIn("DungeonFollowFloorReaches(ai, bot, {botX, botY, botZ}, floorLeader, true)", tick)
         self.assertIn("return reaches ? FormationSlotRead::NoSpot : FormationSlotRead::Waiting;", tick)
@@ -97,9 +96,18 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_definite_feet_refusal_arms_player_recovery(self):
         tick = STATION[STATION.index("FormationStationTick(memory,"):].split("}, apartYd);", 1)[0]
-        self.assertRegex(tick, r"if \(reaches == false && !checkedStation\)\s+"
+        self.assertIn("bool const proveAtFeet = !checkedStation && floorLeader", STATION)
+        self.assertRegex(tick, r"if \(reaches == false\)\s+"
                                r"lastMove.BlockFollow\(floorLeader->GetGUID\(\), true\);")
         self.assertIn("}, true);", tick)
+
+    def test_slot_refusals_clear_after_recovery_or_a_floor_change(self):
+        off_mesh = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertIn("movement.formationStation.ResetFloorChecks();", off_mesh[off_mesh.index("if (!moved ||"):])
+        current = STATION[STATION.index("FormationStationLeader const floorGuide"):
+                          STATION.index("bool const checkCurrent")]
+        self.assertIn("std::fabs(botZ - memory.floorChecks.fromZ)", current)
+        self.assertIn("memory.ResetFloorChecks();", current)
 
     def test_a_matching_endpoint_cannot_make_a_long_return_valid(self):
         spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
@@ -173,6 +181,7 @@ class FollowIslandWiring(unittest.TestCase):
         spot = body(REACH, "bool ai::PlayerDungeonFormationSpot(")
         self.assertIn("FormationFollowNeedsFloorProof(", spot)
         follow = body(MOVE, "bool MovementAction::GuardedFollow(")
+        self.assertIn("!ai::FormationStationSameFloor(leader->GetPositionZ(), spot.z)", follow)
         self.assertLess(follow.index("PlayerDungeonFormationSpot("), follow.index("->MoveFollow("))
 
 

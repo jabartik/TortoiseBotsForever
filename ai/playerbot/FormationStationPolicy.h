@@ -130,6 +130,7 @@ namespace ai
         std::optional<FormationStationLeader> leader;
         std::optional<std::uint32_t> probeMs;
         LeaderFloorPoint original;
+        float fromZ = 0.0f;
         std::vector<Check> checks;
         std::optional<Check> feet;
 
@@ -142,18 +143,17 @@ namespace ai
                     kFormationStationReaimYd;
         }
 
-        bool Refresh(FormationStationLeader const& next, LeaderFloorPoint const& slot)
+        bool Refresh(FormationStationLeader const& next, LeaderFloorPoint const& slot, float botZ = 0.0f)
         {
             if (LeaderCurrent(next) && LeaderFloorStraightYd(slot, original) <= kFormationStationReaimYd)
                 return false;
             leader = next;
             original = slot;
+            fromZ = botZ;
             checks.clear();
             feet.reset();
             return true;
         }
-
-        bool HasRefusal() const { return std::any_of(checks.begin(), checks.end(), [](auto& c) { return !c.reaches; }); }
 
         bool Refused(LeaderFloorPoint const& slot) const
         {
@@ -267,6 +267,14 @@ namespace ai
         std::uint32_t wakeRetryMs = 0;
         float apartYd = 0.0f;       // #1319: the walk to the leader when the bot is on another floor, else 0
         std::uint32_t leaderWalkMs = 0; // when that walk was last asked for
+
+        void ResetFloorChecks()
+        {
+            floorChecks = {};
+            checkedSlot.reset();
+            sightWait.reset();
+            settled = gaveUp = false;
+        }
     };
 
     // 2D distance between two points. The caller passes the bot and slot
