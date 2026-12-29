@@ -87,7 +87,8 @@ class ExitFollowWiring(unittest.TestCase):
         self.assertLess(timed.index("FollowDetourReplacement("), timed.index("init.MovebyPath(*replacement)"))
         self.assertIn('!ai::RunWalkDoorVetoed(ai, bot, line, "follow", false)', route)
         off_mesh = function(MOVES, "bool MovementAction::TryFollowFromOffMesh(")
-        self.assertIn("return !ai::PathCrossesExit(bot, line)", off_mesh)
+        self.assertIn("if (ai::PathCrossesExit(bot, line) || ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot))\n"
+                      "            return false;", off_mesh)
         self.assertRegex(off_mesh, r"MoveTo2\(end,[^;]+&leg,")
         self.assertIn(") && safeRoute(line);", off_mesh[off_mesh.index("return ai::FollowIslandRimClear("):])
 

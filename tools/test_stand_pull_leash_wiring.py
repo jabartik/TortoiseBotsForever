@@ -1786,12 +1786,13 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("dispatchMove.plannedRouteSplineId = bot->movespline->GetId();", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEndSet = true;", dispatch)
-        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor && !followDetourReplaced;"
+        full = ("dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor && !followDetourReplaced"
+                " && !refusedPrefix;")
         self.assertIn(full, dispatch)
         self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index(full))
-        # A door approach or replacement follow leg cannot settle the original walk.
+        # A door approach, replacement follow leg or refused prefix cannot settle the original walk.
         self.assertEqual(re.findall(r"dispatchMove\.plannedRouteEndFull = ([^;]+);", dispatch),
-                         ["false", "routeEndFull && !approachingDoor && !followDetourReplaced"])
+                         ["false", "routeEndFull && !approachingDoor && !followDetourReplaced && !refusedPrefix"])
         self.assertLess(dispatch.index("pointPath = std::move(*replacement);"),
                         dispatch.index("followDetourReplaced = true;"))
         self.assertIn("auto* const approach = !swimLeg && ", dispatch)

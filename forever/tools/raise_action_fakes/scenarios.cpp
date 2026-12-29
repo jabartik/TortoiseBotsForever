@@ -371,7 +371,8 @@ static bool RaisePackStillOnWay(PlayerbotAI*, Player*, ObjectGuid const& guid, s
 namespace ai
 {
 #include "leg.inc"
-    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
+        std::vector<G3D::Vector3> const* launched, bool followWalk = false);
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
 #include "declared.inc"
     // The door rules themselves are played by test_player_door_walk_play.py: here the fake door answers.
@@ -571,6 +572,38 @@ namespace ai
     // The fake floor supports every point and has no drop to plan.
     template <class At> int32 GroundWalkBlockedAt(Player*, void const*, int32, int32 end, At) { return end; }
     bool GroundDropRoute(Player*, WorldObject*, std::vector<G3D::Vector3>&, bool) { return false; }
+}
+
+namespace TortoiseBots::aoe
+{
+    bool PlayerLedDungeon(Player* bot)
+    {
+        return bot && bot->ai && bot->ai->InPlayerLedDungeon();
+    }
+}
+
+namespace ai
+{
+    void CollisionIdlePacksRead(PlayerbotAI*, Player*, std::vector<StandPullIdlePack>& out)
+    {
+        out.clear();
+        for (Pack const& pack : g_world.packs)
+            if (!pack.otherFloor)
+                out.push_back({pack.x, pack.y, pack.radius, 0.0f, pack.id, 0.0f});
+    }
+
+    bool WalkWakesPlayerDungeonIdlePack(Player*, std::vector<StandPullWalkPoint> const& route,
+        std::vector<StandPullIdlePack> const& packs)
+    {
+        std::vector<WorldPosition> path;
+        path.reserve(route.size());
+        for (StandPullWalkPoint const& point : route)
+            path.emplace_back(0, point.x, point.y, point.z);
+        for (StandPullIdlePack const& pack : packs)
+            if (Crosses(path, Pack{pack.x, pack.y, pack.radius, pack.id, false}))
+                return true;
+        return false;
+    }
 }
 
 #include "walk.inc"

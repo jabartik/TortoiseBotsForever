@@ -226,6 +226,7 @@ struct LastMovement
     struct { uint32 splineId = 0; } playerDungeonDoors;
     uint32 directFollowerSplineId = 0;
     uint32 gapDropSpline = 0;
+    struct { bool rescued = false; } refusedFollowWalk;
 };
 struct Formation
 {
@@ -459,8 +460,9 @@ struct MovementAction
         return moved;
     }
     void SetDuration(uint32 ms) { duration = ms; }
-    std::optional<bool> RecoverPlayerFollow(Unit*, WorldPosition const* = nullptr) { return std::nullopt; }
+    std::optional<bool> RecoverPlayerFollow(Unit*, WorldPosition const* = nullptr, bool = false) { return std::nullopt; }
     bool TryFollowFromOffMesh(Unit*, bool = false) { return false; }
+    bool RefusedFollowWalkPending(Unit*) { return false; }
     std::optional<bool> WalkStalledRunFollow(Unit*) { return std::nullopt; }
     bool RetryRunFollowAfterMagma(Unit*, WorldPosition const&) { return false; }
     bool CorrectRunFollowGoal(Unit*, float&, float&, float&) const { return false; }
@@ -527,7 +529,7 @@ struct FollowAction : MovementAction
     }
     bool StepDownOffLedge(Unit*) { return false; }
     Unit* GetMaster() { return leader; }
-    bool RescueStalledDungeonFollow(Unit*, bool&);
+    bool RescueStalledDungeonFollow(Unit*, bool&, bool refusedWalk = false);
     bool UseHoldBeforePacks(Unit* player)
     {
         return holdGateOpen = WorldPosition(bot).distance(WorldPosition(player)) > 30.0f;
