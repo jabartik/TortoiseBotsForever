@@ -640,15 +640,17 @@ static void TestFollowMapLink()
     // The end of the refused leg in the recording: the path builder had lifted it by 0.46 yd.
     GroundPoint const lifted{-577.0f, 113.6f, -88.3f};
     CHECK(FollowMapLinkMatches(start, lifted, start, end));
-    CHECK(!FollowMapLinkMatches(start, {end.x, end.y, end.z + 1.1f}, start, end));
+    CHECK(!FollowMapLinkMatches(start, {end.x, end.y, end.z + 2.6f}, start, end));
 
-    // The real check refuses that leg when it finds the stair's side above the gap.
+    // Its start lifted by 1.8 yd: the real check refuses the leg (drawn floor only under it), and the link is still known.
+    GroundPoint const high{start.x, start.y, start.z + 1.8f};
     GroundPoint const leg[] = {lifted};
-    auto const stairSide = [&](GroundPoint const& p) -> std::optional<float>
+    auto const drawn = [&](GroundPoint const& p) -> std::optional<float>
     {
-        return p.y > 120.5f ? start.z : p.y > 114.5f ? -86.0f : lifted.z;
+        return p.y > 120.5f ? std::optional<float>(high.z) : p.y < 114.0f ? std::optional<float>(lifted.z) : std::nullopt;
     };
-    CHECK(FirstGroundDeparture(start, 0, 1, [&](int32_t i) { return leg[i]; }, stairSide) == 0);
+    CHECK(FirstGroundDeparture(high, 0, 1, [&](int32_t i) { return leg[i]; }, drawn) == 0);
+    CHECK(FollowMapLinkMatches(high, lifted, start, end));
 
     std::vector<GroundPoint> const close{start, {start.x + 0.05f, start.y, start.z}, lifted, lifted};
     CHECK(FollowPointsApart(close).size() == 2);

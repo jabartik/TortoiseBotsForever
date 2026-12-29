@@ -291,30 +291,39 @@ inline bool GroundMapLink(GroundMeshProbe& mesh, TrailStep const& start, TrailSt
 {
     MMAP::NavMeshReadLock lock;
     auto const* query = mesh.Query();
-    float nearest[3];
-    auto const startRef = query ? GroundMeshNearFloor(*query, start, nearest, 0.25f, 1.0f) : 0;
-    if (!startRef)
+    if (!query)
+        return false;
+    // A lifted corner can be nearer to another floor piece than to the one the link leaves from: ask all of them.
+    auto const filter = GroundMeshFilter();
+    float const center[] = {start.y, start.z, start.x};
+    float const extent[] = {0.25f, kFollowMapLinkHeightYd, 0.25f};
+    dtPolyRef polys[32];
+    int count = 0;
+    if (dtStatusFailed(query->queryPolygons(center, extent, &filter, polys, &count, static_cast<int>(std::size(polys)))))
         return false;
     auto const* nav = query->getAttachedNavMesh();
-    auto const filter = GroundMeshFilter();
-    dtMeshTile const* tile;
-    dtPoly const* startPoly;
-    if (dtStatusFailed(nav->getTileAndPolyByRef(startRef, &tile, &startPoly)))
-        return false;
-    // Detour adds an outgoing link at the far end only for a two-way connection.
-    for (auto i = startPoly->firstLink; i != DT_NULL_LINK; i = tile->links[i].next)
+    for (int p = 0; p < count; ++p)
     {
-        auto const ref = tile->links[i].ref;
-        dtMeshTile const* linkTile;
-        dtPoly const* poly;
-        if (dtStatusFailed(nav->getTileAndPolyByRef(ref, &linkTile, &poly)) ||
-            poly->getType() != DT_POLYTYPE_OFFMESH_CONNECTION ||
-            !(poly->flags & filter.getIncludeFlags()) || (poly->flags & filter.getExcludeFlags()))
+        dtMeshTile const* tile;
+        dtPoly const* startPoly;
+        if (dtStatusFailed(nav->getTileAndPolyByRef(polys[p], &tile, &startPoly)) ||
+            startPoly->getType() == DT_POLYTYPE_OFFMESH_CONNECTION)
             continue;
-        float from[3], to[3];
-        if (dtStatusSucceed(nav->getOffMeshConnectionPolyEndPoints(startRef, ref, from, to)) &&
-            FollowMapLinkMatches(start, end, {from[2], from[0], from[1]}, {to[2], to[0], to[1]}))
-            return true;
+        // Detour adds an outgoing link at the far end only for a two-way connection.
+        for (auto i = startPoly->firstLink; i != DT_NULL_LINK; i = tile->links[i].next)
+        {
+            auto const ref = tile->links[i].ref;
+            dtMeshTile const* linkTile;
+            dtPoly const* poly;
+            if (dtStatusFailed(nav->getTileAndPolyByRef(ref, &linkTile, &poly)) ||
+                poly->getType() != DT_POLYTYPE_OFFMESH_CONNECTION ||
+                !(poly->flags & filter.getIncludeFlags()) || (poly->flags & filter.getExcludeFlags()))
+                continue;
+            float from[3], to[3];
+            if (dtStatusSucceed(nav->getOffMeshConnectionPolyEndPoints(polys[p], ref, from, to)) &&
+                FollowMapLinkMatches(start, end, {from[2], from[0], from[1]}, {to[2], to[0], to[1]}))
+                return true;
+        }
     }
     return false;
 }

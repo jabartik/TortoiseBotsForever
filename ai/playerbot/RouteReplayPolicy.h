@@ -483,13 +483,16 @@ namespace ai
         return std::fabs(reached.z - end.z) <= 0.5f;
     }
 
+    inline constexpr float kFollowMapLinkHeightYd = 2.5f; // the reach of the follower's own floor check
+
     template <typename Point>
     bool FollowMapLinkMatches(Point const& from, Point const& to, Point const& entry, Point const& exit)
     {
         auto const matches = [](Point const& a, Point const& b)
         {
-            // The path builder moves a corner to the drawn floor: 0.46 yd at the end of Sunken Temple's stair link.
-            return std::hypot(a.x - b.x, a.y - b.y) <= 0.25f && std::fabs(a.z - b.z) <= 1.0f;
+            // The path builder moves a corner to the drawn floor (0.46 yd at the end of Sunken Temple's stair link, perhaps
+            // more at its start), so the ground plan names the link. The height only keeps other floors out.
+            return std::hypot(a.x - b.x, a.y - b.y) <= 0.25f && std::fabs(a.z - b.z) <= kFollowMapLinkHeightYd;
         };
         return matches(from, entry) && matches(to, exit) && std::hypot(exit.x - entry.x, exit.y - entry.y) <= 10.0f &&
             std::fabs(exit.z - entry.z) <= 2.5f;
