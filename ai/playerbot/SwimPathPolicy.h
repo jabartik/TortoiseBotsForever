@@ -127,6 +127,13 @@ namespace ai
         return SwimSampleInWater(status, flags);
     }
 
+    inline bool PlayerSwimEntryAllowed(float distanceSq, float edge, float surface, float floor, float height,
+        std::uint32_t flags, bool playerWet)
+    {
+        return playerWet && distanceSq <= 36.0f && surface <= edge && edge - surface <= 4.0f &&
+            SwimSampleInWater(kLiquidWaterWalk, flags) && BotSwimPolicy::IsDeep(surface, floor, height);
+    }
+
     inline float SwimApproachFraction(float distance, float stopYd, float legYd)
     {
         float const stop = std::max(stopYd, 0.0f);

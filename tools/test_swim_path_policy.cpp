@@ -754,8 +754,22 @@ static void TestFloatingLeaderSlotKeepsTheShore()
     CHECK(SwimFormationSlotZ(-57.0f, poolFloor, level, poolFloor, bodyHeight) == -57.0f);
 }
 
+static void TestPlayerSwimEntryFromPoolEdge()
+{
+    constexpr float edge = -53.67f, surface = -55.8f, floor = -63.2f, height = 2.0f;
+    CHECK(PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.1f, edge, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge + 2.0f, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, edge + 0.1f, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeMagma, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeSlime, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, surface - height, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeWater, false));
+}
+
 int main()
 {
+    TestPlayerSwimEntryFromPoolEdge();
     TestSwimAnswersInWaterAreKept();
     TestStraightLineOnLandIsRefused();
     TestNoPathAndShortcutsAreRefused();

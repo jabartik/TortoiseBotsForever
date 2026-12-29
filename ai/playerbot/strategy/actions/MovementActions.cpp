@@ -6335,6 +6335,37 @@ bool MovementAction::PlayerDungeonSwimFollow(Unit* target)
         OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot));
 }
 
+bool MovementAction::TryPlayerSwimEntry(Unit* target)
+{
+    auto& movement = AI_VALUE(LastMovement&, "last movement");
+    if (!PlayerDungeonSwimFollow(target) || movement.gapBlocked != target->GetGUID() ||
+        !bot->movespline->Finalized() || !GroundFollowOnFoot(bot) || bot->IsFalling() || ai->IsJumping())
+        return false;
+    float level, floor;
+    bool hazard;
+    if (!BotLiquidRead(target->ToPlayer(), level, floor, hazard) || hazard)
+        return false;
+    WorldPosition const start(bot), goal(target);
+    float const part = SwimApproachFraction(std::sqrt(start.sqDistance2d(goal)), 0.0f, 6.0f - 0.01f);
+    WorldPosition end(start.GetMapId(), start.x + (goal.x - start.x) * part, start.y + (goal.y - start.y) * part, level);
+    LiquidData water{};
+    auto const status = bot->GetMap()->GetLiquidStatus(bot->GetPhaseShift(), end.x, end.y, end.z, {}, &water);
+    end.z = water.level;
+    if (status == LIQUID_MAP_NO_WATER || !RunSwimWaterOfData(water) ||
+        !PlayerSwimEntryAllowed(start.sqDistance2d(end), start.z, end.z, water.depth_level, bot->GetCollisionHeight(),
+            ClassicLiquidFlags(water.type_flags), InWaterForApproach(target)) || !SwimLegClear(end, goal, true, true) ||
+        ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, end, goal}, target) ||
+        ai::PathCrossesExit(bot, {start.getVector3(), end.getVector3(), goal.getVector3()}))
+        return false;
+    LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+    uint32 const before = bot->movespline->GetId();
+    if (!WaterMovementResult(TrySwimLeg(end, "move_follow", false, true, true).value_or(false), before, target, true))
+        return false;
+    movement.directFollowerSplineId = bot->movespline->GetId();
+    movement.ClearFollowRefusal();
+    return true;
+}
+
 std::optional<bool> MovementAction::PlayerSwimShortcut(Unit* target, WorldPosition const& start,
     std::vector<WorldPosition> const& path, char const* site, float stopYd)
 {

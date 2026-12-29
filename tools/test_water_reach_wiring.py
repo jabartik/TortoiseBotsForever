@@ -130,6 +130,32 @@ class WaterReachWiring(unittest.TestCase):
         self.assertIn("StepUpToLeaderInDungeon(followTarget, moved, watch)", steps)
         self.assertIn("StepDownOffLedge(followTarget)", steps)
 
+    def test_pool_edge_entry_follows_a_refused_walk_on_the_rescue_clock(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        walk = rescue.index("moved = MoveTo2(destination,")
+        self.assertIn("TryPlayerSwimEntry(followTarget)", rescue[walk:])
+        entry = rescue.index("TryPlayerSwimEntry(followTarget)", walk)
+        self.assertLess(rescue.index("if (!ground && !watch.WalkDue(nowMs))"), walk)
+        self.assertLess(entry, rescue.index("watch.Walked(nowMs, moved)", entry))
+        self.assertRegex(rescue[walk:entry], r"if \(!moved && !inWater\)\s+"
+                                            r"moved = RetryRunFollowAfterMagma\([^;]+\) \|\| $")
+
+        swim = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        launch = swim.index('TrySwimLeg(end, "move_follow", false, true, true)')
+        for guard in ("PlayerDungeonSwimFollow(target)", "movement.gapBlocked != target->GetGUID()",
+                      "GroundFollowOnFoot(bot)", "BotLiquidRead(target->ToPlayer()", "InWaterForApproach(target)",
+                      "RunSwimWaterOfData(water)", "PlayerSwimEntryAllowed(", "SwimLegClear(end, goal, true, true)",
+                      "PlayerDungeonShutDoorOnWay(", "PathCrossesExit("):
+            with self.subTest(guard=guard):
+                self.assertIn(guard, swim[:launch])
+        self.assertIn("WaterMovementResult(TrySwimLeg(", swim)
+        self.assertIn("movement.directFollowerSplineId =", swim[launch:])
+        leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
+        self.assertIn("SwimLegClear(start, end, allowAboveSurface, playerSwim, fromShore)", leg)
+        self.assertIn("RunLeadLineBlocked(", body(MOVE, "bool MovementAction::SwimLegClear("))
+        move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")
+        self.assertIn("CloudWalkVerdict(clouds, landing.", move)
+
     def test_surface_detour_prefers_checked_swim_using_the_existing_route(self):
         policy = (ACTIONS.parents[1] / "SwimPathPolicy.h").read_text()
         ratio = re.search(r"kPlayerFollowSwimPathRatio\s*=\s*([\d.]+)f", policy)
