@@ -207,7 +207,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Follow and formation check the route they will walk for [shut doors](../dungeons-and-raids.md#closed-doors) in five-player
   dungeons you lead, including when a follower switches to your trail or a shorter walk.
 - See [how stuck followers catch up](../dungeons-and-raids.md#following-and-catching-up) in dungeons you lead.
-- In five-player dungeons you lead, followers can [stop eating or drinking to catch up](party-actions.md#addon-action-buttons) between fights.
+- In five-player dungeons you lead, bots following you can [end a meal and wait to start another until they are close again](party-actions.md#addon-action-buttons) between fights.
 - Between fights in dungeons you lead, bots on foot catch up if over 20 yards away or over six yards up or down
   and they have not come two yards closer for three seconds.
 - Bots keep their formation walk while getting closer and keep gathering within their allowed range.

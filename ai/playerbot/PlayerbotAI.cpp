@@ -813,14 +813,22 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bool lostMaster = false;
         bool const validMaster = master && master != bot;
         bool const orderMaybe = orderedMs != 0 && nowMs - orderedMs < ai::kDrinkHoldOrderGapMs;
-        if (bot && bot->IsInWorld() && (followDrinkHold || seatedMeal || orderMaybe))
+        bool const watchMeal = followDrinkHold || seatedMeal || orderMaybe;
+        Map* const map = bot && bot->IsInWorld() ? bot->FindMap() : nullptr;
+        bool const dungeon = map && map->IsNonRaidDungeon();
+        in.masterOnSameMap = (watchMeal || dungeon) && validMaster && map && master->IsInWorld() &&
+            master->IsAlive() && master->GetMap() == map;
+        in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
+        in.followingDungeonMaster = dungeon && in.masterDistanceYd > ai::kDrinkHoldNearYd && context &&
+            HasStrategy("follow", BOT_STATE_NON_COMBAT) && !HasStrategy("stay", BOT_STATE_NON_COMBAT) &&
+            !HasStrategy("guard", BOT_STATE_NON_COMBAT) && AI_VALUE(Unit*, "follow target") == master;
+        if (bot && bot->IsInWorld() && (watchMeal || in.followingDungeonMaster))
         {
             in.playerLed = validMaster && ai::FollowDrinkHoldPlayerLed(HasRealPlayerMaster(),
                 TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
             if (in.playerLed)
             {
                 Group* const group = bot->GetGroup();
-                Map* const map = bot->FindMap();
                 in.raid = (group && group->isRaidGroup()) || (map && map->IsRaid());
                 if (!in.raid)
                 {
@@ -835,36 +843,21 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     in.healer = ContainsStrategy(STRATEGY_TYPE_HEAL);
                     in.restToFull = context && AI_VALUE(bool, "rest to full");
                     in.manaPct = GetManaPercent();
-                    bool fighting = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
-                    if (!fighting && group)
+                    in.anyoneInCombat = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
+                    in.anyoneBelowHealth = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+                    if (group && (!in.anyoneInCombat || !in.anyoneBelowHealth))
                         for (Player* member : LiveGroupMembers(group))
                         {
-                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
-                                member->GetMapId() == bot->GetMapId() && sServerFacade.IsInCombat(member) &&
-                                (member->GetVictim() || !member->getAttackers().empty()))
-                            {
-                                fighting = true;
+                            if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() ||
+                                member->GetMapId() != bot->GetMapId())
+                                continue;
+                            in.anyoneInCombat = in.anyoneInCombat || (sServerFacade.IsInCombat(member) &&
+                                (member->GetVictim() || !member->getAttackers().empty()));
+                            in.anyoneBelowHealth = in.anyoneBelowHealth ||
+                                member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+                            if (in.anyoneInCombat && in.anyoneBelowHealth)
                                 break;
-                            }
                         }
-                    in.anyoneInCombat = fighting;
-                    bool wounded = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
-                    if (!wounded && group)
-                        for (Player* member : LiveGroupMembers(group))
-                        {
-                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
-                                member->GetMapId() == bot->GetMapId() &&
-                                member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct)
-                            {
-                                wounded = true;
-                                break;
-                            }
-                        }
-                    in.anyoneBelowHealth = wounded;
-                    in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
-                        master->GetMap() == bot->GetMap();
-                    in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
-                    in.fiveManDungeon = map && map->IsDungeon() && !map->IsRaid();
                     in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;
                     in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;
                 }

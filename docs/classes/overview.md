@@ -159,7 +159,7 @@ Out of combat, when nobody is in combat and nobody is below the low-health line,
 
 In a party led by a real player, a healer below 60% mana who is drinking finishes that drink (to 90% or the aura's end) while the player stays within 60 yd on the same map, nobody in the party fights and nobody is below 60% health; another mana user gets the same hold below 40% mana. A fight, a wounded member, the player walking past 60 yd or a new map ends the hold at once and the bot runs after the group; a rest-to-full order targets full mana, and a resumed drink within 5 seconds keeps the hold. The hold never starts a new drink on top of a running one. At 90% the hold ends without standing the bot up, so drink and food run to their end beside a standing player. An explicit follow, come, summon, attack or tank attack order from the player breaks the hold at once and holds off every drink and food for the next 20 seconds unless the bot has arrived within 10 yd, the player has stood still for 5 seconds and nobody fights; rest, drink, eat or stay clears that order at once. Bot-led runs and raids keep their own rest rules unchanged.
 
-In a five-player dungeon you lead, healers and other followers can stop any meal to catch up between fights. See [when followers stop eating or drinking](../play/commands/party-actions.md#addon-action-buttons).
+In a five-player dungeon you lead, healers and other bots following you can stop a meal to catch up between fights and wait until they are close again before starting another. See [when followers stop eating or drinking](../play/commands/party-actions.md#addon-action-buttons).
 
 ### Healer Positioning
 

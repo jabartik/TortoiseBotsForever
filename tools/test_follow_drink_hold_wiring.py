@@ -12,6 +12,7 @@ checks pin that the real callers ask them:
     standing master; the hold stands only for a break reason, never for 90%.
   * The 5-second resume gap keeps the hold.
   * The formation station action yields to the hold (a held drinker keeps his seat).
+  * The dungeon distance check follows the bot's actual movement order and bars new automatic meals while far away.
 
 Run: python3 -m unittest tools/test_follow_drink_hold_wiring.py
 """
@@ -188,7 +189,7 @@ class FollowDrinkHoldWiring(unittest.TestCase):
 
     def test_dungeon_far_player_ends_the_hold(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
-        self.assertIn("in.fiveManDungeon = map && map->IsDungeon() && !map->IsRaid();", ai)
+        self.assertIn("bool const dungeon = map && map->IsNonRaidDungeon();", ai)
         self.assertIn("if ((ai::FollowDrinkHoldDungeonBreak(in)", ai)
         wake = body(ai, "if ((ai::FollowDrinkHoldDungeonBreak(in)", "\n        }\n")
         self.assertIn("|| (followDrinkHold && breakHold) || followDrinkHoldOrderOff) && seatedMeal)", wake)
@@ -197,18 +198,48 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         self.assertIn("(HasSeatedMeal(true) || HasSeatedMeal(false));", ai)
         policy = read("ai/playerbot/FollowDrinkHoldPolicy.h")
         for needle in ("kDrinkHoldNearYd = 25.0f", "kDrinkHoldBreakYd = 35.0f",
-                       "kDrinkHoldFarMs = 4000", "bool fiveManDungeon = false;",
+                       "kDrinkHoldFarMs = 4000", "bool followingDungeonMaster = false;",
                        "std::uint32_t msPlayerFar = 0;"):
             self.assertIn(needle, policy)
         breaks = body(policy, "inline bool FollowDrinkHoldDungeonBreak(", "\n    }\n")
         for needle in ("FollowDrinkHoldDungeonFar(in)", "kDrinkHoldBreakYd", "msPlayerFar", "kDrinkHoldFarMs"):
             self.assertIn(needle, breaks)
 
+    def test_dungeon_distance_only_applies_to_the_bots_current_follow_target(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "void PlayerbotAI::UpdateAI(", "    // Sample the leader's path")
+        self.assertIn("in.followingDungeonMaster =", update)
+        following = body(update, "in.followingDungeonMaster =", ";")
+        for needle in ('HasStrategy("follow", BOT_STATE_NON_COMBAT)',
+                       '!HasStrategy("stay", BOT_STATE_NON_COMBAT)',
+                       '!HasStrategy("guard", BOT_STATE_NON_COMBAT)', 'AI_VALUE(Unit*, "follow target") == master'):
+            self.assertIn(needle, following)
+        policy = read("ai/playerbot/FollowDrinkHoldPolicy.h")
+        far = body(policy, "inline bool FollowDrinkHoldDungeonFar(", "\n    }\n")
+        self.assertIn("in.followingDungeonMaster", far)
+        self.assertIn("!in.restToFull", far)
+
+    def test_automatic_food_and_drink_ask_the_distance_gate_before_cached_values(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "void PlayerbotAI::UpdateAI(", "    // Sample the leader's path")
+        self.assertIn("in.followingDungeonMaster = dungeon && in.masterDistanceYd > ai::kDrinkHoldNearYd", update)
+        self.assertIn("(watchMeal || in.followingDungeonMaster)", update)
+        header = read("ai/playerbot/PlayerbotAI.h")
+        blocked = body(header, "bool IsDungeonFollowMealBlocked(", "}")
+        self.assertIn("followDrinkHoldFarSinceMs && !HasSeatedMeal(drink)", blocked)
+        vals = read("ai/playerbot/strategy/values/MaintenanceValues.h")
+        for meal, following, drink in (("ShouldDrinkValue", "ShouldEatValue", "true"),
+                                        ("ShouldEatValue", "DrinkDurationValue", "false")):
+            value = body(vals, f"class {meal}", f"class {following}")
+            get = body(value, "bool Get() override", "virtual bool Calculate()")
+            self.assertIn(f'!ai->IsDungeonFollowMealBlocked({drink}) || AI_VALUE(bool, "rest to full")', get)
+            self.assertLess(get.index("IsDungeonFollowMealBlocked"), get.index("BoolCalculatedValue::Get()"))
+
     def test_dungeon_far_clock_resets_when_a_sample_is_skipped_or_master_changes(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         update = body(ai, "void PlayerbotAI::UpdateAI(", "    // Sample the leader's path")
         self.assertLess(update.index("ai::FollowDrinkHoldInput in;"),
-                        update.index("(followDrinkHold || seatedMeal || orderMaybe)"))
+                        update.index("(watchMeal || in.followingDungeonMaster)"))
         self.assertRegex(update, r"\n        }\n        in\.msPlayerFar = ai::FollowDrinkHoldFarMs\(")
         header = read("ai/playerbot/PlayerbotAI.h")
         set_master = body(header, "if (guid != masterGuid)", "\n        }\n")

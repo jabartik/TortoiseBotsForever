@@ -402,7 +402,7 @@ static void TestNoOrderUnchanged()
 static void TestDungeonFarPlayerEndsHold()
 {
     FollowDrinkHoldInput in = Ready();
-    in.fiveManDungeon = true;
+    in.followingDungeonMaster = true;
     in.masterDistanceYd = 24.0f;
     in.msPlayerFar = 60000;
     CHECK(!FollowDrinkHoldBreaks(in));
@@ -423,14 +423,14 @@ static void TestDungeonFarPlayerEndsHold()
     CHECK(FollowDrinkHoldBreaks(in));
 
     in = Ready();
-    in.fiveManDungeon = true;
+    in.followingDungeonMaster = true;
     in.masterDistanceYd = 36.0f;
     in.msPlayerFar = 0;
     CHECK(FollowDrinkHoldBreaks(in));
     CHECK(!FollowDrinkHoldNext(true, in));
 
     in = Ready();
-    in.fiveManDungeon = true;
+    in.followingDungeonMaster = true;
     in.manaPct = 55;
     CHECK(FollowDrinkHoldNext(false, in));
 
@@ -439,7 +439,7 @@ static void TestDungeonFarPlayerEndsHold()
     in = Ready();
     in.healer = false;
     in.manaPct = 30;
-    in.fiveManDungeon = true;
+    in.followingDungeonMaster = true;
     in.masterDistanceYd = 36.0f;
     CHECK(FollowDrinkHoldBreaks(in));
     in = Ready();
@@ -447,7 +447,7 @@ static void TestDungeonFarPlayerEndsHold()
     in.msPlayerFar = 60000;
     CHECK(!FollowDrinkHoldBreaks(in));
     CHECK(FollowDrinkHoldNext(false, in));
-    in.fiveManDungeon = true;
+    in.followingDungeonMaster = true;
     in.raid = true;
     CHECK(!FollowDrinkHoldBreaks(in));
     CHECK(!FollowDrinkHoldDungeonBreak(in));
@@ -461,7 +461,7 @@ static void TestDungeonMealBreaksWithoutHold()
     for (bool drinking : {false, true})
     {
         FollowDrinkHoldInput in = Ready();
-        in.fiveManDungeon = true;
+        in.followingDungeonMaster = true;
         in.usesMana = drinking;
         in.drinkingNow = drinking;
         in.manaPct = 70;
@@ -485,7 +485,7 @@ static void TestDungeonMealBreaksWithoutHold()
 static void TestDungeonFarClockRestarts()
 {
     FollowDrinkHoldInput in = Ready();
-    in.fiveManDungeon = true;
+    in.followingDungeonMaster = true;
     in.masterDistanceYd = 26.0f;
     std::optional<std::uint32_t> since;
     std::uint32_t seen = 0;
@@ -498,7 +498,7 @@ static void TestDungeonFarClockRestarts()
     CHECK(!sample(2000));
     CHECK(sample(4000));
 
-    // The bot catches up while the meal gate is closed, then sits on a new separation.
+    // An ineligible sample clears the clock before a new separation.
     FollowDrinkHoldFarMs({}, 4100, since, seen);
     CHECK(!sample(4200));
     CHECK(!sample(6200));
@@ -524,6 +524,45 @@ static void TestDungeonFarClockRestarts()
     CHECK(!sample(18700));
     CHECK(sample(20700));
     CHECK(!sample(22701));
+}
+
+static void TestDungeonFollowerDoesNotStartAnotherMealWhileFar()
+{
+    for (float const distance : {30.0f, 40.0f})
+    {
+        FollowDrinkHoldInput in = Ready();
+        in.followingDungeonMaster = true;
+        in.masterDistanceYd = distance;
+        std::optional<std::uint32_t> since;
+        std::uint32_t seen = 0;
+        for (std::uint32_t now : {1000u, 2000u, 3000u, 4000u, 5000u, 6000u, 7000u})
+        {
+            in.msPlayerStill = 5000u + now;
+            in.msPlayerFar = FollowDrinkHoldFarMs(in, now, since, seen);
+            CHECK(since.has_value());
+            if (FollowDrinkHoldDungeonBreak(in))
+                in.drinkingNow = false;
+            CHECK(in.drinkingNow == (distance == 30.0f && now < 5000u));
+        }
+        in.masterDistanceYd = 25.0f;
+        CHECK(FollowDrinkHoldFarMs(in, 8000u, since, seen) == 0u);
+        CHECK(!since.has_value());
+    }
+}
+
+static void TestDungeonDistanceKeepsAPlayerOrderedMeal()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.masterDistanceYd = 40.0f;
+    CHECK(FollowDrinkHoldNext(true, in));
+    CHECK(!FollowDrinkHoldDungeonFar(in));
+    CHECK(!FollowDrinkHoldDungeonBreak(in));
+
+    in.followingDungeonMaster = true;
+    in.restToFull = true;
+    CHECK(FollowDrinkHoldNext(true, in));
+    CHECK(!FollowDrinkHoldDungeonFar(in));
+    CHECK(!FollowDrinkHoldDungeonBreak(in));
 }
 
 // Footer party-shape cases: 5 members with 1 tank and 1 healer, then 40 with
@@ -572,6 +611,8 @@ int main()
     TestDungeonFarPlayerEndsHold();
     TestDungeonMealBreaksWithoutHold();
     TestDungeonFarClockRestarts();
+    TestDungeonFollowerDoesNotStartAnotherMealWhileFar();
+    TestDungeonDistanceKeepsAPlayerOrderedMeal();
     TestPartyShapes();
     std::printf("ok %d checks\n", checks);
     return 0;

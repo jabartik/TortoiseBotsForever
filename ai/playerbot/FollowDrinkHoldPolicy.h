@@ -8,7 +8,7 @@
 // Player-led drink hold: outside combat, a healer below 60 % mana (other mana
 // users below 40 %) who is already drinking finishes the drink to 90 % while
 // the real player stays within 60 yd on the same map, nobody in the party fights
-// and nobody is below 60 % health. In a five-player dungeon a meal also ends past 25 yd
+// and nobody is below 60 % health. A dungeon follower ends an automatic meal past 25 yd
 // for 4 s or past 35 yd at once. A fight, a wound, walking past 60 yd or a new map breaks
 // the hold at once. A rest-to-full order raises the target to 100 %. The hold survives a short gap between
 // drinks so a resumed drink goes on to 90 %. An explicit order of the real
@@ -52,7 +52,7 @@ namespace ai
         bool anyoneBelowHealth = false;  // bot or a party member below 60 % health
         bool masterOnSameMap = false;
         float masterDistanceYd = 0.0f;
-        bool fiveManDungeon = false;     // non-raid dungeon instance
+        bool followingDungeonMaster = false;
         std::uint32_t msPlayerFar = 0;   // time past 25 yd
         std::uint32_t msSincePlayerOrder = kDrinkHoldOrderGapMs + 1; // none or expired
         std::uint32_t msPlayerStill = 0; // how long the leading player has stood still
@@ -113,8 +113,9 @@ namespace ai
 
     inline bool FollowDrinkHoldDungeonFar(FollowDrinkHoldInput const& in)
     {
-        return in.playerLed && in.fiveManDungeon && !in.raid && !in.anyoneInCombat && in.masterOnSameMap &&
-            std::isfinite(in.masterDistanceYd) && in.masterDistanceYd > kDrinkHoldNearYd;
+        return in.playerLed && in.followingDungeonMaster && !in.raid && !in.restToFull &&
+            !in.anyoneInCombat && in.masterOnSameMap && std::isfinite(in.masterDistanceYd) &&
+            in.masterDistanceYd > kDrinkHoldNearYd;
     }
 
     inline std::uint32_t FollowDrinkHoldFarMs(FollowDrinkHoldInput const& in, std::uint32_t now,

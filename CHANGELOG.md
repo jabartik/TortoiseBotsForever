@@ -40,7 +40,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Player boss plans are off by default. Set `TortoiseBots.Player.BossPlans = 1` to set the kill order, area spells, fear, crowd control and tank position from chat or the addon.
 - Bot-only parties can borrow potions, and eligible party bots can refill ammunition.
 - After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
-- Between fights in a five-player dungeon you lead, any eating or drinking follower gets up when you are more than 25 yards away for 4 seconds, or right away beyond 35 yards. It can eat or drink again within follow range.
+- Between fights in a five-player dungeon you lead, bots following you get up from a meal after 4 seconds more than 25 yards away, or right away beyond 35 yards. Stay, guard, following someone else and an active meal order take priority.
+- A bot following you waits until it is within 25 yards before starting a meal on its own, even if you stop moving.
 - The four seconds start over when you return within 25 yards, the bot changes leaders, combat starts, or more than 2 seconds pass between distance checks.
 - Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
 - Followers can cross short, clear connections marked on the walking map between two supported points.

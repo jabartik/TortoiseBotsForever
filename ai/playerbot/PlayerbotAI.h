@@ -1033,6 +1033,7 @@ public:
     // An explicit order of the real player who leads holds drinks and food off
     // for 20 s (FollowDrinkHoldPolicy.h). NotePlayerOrder stamps or clears it.
     bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }
+    bool IsDungeonFollowMealBlocked(bool drink) const { return followDrinkHoldFarSinceMs && !HasSeatedMeal(drink); }
     void NotePlayerOrder(std::string const& verb);
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
