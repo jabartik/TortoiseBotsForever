@@ -6820,12 +6820,15 @@ static bool RunFollowDropClear(Player* bot, ai::ApproachPoint const& from, ai::A
     G3D::Vector3 door;
     if (map->FindClosedDoorOnSegment(phase, {from.x, from.y, from.z + 1.0f}, {to.x, to.y, to.z + 1.0f}, door))
         return false;
-    auto const sight = [&](float height)
+    auto const sight = [&](float endHeight, LineOfSightChecks checks)
     {
-        return map->isInLineOfSight(phase, from.x, from.y, from.z + height,
-            to.x, to.y, to.z + height, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+        return map->isInLineOfSight(phase, from.x, from.y, from.z + 1.0f,
+            to.x, to.y, to.z + endHeight, checks, VMAP::ModelIgnoreFlags::Nothing);
     };
-    return sight(0.1f) && sight(bot->GetCollisionHeight());
+    // The lead's feet can lie in the slope model, so the lower ray may end inside it while the way down is open.
+    return sight(1.0f, LINEOFSIGHT_CHECK_GOBJECT) &&
+        TortoiseBots::DungeonRun::RunFollowJoinSightAllows(sight(1.0f, LINEOFSIGHT_CHECK_VMAP),
+            sight(3.0f, LINEOFSIGHT_CHECK_VMAP));
 }
 
 std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target, bool probeOnly)

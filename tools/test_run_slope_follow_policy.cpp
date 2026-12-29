@@ -568,7 +568,7 @@ void TestDropJoins()
         CHECK(std::string_view(failure.reason) == "drop-far");
     }
     CHECK(!ai::RunFollowGroundRoute(level, now, {0, 0, 2}, {3, 0, 0}, safe, clear, noFloor, &failure, &wall).empty());
-    CHECK(ai::RunFollowGroundRoute(level, now, {0, 0, 10}, {3, 0, 0}, floor, clear, noFloor,
+    CHECK(ai::RunFollowGroundRoute(level, now, {0, 0, 10}, {3, 0, 0}, noFloor, clear, noFloor,
         &failure, &clearDrop).empty());
     level.botsOnly = false;
     CHECK(ai::RunFollowGroundRoute(level, now, {0, 0, 10}, {3, 0, 0}, safe, clear, noFloor, &failure, &clearDrop).empty());
