@@ -169,7 +169,7 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_follow_replacement_checks_its_own_route_before_launch(self):
         moves = read(MOVES)
         detour = function_body(moves, r"FollowDetourReplacement\(")
-        route = function_body(moves, r"static bool FollowRouteClear\(")
+        route = function_body(moves, r"static bool FollowRouteClear\([^{]*\{\}\)\s*\{")
         self.assertIn("!ai::PathCrossesExit(bot, line)", route)
         self.assertIn("!ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot)", route)
         self.assertIn('!ai::RunWalkDoorVetoed(ai, bot, line, "follow", false)', route)
@@ -211,7 +211,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("if (points.size() == 1)", detour)
         self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
         self.assertIn("!ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot)",
-                      function_body(moves, r"static bool FollowRouteClear\("))
+                      function_body(moves, r"static bool FollowRouteClear\([^{]*\{\}\)\s*\{"))
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         scoped, point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(").split("if (RunWalkDoorGate(", 1)

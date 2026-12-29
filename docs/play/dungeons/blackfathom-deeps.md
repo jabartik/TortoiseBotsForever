@@ -162,7 +162,7 @@ end note as a kill. This proof killed all five boss steps.
   plain pull that relies on it: its waiting point has no line of sight to the Shadowmage (4813), so the tank opens
   from where it has sight.
 - **Time.** The run took 106 minutes, inside the shipped cap (`AiPlayerbot.DungeonRunMaxMinutes = 720`).
-- **The swim mode is on for this map whatever the key says.** The plan's 40 deep-water rows (flag `524288`) switch
+- **The swim mode is on for this map whatever the key says.** The plan's 39 deep-water rows (flag `524288`) switch
   the swim mode on for map 48 even with `AiPlayerbot.DungeonRunSwim` at its shipped default `0`.
 - After the underwater fight at step 205, a stalled swimmer can follow the lead bot's recent ascent to the bank.
 - The lead bot swims straight to a move point less than 15 yards away in the same pool if it can see the point and the way
