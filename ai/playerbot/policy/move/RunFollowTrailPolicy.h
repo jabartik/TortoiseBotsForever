@@ -56,7 +56,7 @@ inline RunFollowLiquid RunFollowLiquidOf(std::uint32_t status, float z, float su
         return RunFollowLiquid::Dry;
     // The pool at the foot of the Shaper's Terrace slope is 7.5 yards deep and the lead swims over it at the surface.
     constexpr float maxBedYd = 10.0f;
-    constexpr float maxDiveYd = 3.0f;
+    constexpr float maxDiveYd = 2.0f;
     float const depth = surface - bed;
     return harmlessWater && depth >= 0.0f && depth <= maxBedYd && surface - z <= maxDiveYd ?
         RunFollowLiquid::Shallow : RunFollowLiquid::Refused;

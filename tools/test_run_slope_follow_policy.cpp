@@ -242,7 +242,7 @@ void TestShallowEntrancePool()
         {
             float const t = i / 24.0f;
             ai::ApproachPoint const point{surface.x + t * (across.x - surface.x),
-                surface.y + t * (across.y - surface.y), surface.z - (dive && i == 0 ? 3.1f : 0.0f)};
+                surface.y + t * (across.y - surface.y), surface.z - (dive && i == 0 ? 2.1f : 0.0f)};
             auto const liquid = ai::RunFollowLiquidOf(0x02, point.z, surface.z, floor, water);
             trail.NoteFoot(24500 + 500 * i, point, true, RunFollowFootRead::Moving, liquid);
         }
@@ -299,8 +299,8 @@ void TestShallowWaterRest()
 
     CHECK(ai::RunFollowLiquidOf(0, 0.0f, 0.0f, 0.0f, false) == RunFollowLiquid::Dry);
     CHECK(ai::RunFollowLiquidOf(0x11, 4.0f, 0.0f, -7.0f, false) == RunFollowLiquid::Dry);
-    CHECK(ai::RunFollowLiquidOf(0x14, 0.0f, 3.0f, 0.0f, true) == RunFollowLiquid::Shallow);
-    CHECK(ai::RunFollowLiquidOf(0x18, -0.01f, 3.0f, 0.0f, true) == RunFollowLiquid::Refused);
+    CHECK(ai::RunFollowLiquidOf(0x14, 0.0f, 2.0f, 0.0f, true) == RunFollowLiquid::Shallow);
+    CHECK(ai::RunFollowLiquidOf(0x18, -0.01f, 2.0f, -0.5f, true) == RunFollowLiquid::Refused);
     // Measured in the map file along the lead's way: surface 12.03, he swims at 10.8, the ground is 4.54 to 9.65.
     for (float bed : {6.85f, 6.09f, 4.96f, 4.54f, 5.51f, 7.09f, 8.06f, 8.94f, 9.65f})
         CHECK(ai::RunFollowLiquidOf(0x02, 10.8f, 12.03f, bed, true) == RunFollowLiquid::Shallow);
