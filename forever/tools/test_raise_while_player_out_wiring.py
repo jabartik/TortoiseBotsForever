@@ -8,7 +8,9 @@ else.
 
 Run: python3 -m unittest forever/tools/test_raise_while_player_out_wiring.py
 """
+import math
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -76,7 +78,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
         helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
         for needle in ("InPlayerLedDungeon()", "owner != ai->GetLiveMaster()", "kMaxTravelPathSearchYd",
-                       "RaiseWalkLegFor(ai, bot, owner, ai->GetRange(\"follow\"), &packs)",
+                       "RaiseWalkLegFor(ai, bot, owner, ai->GetRange(\"follow\"), &packs, 0, completeFollow)",
                        "WalkPartyRaiseLeg(leg.route, &packs, false)", "NoteFollowPlace(", "follow-owner-legs"):
             self.assertIn(needle, helper, needle)
         self.assertNotIn("TeleportTo", helper)
@@ -90,6 +92,65 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         walk = between(reach_cpp, "bool MovementAction::WalkPartyRaiseLeg", "static std::vector<WorldPosition> ContinueRaisePart")
         self.assertIn("bool raiseMove", walk)
         self.assertIn("if (raiseMove && moved", walk)
+
+    def test_return_from_the_entrance_replay(self):
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        leg = between(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
+        gate = re.search(r"if \(completeFollow && \((.*?)\)\)\n +return out;", leg, re.S)
+        self.assertIsNotNone(gate, "The short direct distance must admit a complete way in legs")
+        rule = " ".join(gate[1].split())
+        for cpp, python in (("route.size()", "points"), ("!to.isPathTo(route, 1.5f)", "not arrives"),
+                            ("std::fabs(from.z - to.z)", "dz"), ("from.getPathLength(route)", "walked"),
+                            ("from.distance(to)", "straight"), ("||", "or"), ("&&", "and")):
+            rule = rule.replace(cpp, python)
+        policy = text("ai/playerbot/RouteReplayPolicy.h")
+        limits = {key: float(re.search(rf"{key} = ([0-9.]+)f;", policy)[1])
+                  for key in ("kGroundWalkCheckDz", "kFollowDetourExtraYd")}
+        pack_stop = between(leg, "if (!found.empty())", "// One leg at most")
+        self.assertIn("out.blocked = true;\n        return out;", pack_stop)
+
+        def replay(start, player, walked, *, normal=True, arrives=True, pack=False):
+            refused = eval(rule, {"__builtins__": {}}, dict(
+                limits, type=int(normal), PATHFIND_NORMAL=1, points=4, arrives=arrives,
+                dz=abs(start[2] - player[2]), straight=math.dist(start, player), walked=walked))
+            return "ordinary follow" if refused else "wait for pack" if pack else "walk first leg"
+
+        entrance = (190.8, 126.3, 137.2)
+        self.assertAlmostEqual(math.dist(entrance[:2], (202, 125)), 11, delta=0.5)
+        self.assertAlmostEqual(entrance[2] - 110, 27, delta=0.5)
+        start = (196, 128, 136)
+        for player, walked in (((202, 125, 110), 192), ((259, 101, 110), 290)):
+            with self.subTest(player=player, walked=walked):
+                self.assertEqual(replay(start, player, walked), "walk first leg")
+                self.assertEqual(replay(start, player, walked, normal=False), "ordinary follow")
+                self.assertEqual(replay(start, player, walked, arrives=False), "ordinary follow")
+                self.assertEqual(replay(start, player, walked, pack=True), "wait for pack")
+        self.assertEqual(replay(start, (196, 139, 136), 12), "ordinary follow")
+        self.assertEqual(replay(start, (196, 139, 136), 290), "walk first leg")
+
+    def test_complete_owner_way_uses_the_checked_leg_before_formation(self):
+        follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
+        helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
+        for check in ("IsNonRaidDungeon()", "ai::GroundDropLeader(ai, bot) != owner", "isRaidGroup()",
+                      "bot->IsInCombat()", "owner->IsInCombat()", "GetInstanceId()", "ExitLatchBlocks(",
+                      "completeFollow && !packs.empty()", "ai->TellPlayerNoFacing(owner,", "ai->StopMoving()"):
+            self.assertIn(check, helper)
+        execute = between(follow, "bool FollowAction::ExecuteFollow", "bool FollowAction::FollowOwnerShore")
+        self.assertLess(execute.index("FollowOwnerLegs(followTarget, moved)"),
+                        execute.index("FollowHoldingBeforePacks(followTarget, moved)"))
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        leg = between(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
+        self.assertIn("if (reaches && !drop && !completeFollow)", leg)
+        self.assertLess(leg.index("PlayerDungeonShutDoorOnWay(ai, bot, prefix)"),
+                        leg.index("RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance)"))
+        walk = between(reach, "bool MovementAction::WalkPartyRaiseLeg",
+                       "static std::vector<WorldPosition> ContinueRaisePart")
+        for check in ("RaiseRoutePacks(ai, bot, walked", "CloudWalkVerdict(", '"move_raise", &route'):
+            self.assertIn(check, walk)
+        move = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        dispatch = between(move, "bool MovementAction::DispatchMovement(", "int32 const launchMs = init.Launch();")
+        for guard in ("GroundWalkSupported(", "RunWalkDoorVetoed(", "PathCrossesExit(", "!launchGuard(pointPath)"):
+            self.assertIn(guard, dispatch)
 
     def test_the_living_owners_leg_uses_the_route_pack_scan(self):
         reach_cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
