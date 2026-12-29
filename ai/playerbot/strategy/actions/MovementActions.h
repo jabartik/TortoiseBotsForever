@@ -467,6 +467,7 @@ namespace ai
         // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
         // under way and breaks a cast only once launched.
         LaunchGuard launchGuard;
+        ObjectGuid const* escapeSource = nullptr;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
@@ -802,7 +803,7 @@ namespace ai
         bool AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& outCenter);
         bool AvoidDamagingTrap(float& outRadius, WorldPosition& outCenter);
         bool AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter);
-        bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, AoeStepOutcome* outcome = nullptr);
+        bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk, AoeStepOutcome* outcome);
         void RecallPetFromHazard(float radius, const WorldPosition& center);
         void LogMineStep(AoeStepOutcome outcome, bool moved);
         // The ledge hold left no step out of the ground effect: the member stays, one trace line per 2 s.
@@ -831,6 +832,7 @@ namespace ai
         mutable AoeKeptStep keptStep;
         mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
         bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
+        float hazardFlatDzYd = kAoeFlatDzYd;
         bool corpseCloud = false;
         bool stepFromCloud = false; // #1281: the last read found a ground cloud (reaction metrics only)
         uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)

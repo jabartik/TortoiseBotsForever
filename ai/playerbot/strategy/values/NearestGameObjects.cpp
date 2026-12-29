@@ -312,8 +312,9 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.x = dyn->GetPositionX();
     hazard.y = dyn->GetPositionY();
     hazard.z = dyn->GetPositionZ();
+    hazard.flatDzYd = radius;
     // With AiPlayerbot.AvoidAoeKeepLanding the circle is what the core ticks on this bot (the dodge cap reads the effect's own).
-    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot));
+    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot, true));
     hazard.effectRadius = radius;
     hazard.spellId = dyn->GetSpellId();
     hazard.friendlyCaster = casterFriendly && !corpseCloud;
@@ -326,7 +327,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
         // The live application is evidence of contact even when the grid or radius misses the bot.
         hazard.landOutYd = kAoeLandOutYd;
     }
-    else if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))
+    else if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot, true))
     {
         static thread_local std::unordered_map<uint64, AoeAuraClock> clocks;
         if (clocks.size() > 4096)
@@ -385,7 +386,7 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     hazard.z = info.z;
     // With AiPlayerbot.AvoidAoeKeepLanding the bot's own reach counts too, in place of a smaller caster's.
     hazard.radius = std::max(hazardRadius,
-        AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot)));
+        AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot, true)));
     hazard.effectRadius = hazardRadius;
     hazard.spellId = info.spellId;
     hazard.friendlyCaster = casterFriendly;

@@ -255,6 +255,7 @@ The detour timer renews when the follower makes progress along a safe route or r
 
 The run caches loaded gates once per active instance on each refresh, including gates that are open.
 Hazard rest checks their live state in dungeons and raids even when the follow wait and raid movement checks are off.
+The escape hold checks for a real party leader in a five-player dungeon. Existing ground-effect geometry keeps its run-based default.
 It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
 Checking an escape candidate can report a shut door without queuing a recovery walk.
 The gate watch matches movement refusals to confirmed clicks, checks the floor at separate stand and crossing points, and uses the ordinary object action for the nearest eligible bot.

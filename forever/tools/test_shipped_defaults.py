@@ -519,7 +519,7 @@ FIVE_MAN_LINES = {
     "AiPlayerbot.DungeonRunAutoCc":
         "off in a five-man dungeon run, on everywhere else; a line here (0 or 1) rules everywhere",
     "AiPlayerbot.AvoidAoeKeepLanding":
-        "on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere",
+        "escape hold on in five-player runs and player-led five-player dungeons. Explicit 0 or 1 applies everywhere",
 }
 
 RUN_PREFIX = "TortoiseBots.Run."
@@ -711,7 +711,7 @@ class ShippedDungeonDefaults(unittest.TestCase):
         auto_cc = read(ROOT / "ai" / "playerbot" / "policy" / "combat" / "AutoCcPolicy.h")
         self.assertIn("return value && (lineSet || raid || !run);", auto_cc)
         keep = read(ROOT / "ai" / "playerbot" / "AvoidAoePolicy.h")
-        self.assertIn("return lineSet ? value : run && !raid;", keep)
+        self.assertIn("return lineSet ? value : (run || playerLedDungeon) && !raid;", keep)
 
     def test_the_startup_log_table_matches_the_proven_defaults(self):
         expected = {}

@@ -757,7 +757,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.MagmaChaseRouteGuard` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.AvoidCreatureAuras` | `1` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +4 more |
 | `AiPlayerbot.AvoidAoePackGuard` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
-| `AiPlayerbot.AvoidAoeKeepLanding` | `on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
+| `AiPlayerbot.AvoidAoeKeepLanding` | `escape hold on in five-player runs and player-led five-player dungeons. Explicit 0 or 1 applies everywhere` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.AllowRepairedTaxiPaths` | `0` | bool | yes | `ai/playerbot/TaxiRouteGuard.h` |
 | `AiPlayerbot.BotInstantFlight` | `0` | bool | no effect | **no effect** — the instant-arrival hook leaves the bot on its normal flight |
 | `AiPlayerbot.TurnInRpg` | `0` | bool | yes | `ai/playerbot/strategy/actions/RpgSubActions.cpp` |

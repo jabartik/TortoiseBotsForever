@@ -17,6 +17,7 @@ namespace ai
 
         bool GetPosition(PlayerbotAI* ai, WorldPosition& outPosition);
         float GetRadius() const { return radius; }
+        ObjectGuid GetSource() const { return guid; }
 
         bool IsValid(PlayerbotAI* ai) const;
         bool IsExpired() const;
@@ -45,8 +46,7 @@ namespace ai
         bool refreshOnReAdd = false;
     };
 
-    // Hazard position, Hazard radius
-    typedef std::pair<WorldPosition, float> HazardPosition;
+    struct HazardPosition { WorldPosition first; float second; ObjectGuid source{}; };
 
     // DO NOT USE. Value to store hazards which the bot must avoid when moving around
     class StoredHazardsValue : public ManualSetValue<std::list<Hazard>>

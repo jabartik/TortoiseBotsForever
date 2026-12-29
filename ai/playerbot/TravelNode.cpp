@@ -1219,7 +1219,8 @@ bool TravelPath::UpcommingSpecialMovement(WorldPosition startPos, float maxDist,
     return false;
 }
 
-void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult* packHold)
+void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets, PackHoldResult* packHold,
+    ObjectGuid const* escapeSource)
 {
     auto startP = getNextPoint(mover, 0.0f, false);
     if (startP == fullPath.end())
@@ -1269,9 +1270,8 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
             const WorldPosition& hazardPosition = hazard.first;
             const float hazardRange = hazard.second;
             const float distance = p->point.sqDistance(hazardPosition);
-            if (distance <= hazardRange * hazardRange)
+            if (distance <= hazardRange * hazardRange && (!escapeSource || hazard.source != *escapeSource))
             {
-
                 endP = p;
                 break;
             }
@@ -1299,12 +1299,8 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
             // below could not launch.
             endP = prevP;
         }
-
-
         if (endP != fullPath.end())
             break;
-
-
 
         prevP = p;
     }

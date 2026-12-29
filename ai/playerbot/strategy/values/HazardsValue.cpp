@@ -142,7 +142,7 @@ std::list<HazardPosition> HazardsValue::Calculate()
             WorldPosition hazardPosition;
             if (hazard.GetPosition(ai, hazardPosition))
             {
-                hazards.emplace_back(std::make_pair(hazardPosition, hazard.GetRadius()));
+                hazards.push_back({hazardPosition, hazard.GetRadius(), hazard.GetSource()});
                 validHazard = true;
             }
         }
