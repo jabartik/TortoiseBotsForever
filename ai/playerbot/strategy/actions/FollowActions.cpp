@@ -227,6 +227,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (SwimStalledRunFollow(followTarget))
         return true;
     if (FollowClimbOut(followTarget)) return true;
+    if (ownerLegSpline == bot->movespline->GetId() && !bot->movespline->Finalized())
+        return true;
+    ownerLegSpline.reset();
     bool moved = false;
     Formation* formation = AI_VALUE(Formation*, "formation");
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
@@ -321,19 +324,19 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (!stationStop && lastMove.gapBlocked.IsEmpty() && TryFollowFromOffMesh(followTarget))
         return true;
 
-    bool packBlocked = false;
-    if (FollowOwnerLegs(followTarget, moved, packBlocked))
+    if (FollowOwnerLegs(followTarget, moved))
         return moved;
 
-    auto const finishFollow = [&]
-    {
-        if (packBlocked && bot->movespline->Finalized() && !sServerFacade.isMoving(bot))
-            ai->TellPlayerNoFacing(followTarget->ToPlayer(), "An idle pack is in the way. I will wait here.");
+    if (FollowHoldingBeforePacks(followTarget, moved))
         return moved;
-    };
-    if (FollowHoldingBeforePacks(followTarget, moved) || RescueStalledOpenFollow(followTarget, moved) ||
-        RescueStalledDungeonFollow(followTarget, moved) || WalkLeadTrail(followTarget, moved))
-        return finishFollow();
+
+    if (RescueStalledOpenFollow(followTarget, moved))
+        return moved;
+    if (RescueStalledDungeonFollow(followTarget, moved))
+        return moved;
+
+    if (WalkLeadTrail(followTarget, moved))
+        return moved;
 
     if (ai->IsSafe(followTarget))
     {
@@ -426,7 +429,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (!moved && ArmFarDungeonFollowRescue(followTarget))
         RescueStalledDungeonFollow(followTarget, moved);
 
-    return finishFollow();
+    return moved;
 }
 
 bool FollowAction::FollowOwnerShore(Unit* followTarget)
@@ -923,7 +926,7 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
     return true;
 }
 
-bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved, bool& packBlocked)
+bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
 {
     moved = false;
     Player* const owner = followTarget ? followTarget->ToPlayer() : nullptr;
@@ -937,15 +940,15 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved, bool& packBl
             bot->GetGroup()->isRaidGroup() || !ai::GroundFollowOnFoot(owner) || owner->IsFalling() ||
             ai->IsStateActive(BotState::BOT_STATE_COMBAT)) : (owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon()))
         return false;
-    std::vector<ObjectGuid> packs;
-    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), &packs, 0, completeFollow);
+    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), nullptr, 0, completeFollow);
     if (!completeFollow && leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
     uint32 const before = bot->movespline->GetId();
-    moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, &packs, false);
+    moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, nullptr, false);
     if (completeFollow)
         moved = moved && before != bot->movespline->GetId() && !bot->movespline->Finalized();
-    packBlocked = completeFollow && !packs.empty();
+    if (completeFollow && moved)
+        ownerLegSpline = bot->movespline->GetId();
     if (moved)
         ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
     return moved || (!completeFollow && (leg.hasLeg || leg.blocked || leg.pending || leg.unreachable));
