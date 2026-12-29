@@ -136,10 +136,11 @@ bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep co
         float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
         auto const point = lengthSquared > 0.0f ? between(a, b, std::clamp(dot / lengthSquared, 0.0f, 1.0f)) : a;
         float const gap = distance(from, point);
-        if (gap >= nearest || gap > kOwnerGapHopYd || (gap > 0.001f && !clear(from, point, false)))
+        bool const pastTakeoff = b.jump && dot > 0.0f;
+        if (gap >= nearest || gap > kOwnerGapHopYd || (!pastTakeoff && gap > 0.001f && !clear(from, point, false)))
             continue;
         nearest = gap;
-        nearestIsJump = b.jump && dot > 0.0f;
+        nearestIsJump = pastTakeoff;
         // The jump chord can place the bot past takeoff, but only a later walk can be joined from it.
         if (nearestIsJump)
             continue;

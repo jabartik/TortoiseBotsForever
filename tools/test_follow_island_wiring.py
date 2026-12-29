@@ -53,8 +53,26 @@ class FollowIslandWiring(unittest.TestCase):
     def test_nearest_segment_considers_the_approach_to_a_future_jump(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
         self.assertIn("i = trail.steps.size(); i > 0; --i", policy)
-        self.assertLess(policy.index("gap >= nearest"), policy.index("nearestIsJump = b.jump"))
+        self.assertRegex(policy, r"bool const (\w+) = b\.jump && dot > 0\.0f;\s*"
+                                 r"if \(gap >= nearest \|\| gap > kOwnerGapHopYd \|\| "
+                                 r"\(!\1 && gap > 0\.001f && !clear\(from, point, false\)\)\)")
         self.assertRegex(policy, r"if \(nearestIsJump\)\s*continue;\s*join = point;")
+
+    def test_ground_trail_keeps_its_endpoint_through_the_stop_before_the_next_section(self):
+        anchor = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
+        self.assertRegex(anchor, r"if \(move\.followGroundTrailSpline == id \|\|[\s\S]*?\n    \{\n"
+                                r"        footing\.anchor = \{\};\n"
+                                r"        if \(move\.followGroundTrailSpline == id && bot->movespline->Finalized\(\)\)\n"
+                                r"            footing\.anchor\.last = ai::GroundFollowPoint\(bot\);\n"
+                                r"        return nullptr;")
+        for signature in ("void ai::RememberPlayerGroundWalk(", "bool ai::RestorePlayerGroundWalk("):
+            self.assertIn("PlayerGroundStopAnchor(ai)", body(MOVE, signature))
+        tick = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertRegex(tick, r"else if \(\(footing\.anchor\.last \|\| move\.followGroundTrailSpline == id\) &&\s*"
+                              r"bot->movespline->Finalized\(\) && footing\.checkedStop != id\)")
+        self.assertLess(tick.index("RestorePlayerGroundWalk(ai)"), tick.index("if (!GroundFollowMoving(bot))"))
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertLess(trail.index("ai->StopMoving()"), trail.index("move.followGroundTrailSpline ="))
 
     def test_trail_refusal_allows_the_landing_search(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")

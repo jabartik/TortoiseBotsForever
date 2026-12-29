@@ -86,6 +86,17 @@ int main()
         return recorded || std::fabs(floor - to.z) <= 1.0f;
     };
     auto const distance = [](auto const& a, auto const& b) { return ai::TrailDist(a.x, a.y, a.z, b.x, b.y, b.z); };
+    ai::TrailStep bridgeEnd;
+    CHECK(ai::FollowGroundTrailWalk(bridge, bridge.steps.front(), bridge.steps.back(), pitBelowDeck,
+        [&](ai::TrailStep const& step) { bridgeEnd = step; }));
+    ai::TrailStep const lastMapped{2052.6f, 1541.39f, 78.1f};
+    CHECK(std::fabs(distance(bridgeEnd, lastMapped) - 2.4f) < 0.1f);
+    CHECK(!pitBelowDeck(bridgeEnd, bridgeEnd, false));
+    ai::GroundStopAnchor<ai::TrailStep> staleAnchor;
+    staleAnchor.Remember(lastMapped, {lastMapped.z});
+    auto const correction = staleAnchor.Correction(bridgeEnd, false);
+    CHECK(correction && correction->x == lastMapped.x);
+
     auto const walkAll = [&](ai::OwnerTrail const& trail, auto clear)
     {
         auto here = trail.steps.front();
@@ -136,14 +147,18 @@ int main()
 
     ai::OwnerTrail withJump;
     withJump.steps = {{0, 0, 80}, {12, 0, 80}, {24, 0, 80}, {33, 0, 80}, {36, 0, 80, 0, true}, {42, 0, 80}};
+    auto const takeoffOffMap = [](auto const&, auto const& to, bool recorded)
+    {
+        return recorded || to.x < 32.0f || to.x >= 36.0f;
+    };
     auto here = withJump.steps.front();
     auto const advance = [&](ai::TrailStep const& step) { here = step; };
     for (float x : {7.0f, 14.0f, 21.0f, 28.0f, 33.0f})
     {
-        CHECK(ai::FollowGroundTrailWalk(withJump, here, withJump.steps.back(), deck, advance));
+        CHECK(ai::FollowGroundTrailWalk(withJump, here, withJump.steps.back(), takeoffOffMap, advance));
         CHECK(here.x == x);
     }
-    CHECK(!ai::FollowGroundTrailWalk(withJump, here, withJump.steps.back(), deck, advance));
+    CHECK(!ai::FollowGroundTrailWalk(withJump, here, withJump.steps.back(), takeoffOffMap, advance));
     CHECK(here.x == 33.0f);
     CHECK(ai::FollowGroundTrailWalk(withJump, withJump.steps[4], withJump.steps.back(), deck, advance));
     CHECK(here.x == 42.0f);
@@ -182,6 +197,30 @@ int main()
     walked.clear();
     for (int attempt = 0; attempt < 2; ++attempt)
         CHECK(!ai::FollowGroundTrailWalk(passedJump, middle, passedJump.steps.back(), behindOnly, append));
+    CHECK(walked.empty());
+
+    ai::OwnerTrail holeUnderJump;
+    holeUnderJump.steps = {{-3, 0, 80}, {0, 0, 80}, {6, 0, 80, 0, true}, {12, 0, 80}};
+    ai::TrailStep const besideJump{2, 2, 80};
+    bool landingClear = true;
+    auto const clearAroundHole = [&](ai::TrailStep const&, ai::TrailStep const& to, bool recorded)
+    {
+        if (!recorded && std::fabs(to.x - 2.0f) <= 0.5f && std::fabs(to.y) <= 0.5f)
+            return false;
+        return landingClear || to.x < 6.0f;
+    };
+    here = besideJump;
+    walked.clear();
+    auto const advancePastHole = [&](ai::TrailStep const& step)
+    {
+        append(step);
+        advance(step);
+    };
+    CHECK(ai::FollowGroundTrailWalk(holeUnderJump, here, holeUnderJump.steps.back(), clearAroundHole, advancePastHole));
+    CHECK(walked.size() == 2 && walked.front() == 6.0f && here.x > 6.0f);
+    walked.clear();
+    landingClear = false;
+    CHECK(!ai::FollowGroundTrailWalk(holeUnderJump, besideJump, holeUnderJump.steps.back(), clearAroundHole, append));
     CHECK(walked.empty());
 
     auto const clearLanding = [](ai::TrailStep const&, ai::TrailStep const& to, bool) { return to.x != 3.5f; };

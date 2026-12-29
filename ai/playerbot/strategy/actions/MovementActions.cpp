@@ -1119,10 +1119,12 @@ static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(PlayerbotAI* 
     if (footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId())
         footing = {bot->GetMapId(), bot->GetInstanceId(), {}, {}};
     auto const id = bot->movespline->GetId();
-    if (!ai::GroundStopOnFoot(bot) || !GroundWalkLeader(ai, bot) || move.gapDropSpline == id ||
-        (move.followMapLinkSpline == id && ai::GroundSplineOnMapLink(bot, move.followMapLinks)))
+    if (move.followGroundTrailSpline == id || !ai::GroundStopOnFoot(bot) || !GroundWalkLeader(ai, bot) ||
+        move.gapDropSpline == id || (move.followMapLinkSpline == id && ai::GroundSplineOnMapLink(bot, move.followMapLinks)))
     {
-        footing.anchor.last.reset();
+        footing.anchor = {};
+        if (move.followGroundTrailSpline == id && bot->movespline->Finalized())
+            footing.anchor.last = ai::GroundFollowPoint(bot);
         return nullptr;
     }
     return &footing.anchor;
@@ -1582,7 +1584,8 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     auto& footing = move.groundFooting;
     if (!GroundStopOnFoot(bot) || ai->IsJumping())
         footing = {};
-    else if (footing.anchor.last && bot->movespline->Finalized() && footing.checkedStop != id)
+    else if ((footing.anchor.last || move.followGroundTrailSpline == id) &&
+        bot->movespline->Finalized() && footing.checkedStop != id)
     {
         footing.checkedStop = id;
         if (RestorePlayerGroundWalk(ai))
