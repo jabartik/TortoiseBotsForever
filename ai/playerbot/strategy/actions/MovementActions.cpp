@@ -5465,7 +5465,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
 
     std::size_t const pathSizeBeforeClip = movePath.getPath().size();
     if (!exactPath)
-        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold);
+        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, escapeSource);
 
     if (!cloudRoute.empty() && movePath.getPath().size() < 2)
     {
@@ -11134,8 +11134,10 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
     {
         bool pointInserted = false;
         WorldPosition pathPoint = movePath[i];
-        for (auto& [hazardPosition, hazardRange] : hazards)
+        for (auto const& [hazardPosition, hazardRange, source] : hazards)
         {
+            if (escapeSource && source == *escapeSource)
+                continue;
             const float hazardRangeOffset = hazardRange * 1.5f;
 
             // Check if the path point is inside a hazard
@@ -11493,30 +11495,31 @@ bool AvoidAoeAction::Execute(Event& event)
     bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, fromEffect || fromKeepout);
     bool const keepEffectWalk = (keepLanding || corpseCloud) && fromEffect;
     bool const keepCreatureWalk = keepLanding && fromKeepout;
+    escapeSource = keepCreatureWalk ? &keepoutSource : nullptr;
     bool const moved = StrafeToSafety(center, radius,
         keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld(), &outcome);
+    escapeSource = nullptr;
     // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
     if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
         ai->NoteReactionHazardOrder(center.getX(), center.getY());
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved)
     {
-        SetDuration(sPlayerbotAIConfig.reactDelay);
+        if (TortoiseBots::aoe::KeepLandingOn(bot))
+            SetDuration(sPlayerbotAIConfig.reactDelay);
         uint32 const splineId = bot->movespline->GetId();
         bool const keptWalk = ownedBefore && splineId == splineBefore;
-        bool const newWalk = splineId != splineBefore && (keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld());
+        bool const newWalk = splineId != splineBefore && (keepEffectWalk || keptStep.keepout || ai->PartyReclaimHeld());
         if ((keptWalk || newWalk) && bot->movespline->Initialized() && !bot->movespline->Finalized())
         {
             if (keptWalk)
                 keptStep = std::move(previousStep);
-            else
-                keptStep.keepout = keepCreatureWalk;
             G3D::Vector3 const to = bot->movespline->FinalDestination();
             keptStep.splineId = splineId;
             keptStep.landing = { to.x, to.y, to.z };
             keptStep.last = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
             keptStep.movedMs = WorldTimer::getMSTime();
-            if (keepEffectWalk || keepCreatureWalk)
+            if (keepEffectWalk || (keepCreatureWalk && keptStep.keepout))
                 SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
         }
     }
@@ -11962,6 +11965,16 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     }
     auto const routeHazards = damagingHazards;
     damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
+    auto moveToLanding = [&](WorldPosition const& out)
+    {
+        bool const moved = MoveTo(out, false, IsReaction(), false, true);
+        if (!moved || !escapeSource || !bot->movespline->Initialized() || bot->movespline->Finalized())
+            return moved;
+        auto const to = bot->movespline->FinalDestination();
+        keptStep.keepout = AoePointDistance(to.x, to.y, to.z, out.getX(), out.getY(), out.getZ()) <= 1.0f &&
+            !InsideAoeHazard(hazardCircle, to.x, to.y, to.z) && !LandingInsideHazard(damagingHazards, to.x, to.y, to.z);
+        return moved;
+    };
     // The pack guard's one read for every candidate: its own look at the creatures round the bot, at most once a second and
     // with no sight filter, so that no throttled shared list can leave it empty. A mob already fighting wakes nothing more by
     // the step; each keeps the range and the height its aggro check allows.
@@ -12422,7 +12435,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             bool const moved = hazardIsMine
                 ? MoveTo2(out, false, IsReaction(), false, true, nullptr, nullptr, &route)
                 : packGuard ? guardedMove(out.getX(), out.getY(), out.getZ(), route)
-                : MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, IsReaction(), false, true);
+                : moveToLanding(out);
             if (!moved)
             {
                 refusedOverLedge(out.getX(), out.getY(), out.getZ());
@@ -12438,12 +12451,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             return true;
         }
     }
-    // A lethal keep-out (Living Poison) with every landing refused: step
-    // straight away from the creature rather than stand in the blast. Only
-    // the module's own safe-point checks stay (line of sight and a path, then
-    // MoveTo); the heading veto, the target band and the unpulled-hostile
-    // guard are dropped, because they are what refused the landings and
-    // staying put is worse.
+    // A lethal keep-out warrants stepping straight away when no ordinary landing works.
+    // Staying in the blast is worse than the risks the heading, combat range
+    // and unpulled-hostile checks normally guard against.
     if (!keepoutSource.IsEmpty() && keepoutRow && !keepoutRow->tankExempt)
     {
         float px = 0.0f, py = 0.0f;
@@ -12457,7 +12467,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             if (!LandingInsideHazard(creaturePulses, away.getX(), away.getY(), awayZ) &&
                 bot->IsWithinLOS(away.getX(), away.getY(), away.getZ() + bot->GetCollisionHeight()) &&
                 botPos.canPathTo(away, bot) && !stepOverLedge(away) && !doorVetoed(away.getX(), away.getY(), away.getZ()) &&
-                MoveTo(bot->GetMapId(), away.getX(), away.getY(), away.getZ(), false, IsReaction(), false, true))
+                moveToLanding(away))
             {
                 if (outcome)
                     *outcome = AoeStepOutcome::Moved;
@@ -12548,7 +12558,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 ? MoveTo2(WorldPosition(bot->GetMapId(), out.x, out.y, out.z), false, IsReaction(), false, true,
                     nullptr, nullptr, &landingRoutes[pick])
                 : packGuard ? guardedMove(out.x, out.y, out.z, landingRoutes[pick])
-                : MoveTo(bot->GetMapId(), out.x, out.y, out.z, false, IsReaction(), false, true);
+                : moveToLanding(WorldPosition(bot->GetMapId(), out.x, out.y, out.z));
             if (!moved)
             {
                 if (refusedOverLedge(out.x, out.y, out.z))

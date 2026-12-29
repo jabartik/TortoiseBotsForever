@@ -466,6 +466,7 @@ namespace ai
         // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
         // under way and breaks a cast only once launched.
         LaunchGuard launchGuard;
+        ObjectGuid const* escapeSource = nullptr;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.

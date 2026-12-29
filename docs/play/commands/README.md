@@ -186,6 +186,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
   Player-led dungeons and bot-led runs check held escapes using the bot's reach and the cloud's own height limit.
   A held escape destination must also stay clear of creature pulses, which are checked by horizontal reach and height.
+- A bot leaving a creature's aura can walk through it on the way out and keeps the destination only if the walk ends there safely.
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
 - When escaping a cloud left by a defeated enemy, bots check the route past the ledge line for other damaging clouds.
 - In dungeons and raids you lead, bots can take a checked drop of up to eight yards to follow, fight, heal or

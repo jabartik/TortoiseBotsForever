@@ -498,7 +498,8 @@ class ProximityMineWiringTest(unittest.TestCase):
         self.assertIn("movePath.addPath(*exactRoute);", mto2)
         # no shortcut, no clip, no swim hand-off over it
         self.assertIn("if (!exactPath && !leadTrackPath && cloudRoute.empty() && !bot->GetTransport())", mto2)
-        self.assertIn("if (!exactPath)\n        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold);", mto2)
+        self.assertIn("if (!exactPath)\n"
+                      "        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, escapeSource);", mto2)
         dispatch = body(move, "bool MovementAction::DispatchMovement(", "\n}\n")
         # no hazard rewrite and no stored-leg replay over it either
         self.assertIn("bool const hazardRewrote = exactRoute ? false : GeneratePathAvoidingHazards(path);", dispatch)

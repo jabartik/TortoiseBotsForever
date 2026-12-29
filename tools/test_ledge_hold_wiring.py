@@ -319,8 +319,8 @@ class HazardStepOut(unittest.TestCase):
         wide_at = strafe.index("float headings[kAoeFallbackHeadings]")
         normal, wide = strafe[:wide_at], strafe[wide_at:]
         self.assertLess(normal.index("routeOverLedge(route)"), normal.index("rememberMineExit(route, out, mineExitYd)"))
-        self.assertLess(normal.index("stepOverLedge(out)"), normal.index("MoveTo(bot->GetMapId(), out.getX()"))
-        self.assertLess(normal.index("!stepOverLedge(away)"), normal.index("MoveTo(bot->GetMapId(), away.getX()"))
+        self.assertLess(normal.index("stepOverLedge(out)"), normal.index("moveToLanding(out)"))
+        self.assertLess(normal.index("!stepOverLedge(away)"), normal.index("moveToLanding(away)"))
         self.assertLess(wide.index("routeOverLedge(route)"), wide.index("rememberMineExit(route, cand, exitYd)"))
         for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))

@@ -27,8 +27,14 @@ FIXTURE = r"""
 using namespace ai;
 using uint32 = std::uint32_t;
 struct Event {};
-struct ObjectGuid { bool IsEmpty() const { return true; } };
-struct WorldPosition { float getX() const { return 0; } float getY() const { return 0; } };
+struct ObjectGuid { int id = 0; bool IsEmpty() const { return id == 0; } };
+struct WorldPosition
+{
+    float x = 0;
+    float getX() const { return x; }
+    float getY() const { return 0; }
+    float getZ() const { return 0; }
+};
 namespace G3D { using Vector3 = AoePoint; }
 namespace ai { enum class StandLeashSource { Hazard }; }
 struct LeashSourceScope { LeashSourceScope(class AvoidAoeAction&, StandLeashSource) {} };
@@ -75,6 +81,7 @@ struct AvoidAoeAction
     Bot* bot;
     AoeKeptStep keptStep;
     ObjectGuid keepoutSource;
+    ObjectGuid const* escapeSource = nullptr;
     int* keepoutRow = nullptr;
     uint32 keepoutNoLandingUntilMs = 0;
     bool hazardIsMine = false, ledgeStepExempt = false, stepFromCloud = true, corpseCloud = false;
@@ -82,18 +89,25 @@ struct AvoidAoeAction
     uint32 launchId = 0;
     uint32 duration = 0;
     uint32 reachDuration = 300;
-    bool cloud = true, mine = false;
+    bool cloud = true, mine = false, spin = false, creature = false;
+    std::vector<AoeHazardCircle> damagingHazards;
     bool OwnsHazardWalk() const;
     bool Execute(Event&);
     bool AvoidAuraWithDynamicObj(float&, WorldPosition&) { return cloud; }
     bool AvoidDamagingTrap(float&, WorldPosition&) { return false; }
-    bool AvoidTriggerNpc(float&, WorldPosition&) { return hazardIsMine = mine; }
+    bool AvoidTriggerNpc(float&, WorldPosition&)
+    {
+        keepoutSource = {creature ? 1 : 0};
+        hazardIsMine = mine;
+        return mine || spin || creature;
+    }
     void RecallPetFromHazard(float, WorldPosition const&) {}
     void SetDuration(uint32 value) { duration = value; }
     void LogMineStep(AoeStepOutcome, bool) {}
     void LogLedgeStay() {}
     uint32 CreatureAuraNoLandingUntilMs(int, uint32) { return 0; }
-    bool StrafeToSafety(WorldPosition const&, float, bool, AoeStepOutcome*)
+    bool IsReaction() const { return true; }
+    bool MoveTo(WorldPosition const&, bool, bool, bool, bool)
     {
         if (launchId)
         {
@@ -102,6 +116,12 @@ struct AvoidAoeAction
             SetDuration(reachDuration);
         }
         return true;
+    }
+    bool StrafeToSafety(WorldPosition const&, float, bool, AoeStepOutcome*)
+    {
+        AoeHazardCircle const hazardCircle{0, 0, 0, 8};
+        // Dispatch helper from StrafeToSafety
+        return creature ? moveToLanding({10}) : MoveTo({}, false, IsReaction(), false, true);
     }
 };
 """
@@ -146,12 +166,66 @@ int main()
         assert(action.duration == spline.Duration() + sPlayerbotAIConfig.reactDelay);
 
         action.cloud = false;
-        action.mine = true;
-        action.launchId = 3;
         spline.destination = {20, 0, 0};
         action.reachDuration = 1460; // WaitForReach for the long mine escape
+        for (bool mine : {true, false})
+        {
+            action.mine = mine;
+            action.spin = !mine;
+            action.launchId = spline.id + 1;
+            assert(action.Execute(event) && !action.OwnsHazardWalk());
+            assert(action.duration == (playerLed ? action.reachDuration : sPlayerbotAIConfig.reactDelay));
+            if (playerLed && mine)
+            {
+                constexpr float speed = 7.0f;
+                float const ring = ProximityMineRingYd(kProximityMines[0], 1.5f, 1.5f);
+                unsigned const armingMs = ProximityMineLeadTimeMs(ring, speed);
+                float distance = ring - 9.0f;
+                for (unsigned elapsed = 100; elapsed <= armingMs && distance < ring; elapsed += 100)
+                {
+                    distance += speed * 0.1f;
+                    if (distance < ring)
+                        assert(action.duration > elapsed + 100); // the movement cannot be stopped by a new pick
+                }
+                assert(distance >= ring);
+            }
+        }
+    }
+}
+"""
+
+CREATURE_REPLAY = r"""
+int main()
+{
+    for (bool playerLed : {false, true})
+    {
+        Spline spline;
+        Bot bot{&spline, 2, playerLed, !playerLed};
+        Brain brain{false};
+        Event event;
+        AvoidAoeAction action{&brain, &bot};
+        action.cloud = false;
+        action.creature = true;
+        action.launchId = 2;
+        spline.destination = {6, 0, 0};
         assert(action.Execute(event) && !action.OwnsHazardWalk());
-        assert(action.duration == sPlayerbotAIConfig.reactDelay);
+
+        action.launchId = 3;
+        spline.destination = {8.9f, 0, 0};
+        assert(action.Execute(event) && !action.OwnsHazardWalk());
+
+        action.launchId = 4;
+        spline.destination = {9, 0, 0};
+        action.damagingHazards = {{8, 0, 0, 1.1f}};
+        assert(action.Execute(event) && !action.OwnsHazardWalk());
+
+        action.launchId = 5;
+        spline.destination = {10, 0, 0};
+        assert(action.Execute(event) && action.OwnsHazardWalk());
+        auto noPack = [](std::vector<AoePoint> const&, float) { return false; };
+        auto pulse = CreaturePulseCircle(0, 0, 0, 5, 1.5f);
+        assert(AoeKeptJudge(action.keptStep, true, {6, 0, 0}, 200, {}, noPack, false, {pulse}) == AoeKeptVerdict::Keep);
+        assert(AoeKeptJudge(action.keptStep, false, {10, 0, 0}, 300, {}, noPack, false, {pulse}) == AoeKeptVerdict::Over);
     }
 }
 """
@@ -171,22 +245,67 @@ def run_replay(source):
 def replay_execute(replay):
     owns = body("bool AvoidAoeAction::OwnsHazardWalk() const") + "\n}\n"
     execute = body("bool AvoidAoeAction::Execute(Event& event)") + "\n}\n"
-    run_replay(FIXTURE + owns + execute + replay)
+    strafe = body("bool AvoidAoeAction::StrafeToSafety(")
+    start = strafe.index("auto moveToLanding = ")
+    dispatch = strafe[start:strafe.index("\n    };", start) + len("\n    };")]
+    fixture = FIXTURE.replace("// Dispatch helper from StrafeToSafety", dispatch)
+    run_replay(fixture + owns + execute + replay)
 
 
 class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
     def test_reclaim_hold_keeps_only_the_hazard_walk(self):
         replay_execute(REPLAY)
 
-    def test_a_mine_reaction_uses_the_ordinary_duration_after_dispatch(self):
+    def test_mine_and_spin_reactions_keep_the_base_duration_for_each_party(self):
         replay_execute(DURATION_REPLAY)
 
-    def test_successful_steps_reset_the_duration_after_dispatch(self):
+    def test_successful_steps_reset_the_duration_under_the_base_gate_after_dispatch(self):
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
         reset = execute.index("SetDuration(sPlayerbotAIConfig.reactDelay);")
         self.assertLess(execute.index("bool const moved = StrafeToSafety("), reset)
-        self.assertRegex(execute, r"if \(moved\)\s*\{\s*SetDuration\(sPlayerbotAIConfig.reactDelay\);")
+        self.assertRegex(execute, r"if \(moved\)\s*\{\s*if \(TortoiseBots::aoe::KeepLandingOn\(bot\)\)\s*"
+                         r"SetDuration\(sPlayerbotAIConfig.reactDelay\);")
         self.assertLess(reset, execute.index("SetDuration(bot->movespline->Duration()"))
+
+    def test_only_the_chosen_creature_landing_is_held(self):
+        replay_execute(CREATURE_REPLAY)
+
+    def test_creature_escape_keeps_the_interior_waypoint_without_ignoring_other_hazards(self):
+        travel = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
+        start = travel.index("for (const HazardPosition& hazard : hazards)", travel.index("void TravelPath::ClipPath("))
+        clip = travel[start:travel.index("\n        if (endP", start)]
+        run_replay(r"""
+#include <cassert>
+#include <vector>
+struct ObjectGuid { int id; };
+bool operator!=(ObjectGuid a, ObjectGuid b) { return a.id != b.id; }
+struct WorldPosition
+{
+    float x;
+    float sqDistance(WorldPosition other) const { return (x - other.x) * (x - other.x); }
+};
+struct HazardPosition { WorldPosition first; float second; ObjectGuid source; };
+struct Waypoint { WorldPosition point; };
+float clip(std::vector<HazardPosition> const& hazards, ObjectGuid const* escapeSource)
+{
+    std::vector<Waypoint> const fullPath{{{6}}, {{10}}};
+    auto endP = fullPath.end();
+    for (auto p = fullPath.begin(); p != fullPath.end(); ++p)
+    {
+""" + clip + r"""
+        if (endP != fullPath.end())
+            return endP->point.x;
+    }
+    return fullPath.back().point.x;
+}
+int main()
+{
+    ObjectGuid const sludge{1};
+    assert(clip({{{0}, 9, sludge}}, &sludge) == 10);
+    assert(clip({{{0}, 9, sludge}}, nullptr) == 6);
+    assert(clip({{{0}, 9, sludge}, {{0}, 9, {2}}}, &sludge) == 6);
+}
+""")
 
     def test_cloud_height_uses_the_effect_radius_for_contact_and_landings(self):
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
@@ -269,9 +388,10 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertLess(execute.index(effect), execute.index("if (!fromEffect && !AvoidTriggerNpc(radius, center))"))
         self.assertIn("bool const fromKeepout = !keepoutSource.IsEmpty();", execute)
         self.assertIn("bool const keepCreatureWalk = keepLanding && fromKeepout;", execute)
-        self.assertIn("splineId != splineBefore && (keepEffectWalk || keepCreatureWalk || ai->PartyReclaimHeld())", execute)
-        self.assertIn("keptStep.keepout = keepCreatureWalk;", execute)
-        duration = "if (keepEffectWalk || keepCreatureWalk)\n                SetDuration(bot->movespline->Duration()"
+        self.assertIn("splineId != splineBefore && (keepEffectWalk || keptStep.keepout || ai->PartyReclaimHeld())", execute)
+        self.assertIn("escapeSource = keepCreatureWalk ? &keepoutSource : nullptr;", execute)
+        duration = ("if (keepEffectWalk || (keepCreatureWalk && keptStep.keepout))\n"
+                    "                SetDuration(bot->movespline->Duration()")
         self.assertIn(duration, execute)
         self.assertLess(execute.index("keptStep = AoeKeptStep{};"), execute.index("StrafeToSafety("))
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
