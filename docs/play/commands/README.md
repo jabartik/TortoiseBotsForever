@@ -165,6 +165,9 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - A bot-led run can pull its next pack while a water creature it left behind still keeps the party in combat.
 - The tank steps closer for a second attempt when a nearby pull starts no fight.
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
+- In a five-player dungeon, a step onto the walking map needs a complete path from the landing to the leader.
+- Out of combat, a stalled follower on foot can take a clear step down or sideways to nearby connected floor.
+- A formation walk ends on floor that has a walking route back to the leader.
 - After two seconds without progress in a five-player run with only bots, a follower can join the lead's recent steps
   within six yards and 2.5 yards of height difference, even where the height check finds no floor.
   Bot-led parties with a player use four yards.

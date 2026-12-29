@@ -33,6 +33,7 @@ class Pet;
 namespace ai
 {
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    bool DungeonFollowFloorReaches(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& goal);
     Player* GroundDropLeader(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
@@ -433,7 +434,7 @@ namespace ai
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
             std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
             bool swimLeg = false, Player* followLeader = nullptr, Unit* followTarget = nullptr,
-            bool allowShortDetour = true);
+            bool allowShortDetour = true, bool followLanding = false);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -494,11 +495,12 @@ namespace ai
         // the clip and the hazard rewrite (the mine step-out scores the route it will walk).
         // keepWalkStart: a guarded leg the clip shortened to its destination keeps the member's own origin point.
         // fixedSpline: keep the core from replacing the ledge walk with a route that bypasses its guards.
+        // followLanding: the exact leg joins disconnected floor and its guard proves the landing before launch.
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false,
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
             bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
-            bool meshHoleChecked = false, bool recordedRunFollow = false);
+            bool meshHoleChecked = false, bool recordedRunFollow = false, bool followLanding = false);
         bool WalkRunFollowUnstick(Unit* target, std::optional<RunFollowUnstickWatch::Point>& retryPoint);
         std::string RunFollowStallState() const;
         void NoteRunFollowStall(Unit* target, WorldPosition const& point, char const* event, char const* reason,
@@ -525,7 +527,7 @@ namespace ai
                 getName() == "reach party member to heal" || getName() == "ranged sight walk";
         }
         Unit* groundFightTarget = nullptr;
-        bool TryFollowFromOffMesh(Unit* target);
+        bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
         bool TryFollowStartAside(Player* leader);
         bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;

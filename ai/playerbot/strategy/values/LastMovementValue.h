@@ -13,6 +13,7 @@
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
@@ -469,6 +470,7 @@ namespace ai
         std::vector<int32> followMapLinks;
         std::optional<uint32> gapTrailSpline;
         std::optional<uint32> followStartProbeMs;
+        LedgeStepDownClock followIslandStep;
         ObjectGuid gapBlocked;
         ObjectGuid gapBlockedFollow;
         uint32 gapBlockedInstanceId = 0;

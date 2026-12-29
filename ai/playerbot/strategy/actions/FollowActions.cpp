@@ -1268,7 +1268,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
             return true;
 
         // Own clock and throttle (LedgeStepDownPolicy.h): only fires on an island edge.
-        if (!ground && movement.gapBlocked.IsEmpty() && StepDownOffLedge(followTarget))
+        if (!ground && movement.gapBlocked.IsEmpty() &&
+            (TryFollowFromOffMesh(followTarget, true) || StepDownOffLedge(followTarget)))
         {
             moved = true;
             return true;
@@ -1949,16 +1950,27 @@ bool FormationStationAction::Execute(Event& event)
         ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
         return false;
 
-    if (ai::RunFormationStationApplies(bot, leader))
+    bool const runStation = ai::RunFormationStationApplies(bot, leader);
+    auto const* const group = bot->GetGroup();
+    bool const playerStation = group && !group->isRaidGroup() && group->GetMembersCount() <= 5 &&
+        bot->GetMap()->IsNonRaidDungeon() && leader && ai::GroundFollowLeader(ai, bot, leader) == leader;
+    if (runStation || playerStation)
     {
         launchGuard = [&](std::vector<G3D::Vector3> const& points) {
+            WorldPosition const lead(leader);
+            if (points.empty() || !ai::DungeonFollowFloorReaches(bot, points.back(), lead.getVector3()))
+            {
+                memory.slotRead = FormationSlotRead::NoSpot;
+                return false;
+            }
+            if (!runStation)
+                return true;
             WorldPosition const goal(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ);
-            bool const toLeader = goal.distance(WorldPosition(leader)) == 0.0f;
+            bool const toLeader = goal.distance(lead) == 0.0f;
             std::vector<WorldPosition> route{WorldPosition(bot)};
             for (std::size_t i = 1; i < points.size(); ++i)
                 route.emplace_back(memory.slotMap, points[i].x, points[i].y, points[i].z);
-            bool const shortWalk = !points.empty() &&
-                ai::FormationStationSameFloor(leader->GetPositionZ(), points.back().z) &&
+            bool const shortWalk = ai::FormationStationSameFloor(lead.z, points.back().z) &&
                 ai::FormationStationRouteShort(route.front().distance(goal), route.front().GetPathLength(route));
             bool const blocked = ai::RouteCrossesShutDoor(bot, route, goal);
             if (blocked && toLeader)
