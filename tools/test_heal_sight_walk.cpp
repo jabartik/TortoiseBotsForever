@@ -2,6 +2,7 @@
 // does not take him back (Stratholme living step 32, 12-24: 43 s without a heal, the tank died).
 #include "../ai/playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "../ai/playerbot/policy/death/PartyRaisePolicy.h"
 #include "../ai/playerbot/HealingTriagePolicy.h"
 
 #include <cmath>
@@ -101,6 +102,14 @@ static void TestPlayerDungeonHealer()
     CHECK(step(true, 0, 79, true) == std::make_pair(false, ai::HealSightStep::Other));
     CHECK(step(false, 88, 79, true) == std::make_pair(false, ai::HealSightStep::Other));
     CHECK(!ai::HealSightUrgentPatient(true, 88, 79, false));
+
+    ai::HealingCandidate const tankCandidate{ 1, 65, 100, 0, true, false, false, false };
+    ai::HealingCandidate const visibleMember{ 2, 85, 100, 0, false, false, false, true };
+    std::vector<ai::HealingCandidate> triage = { visibleMember, tankCandidate };
+    ai::FilterHealingLineOfSight(triage, false, true, true);
+    CHECK(triage.size() == 1 && triage[0].guid == visibleMember.guid);
+    CHECK(!ai::HealSightUrgentPatient(true, 88, visibleMember.health, false));
+    CHECK(step(true, 88, tankCandidate.health, true) == std::make_pair(true, ai::HealSightStep::Walk));
 }
 
 // The route is capped: a friend a floor below can be 15 yd off and 120 yd by path.
@@ -109,6 +118,11 @@ static void TestCap()
     std::vector<ApproachPoint> const path = { P(0, 0), P(30, 0), P(30, 30) };
     auto const far = [](ApproachPoint const& p) { return p.y >= 15.0f; };   // 45 yd of walking
     CHECK(!SelectHealSightPoint(path, far, AllSteps).valid);
+    for (float health : {79.0f, 81.0f})
+    {
+        CHECK(ai::HealSightUrgentPatient(true, 88, health, true) == (health < 80.0f));
+        CHECK(SelectHealSightPoint(path, far, AllSteps, TortoiseBots::partyraise::kPlayerPartyDetourYd).valid);
+    }
     auto const near = [](ApproachPoint const& p) { return p.y >= 5.0f; };   // 35 yd
     CHECK(SelectHealSightPoint(path, near, AllSteps).valid);
 }

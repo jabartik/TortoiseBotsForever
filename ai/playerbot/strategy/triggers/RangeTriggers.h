@@ -389,6 +389,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            if (HealSightUrgentTarget(ai, bot, distance))
+                return true;
             Unit* target = AI_VALUE(Unit*, GetTargetName());
             if (!target)
                 return false;

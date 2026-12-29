@@ -540,12 +540,20 @@ bool ai::PlayerDungeonHealer(PlayerbotAI* ai, Player* bot)
         !bot->GetGroup()->isRaidGroup() && PlayerbotAI::IsHeal(bot, true) && GroundDropLeader(ai, bot);
 }
 
-bool ai::HealSightUrgentPartyMember(Player* bot, Unit* target, bool playerDungeonHealer)
+Unit* ai::HealSightUrgentTarget(PlayerbotAI* ai, Player* bot, float range)
 {
-    return target && target->IsPlayer() && target->IsAlive() && target->FindMap() == bot->FindMap() &&
-        target->ToPlayer()->GetGroup() == bot->GetGroup() && HealSightUrgentPatient(playerDungeonHealer,
-            bot->GetPower(POWER_MANA), target->GetHealthPct(), target->IsInCombat() &&
-            (target->GetVictim() || !target->getAttackers().empty()));
+    if (!bot->IsAlive() || !bot->GetPower(POWER_MANA) || !PlayerDungeonHealer(ai, bot) ||
+        (range > 0.0f && InWaterForApproach(bot)))
+        return nullptr;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        if (member != bot && member->IsAlive() && member->FindMap() == bot->FindMap() &&
+            HealSightUrgentPatient(true, bot->GetPower(POWER_MANA), member->GetHealthPct(), member->IsInCombat() &&
+                (member->GetVictim() || !member->getAttackers().empty())) &&
+            !member->IsBeingTeleported() && member->InSamePhase(bot) && sServerFacade.IsFriendlyTo(bot, member) &&
+            (range <= 0.0f || ((bot->GetDistance(member) > RangedApproachStopDistance(range) ||
+                !bot->IsWithinLOSInMap(member, LINEOFSIGHT_ALL_CHECKS)) && !InWaterForApproach(member))))
+            return member;
+    return nullptr;
 }
 
 ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range)

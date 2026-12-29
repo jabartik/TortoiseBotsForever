@@ -109,7 +109,6 @@ namespace ai
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
     bool PlayerDungeonHealer(PlayerbotAI* ai, Player* bot);
-    bool HealSightUrgentPartyMember(Player* bot, Unit* target, bool playerDungeonHealer);
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
@@ -1314,8 +1313,7 @@ namespace ai
             };
 
             std::size_t nearestSegment = 0;
-            bool const urgentHeal = playerDetour && HealSightUrgentPartyMember(bot, target, PlayerDungeonHealer(ai, bot));
-            float const walkLimit = playerDetour && !urgentHeal ? TortoiseBots::partyraise::kPlayerPartyDetourYd :
+            float const walkLimit = playerDetour ? TortoiseBots::partyraise::kPlayerPartyDetourYd :
                 (hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
             RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,
                 walkLimit, ledge || playerDetour ? &nearestSegment : nullptr);
@@ -1373,7 +1371,8 @@ namespace ai
                 lm.reachWalkSight = true;
                 lm.reachWalkHostile = hostile;
                 lm.reachWalkLedge = ledge != nullptr;
-                lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target;
+                lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target &&
+                    (!playerDetour || !qualifier.empty() || HealSightUrgentTarget(ai, bot, range) != target);
                 lm.reachWalkEndX = choice.point.x;
                 lm.reachWalkEndY = choice.point.y;
                 lm.reachWalkEndZ = choice.point.z;
@@ -2505,6 +2504,12 @@ namespace ai
     public:
         ReachPartyMemberToHealAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach party member to heal", ai->GetRange("heal")) {}
         virtual std::string GetTargetName() override { return "party member to heal"; }
+        Unit* GetTarget() override
+        {
+            if (Unit* target = qualifier.empty() ? HealSightUrgentTarget(ai, bot, range) : nullptr)
+                return target;
+            return ReachTargetAction::GetTarget();
+        }
 
         // The boss movement owner first, before the base Execute's ledge step or spline stop (HealReachHeld).
         bool ExecuteReach(Event& event) override
@@ -2558,7 +2563,7 @@ namespace ai
             return sPlayerbotAIConfig.healerSightWalk && target && target->IsAlive() &&
                 !InWaterForApproach(bot) && !InWaterForApproach(target) &&
                 (ai->InPlayerLedDungeon() || (bot->GetMap()->IsNonRaidDungeon() && ai::GroundFollowLeader(ai, bot)) ||
-                    HealSightUrgentPartyMember(bot, target, PlayerDungeonHealer(ai, bot)));
+                    HealSightUrgentTarget(ai, bot, range) == target);
         }
     };
 

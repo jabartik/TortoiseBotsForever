@@ -9,6 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI_CPP = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+TRIGGERS_H = (ROOT / "ai/playerbot/strategy/triggers/RangeTriggers.h").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 RUN_CPP = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
 MOVE_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
@@ -23,23 +24,40 @@ def body(text, start, end="\n}"):
 
 
 class HealSightWalkWiringTest(unittest.TestCase):
-    def test_player_dungeon_healer_wakes_and_uses_the_capped_walk(self):
+    def test_fighting_member_wakes_healer_independently_of_triage(self):
         update = body(AI_CPP, "void PlayerbotAI::UpdateAI(")
-        wake = body(update, "bool const healNow = dungeonHealerDrinking && !isWaiting", "\n        }")
-        self.assertIn('AI_VALUE(Unit*, "party member to heal")', wake)
-        self.assertIn("HealSightUrgentPartyMember(", wake)
+        wake = body(update, "bool const healNow =", "\n        }")
+        self.assertIn("HealSightUrgentTarget(this, bot)", wake)
+        self.assertNotIn('"party member to heal"', wake)
         self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", wake)
         self.assertIn("ResetAIInternalUpdateDelay();", wake)
         self.assertLess(update.index(wake), update.index("// wake up if in combat"))
-        self.assertIn("!dungeonHealerDrinking && HasSeatedAura(bot)", update)
+        self.assertIn("in.anyoneInCombat = fighting;", update)
+        self.assertRegex(update, r"bot->IsSitState\(\) &&\s+HasSeatedAura\(bot\) &&\s+\(IsGroupMemberNearInCombat")
         scope = body(REACH_CPP, "bool ai::PlayerDungeonHealer(")
         self.assertIn("IsNonRaidDungeon()", scope)
         self.assertIn("GroundDropLeader(ai, bot)", scope)
-        walk = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")
-        self.assertIn("urgentHeal = playerDetour && HealSightUrgentPartyMember(", walk)
-        self.assertRegex(walk, r"walkLimit = playerDetour && !urgentHeal[^;]+kHealSightMaxWalkYd\);")
+        pick = body(REACH_CPP, "Unit* ai::HealSightUrgentTarget(")
+        self.assertIn("LiveGroupMembers(bot->GetGroup())", pick)
+        self.assertIn("member->FindMap() == bot->FindMap()", pick)
+        self.assertIn("member->IsAlive()", pick)
+        self.assertIn("HealSightUrgentPatient(", pick)
+        self.assertIn("member->IsInCombat()", pick)
+        self.assertNotIn('"party member to heal"', pick)
+        trigger = body(TRIGGERS_H, "class PartyMemberToHealOutOfSpellRangeTrigger", "\n    };")
+        self.assertLess(trigger.index("HealSightUrgentTarget(ai, bot, distance)"), trigger.index("AI_VALUE(Unit*,"))
         reach = body(REACH_H, "class ReachPartyMemberToHealAction", "\n    };")
+        self.assertIn("HealSightUrgentTarget(ai, bot, range)", reach)
+        self.assertIn("ReachTargetAction::GetTarget()", reach)
+        self.assertIn("qualifier.empty()", reach)
         self.assertIn("WalkIntoSight(target, false, nullptr, true)", reach)
+        walk = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")
+        self.assertIn("!playerDetour || !qualifier.empty() || HealSightUrgentTarget(ai, bot, range) != target", walk)
+
+    def test_checked_detour_has_the_same_limit_at_79_and_81_percent(self):
+        walk = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")
+        self.assertIn("walkLimit = playerDetour ? TortoiseBots::partyraise::kPlayerPartyDetourYd", walk)
+        self.assertIn("walkLimit, ledge || playerDetour ? &nearestSegment : nullptr", walk)
 
     def test_key_is_on_by_default(self):
         self.assertIn('healerSightWalk = config.GetBoolDefault("AiPlayerbot.HealerSightWalk", true);', CONFIG_CPP)

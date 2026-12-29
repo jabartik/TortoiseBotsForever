@@ -772,8 +772,6 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Issue #846: after the master check, so the gate sees the live master.
     PublishChatGate();
-    bool const dungeonHealerDrinking = bot->IsInWorld() && bot->IsAlive() && bot->IsSitState() &&
-        HasSeatedMeal(true) && ai::PlayerDungeonHealer(this, bot);
     // Player-led drink hold (FollowDrinkHoldPolicy.h): a healer (below 60 %
     // mana) or another mana user (below 40 %) who is drinking finishes the
     // drink to 90 % while the real player stays within 60 yd on the same map,
@@ -855,7 +853,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                                 break;
                             }
                         }
-                    in.anyoneInCombat = fighting && !dungeonHealerDrinking;
+                    in.anyoneInCombat = fighting;
                     bool wounded = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
                     if (!wounded && group)
                         for (Player* member : LiveGroupMembers(group))
@@ -885,15 +883,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             else if (followDrinkHold && (!validMaster || !master->IsInWorld() || !master->IsAlive()))
                 breakHold = true;
         }
-        bool const healNow = dungeonHealerDrinking && !isWaiting && !HasStrategy("stay", GetState()) &&
-            ai::HealSightUrgentPartyMember(bot, AI_VALUE(Unit*, "party member to heal"), dungeonHealerDrinking);
-        if ((healNow || (followDrinkHold && breakHold)) && bot && bot->IsSitState() &&
-            (HasSeatedMeal(true) || HasSeatedMeal(false)))
-        {
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-            ResetAIInternalUpdateDelay();
-        }
-        else if (orderStand && bot && bot->IsSitState() &&
+        bool const healNow = seatedMeal && HasSeatedMeal(true) && !isWaiting && !HasStrategy("stay", GetState()) &&
+            ai::HealSightUrgentTarget(this, bot);
+        if ((healNow || (followDrinkHold && breakHold) || orderStand) && bot && bot->IsSitState() &&
             (HasSeatedMeal(true) || HasSeatedMeal(false)))
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -1049,7 +1041,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         // beyond sight distance. Standing drops the aura, so this fires once;
         // the fresh attackers make "combat start" fire on the next tick.
         if (aiInternalUpdateDelay > 0 && !isWaiting && bot->IsSitState() &&
-            !dungeonHealerDrinking && HasSeatedAura(bot) &&
+            HasSeatedAura(bot) &&
             (IsGroupMemberNearInCombat() ||
                 RunFightHolds((uint32)aiObjectContext->GetValue<int32>("manual int", "run fight until ms")->Get(),
                     WorldTimer::getMSTime())))
