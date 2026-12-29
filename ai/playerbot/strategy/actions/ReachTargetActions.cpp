@@ -3832,7 +3832,7 @@ bool ai::PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopY
     if (partyHit == PlayerChaseContact::InReach)
         return false;
     bool const rangedHit = partyHit == PlayerChaseContact::AtRange;
-    if (!rangedHit && SideRoomPlayerGuardian(ai, bot, target))
+    if (SideRoomPlayerGuardian(ai, bot, target))
         return false;
 
     auto const start = ChasePoint(bot);
