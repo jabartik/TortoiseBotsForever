@@ -84,7 +84,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         self.assertNotIn("TeleportTo", helper)
         self.assertNotIn("NotePartyRaiseMove", helper)
         execute = between(follow, "bool FollowAction::ExecuteFollow", "bool FollowAction::FollowOwnerShore")
-        self.assertIn("FollowOwnerLegs(followTarget, moved)", execute)
+        self.assertIn("FollowOwnerLegs(followTarget, moved, packBlocked)", execute)
         moves_h = text("ai/playerbot/strategy/actions/MovementActions.h")
         self.assertIn("WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, "
                       "std::vector<ObjectGuid>* blockers = nullptr,", moves_h)
@@ -109,26 +109,11 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         pack_stop = between(leg, "if (!found.empty())", "// One leg at most")
         self.assertIn("out.blocked = true;\n        return out;", pack_stop)
 
-        follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
-        helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
-        failed_leg = re.search(r"if \(!moved\)\s+return ([^;]+);", helper)
-        self.assertIsNotNone(failed_leg)
-        handles_failure = failed_leg[1].replace('AI_VALUE(LastMovement&, "last movement").moveFailReason', 'failure')
-        handles_failure = handles_failure.replace("!completeFollow", "not completeFollow").replace("||", "or")
-
-        def replay(start, player, walked, *, normal=True, arrives=True, pack=False, failure=None, complete=True):
+        def replay(start, player, walked, *, normal=True, arrives=True):
             refused = eval(rule, {"__builtins__": {}}, dict(
                 limits, type=int(normal), PATHFIND_NORMAL=1, points=4, arrives=arrives,
                 dz=abs(start[2] - player[2]), straight=math.dist(start, player), walked=walked))
-            if refused:
-                return "ordinary follow"
-            if pack:
-                return "wait for pack"
-            if failure:
-                held = eval(handles_failure, {"__builtins__": {}}, dict(
-                    true=True, completeFollow=complete, failure=failure, MOVE_FAIL_NO_LAND_PATH="no-land-path"))
-                return "wait" if held else "ordinary follow"
-            return "walk first leg"
+            return "ordinary follow" if refused else "check first leg"
 
         entrance = (190.8, 126.3, 137.2)
         self.assertAlmostEqual(math.dist(entrance[:2], (202, 125)), 11, delta=0.5)
@@ -136,26 +121,67 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         start = (196, 128, 136)
         for player, walked in (((202, 125, 110), 192), ((259, 101, 110), 290)):
             with self.subTest(player=player, walked=walked):
-                self.assertEqual(replay(start, player, walked), "walk first leg")
+                self.assertEqual(replay(start, player, walked), "check first leg")
                 self.assertEqual(replay(start, player, walked, normal=False), "ordinary follow")
                 self.assertEqual(replay(start, player, walked, arrives=False), "ordinary follow")
-                self.assertEqual(replay(start, player, walked, pack=True), "wait for pack")
-                self.assertEqual(replay(start, player, walked, failure="no-land-path"), "ordinary follow")
-                self.assertEqual(replay(start, player, walked, failure="held-shut-door"), "wait")
-                self.assertEqual(replay(start, player, walked, failure="ground-cloud"), "wait")
-        self.assertEqual(replay(start, (196, 440, 136), 340, failure="no-land-path", complete=False), "wait")
         self.assertEqual(replay(start, (196, 139, 136), 12), "ordinary follow")
-        self.assertEqual(replay(start, (196, 139, 136), 290), "walk first leg")
+        self.assertEqual(replay(start, (196, 139, 136), 290), "check first leg")
+
+    def test_blocked_long_way_leaves_the_ordinary_trail_and_pack_wait_available(self):
+        follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
+        helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
+        self.assertNotIn("TellPlayerNoFacing", helper, "A blocked long route must give ordinary follow a turn")
+        handled = re.search(r"return ([^;]+);\n}", helper)[1]
+        handled = handled.replace("!completeFollow", "not completeFollow").replace("||", "or").replace("&&", "and")
+        handled = handled.replace("leg.", "")
+
+        def replay(*, has_leg=False, moved=False, blocked=False, pending=False, unreachable=False, complete=True):
+            return eval(handled, {"__builtins__": {}}, dict(
+                moved=moved, completeFollow=complete, hasLeg=has_leg,
+                blocked=blocked, pending=pending, unreachable=unreachable))
+
+        straight, recorded, walked = 20, 25, 70
+        trail = text("ai/playerbot/policy/move/OwnerTrailPolicy.h")
+        ratio = float(re.search(r"kFollowTrailDetourRatio = ([0-9.]+)f;", trail)[1])
+        self.assertGreater(recorded, straight)
+        self.assertGreater(walked, ratio * recorded)
+        self.assertFalse(replay(blocked=True))
+        self.assertFalse(replay(has_leg=True))  # Floor, cloud, exit or a launch that did not start.
+        self.assertFalse(replay(pending=True))
+        self.assertFalse(replay(unreachable=True))
+        self.assertTrue(replay(has_leg=True, moved=True))
+        self.assertTrue(replay(blocked=True, complete=False))
+        self.assertTrue(replay(has_leg=True, complete=False))
+        self.assertIn("packBlocked = completeFollow && !packs.empty();", helper)
+        self.assertIn("before != bot->movespline->GetId() && !bot->movespline->Finalized()", helper)
+
+        execute = between(follow, "bool FollowAction::ExecuteFollow", "bool FollowAction::FollowOwnerShore")
+        tell = re.search(r"if \((packBlocked && .*?)\)\n +ai->TellPlayerNoFacing", execute)
+        self.assertIsNotNone(tell)
+        self.assertLess(execute.index("WalkLeadTrail(followTarget, moved)"), execute.index("return finishFollow();"))
+        self.assertLess(execute.index("moved = Follow(followTarget,"), execute.rindex("return finishFollow();"))
+        whisper = tell[1].replace("bot->movespline->Finalized()", "stopped").replace("&&", "and")
+        whisper = whisper.replace("!sServerFacade.isMoving(bot)", "not moving")
+        for moved in (True, False):  # Clear recorded trail, then the same pack with no safe alternative.
+            with self.subTest(ordinary_moved=moved):
+                self.assertEqual(eval(whisper, {"__builtins__": {}}, dict(
+                    packBlocked=True, stopped=not moved, moving=moved)), not moved)
+
+        move = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        detour = between(move, "static std::optional<Movement::PointsArray> FollowDetourReplacement", "if (!shortDetour)")
+        self.assertIn("FollowTrailDetourJoin(", detour)
+        self.assertIn("if (routeClear(line))", detour)
+        self.assertIn("FollowRouteClear(ai, bot, line)", detour)
 
     def test_complete_owner_way_uses_the_checked_leg_before_formation(self):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
         helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
         for check in ("IsNonRaidDungeon()", "ai::GroundDropLeader(ai, bot) != owner", "isRaidGroup()",
                       "bot->IsInCombat()", "owner->IsInCombat()", "GetInstanceId()", "ExitLatchBlocks(",
-                      "completeFollow && !packs.empty()", "ai->TellPlayerNoFacing(owner,", "ai->StopMoving()"):
+                      "!completeFollow && leg.hasLeg", "ai->StopMoving()"):
             self.assertIn(check, helper)
         execute = between(follow, "bool FollowAction::ExecuteFollow", "bool FollowAction::FollowOwnerShore")
-        self.assertLess(execute.index("FollowOwnerLegs(followTarget, moved)"),
+        self.assertLess(execute.index("FollowOwnerLegs(followTarget, moved, packBlocked)"),
                         execute.index("FollowHoldingBeforePacks(followTarget, moved)"))
         reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         leg = between(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
@@ -173,12 +199,8 @@ class RaiseWhilePlayerOut(unittest.TestCase):
 
     def test_unsupported_owner_leg_reaches_ordinary_floor_repair(self):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
-        helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
-        self.assertLess(helper.index("WalkPartyRaiseLeg(leg.route, &packs, false)"),
-                        helper.index("if (completeFollow && !packs.empty())"))
-        self.assertLess(helper.index("if (completeFollow && !packs.empty())"), helper.index("if (!moved)"))
         execute = between(follow, "bool FollowAction::ExecuteFollow", "bool FollowAction::FollowOwnerShore")
-        self.assertLess(execute.index("FollowOwnerLegs(followTarget, moved)"),
+        self.assertLess(execute.index("FollowOwnerLegs(followTarget, moved, packBlocked)"),
                         execute.index("RescueStalledDungeonFollow(followTarget, moved)"))
         self.assertIn("moved = Follow(followTarget,", execute)
         move = text("ai/playerbot/strategy/actions/MovementActions.cpp")

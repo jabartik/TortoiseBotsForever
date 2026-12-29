@@ -321,22 +321,19 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (!stationStop && lastMove.gapBlocked.IsEmpty() && TryFollowFromOffMesh(followTarget))
         return true;
 
-    if (FollowOwnerLegs(followTarget, moved))
+    bool packBlocked = false;
+    if (FollowOwnerLegs(followTarget, moved, packBlocked))
         return moved;
 
-    if (FollowHoldingBeforePacks(followTarget, moved))
+    auto const finishFollow = [&]
+    {
+        if (packBlocked && bot->movespline->Finalized() && !sServerFacade.isMoving(bot))
+            ai->TellPlayerNoFacing(followTarget->ToPlayer(), "An idle pack is in the way. I will wait here.");
         return moved;
-
-    if (RescueStalledOpenFollow(followTarget, moved))
-        return moved;
-    if (RescueStalledDungeonFollow(followTarget, moved))
-        return moved;
-
-    // A far follower in a raid or dungeon walks the leader's own path: the
-    // direct route to its formation slot cuts the inside of stairs and corners
-    // and crosses what the leader's route avoided.
-    if (WalkLeadTrail(followTarget, moved))
-        return moved;
+    };
+    if (FollowHoldingBeforePacks(followTarget, moved) || RescueStalledOpenFollow(followTarget, moved) ||
+        RescueStalledDungeonFollow(followTarget, moved) || WalkLeadTrail(followTarget, moved))
+        return finishFollow();
 
     if (ai->IsSafe(followTarget))
     {
@@ -429,7 +426,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (!moved && ArmFarDungeonFollowRescue(followTarget))
         RescueStalledDungeonFollow(followTarget, moved);
 
-    return moved;
+    return finishFollow();
 }
 
 bool FollowAction::FollowOwnerShore(Unit* followTarget)
@@ -926,7 +923,7 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
     return true;
 }
 
-bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
+bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved, bool& packBlocked)
 {
     moved = false;
     Player* const owner = followTarget ? followTarget->ToPlayer() : nullptr;
@@ -942,22 +939,16 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
         return false;
     std::vector<ObjectGuid> packs;
     ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), &packs, 0, completeFollow);
-    if (leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+    if (!completeFollow && leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
+    uint32 const before = bot->movespline->GetId();
     moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, &packs, false);
-    if (completeFollow && !packs.empty())
-    {
-        ai->StopMoving();
-        ai->TellPlayerNoFacing(owner, "An idle pack is in the way. I will wait here.");
-        moved = true;
-        return true;
-    }
-    if (!leg.hasLeg)
-        return leg.blocked || leg.pending || leg.unreachable;
-    if (!moved)
-        return !completeFollow || AI_VALUE(LastMovement&, "last movement").moveFailReason != MOVE_FAIL_NO_LAND_PATH;
-    ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
-    return moved;
+    if (completeFollow)
+        moved = moved && before != bot->movespline->GetId() && !bot->movespline->Finalized();
+    packBlocked = completeFollow && !packs.empty();
+    if (moved)
+        ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
+    return moved || (!completeFollow && (leg.hasLeg || leg.blocked || leg.pending || leg.unreachable));
 }
 
 // Records the leader's positions and, when the follower is far behind with
