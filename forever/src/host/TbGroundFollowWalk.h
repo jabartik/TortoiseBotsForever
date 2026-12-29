@@ -209,14 +209,24 @@ inline bool GroundFightHopTarget(Player* bot, Unit* target)
 
 template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
-    TrailStep const* legStart = nullptr)
+    TrailStep const* legStart = nullptr, std::vector<int32> const& links = {})
 {
-    TrailStep const start = legStart ? *legStart : GroundFollowPoint(bot);
+    TrailStep start = legStart ? *legStart : GroundFollowPoint(bot);
     auto const point = [&](int32 i)
     {
         auto const p = at(i);
         return TrailStep{p.x, p.y, p.z};
     };
+    for (int32 link : links)
+    {
+        if (link < first || link >= end)
+            continue;
+        auto const blocked = GroundWalkBlockedAt(bot, trail, first, link, at, &start);
+        if (blocked != link)
+            return blocked;
+        start = point(link);
+        first = link + 1;
+    }
     GroundMeshProbe mesh(bot);
     int32 const departure = FirstGroundDeparture(start, first, end, point,
         [&](TrailStep const& p) { return GroundFootFloor(mesh, p); });
@@ -235,24 +245,91 @@ inline bool GroundFightNeedsPath(Player* bot, Unit* target)
     return std::fabs(bot->GetPositionZ() - target->GetPositionZ()) > kGroundWalkCheckDz;
 }
 
-inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end,
-    int samples, Movement::PointsArray* floorPoints = nullptr)
+inline bool GroundMeshChain(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, int samples,
+    Movement::PointsArray& leg)
+{
+    MMAP::NavMeshReadLock lock;
+    auto const* query = mesh.Query();
+    float current[3];
+    auto poly = query ? GroundMeshNearFloor(*query, start, current, 0.5f, 0.5f) : 0;
+    if (!poly || !FollowFloorStep(start, start, {current[2], current[0], current[1]}))
+        return false;
+    auto const filter = GroundMeshFilter();
+    auto previous = start;
+    for (int i = 1; i <= samples * 2; ++i)
+    {
+        float const t = float(i) / (samples * 2);
+        float const sample[] = {start.y + (end.y - start.y) * t, current[1], start.x + (end.x - start.x) * t};
+        float next[3], height;
+        dtPolyRef visited[16];
+        int count = 0;
+        auto const status = query->moveAlongSurface(poly, current, sample, &filter, next, visited, &count, 16);
+        if (dtStatusFailed(status) || dtStatusDetail(status, DT_BUFFER_TOO_SMALL | DT_OUT_OF_NODES) || !count)
+            return false;
+        poly = visited[count - 1];
+        if (dtStatusFailed(query->getPolyHeight(poly, next, &height)))
+        {
+            float edge[3];
+            if (dtStatusFailed(query->closestPointOnPoly(poly, next, edge, nullptr)))
+                return false;
+            height = edge[1];
+        }
+        TrailStep const reached{next[2], next[0], height};
+        if (!FollowFloorStep(previous, {sample[2], sample[0], sample[1]}, reached))
+            return false;
+        previous = reached;
+        current[0] = next[0];
+        current[1] = height;
+        current[2] = next[2];
+        if (i % 2 == 0 && i < samples * 2)
+            leg.push_back({reached.x, reached.y, reached.z});
+    }
+    return FollowFloorEnd(previous, end);
+}
+
+inline bool GroundMapLink(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end)
+{
+    MMAP::NavMeshReadLock lock;
+    auto const* query = mesh.Query();
+    float nearest[3];
+    auto const startRef = query ? GroundMeshNearFloor(*query, start, nearest, 0.25f, 0.25f) : 0;
+    if (!startRef)
+        return false;
+    auto const* nav = query->getAttachedNavMesh();
+    auto const filter = GroundMeshFilter();
+    dtMeshTile const* tile;
+    dtPoly const* startPoly;
+    if (dtStatusFailed(nav->getTileAndPolyByRef(startRef, &tile, &startPoly)))
+        return false;
+    // Detour adds an outgoing link at the far end only for a two-way connection.
+    for (auto i = startPoly->firstLink; i != DT_NULL_LINK; i = tile->links[i].next)
+    {
+        auto const ref = tile->links[i].ref;
+        dtMeshTile const* linkTile;
+        dtPoly const* poly;
+        if (dtStatusFailed(nav->getTileAndPolyByRef(ref, &linkTile, &poly)) ||
+            poly->getType() != DT_POLYTYPE_OFFMESH_CONNECTION ||
+            !(poly->flags & filter.getIncludeFlags()) || (poly->flags & filter.getExcludeFlags()))
+            continue;
+        float from[3], to[3];
+        if (dtStatusSucceed(nav->getOffMeshConnectionPolyEndPoints(startRef, ref, from, to)) &&
+            FollowMapLinkMatches(start, end, {from[2], from[0], from[1]}, {to[2], to[0], to[1]}))
+            return true;
+    }
+    return false;
+}
+
+inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, int samples)
 {
     MMAP::NavMeshReadLock lock;
     auto const* query = mesh.Query();
     if (!query)
         return std::nullopt;
     float from[3], to[3];
-    // Keep the ray on the corner's floor, even when another deck is close by.
-    float const horizontal = floorPoints ? 0.01f : kGroundMeshHorizontalYd;
-    float const vertical = floorPoints ? 0.5f : kGroundMeshVerticalYd;
-    auto const startPoly = GroundMeshNearFloor(*query, start, from, horizontal, vertical);
-    auto const endPoly = GroundMeshNearFloor(*query, end, to, horizontal, vertical);
+    auto const startPoly = GroundMeshNearFloor(*query, start, from);
+    auto const endPoly = GroundMeshNearFloor(*query, end, to);
     if (!startPoly || !endPoly || !GroundMeshFloorNear(start, TrailStep{from[2], from[0], from[1]}) ||
         !GroundMeshFloorNear(end, TrailStep{to[2], to[0], to[1]}))
-        return std::nullopt;
-    if (floorPoints && (std::hypot(from[2] - start.x, from[0] - start.y) > horizontal ||
-        std::hypot(to[2] - end.x, to[0] - end.y) > horizontal))
         return std::nullopt;
     auto const filter = GroundMeshFilter();
     dtPolyRef corridor[64];
@@ -274,10 +351,8 @@ inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep cons
         float floor = 0.0f;
         while (poly < count && dtStatusFailed(query->getPolyHeight(corridor[poly], point, &floor)))
             ++poly;
-        if (poly == count || (!floorPoints && std::fabs(floor - z) > kGroundMeshVerticalYd))
+        if (poly == count || std::fabs(floor - z) > kGroundMeshVerticalYd)
             return std::nullopt;
-        if (floorPoints)
-            floorPoints->push_back({point[2], point[0], floor});
     }
     return to[1];
 }
@@ -392,14 +467,24 @@ inline bool GroundFightReachable(Player* bot, Unit* target, bool canWalk,
     return canDrop && GroundDropPathReaches(path.GetPathType(), endGap) && GroundDropLine(bot, target, end);
 }
 
-inline int32 GroundSplineBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end)
+inline bool GroundSplineOnMapLink(Player* bot, std::vector<int32> const& links)
 {
-    if (first >= end)
+    auto const& move = *bot->movespline;
+    return !move.Finalized() && std::binary_search(links.begin(), links.end(),
+        move._currentSplineIdx() + 1 - move._Spline().first());
+}
+
+inline int32 GroundSplineBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end,
+    std::vector<int32> const& links = {})
+{
+    if (first >= end || GroundSplineOnMapLink(bot, links))
         return end;
     auto const& spline = bot->movespline->_Spline();
     auto const& point = spline.getPoint(first - 1);
     TrailStep const legStart{point.x, point.y, point.z};
-    return GroundWalkBlockedAt(bot, trail, first, end, [&](int32 i) { return spline.getPoint(i); }, &legStart);
+    int32 const offset = spline.first();
+    return offset + GroundWalkBlockedAt(bot, trail, first - offset, end - offset,
+        [&](int32 i) { return spline.getPoint(i + offset); }, &legStart, links);
 }
 
 inline bool GroundFollowMoving(Player* bot)

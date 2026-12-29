@@ -110,6 +110,7 @@ Player-led dungeon and raid walks check the final route for unsupported drops of
 If the height check misses, ground walks and landings can use a walkable mesh polygon within half a yard
 horizontally and two yards vertically.
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
+Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 A walk following the player can use the player's latest recorded drop after the player walks on from the landing.
 In a player-led group, follow, fight, heal and raise walks can take a short drop to a checked landing.
 Blocked sight still requires a connected mesh corridor at the height of the sampled line.

@@ -470,36 +470,79 @@ namespace ai
         return end;
     }
 
-    template <typename Route, typename BlockedAt, typename SampleLeg>
-    std::pair<Route, std::size_t> FollowFloorPoints(Route const& route, BlockedAt blockedAt, SampleLeg sampleLeg)
+    template <typename Point>
+    bool FollowFloorStep(Point const& previous, Point const& sample, Point const& reached)
+    {
+        return std::hypot(sample.x - reached.x, sample.y - reached.y) <= 0.5f &&
+            std::fabs(previous.z - reached.z) <= 1.5f;
+    }
+
+    template <typename Point>
+    bool FollowFloorEnd(Point const& reached, Point const& end)
+    {
+        return std::fabs(reached.z - end.z) <= 0.5f;
+    }
+
+    template <typename Point>
+    bool FollowMapLinkMatches(Point const& from, Point const& to, Point const& entry, Point const& exit)
+    {
+        auto const matches = [](Point const& a, Point const& b)
+        {
+            return std::hypot(std::hypot(a.x - b.x, a.y - b.y), a.z - b.z) <= 0.25f;
+        };
+        return matches(from, entry) && matches(to, exit) && std::hypot(exit.x - entry.x, exit.y - entry.y) <= 10.0f &&
+            std::fabs(exit.z - entry.z) <= 2.5f;
+    }
+
+    template <typename Point, typename Floor, typename Clear>
+    bool FollowMapLinkSafe(Point const& from, Point const& to, Floor floor, Clear clear)
+    {
+        return floor(from) && floor(to) && clear(from, to);
+    }
+
+    struct FollowFloorRepair
+    {
+        std::size_t floorPoint = 0;
+        std::vector<int32_t> links;
+
+        explicit operator bool() const { return floorPoint || !links.empty(); }
+    };
+
+    template <typename Route, typename BlockedAt, typename SampleLeg, typename AcceptLink>
+    std::pair<Route, FollowFloorRepair> FollowFloorPoints(Route const& route, BlockedAt blockedAt, SampleLeg sampleLeg,
+        AcceptLink acceptLink)
     {
         constexpr int pointLimit = 40;
-        std::size_t const first = blockedAt(route);
-        if (first == route.size())
-            return {};
+        FollowFloorRepair repair;
         Route repaired = route;
         int pointsLeft = pointLimit;
-        for (std::size_t blocked = first; blocked < repaired.size();)
+        for (std::size_t blocked = blockedAt(repaired, repair.links); blocked < repaired.size();)
         {
             auto const& from = repaired[blocked - 1];
             auto const& to = repaired[blocked];
-            float const samples = std::ceil(std::hypot(to.x - from.x, to.y - from.y));
-            if (!(samples > 1 && samples <= pointsLeft + 1))
-                return {};
-            Route leg;
-            if (!sampleLeg(from, to, static_cast<int>(samples), leg) || leg.size() != std::size_t(samples) - 1)
-                return {};
-            auto const end = blocked + leg.size();
-            repaired.insert(repaired.begin() + blocked, leg.begin(), leg.end());
-            for (std::size_t i = blocked; i <= end; ++i)
-                if (!(std::fabs(repaired[i].z - repaired[i - 1].z) <= 1.5f))
+            auto end = blocked;
+            if (acceptLink(from, to))
+                repair.links.push_back(static_cast<int32_t>(blocked));
+            else
+            {
+                float const samples = std::ceil(std::hypot(to.x - from.x, to.y - from.y));
+                Route leg;
+                if (!(samples > 1 && samples <= pointsLeft + 1) ||
+                    !sampleLeg(from, to, static_cast<int>(samples), leg) || leg.size() != std::size_t(samples) - 1)
                     return {};
-            blocked = blockedAt(repaired);
+                if (!repair.floorPoint)
+                    repair.floorPoint = blocked;
+                end += leg.size();
+                repaired.insert(repaired.begin() + blocked, leg.begin(), leg.end());
+                pointsLeft -= static_cast<int>(leg.size());
+            }
+            blocked = blockedAt(repaired, repair.links);
             if (blocked <= end)
                 return {};
-            pointsLeft -= static_cast<int>(leg.size());
         }
-        return {std::move(repaired), first};
+        if (!repair)
+            return {};
+        return {std::move(repaired), std::move(repair)};
     }
 
     // Where a multi-point dispatch cuts its path at a shaft: the end point of the first sheer

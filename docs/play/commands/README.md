@@ -262,7 +262,8 @@ rescue step, walking to the edge of their stand area, escaping after revival, or
 shut doors; after a blocked route it prefers a direction at least 60 degrees from every blocked direction. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 Follow and melee chase keep tracking their targets when the route is clear.
-Between fights in a five-player dungeon you lead, follow can retry a blocked stair walk with extra floor points.
+Between fights in a five-player dungeon you lead, follow can retry a blocked stair walk along the connected floor
+or cross a short, clear connection marked on the walking map.
 A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
 The shorter route to the door still respects the stand boundary, ledge, side room, clouds, idle packs and dungeon exit.
 At a shut key door on the walk without a rule on that leg, nearby bots can open it and cross while an absent member gets up to 60 seconds to return.

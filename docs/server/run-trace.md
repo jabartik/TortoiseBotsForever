@@ -84,6 +84,7 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
 `follow-run-track` marks a launched walk on the bot lead's recorded path.
 `follow-floor-points` marks a launched player-follow walk that added floor points. The `to` fields give the first added point.
+`follow-map-link` marks a short connection used by a launched player-follow walk. The `to` fields give the far end.
 `run-track-refused` reports the first refusal of a fresh track in `s2` as `check <reason>`.
 `link` reports a break in the trail with both recorded heights (`from-z`, `to-z`)
 and the gap in yards and milliseconds (`gap-yd`, `gap-ms`).

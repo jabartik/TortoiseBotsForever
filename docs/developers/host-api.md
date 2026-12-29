@@ -232,6 +232,7 @@ one mesh ray and one height read per interior sample plus at most 63 reads when 
 With clear sight, the start, landing and half-yard samples each make at most one fallback read.
 An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
+For checked player follow, the spline ID carries the approved connection indices into the periodic ground check.
 Player-led ground stops look for the nearest floor at or up to one yard above the feet and use it as the anchor.
 A lift under 0.05 yards sends no packet. The restore result is true only when the bot returns to its previous anchor.
 The stop and anchor checks use the mesh only if the height read finds no floor within two yards above or below

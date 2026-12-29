@@ -55,16 +55,41 @@ class PlayerFollowLedgeTest(unittest.TestCase):
                 self.assertIn(route, walk[attempt:refused])
                 self.assertIn("BlockFollow(", walk[attempt:refused])
                 launched = walk.index("init.Launch()", refused)
-                self.assertIn("GroundWalkSupported(", walk[refused:launched])
-                self.assertIn('"follow-floor-points"', walk[launched:])
-        repair = body(MOVE, "static std::size_t TryFollowFloorPoints(")
+                self.assertIn("repair.links", walk[refused:launched])
+                self.assertIn("RememberFollowFloorRepair(", walk[launched:])
+        repair = body(MOVE, "static ai::FollowFloorRepair TryFollowFloorPoints(")
         for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GroundFollowLeader(", "CanJudgeFollowDetour(",
-                      "GroundWalkBlockedAt(", "FollowRouteClear(", "FollowGroundLineClear(", "GroundMeshLine("):
+                      "GroundWalkBlockedAt(", "FollowRouteClear(", "FollowGroundLineClear(", "GroundMeshChain(",
+                      "GroundMapLink(", "GroundFollowFloor("):
             self.assertIn(check, repair)
-        corridor = body(GROUND, "inline std::optional<float> GroundMeshLine(")
-        for check in ("GroundMeshNearFloor(*query, start", "GroundMeshNearFloor(*query, end",
-                      "corridor[count - 1] != endPoly", "hit < 1.0f", "getPolyHeight(corridor[poly]"):
-            self.assertIn(check, corridor)
+        chain = body(GROUND, "inline bool GroundMeshChain(")
+        for check in ("moveAlongSurface(", "visited[count - 1]", "getPolyHeight(", "closestPointOnPoly(",
+                      "FollowFloorStep(", "FollowFloorEnd("):
+            self.assertIn(check, chain)
+        link = body(GROUND, "inline bool GroundMapLink(")
+        for check in ("firstLink", "DT_POLYTYPE_OFFMESH_CONNECTION", "getOffMeshConnectionPolyEndPoints(",
+                      "FollowMapLinkMatches("):
+            self.assertIn(check, link)
+        trace = body(MOVE, "static void RememberFollowFloorRepair(")
+        for event in ('"follow-floor-points"', '"follow-map-link"'):
+            self.assertIn(event, trace)
+
+    def test_periodic_ground_brake_reads_only_links_of_the_active_spline(self):
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertIn("GroundSplineBlockedAt(bot, trail, first, end, links)", brake)
+        self.assertIn("move.followMapLinkSpline == id", brake)
+        spline = body(GROUND, "inline int32 GroundSplineBlockedAt(")
+        self.assertIn("GroundSplineOnMapLink(", spline)
+        self.assertIn("GroundWalkBlockedAt(", spline)
+        check = body(GROUND, "int32 GroundWalkBlockedAt(")
+        self.assertLess(check.index("GroundWalkBlockedAt(bot, trail, first, link,"), check.index("first = link + 1"))
+        self.assertLess(check.index("first = link + 1"), check.index("FirstGroundDeparture("))
+        line = body(MOVE, "static bool FollowGroundLineClear(")
+        for check in ("!checkFloor && map->FindClosedDoorOnSegment(", "i = checkFloor ? 1 : 0",
+                      "checkFloor && !ai::GroundFollowFloor("):
+            self.assertIn(check, line)
+        self.assertIn("GroundSplineBlockedAt(me, wasFollowing ? &guard.trail : nullptr, first, end)",
+                      body(MANAGER, "void BotMgr::CheckBasicFollowWalk("))
 
     def test_ground_checks_share_height_first_mesh_support(self):
         for signature in ("inline bool GroundFollowFloor(", "inline std::optional<float> GroundFootFloor(",
@@ -257,7 +282,9 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("GroundStopFloorNear(feet.z, height)", support)
         anchor = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
         self.assertIn("!GroundWalkLeader(ai, bot)", anchor)
-        self.assertIn("move.gapDropSpline == bot->movespline->GetId()", anchor)
+        self.assertIn("id = bot->movespline->GetId()", anchor)
+        self.assertIn("move.gapDropSpline == id", anchor)
+        self.assertIn("move.followMapLinkSpline == id && ai::GroundSplineOnMapLink(", anchor)
 
     def test_player_follow_uses_the_same_floor_fallback_as_the_station(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
@@ -323,7 +350,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         # Both the recorded descent and the sampled mesh route need the exact checked start.
         exact = re.findall(r"[^\n]*pointPath\.front\(\)\)\.squaredLength\(\) > 0\.0f", dispatch)
         self.assertEqual(len(exact), 1)
-        self.assertRegex(dispatch, r"\(recordedRunFollow \|\| floorPoint\) \?\s*" + re.escape(exact[0].strip()))
+        self.assertRegex(dispatch, r"\(recordedRunFollow \|\| repair\) \?\s*" + re.escape(exact[0].strip()))
 
     def test_a_mounted_bot_far_behind_still_gets_the_older_walk(self):
         self.assertIn("!bot->IsMounted()", body(MOVE, "static bool CanJudgeFollowDetour("))

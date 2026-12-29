@@ -168,6 +168,8 @@ namespace ai
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
+            followMapLinkSpline = other.followMapLinkSpline;
+            followMapLinks = other.followMapLinks;
             runFollowSplineId = other.runFollowSplineId;
             runFollowMealDelay = other.runFollowMealDelay;
             routeCache = other.routeCache;
@@ -270,6 +272,8 @@ namespace ai
             plannedRouteSplineEnd = WorldPosition();
             plannedRouteSplineEndSet = false;
             directFollowerSplineId = 0;
+            followMapLinkSpline = 0;
+            followMapLinks.clear();
             runFollowSplineId = 0;
             runFollowMealDelay = {};
             routeCache = TravelRouteCacheEntry();
@@ -461,6 +465,8 @@ namespace ai
         std::optional<uint32> blinkFloorRefusedLogMs;
         GroundFollowRead gapRead;
         std::optional<uint32> gapDropSpline;
+        uint32 followMapLinkSpline = 0;
+        std::vector<int32> followMapLinks;
         std::optional<uint32> gapTrailSpline;
         std::optional<uint32> followStartProbeMs;
         ObjectGuid gapBlocked;

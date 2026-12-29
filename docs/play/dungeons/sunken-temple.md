@@ -73,18 +73,22 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ### Player-led stair checks
 
-The walking-map replay found both routes reached the player. On the lower route to (-372.7, 90.4, -172.8), the
-straight leg from (-297.867, 129.867, -172.13) to (-299.467, 100.8, -172.93) passed about two yards below the
-floor at (-298.084, 125.925). On the route to (-507.4, 15.2, -90.8), the leg from (-574.836, 120.91, -88.0834)
-to (-577.048, 113.619, -88.7585) passed 2.2 yards below the floor at (-575.113, 119.999). Two other sections of
-the replay had dips of about two yards. The original mesh corners already showed these gaps, and dungeon walks skip
-corner smoothing. The replay did not check game collision heights or the final height correction.
+On the lower route to (-372.7, 90.4, -172.8), the straight line between two walking-map corners passed about two
+yards below connected floor around (-298.084, 125.925). A straight mesh check stopped at the wall edge where the leg
+began. Half-yard steps along connected floor reached the far corner. This happens on the original walking map,
+before the game adjusts corner heights. Dungeon walks skip corner smoothing.
 
-Follow can add up to 40 points to a refused walk, about one yard apart on the same walking surface, if each step
-changes height by at most 1.5 yards and the rebuilt route passes the usual checks. In a live check, all four
-followers must reach the player on both stairs. Check the `follow-floor-points` trace where the route needed repair
-and confirm that followers still refuse unsafe edges. The first reported high floor on the second stair is within
-one yard of its corner, so check whether the actual corridor and corrected corner pass the step limit there.
+On the route to (-507.4, 15.2, -90.8), the corners (-574.836, 120.91, -88.0834) and (-577.048, 113.619, -88.7585)
+are the ends of a short connection marked on the walking map. The gap between them has no walking surface.
+The first replay sample off the mesh was near (-575.113, 119.999, -88.168).
+The replay checked the walking map. Game collision and final corner heights still need a live check.
+
+- Follow can add up to 40 points along connected floor when a straight leg misses a hump or dip.
+- Follow can cross a short marked connection in an allowed direction when both ends have floor and the way is clear.
+
+In a live check, all four followers must reach the player on both stairs. Look for `follow-floor-points` on the
+lower route and `follow-map-link` on the other. Verify that bots finish the crossing before stopping and still
+refuse unsafe edges.
 
 ## Before you start
 
