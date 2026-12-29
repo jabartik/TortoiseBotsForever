@@ -11963,23 +11963,28 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     }
     auto const routeHazards = damagingHazards;
     damagingHazards.insert(damagingHazards.end(), creaturePulses.begin(), creaturePulses.end());
+    bool creatureLaunchVetoed = false;
     auto moveToLanding = [&](WorldPosition const& out)
     {
+        creatureLaunchVetoed = false;
         if (creatureEscape)
             launchGuard = [&](Movement::PointsArray const& path) {
-                for (auto const& [center, radius, creatureAura] : AI_VALUE(std::list<HazardPosition>, "hazards"))
-                {
-                    AoeHazardCircle const ring{center.getX(), center.getY(), center.getZ(), radius};
-                    auto const enters = [&](G3D::Vector3 const& from, G3D::Vector3 const& to) {
-                        if (creatureAura && AoeHazardDistance(ring, from.x, from.y, from.z) <= radius)
+                auto const enters = [&](AoeHazardCircle const& area, bool canExit) {
+                    return std::adjacent_find(path.begin(), path.end(), [&](auto const& from, auto const& to) {
+                        if (canExit && AoeHazardDistance(area, from.x, from.y, from.z) <= area.radius)
                             return false;
-                        return AoeHazardDistance(ring, to.x, to.y, to.z) <= radius ||
-                            WalkEntersAoeHazard(ring, from.x, from.y, from.z, to.x, to.y, to.z);
-                    };
-                    if (std::adjacent_find(path.begin(), path.end(), enters) != path.end())
-                        return false;
-                }
-                return true;
+                        return AoeHazardDistance(area, to.x, to.y, to.z) <= area.radius ||
+                            WalkEntersAoeHazard(area, from.x, from.y, from.z, to.x, to.y, to.z);
+                    }) != path.end();
+                };
+                auto const& hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
+                bool const vetoed = std::any_of(hazards.begin(), hazards.end(), [&](HazardPosition const& hazard) {
+                    auto const& [center, radius, creatureAura] = hazard;
+                    return enters({center.getX(), center.getY(), center.getZ(), radius}, creatureAura);
+                }) || std::any_of(creaturePulses.begin(), creaturePulses.end(),
+                    [&](AoeHazardCircle const& pulse) { return enters(pulse, true); });
+                creatureLaunchVetoed |= vetoed;
+                return !vetoed;
             };
         bool const moved = MoveTo(out, false, IsReaction(), false, true);
         if (creatureEscape)
@@ -12579,7 +12584,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             {
                 if (refusedOverLedge(out.x, out.y, out.z))
                     return ai::AoeDispatch::OverLine;
-                if (packGuard)
+                if (packGuard || creatureLaunchVetoed)
                     return ai::AoeDispatch::NotLaunched; // the launch's own verdict: the next landing
                 return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;
             }

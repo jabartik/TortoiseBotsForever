@@ -34,6 +34,8 @@ struct ObjectGuid { int id = 0; bool IsEmpty() const { return id == 0; } };
 struct WorldPosition
 {
     float x = 0, y = 0, z = 0;
+    WorldPosition(float x = 0, float y = 0, float z = 0) : x(x), y(y), z(z) {}
+    WorldPosition(unsigned, float x, float y, float z) : WorldPosition(x, y, z) {}
     float getX() const { return x; }
     float getY() const { return y; }
     float getZ() const { return z; }
@@ -72,6 +74,7 @@ struct Bot
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
+    unsigned GetMapId() const { return 349; }
 };
 namespace TortoiseBots::aoe
 {
@@ -105,11 +108,14 @@ struct AvoidAoeAction
     uint32 duration = 0;
     uint32 reachDuration = 300;
     bool cloud = true, mine = false, spin = false, creature = false;
-    std::vector<AoeHazardCircle> damagingHazards;
+    std::vector<AoeHazardCircle> damagingHazards, creaturePulses;
     std::list<HazardPosition> hazards;
     std::vector<Waypoint> route;
     WorldPosition chosen{10};
     std::function<bool(Movement::PointsArray const&)> launchGuard;
+    bool straightPath = false;
+    std::vector<WorldPosition> attempts;
+    bool dispatchLaunched = true;
     int launches = 0;
     bool OwnsHazardWalk() const;
     bool Execute(Event&);
@@ -127,10 +133,15 @@ struct AvoidAoeAction
     void LogLedgeStay() {}
     uint32 CreatureAuraNoLandingUntilMs(int, uint32) { return 0; }
     bool IsReaction() const { return true; }
-    bool MoveTo(WorldPosition const&, bool, bool, bool, bool)
+    bool MoveTo(WorldPosition const& out, bool, bool, bool, bool)
     {
         if (launchId)
         {
+            if (straightPath)
+            {
+                attempts.push_back(out);
+                route = {{out}};
+            }
             if (!route.empty())
             {
                 auto fullPath = route;
@@ -163,6 +174,16 @@ struct AvoidAoeAction
             AoeHazardCircle{hazards.front().first.x, hazards.front().first.y, hazards.front().first.z, 8};
         // Dispatch helper from StrafeToSafety
         return creature ? moveToLanding(chosen) : MoveTo({}, false, IsReaction(), false, true);
+    }
+    void SetSludges(std::list<HazardPosition> const& sludges)
+    {
+        hazards = sludges;
+        auto const* row = FindCreatureAuraKeepout(349, 12222);
+        creaturePulses.clear();
+        for (auto const& hazard : hazards)
+            creaturePulses.push_back(CreaturePulseCircle(hazard.first.x, hazard.first.y, hazard.first.z,
+                row->pulseRadius, 1.5f));
+        damagingHazards = creaturePulses;
     }
 };
 """
@@ -301,10 +322,7 @@ int main()
         action.creature = true;
         action.launchId = 2;
         action.chosen = end;
-        action.hazards = sludges;
-        for (auto const& hazard : sludges)
-            action.damagingHazards.push_back(CreaturePulseCircle(hazard.first.x, hazard.first.y, hazard.first.z,
-                row->pulseRadius, 1.5f));
+        action.SetSludges(sludges);
         action.route = {{middle}, {end}};
         assert(action.Execute(event) && action.OwnsHazardWalk());
         assert(action.duration == spline.Duration() + sPlayerbotAIConfig.reactDelay);
@@ -340,9 +358,82 @@ int main()
         action.hazards.push_back({start, 4.5f, false});
         assert(!action.Execute(event)); // a waypoint inside a non-aura hazard is blocked
         assert(action.launches == 1);
+
+        bot.x = bot.y = bot.z = 0;
+        action.SetSludges({{{-3, 0, 0}, 9, true}});
+        action.chosen = {12, 0, 0};
+        action.route = {{{4, 0, 0}}, {{0, 0, 0}}, {{12, 0, 0}}};
+        assert(!action.Execute(event)); // re-enters the pulse while still inside the movement ring
+        assert(action.launches == 1);
     }
 }
 """
+
+RING_FIXTURE = r"""
+        if (chosen.sqDistance({}) == 0 || !moveToLanding(chosen))
+        {
+            bool const hazardIsMine = false, packGuard = false;
+            bool ledgeStepRefused = false, ledgeLeftOut = false;
+            auto doorVetoed = [](float, float, float) { return false; };
+            auto refusedOverLedge = [&](float, float, float) { return ledgeStepRefused; };
+            std::vector<std::vector<WorldPosition>> const landingRoutes;
+            auto MoveTo2 = [](auto const&...) { return false; };
+            auto guardedMove = [](auto const&...) { return false; };
+            // Fallback dispatch from StrafeToSafety
+            auto collect = [](float step, std::vector<AoeLanding>& landings)
+            {
+                float headings[kAoeFallbackHeadings];
+                AoeFallbackHeadings(headings);
+                for (float heading : headings)
+                    landings.push_back({step * std::cos(heading), step * std::sin(heading), 0});
+            };
+            float const steps[3] = {AoeEscapeStep(8, 8), kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+            return AoeRingSearch(damagingHazards, hazardCircle, steps, ledgeLeftOut, collect, dispatch);
+        }
+        return true;
+"""
+
+PULSE_ROUTE_REPLAY = r"""
+int main()
+{
+    Spline spline;
+    Bot bot{&spline, 0, true, false};
+    Brain brain{false};
+    Event event;
+    AvoidAoeAction action{&brain, &bot};
+    action.cloud = false;
+    action.creature = action.straightPath = true;
+    action.launchId = 2;
+    action.chosen = {12, 0, 0};
+    action.SetSludges({{{-3, 0, 0}, 9, true}, {{5, 5, 0}, 9, true}});
+    assert(action.creaturePulses.back().radius == 6.5f);
+    assert(action.Execute(event) && action.OwnsHazardWalk());
+    assert(action.attempts.size() == 2 && action.attempts.front().x == 12);
+    assert(action.launches == 1 && spline.destination.y < -7.9f);
+}
+"""
+
+RING_RETRY_REPLAY = r"""
+int main()
+{
+    Spline spline;
+    Bot bot{&spline, 0, true, false};
+    Brain brain{false};
+    Event event;
+    AvoidAoeAction action{&brain, &bot};
+    action.cloud = false;
+    action.creature = action.straightPath = true;
+    action.launchId = 2;
+    action.chosen = {};
+    action.SetSludges({{{-3, 0, 0}, 9, true}, {{-2, 0, 0}, 9, true}, {{10, 0, 0}, 9, true}});
+    assert(action.Execute(event) && action.OwnsHazardWalk());
+    assert(action.attempts.size() == 2 && std::abs(action.attempts.front().x - std::sqrt(32.0f)) < 0.01f);
+    float headings[kAoeFallbackHeadings];
+    AoeFallbackHeadings(headings);
+    assert(action.launches == 1 && std::abs(std::atan2(spline.destination.y, spline.destination.x) - headings[3]) < 0.001f);
+}
+"""
+
 
 def run_replay(source):
     with tempfile.TemporaryDirectory() as folder:
@@ -356,11 +447,11 @@ def run_replay(source):
         subprocess.run([str(executable)], check=True)
 
 
-def replay_execute(replay):
+def replay_execute(replay, ring=False):
     owns = body("bool AvoidAoeAction::OwnsHazardWalk() const") + "\n}\n"
     execute = body("bool AvoidAoeAction::Execute(Event& event)") + "\n}\n"
     strafe = body("bool AvoidAoeAction::StrafeToSafety(")
-    start = strafe.index("auto moveToLanding = ")
+    start = strafe.index("\n", strafe.index("damagingHazards.insert(damagingHazards.end(), creaturePulses.begin()"))
     dispatch = strafe[start:strafe.index("\n    };", start) + len("\n    };")]
     travel = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
     clip = travel[travel.index("void TravelPath::ClipPath("):]
@@ -368,6 +459,13 @@ def replay_execute(replay):
     clip = clip[clip_start:clip.index("        if (p->type == PathNodeType::NODE_TRANSPORT)", clip_start)]
     fixture = FIXTURE.replace("// Dispatch helper from StrafeToSafety", dispatch)
     fixture = fixture.replace("// Hazard clip from TravelPath::ClipPath", clip)
+    if ring:
+        start = strafe.index("auto dispatch = ", strafe.index('char const* ringBranch = "ring";'))
+        end = strafe.index("lastMove.fleeFailures.BeginAttempt(", start)
+        dispatch = strafe[start:end] + "return ai::AoeDispatch::Moved;\n        };"
+        ring_fixture = RING_FIXTURE.replace("// Fallback dispatch from StrafeToSafety", dispatch)
+        fixture = fixture.replace("return creature ? moveToLanding(chosen) : MoveTo({}, false, IsReaction(), false, true);",
+                                  ring_fixture)
     run_replay(fixture + owns + execute + replay)
 
 
@@ -391,6 +489,22 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
 
     def test_overlapping_sludge_escape_is_one_walk_for_each_party(self):
         replay_execute(OVERLAP_REPLAY)
+
+    def test_creature_escape_tries_another_route_when_the_first_crosses_a_pulse(self):
+        replay_execute(PULSE_ROUTE_REPLAY, ring=True)
+
+    def test_creature_ring_veto_tries_the_next_fallback_heading(self):
+        replay_execute(RING_RETRY_REPLAY, ring=True)
+
+    def test_creature_launch_checks_pulses_and_retries_a_veto(self):
+        step = body("bool AvoidAoeAction::StrafeToSafety(")
+        launch = step[step.index("auto moveToLanding = "):step.index("bool const moved = MoveTo(out,")]
+        retry = step[step.index('char const* ringBranch = "ring";'):step.index("auto searchRing =")]
+        with self.subTest("pulse crossing"):
+            self.assertIn("std::any_of(creaturePulses.begin(), creaturePulses.end(),", launch)
+        with self.subTest("veto retry"):
+            self.assertIn("if (packGuard || creatureLaunchVetoed)\n                    return ai::AoeDispatch::NotLaunched;",
+                          retry)
 
     def test_creature_escape_checks_the_route_after_waypoint_processing(self):
         step = body("bool AvoidAoeAction::StrafeToSafety(")
