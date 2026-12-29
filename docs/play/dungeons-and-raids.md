@@ -70,7 +70,8 @@ The same setting limits chases in any five-player dungeon you lead.
   - Bots can approach an enemy attacking a living party member below 60% health.
   - When an enemy comes within 8 yards of you or the tank, the wait ends for that fight.
   - A landed melee hit on a living party member ends the wait even when fully absorbed.
-  - Bots stop their own chases during the wait. They can attack from where they stand, and healing, escapes, following and direct orders still work.
+  - Bots stop their own chases and walks toward enemies during the wait. They can attack from where they stand.
+    Healing, escapes, following and direct orders still work.
 - Tanks and melee bots stop a chase, charge or leap toward a non-boss if it takes them farther from you, past 20 yards, and the way or landing would wake an idle enemy.
 - They stop chasing runners past 20 yards even when the way is clear. Bots can slow, stun or shoot a runner in reach from where they stand.
 - Tanks and melee bots fight another enemy on the party or return to you. They can take the runner again when it comes within 15 yards of you.
@@ -88,13 +89,14 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - In a five-player dungeon you lead, a follower outside combat tries a direct swim before using your recorded route, even while you fight.
-- If the direct swim is blocked, it joins the nearest clear recorded point and takes legs of up to 12 yards.
-  Walls, shut doors, exits and hazards can block a leg. Followers wait five seconds and retry the way ahead.
+- It checks a direct leg of up to 12 yards, including the first swim after coming up for air.
+  If it cannot swim directly, it tries the nearest clear recorded point.
+  Walls, shut doors, exits, hazards and idle enemies along the leg can block it. Followers wait five seconds and try again.
 - A swimming follower stays at your depth on a dive and can resume your route after coming up for air.
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A bot in shallow water can still take a step up or down to rejoin the group.
-- While you swim, followers stay in the water with you through shallows and wait in the water if they cannot follow.
-- A dry follower can cross a clear rim and enter deep water within six yards across and eight yards down, trying your recorded swim first.
+- While you swim, swimming followers skip formation moves and wait in the water if the next leg is blocked.
+- A dry follower looks near the closest part of your recorded swim for an entry within six yards across and eight yards down.
 - A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
 - Out of combat, a swimming party bot on follow, stay or guard can use your clear exit within 60 yards, even if it started walking around the pool. Other movement waits during the climb and resumes if the route is blocked or you move away before the climb starts. A follow order given during the climb takes effect when it ends.
 - For five seconds after you enter deep water, dry followers within 20 yards head only to your last dry edge.
@@ -167,16 +169,15 @@ creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) check
 enemies. A bot with no clear way out tries moving towards a party member standing clear. If it finds no safe route, it
 stays and can keep casting. Some boss mechanics need specific movement, such as kiting, jumping or spreading out.
 
-Bots keep their escape destination in player-led five-player dungeons and in five-player runs.
-Bots can walk out of overlapping creature auras that already surround them.
-Bots prefer routes that avoid entering or re-entering creature pulses and movement rings.
-If the creature route check blocks every direction, the bot tries the first eligible exit again.
+Bots can keep their escape destination from a cloud or trap in player-led five-player dungeons and in five-player runs.
 A walk headed for the chosen safe spot is held until the bot arrives, the spot becomes harmful or time runs out.
-Ground effects use the same combat reach and floor checks for held escapes in player-led dungeons and bot-led runs.
-For a ground cloud judged on the floor, its own radius sets how far above and below it can deal damage.
-A creature's pulse is checked by horizontal distance, including the bot's combat reach, and by height.
-When choosing an escape destination and during the walk, the bot checks for creature pulses even if it is leaving a cloud or trap.
-Mine and spin escapes use the original reaction timing for player-led parties and bot-led runs.
+In player-led five-player dungeons, bots can leave overlapping creature auras in one walk.
+They prefer routes that avoid entering or re-entering creature pulses and movement rings.
+If the creature route check blocks every direction, they try the first eligible exit again.
+A ground cloud's radius sets how far above and below it can deal damage in those parties.
+Bots check each creature pulse by horizontal distance, including the bot's combat reach, and by height.
+They check for pulses when choosing an escape destination and during the walk, including when leaving a cloud or trap.
+Mine and spin escapes keep their usual reaction timing.
 
 For Gnomeregan's Dark Iron Land Mines, a tank holding a pack waits until the walk fits in the arming time left (about 2.5
 seconds at normal speed), then steps out before the mine can fire and draws its target along. Other bots step out as soon
@@ -207,6 +208,7 @@ causes an unsafe change of route.
 - Between fights in a dungeon you lead, bots on foot try to catch up if they are over 20 yards away or over six yards
   above or below you and have not come two yards closer in three seconds.
 - Bots keep walking to their formation places while making progress and finish gathering within their allowed range.
+- Within 40 yards in any direction, a follower tries your recorded steps and a short route before taking the long way around.
 - If the ground route fails, a follower tries your recent steps.
 - In five-player dungeons you lead, the follower then tries a route another bot in your group just walked.
 - Next it checks for a safe route starting two to five yards to either side.
@@ -234,7 +236,8 @@ causes an unsafe change of route.
 - Bots can swim along a clear route even when a nearby door is shut.
 - A nearby shut door still allows the usual recovery for bots stranded off the dungeon route.
 - <span id="places-beside-a-sleeping-pack"></span>In a dungeon, raid or the open world you lead, once you stand still (about a second), a bot does not take a formation place within a sleeping pack's aggro range plus 2 yd that the pack can see: it takes a clear place behind you (2 yd back, up to 10 yd, spread from the others, off walls and ledges, on its own ground, with a route that wakes no sleeper), else the side of you away from the pack, else stays where it is beside you while you stand and can keep drinking, eating or buffing; a walking player or a follower out of station reach keeps following. Bot-led runs, battlegrounds, stealthed bots and fights are unchanged; in the open world only packs at most 5 levels below the bot count, and not one whose range you are standing in yourself.
-- A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
+- A follower far behind on foot does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`.
+  Clear the pack or walk back for the stragglers.
 - In a narrow corridor, let the party bunch up before the next pull; the engine has no special anti-aggro hold.
 
 ## Dead bots

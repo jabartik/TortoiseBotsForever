@@ -295,6 +295,7 @@ namespace ai
                 {
                     wait.reachTarget = target->GetGUID();
                     wait.reachSplineId = splineAfter;
+                    wait.reachPlayerOrdered = playerOrder;
                 }
             }
             return water ? WaterMovementResult(moved, splineBefore, target) : moved;

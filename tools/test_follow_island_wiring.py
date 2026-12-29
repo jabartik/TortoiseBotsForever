@@ -110,9 +110,10 @@ class FollowIslandWiring(unittest.TestCase):
     def test_formation_trigger_yields_to_the_matching_direct_spline(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
         self.assertIn("movement.directFollowerSplineId = bot->movespline->GetId();", recovery)
-        self.assertRegex(STATION, r"if \(!bot->movespline->Finalized\(\) && "
+        self.assertRegex(STATION, r"memory.wantWalk = false;\s*"
+                                 r"if \(lastMove\.directFollowerSplineId && !bot->movespline->Finalized\(\) &&\s*"
                                  r"bot->movespline->GetId\(\) == lastMove\.directFollowerSplineId\)"
-                                 r"\s+return false;\s+FormationStationMemory& memory")
+                                 r"\s+return false;")
 
     def test_onward_floor_proof_checks_magma_from_the_proposed_start(self):
         floor = body(MOVE, "bool ai::DungeonFollowFloorReaches(")
@@ -185,7 +186,8 @@ class FollowIslandWiring(unittest.TestCase):
             trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
             self.assertIn("append(to, i == trail.steps.size());", policy)
             self.assertIn("usesLiveStep = liveStep;", trail)
-            self.assertRegex(trail, r"if \(init\.Launch\(\) <= 0\)\s*return false;\s*if \(usesLiveStep\)\s*"
+            self.assertRegex(trail, r'if \(init\.Launch\(\) <= 0\)\s*return refuse\("follow-ground-trail-end: launch"\);'
+                                    r"\s*if \(usesLiveStep\)\s*"
                                     r"ai::TrailPush\(\*trail, goal\.x, goal\.y, goal\.z, "
                                     r"WorldTimer::getMSTime\(\), false, 0\);")
 
@@ -206,8 +208,10 @@ class FollowIslandWiring(unittest.TestCase):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertRegex(trail, r"supportRefused = move\.gapBlocked == leader->GetGUID\(\) &&\s*"
                                 r"move\.followRefusal\.SupportRefusalDue\(WorldTimer::getMSTime\(\)\)")
-        self.assertRegex(trail, r"if \(!supportRefused\)\s*floorReaches = ai::DungeonFollowFloorReaches\(.*\);"
-                                r"\s*if \(floorReaches\.value_or\(false\)\)\s*return false;")
+        self.assertRegex(trail, r"if \(!continuing && !supportRefused\)\s*"
+                                r"floorReaches = ai::DungeonFollowFloorReaches\(.*\);"
+                                r"\s*if \(!continuing && floorReaches\.value_or\(false\)\)\s*"
+                                r'return refuse\("follow-ground-trail-end: mesh"\);')
         refusal = body(RETRY, "struct FollowRefusalRetry")
         self.assertIn("now - *unsupportedSinceMs >= kFollowRefusalRetryMs", refusal)
         self.assertIn("kFollowRefusalRetryMs = 2000u", RETRY)
@@ -234,9 +238,9 @@ class FollowIslandWiring(unittest.TestCase):
     def test_nearest_segment_considers_the_approach_to_a_future_jump(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
         self.assertIn("i = trail.steps.size(); i > 0; --i", policy)
-        self.assertRegex(policy, r"bool const (\w+) = b\.jump && dot > 0\.0f;\s*"
+        self.assertRegex(policy, r"bool const (\w+) = b\.jump && dot > 0\.0f;\s*bool const resume = .*;\s*"
                                  r"if \(gap >= nearest \|\| gap > kOwnerGapHopYd \|\| "
-                                 r"\(!\1 && gap > 0\.001f && !clear\(from, point, false\)\)\)")
+                                 r"\(!\1 && gap > 0\.001f && !clear\(from, point, resume\)\)\)")
         self.assertRegex(policy, r"if \(nearestIsJump\)\s*continue;\s*join = point;")
 
     def test_ground_trail_keeps_its_endpoint_through_the_stop_before_the_next_section(self):
@@ -253,7 +257,7 @@ class FollowIslandWiring(unittest.TestCase):
                               r"bot->movespline->Finalized\(\) && footing\.checkedStop != id\)")
         self.assertLess(tick.index("RestorePlayerGroundWalk(ai)"), tick.index("if (!GroundFollowMoving(bot))"))
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
-        self.assertLess(trail.index("ai->StopMoving()"), trail.index("move.followGroundTrailSpline ="))
+        self.assertLess(trail.index("ai->StopMoving()"), trail.index("move.followGroundTrailSpline = move."))
 
     def test_trail_refusal_allows_the_landing_search(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
@@ -263,8 +267,8 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_only_the_join_checks_map_height_when_replaying_the_bridge(self):
         policy = body(POLICY, "bool FollowGroundTrailWalk(")
-        self.assertIn("clear(from, point, false)", policy)
-        self.assertIn("clear(from, to, i != first)", policy)
+        self.assertIn("clear(from, point, resume)", policy)
+        self.assertIn("clear(from, to, i != first || recordedJoin)", policy)
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\}, false, recorded\)")
         crossing = body(GROUND, "bool GroundCrossingLineClear(")
@@ -275,7 +279,8 @@ class FollowIslandWiring(unittest.TestCase):
     def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         gate = trail[trail.index("if (!ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
-        self.assertIn("||\n        ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true) ||", gate)
+        self.assertIn('if (ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))', gate)
+        self.assertIn('return refuse("follow-ground-trail-end: height")', gate)
         self.assertLess(trail.index("FollowFallbackTooLow("), trail.index("init.Launch()"))
 
     def test_door_closing_during_ground_trail_reaches_live_stop(self):

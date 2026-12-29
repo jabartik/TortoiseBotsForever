@@ -6,7 +6,7 @@ namespace TortoiseBots
 {
 namespace aoe
 {
-// The player-led default applies to the escape walk without expanding the existing ground-effect circles.
-bool KeepLandingOn(Player* bot, bool holdWalk = false);
+bool PlayerLedDungeon(Player* bot);
+bool KeepLandingOn(Player* bot, bool playerLedDungeon = false);
 }
 }

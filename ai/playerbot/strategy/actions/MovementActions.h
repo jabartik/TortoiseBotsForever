@@ -35,6 +35,7 @@ namespace ai
     Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
     Player* GroundDropLeader(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool RunFollowRequiresFoot(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
     bool RunFollowDefersMeal(PlayerbotAI* ai, Player* bot);
@@ -54,6 +55,7 @@ namespace ai
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
     bool InSwimmableWater(Unit* unit, bool allowAboveSurface = false);
+    bool PlayerSwimInLiquid(Unit* unit);
     class IdleMobVeto;
 
     // The move body of a carrier's escape (DungeonActions.cpp): the universal bomb runout and the flee_on_aura row
@@ -458,7 +460,7 @@ namespace ai
         std::optional<bool> TrySwimApproach(Unit* target, float stopYd, char const* site, bool following = false,
             std::function<bool(WorldPosition const&)> const& clear = {}, bool preferDirect = false);
         bool SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface, bool playerSwim,
-            bool fromShore = false, bool toShore = false, bool recorded = false);
+            bool fromShore = false, bool toShore = false, bool recorded = false, char const** refusal = nullptr);
         std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false,
             bool playerSwim = false, bool fromShore = false, bool recorded = false);
         bool TryPlayerSwimEntry(Unit* target);
@@ -528,6 +530,7 @@ namespace ai
         Unit* groundFightTarget = nullptr;
         bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches);
         bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
+        bool TryFollowDetour(Player* leader, Movement::PointsArray const& way);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
         bool TryFollowStartAside(Player* leader);
         bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;
@@ -803,7 +806,8 @@ namespace ai
         bool AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& outCenter);
         bool AvoidDamagingTrap(float& outRadius, WorldPosition& outCenter);
         bool AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter);
-        bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, bool heldWalk, AoeStepOutcome* outcome);
+        bool StrafeToSafety(const WorldPosition& center, float radius, bool heldWalk, bool playerLedDungeon,
+            AoeStepOutcome* outcome);
         void RecallPetFromHazard(float radius, const WorldPosition& center);
         void LogMineStep(AoeStepOutcome outcome, bool moved);
         // The ledge hold left no step out of the ground effect: the member stays, one trace line per 2 s.

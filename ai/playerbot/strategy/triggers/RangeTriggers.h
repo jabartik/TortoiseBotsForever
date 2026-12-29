@@ -28,6 +28,7 @@ namespace ai
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<StandPullIdlePack>& out);
     bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target);
     bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
@@ -464,6 +465,7 @@ namespace ai
         {
             // The idle formation check runs every three seconds; ground rescue can retry sooner.
             return NotNearMasterTrigger::needCheck() ||
+                ai::GroundFollowTrailDue(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowCatchUpNeeded(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowRetryDue(ai, bot, AI_VALUE(Unit*, "follow target"));
         }
@@ -476,7 +478,8 @@ namespace ai
                 return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
-            if (ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) || ai::GroundFollowRetryDue(ai, bot, followTarget))
+            if (ai::GroundFollowTrailDue(ai, bot, followTarget) || ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) ||
+                ai::GroundFollowRetryDue(ai, bot, followTarget))
                 return true;
             if (TortoiseBots::run::BotRunSwimFollowDue(bot, followTarget) || ai->GetPlayerSwimTrail(followTarget, true))
                 return true;
@@ -561,8 +564,6 @@ namespace ai
         virtual bool IsActive() override
         {
             LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
-            if (!bot->movespline->Finalized() && bot->movespline->GetId() == lastMove.directFollowerSplineId)
-                return false;
             FormationStationMemory& memory = lastMove.formationStation;
             // This tick's verdict only: a stale walk is never replayed.
             memory.slotFresh = false;
@@ -577,10 +578,12 @@ namespace ai
                 return false;
             }
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            if (ai::GroundFollowTrailDue(ai, bot, followTarget))
+                return false;
             auto const* wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
             if (!followTarget || !ai->IsSafe(followTarget) || wetTrail)
             {
-                if (wetTrail && memory.walking)
+                if (wetTrail && memory.walking && wetTrail->swimSpline != bot->movespline->GetId())
                     FormationEndSlotMove(bot, followTarget, memory);
                 memory.walking = false;
                 return false;
@@ -642,7 +645,7 @@ namespace ai
                 ? RunFormationStationShutDoors(bot) : FormationStationShutDoors{};
             FormationStationLeader const floorGuide = floorLeader ? FormationStationLeader{floorLeader->GetPositionX(),
                 floorLeader->GetPositionY(), floorLeader->GetPositionZ(), leader.map, leader.instance,
-                floorLeader->GetGUID().GetCounter(), doorRevision} : leader;
+                floorLeader->GetGUID().GetCounter(), doorRevision, {}, ai->GetTransitionGeneration()} : leader;
             if (floorLeader && memory.floorChecks.leader && std::fabs(botZ - memory.floorChecks.fromZ) > 1.0f)
                 memory.ResetFloorChecks();
             bool const checkCurrent = checkedStation && memory.formation == formation->GetSerial() &&

@@ -115,6 +115,9 @@ class RaiseWhilePlayerOut(unittest.TestCase):
                 dz=abs(start[2] - player[2]), straight=math.dist(start, player), walked=walked))
             return "ordinary follow" if refused else "check first leg"
 
+        for height in (-25, 25):
+            self.assertEqual(replay((0, 0, 0), (0, 0, height), 190), "check first leg")
+
         entrance = (190.8, 126.3, 137.2)
         self.assertAlmostEqual(math.dist(entrance[:2], (202, 125)), 11, delta=0.5)
         self.assertAlmostEqual(entrance[2] - 110, 27, delta=0.5)
@@ -126,6 +129,25 @@ class RaiseWhilePlayerOut(unittest.TestCase):
                 self.assertEqual(replay(start, player, walked, arrives=False), "ordinary follow")
         self.assertEqual(replay(start, (196, 139, 136), 12), "ordinary follow")
         self.assertEqual(replay(start, (196, 139, 136), 290), "check first leg")
+
+    def test_near_owner_tries_trail_and_detour_before_the_long_leg_in_the_same_tick(self):
+        follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
+        action = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
+        self.assertIn("TryFollowDetour(", action)
+        trial = action.index("TryFollowDetour(")
+        self.assertIn("ownerYd <= 40.0f", action[:trial])
+        self.assertLess(trial, action.index("WalkPartyRaiseLeg("))
+        self.assertIn("return moved = true;", action[trial:action.index("WalkPartyRaiseLeg(")])
+        move = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        trial = between(move, "bool MovementAction::TryFollowDetour(", "bool MovementAction::LaunchFollowRecovery(")
+        self.assertIn("FollowDetourReplacement(", trial)
+        self.assertIn("&tryRoute, nullptr, true", trial)
+        self.assertIn("LaunchFollowRecovery(", trial)
+        detour = between(move, "static std::optional<Movement::PointsArray> FollowDetourReplacement",
+                         "static bool SwapFollowDetour")
+        self.assertLess(detour.index("if (routeClear(line))"), detour.index("if (straightClear(points.back()))"))
+        self.assertIn("(!guard || (*guard)(line))", detour)
+        self.assertLess(detour.index("if (replacementOnly)"), detour.index("if (ai::FollowDetourHoldNear("))
 
     def test_blocked_long_way_leaves_the_ordinary_trail_and_pack_wait_available(self):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")

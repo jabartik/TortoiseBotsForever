@@ -366,13 +366,14 @@ bool AnotherHealerCoversAlly(PlayerbotAI*, Unit* target, float)
 {
     return target == gCovered && CoverApplies(target->GetHealthPct(), 20.0f);
 }
-static std::vector<AoeHazardCircle> const& CreatureGroundCloudsThisTurn(PlayerbotAI*, Player*) { return gGroundClouds; }
-static void CollectDamagingDynObjHazardsAt(PlayerbotAI*, Player*, float x, float y, float z,
+static void CollectDamagingDynObjHazardsAt(PlayerbotAI*, Player* bot, float x, float y, float z,
     std::vector<AoeHazardCircle>& out, bool creatureCastersOnly)
 {
     assert(creatureCastersOnly);
+    out = gGroundClouds;
+    if (std::hypot(bot->x - x, bot->y - y, bot->z - z) <= kTrapScanRangeYd - 15.0f)
+        return;
     gDistantScans.push_back(x);
-    out.clear();
     for (AoeHazardCircle const& ring : gDistantClouds)
         if (std::hypot(ring.x - x, ring.y - y, ring.z - z) <= kTrapScanRangeYd)
             out.push_back(ring);
@@ -545,9 +546,17 @@ static int HealingCases()
     CHECK(HealSightTarget(&gAi, &gBot, true) == &second);
     gGroundClouds.clear();
 
-    first.x = 45;
+    first.x = 29;
     first.health = 55;
+    second.x = 12;
     second.health = 65;
+    gDistantClouds = {{35.0f, first.y, first.z, 10.0f}};
+    gDistantScans.clear();
+    CHECK(HealSightTarget(&gAi, &gBot, false) == &second);
+    CHECK(gDistantScans == std::vector<float>{29.0f});
+
+    first.x = 45;
+    gDistantScans.clear();
     gDistantClouds = {{first.x, first.y, first.z, 2.0f}};
     CHECK(HealSightTarget(&gAi, &gBot, false) == &second);
     CHECK(gDistantScans == std::vector<float>{45.0f});

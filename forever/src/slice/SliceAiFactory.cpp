@@ -125,16 +125,24 @@ namespace TortoiseBots
 {
 namespace aoe
 {
-bool KeepLandingOn(Player* bot, bool holdWalk)
+bool PlayerLedDungeon(Player* bot)
 {
-    Group* const group = bot->GetGroup();
+    Group const* const group = bot->GetGroup();
+    Map const* const map = bot->GetMap();
+    if (!map || !map->IsNonRaidDungeon() || !group || group->isRaidGroup() || group->GetMembersCount() > 5 ||
+        !TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+        return false;
+    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    return IsRealPlayer_Helper(leader);
+}
+
+bool KeepLandingOn(Player* bot, bool playerLedDungeon)
+{
+    Group const* const group = bot->GetGroup();
     Map const* const map = bot->GetMap();
     bool const raid = (map && map->IsRaid()) || (group && group->isRaidGroup());
-    bool const inRun = TortoiseBots::run::BotInLiveRun(bot);
-    Player* const leader = holdWalk && !inRun && !raid && group && map && map->IsNonRaidDungeon()
-        ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
     return ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,
-        inRun, raid, IsRealPlayer_Helper(leader));
+        TortoiseBots::run::BotInLiveRun(bot), raid, playerLedDungeon);
 }
 }
 

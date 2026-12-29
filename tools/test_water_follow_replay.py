@@ -10,11 +10,13 @@ from test_water_reach_wiring import ACTIONS, FOLLOW, MOVE, ROOT, body
 
 FIXTURE = r"""
 #include "ai/playerbot/DungeonFollowStallPolicy.h"
+#include "ai/playerbot/DungeonFollowHoldPolicy.h"
 #include "ai/playerbot/FormationStationPolicy.h"
 #include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/SwimPathPolicy.h"
 #include "ai/playerbot/policy/combat/LeaderFightJoinPolicy.h"
 #include "ai/playerbot/policy/move/OwnerShorePolicy.h"
+#include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
 #include "ai/playerbot/policy/move/UnderwaterShorePolicy.h"
 #include <cassert>
 #include <functional>
@@ -28,6 +30,16 @@ using uint32 = std::uint32_t;
 using int32 = std::int32_t;
 struct Event {};
 enum { LINEOFSIGHT_ALL_CHECKS, FOLLOW_MOTION_TYPE, LIQUID_MAP_NO_WATER = kLiquidNoWater, BREATH_TIMER, MOVE_SWIM };
+enum { LIQUID_MAP_IN_WATER = kLiquidInWater, LIQUID_MAP_UNDER_WATER = kLiquidUnderWater,
+    LIQUID_MAP_WATER_WALK = kLiquidWaterWalk, MOVEMENTFLAG_SWIMMING = 1 };
+struct ObjectGuid
+{
+    int value = 0;
+    ObjectGuid() = default;
+    ObjectGuid(int v) : value(v) {}
+    bool IsEmpty() const { return value == 0; }
+    bool operator==(ObjectGuid other) const { return value == other.value; }
+};
 enum class BotState { BOT_STATE_COMBAT };
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 struct LiquidData { uint32 type_flags = kLiquidTypeWater; float level = 0, depth_level = 0; };
@@ -35,6 +47,7 @@ uint32 ClassicLiquidFlags(uint32 flags) { return flags; }
 struct TerrainInfo
 {
     float surface = -50.0f;
+    bool phased = false;
     std::function<float(float, float)> floor;
     float Floor(float x, float y) const { return floor ? floor(x, y) : -80.0f; }
 };
@@ -49,15 +62,17 @@ uint32 TerrainLiquidStatus(TerrainInfo const* terrain, float x, float y, float z
 struct Map
 {
     TerrainInfo terrain;
-    bool clear = true, dungeon = true;
+    bool clear = true, dungeon = true, playerLed = true;
     bool unevenBottom = false, shutDoor = false;
     bool hazardOnLine = false;
+    std::optional<FollowHoldPack> idlePack;
     int id = 1;
     std::optional<float> roofZ;
     std::function<bool(float, float, float, float)> sight;
     std::function<bool(float, float, float, float)> rim;
     mutable std::pair<float, float> staticSight, phasedSight;
     bool IsDungeon() const { return dungeon; }
+    bool IsRaid() const { return false; }
     TerrainInfo const* GetTerrain() const { return &terrain; }
     uint32 GetLiquidStatus(int, float x, float y, float z, int, LiquidData* liquid) const
     {
@@ -99,10 +114,15 @@ struct Unit
     Spline* movespline = &spline;
     Motion motion;
     int32 breathMs = -1;
+    int guid = 1;
     Motion* GetMotionMaster() { return &motion; }
     Map* GetMap() const { return map; }
     Map* FindMap() const { return map; }
     int GetMapId() const { return map->id; }
+    int GetInstanceId() const { return 1; }
+    ObjectGuid GetGUID() const { return guid; }
+    bool IsInWorld() const { return true; }
+    bool GetVehicle() const { return false; }
     bool IsAlive() const { return true; }
     bool IsInCombat() const { return fighting; }
     bool IsSitState() const { return seated; }
@@ -112,6 +132,9 @@ struct Unit
     bool IsFlying() const { return false; }
     bool IsFalling() const { return false; }
     Unit* ToPlayer() { return this; }
+    uint32 GetLiquidStatus() const { return !wet ? kLiquidNoWater : z < map->terrain.surface ? kLiquidInWater :
+        kLiquidWaterWalk; }
+    bool HasUnitMovementFlag(int) const { return wet && !wading; }
     bool IsUnderWater() const { return wet && z + GetCollisionHeight() < map->terrain.surface; }
     bool IsWithinLOSInMap(Unit* other, int) const
     {
@@ -172,11 +195,27 @@ struct PackHoldResult { bool hold = false; };
 struct TravelPath
 {
     TravelPath() = default;
-    explicit TravelPath(std::vector<WorldPosition>) {}
-    void addPath(std::vector<WorldPosition>) {}
+    explicit TravelPath(std::vector<WorldPosition> path) : points(std::move(path)) {}
+    std::vector<WorldPosition> points;
+    void addPath(std::vector<WorldPosition> path) { points = std::move(path); }
     void ClipPath(struct PlayerbotAI*, Unit*, bool, PackHoldResult*) {}
-    void ClipBeforePack(struct PlayerbotAI*, Unit*, bool, PackHoldResult&, bool) {}
+    void ClipBeforePack(struct PlayerbotAI*, Unit* bot, bool, PackHoldResult& pack, bool alongRoute)
+    {
+        if (!alongRoute || !bot->map->idlePack)
+            return;
+        std::vector<FollowHoldPoint> route{{bot->x, bot->y, bot->z}};
+        for (auto const& point : points)
+            route.push_back({point.x, point.y, point.z});
+        pack.hold = FindFollowHoldPoint(route.data(), route.size(), &*bot->map->idlePack, 1,
+            kDungeonFollowHoldMarginYd).hold;
+    }
 };
+namespace TortoiseBots::aoe
+{
+    bool PlayerLedDungeon(Unit* bot) { return bot->map->IsDungeon() && bot->map->playerLed; }
+}
+namespace ai { enum class OwnerRunRole { None, BotLed }; }
+namespace TortoiseBots::run { OwnerRunRole RunRoleOf(Unit*); }
 struct LastMovement
 {
     FormationStationMemory formationStation;
@@ -213,15 +252,28 @@ struct PlayerbotAI
     bool stay = false;
     bool mealHold = false;
     PlayerSwimTrail swimTrail;
+    PlayerSwimTrail& playerSwimTrail = swimTrail;
+    ObjectGuid playerSwimTarget;
+    int playerSwimMap = 0, playerSwimInstance = 0;
+    struct Context
+    {
+        Unit*& target;
+        template<class T> Context* GetValue(char const*) { return this; }
+        Unit* Get() const { return target; }
+    } context{target};
+    Context* aiObjectContext = &context;
+    Unit*& bot = movingBot;
     OwnerShoreTrail shore;
     bool botLed = false;
     bool IsSafe(Unit* unit) const { return unit != nullptr; }
+    bool IsRealPlayer(Unit*) const { return true; }
     bool IsStateActive(BotState) const { return combat; }
     BotState GetState() const { return BotState::BOT_STATE_COMBAT; }
     bool HasStrategy(char const*, BotState) const { return stay; }
     bool CanMove() const { return true; }
     bool IsJumping() const { return false; }
     bool KeepTrackedShore() const { return false; }
+    bool LiquidEscapeRunning() const { return false; }
     bool OwnerShoreReady() const { return shoreReady; }
     float GetRange(char const*) const { return 3.0f; }
     bool PlayerDungeonSwimFollow(Unit* unit)
@@ -232,6 +284,7 @@ struct PlayerbotAI
             !botLed && SWIM_COMBAT true;
     }
     PlayerSwimTrail* GetPlayerSwimTrail(Unit*, bool active = false);
+    void UpdatePlayerSwimTrail();
     Player* PartyRaiseCompanyHealer() { return raiseCompanyHealer; }
     bool PartyReturnHoldsMovement(bool) const { return false; }
     uint32 GetAIInternalUpdateDelay() const { return 100; }
@@ -256,6 +309,10 @@ struct PlayerbotAI
             return target;
     }
 };
+OwnerRunRole TortoiseBots::run::RunRoleOf(Unit* bot)
+{
+    return bot->map->playerLed ? OwnerRunRole::None : OwnerRunRole::BotLed;
+}
 #define AI_VALUE(Type, Name) ai->value<Type>()
 namespace ai
 {
@@ -275,6 +332,7 @@ namespace ai
         return FormationSlotRead::Clear;
     }
     void NoteFollowPlace(Unit*, Unit*, float, float, float, char const*) {}
+    void FormationEndSlotMove(Unit*, Unit*, FormationStationMemory const&) {}
     // A player's dungeon: what the door rules say about the follow spot (played by test_player_door_walk_play.py).
     FormationSlotRead doorSays = FormationSlotRead::Clear;
     std::optional<WorldPosition> doorSpot;
@@ -295,16 +353,21 @@ struct Config
     bool followPlayerWaterTrack = true;
 } sPlayerbotAIConfig;
 
-bool InWaterForApproach(Unit* unit) { return unit->wet && unit->z <= unit->map->terrain.surface; }
 namespace ai
 {
+bool InWaterForApproach(Unit* unit) { return unit->wet && unit->z <= unit->map->terrain.surface; }
 bool InSwimmableWater(Unit* unit, bool allowAboveSurface = false)
 {
-    return unit->wet && !unit->wading && unit->z <= unit->map->terrain.surface + (allowAboveSurface ? 1.0f : 0.0f);
+    return unit->wet && !unit->wading && !unit->map->terrain.phased &&
+        unit->z <= unit->map->terrain.surface + (allowAboveSurface ? 1.0f : 0.0f);
 }
+SWIM_LIQUID
 }
 PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* unit, bool active)
 {
+    if (!playerSwimTarget.IsEmpty())
+        return unit && playerSwimTarget == unit->GetGUID() && (!active || PlayerDungeonSwimFollow(unit)) ?
+            &swimTrail : nullptr;
     if (!unit || unit != target || !unit->map->IsDungeon() || botLed || !swimTrail.Last())
         return nullptr;
     if (active && !PlayerDungeonSwimFollow(unit))
@@ -315,6 +378,18 @@ void PlayerbotAI::UpdateSwimClock(Unit* bot, Unit* leader)
 {
     PlayerSwimTrail& playerSwimTrail = swimTrail;
 SWIM_CLOCK
+}
+SWIM_SAMPLE
+bool StationDue(PlayerbotAI* ai, Unit* bot, Unit* followTarget)
+{
+    auto& memory = ai->lastMove.formationStation;
+STATION_TRIGGER
+    return true;
+}
+bool StationMoves(PlayerbotAI* ai, Unit* bot, Unit* leader)
+{
+STATION_ACTION
+    return true;
 }
 std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI*, Unit* bot, Unit* healer)
 {
@@ -331,9 +406,10 @@ bool SurfacingForBreath(PlayerbotAI* brain) { return brain->breathHold; }
 bool GroundFollowOnFoot(Unit*, bool) { return true; }
 bool WalkCloudLandingRefused(PlayerbotAI*, Unit*, WorldPosition const&) { return false; }
 bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float,
-    bool allowAboveSurface = true, bool = false)
+    bool allowAboveSurface = true, bool = false, Unit* phaseGuide = nullptr)
 {
-    return z >= terrain->Floor(x, y) && z <= terrain->surface + (allowAboveSurface ? 1.0f : 0.0f);
+    return (!terrain->phased || phaseGuide) && z >= terrain->Floor(x, y) &&
+        z <= terrain->surface + (allowAboveSurface ? 1.0f : 0.0f);
 }
 bool MapLineOfSight(Map const* map, float, float, float startZ, float, float, float endZ)
 {
@@ -443,7 +519,11 @@ struct FollowAction : MovementAction
     bool StepDownOffLedge(Unit*) { return false; }
     Unit* GetMaster() { return leader; }
     bool RescueStalledDungeonFollow(Unit*, bool&);
-    bool FollowPlayerSwim(Unit*, PlayerSwimTrail&, bool);
+    bool UseHoldBeforePacks(Unit* player)
+    {
+        return holdGateOpen = WorldPosition(bot).distance(WorldPosition(player)) > 30.0f;
+    }
+    bool FollowPlayerSwim(Unit*, PlayerSwimTrail&, bool, bool);
     bool FollowWaterDepth(Unit*, OwnerShoreTrail&, uint32);
     bool FollowClimbOut(Unit* target)
     {
@@ -482,6 +562,43 @@ SHORE_EXIT
 """
 
 REPLAY = r"""
+static void TestFirstLegAfterBreath()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -49.8f}, player{&map, std::sqrt(900.0f - 4.2f * 4.2f), 0, -54.0f};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    brain.swimTrail.Record({player.x, player.y, player.z});
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    brain.breathHold = true;
+    assert(!follow.Execute(event));
+    brain.breathHold = false;
+    assert(follow.Execute(event) && follow.firstSwimMs);
+    assert(std::fabs(WorldPosition(&bot).distance(follow.swimEnd) - 12.0f) < 0.01f && follow.swimEnd.z < -50.0f);
+}
+
+static void TestRecordedLegChecksOnlyPacksOnTheWay()
+{
+    Map map;
+    map.sight = [](float, float, float x, float) { return x < 0.1f; };
+    map.idlePack = FollowHoldPack{0, 5, -54, 5, 5};
+    Unit bot{&map, 0, 0, -54}, player{&map, 30, 12, -54};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    for (FollowTrailPoint const point : {FollowTrailPoint{0, 0, -54}, {0, 12, -54}, {30, 12, -54}})
+        brain.swimTrail.Record(point);
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    WorldTimer::now = 100;
+    assert(!follow.Execute(event) && follow.holdGateOpen && !follow.firstSwimMs);
+    map.idlePack->y = -4;
+    WorldTimer::now = 5100;
+    assert(follow.Execute(event) && follow.swimEnd.x == 0 && follow.swimEnd.y > 1.5f);
+}
+
 static void TestRecordedStop()
 {
     Map map;
@@ -607,6 +724,55 @@ static void TestW4WetFollow()
     assert(follow.followCalls == 2 && follow.firstSwimMs && follow.swimEnd.z == player.z);
 }
 
+static void TestW4SurfaceAndRefusal()
+{
+    Map map;
+    map.id = 48;
+    map.terrain.surface = -57.3f;
+    Unit bot{&map, -328.0f, 308.0f, -59.2f}, player{&map, -330.9f, 298.0f, -57.4f};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    FollowAction follow(&brain, &bot, &player);
+    follow.observeStall = false;
+    Event event;
+    brain.UpdatePlayerSwimTrail();
+    assert(follow.Execute(event) && follow.firstSwimMs);
+    auto const swimId = bot.spline.id;
+    player.z = -57.2f;
+    map.terrain.phased = true;
+    brain.lastMove.formationStation.walking = true;
+    brain.UpdatePlayerSwimTrail();
+    assert(!StationDue(&brain, &bot, &player) && !StationMoves(&brain, &bot, &player));
+    assert(follow.Execute(event) && !bot.spline.finalized && bot.spline.id == swimId);
+    bot.spline.finalized = true;
+    map.hazardOnLine = true;
+    assert(!follow.Execute(event) && follow.followCalls == 0 && follow.rescueCalls == 0);
+    assert(bot.spline.id == swimId);
+}
+
+static void TestW4FirstLegUsesPhasedWater()
+{
+    Map map;
+    map.id = 48;
+    map.terrain.phased = true;
+    map.terrain.surface = -57.2f;
+    Unit bot{&map, -328.0f, 308.0f, -59.2f}, player{&map, -330.9f, 298.0f, -57.2f};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    MovementAction movement(&brain, &bot, &player);
+    assert(movement.TrySwimLeg(WorldPosition(&player), "replay", false, true) == true);
+    assert(movement.swimEnd.distance(WorldPosition(&player)) < 0.01f);
+    map.hazardOnLine = true;
+    char const* refusal = "";
+    assert(!movement.SwimLegClear(WorldPosition(&bot), WorldPosition(&player), false, true, false, false, false, &refusal));
+    assert(std::string_view(refusal) == "swim-leg-refused: hazard or enemy");
+    map.hazardOnLine = false;
+    map.playerLed = false;
+    assert(!movement.SwimLegClear(WorldPosition(&bot), WorldPosition(&player), false, true));
+}
+
 static void TestW4RimEntry()
 {
     Map map;
@@ -643,6 +809,83 @@ static void TestW4RimEntry()
         assert(follow.swimEnd.distance(WorldPosition(48, entry.x, entry.y, entry.z)) < 0.01f);
         assert(follow.swimRoute.size() == 4 && follow.swimRoute[1].z > bot.z);
         assert(follow.Execute(event) && follow.followCalls == 0 && follow.rescueCalls == 0);
+    }
+}
+
+static void TestW4EntryBeyondExactRange()
+{
+    Map map;
+    map.id = 48;
+    map.terrain.surface = -57.2f;
+    map.terrain.floor = [](float x, float) { return x < -330.0f ? -52.0f : -75.0f; };
+    Unit bot{&map, -335.0f, 287.0f, -52.0f};
+    bot.wet = false;
+    Unit player{&map, -328.0f, 287.0f, -57.2f};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    FollowAction follow(&brain, &bot, &player);
+    follow.observeStall = false;
+    for (int i = 0; i <= 7; ++i)
+    {
+        player.y = 287.0f - 10.0f * i;
+        if (i == 7)
+            player.z = -57.1f;
+        brain.UpdatePlayerSwimTrail();
+    }
+    Event event;
+    assert(follow.Execute(event) && follow.firstSwimMs);
+    assert(follow.swimEnd.sqDistance2d(WorldPosition(&bot)) <= 36.0f);
+    assert(std::fabs(follow.swimEnd.y - bot.y) < 0.01f && follow.followCalls == 0);
+}
+
+static void TestThornBridge()
+{
+    std::vector<TrailStep> deck{{2090.7f,1557.3f,81.6f}, {2070.4f,1565.6f,80.4f}, {2063,1555,81.3f},
+        {2061,1548,80.4f}, {2058,1544,80.4f}, {2056,1543,78.2f}, {2049,1543,79.6f}};
+    auto const distance = [](TrailStep const& a, TrailStep const& b) { return std::sqrt(SwimTrailDistanceSq(
+        {a.x, a.y, a.z}, {b.x, b.y, b.z})); };
+    for (int direction = 0; direction < 2; ++direction)
+    {
+        OwnerTrail trail;
+        for (auto const& p : deck)
+            TrailRecord(trail, p.x, p.y, p.z, false, true, 410000);
+        for (int member = 0; member < 4; ++member)
+        {
+            auto here = deck.front();
+            auto const& goal = deck.back();
+            unsigned legs = 0;
+            while (distance(here, goal) > 0.01f)
+            {
+                assert(++legs < 20);
+                float length = 0;
+                bool const found = FollowGroundTrailWalk(trail, here, goal,
+                    [](TrailStep const&, TrailStep const& to, bool recorded) {
+                        return to.z >= 78.2f - 0.01f && (recorded || to.x >= 2070.4f);
+                    },
+                    [&](TrailStep const& to, bool) {
+                        length += distance(here, to);
+                        here = to;
+                    }, legs > 1);
+                assert(found && length > 0.0f && length <= 7.01f);
+                if (here.x > 2052.0f && here.x < 2068.0f && distance(here, goal) > 1.0f)
+                    here.y += 0.05f * (member + 1);
+            }
+            assert(legs >= 6);
+        }
+        if (direction == 0)
+        {
+            TrailStep const thirdStart{2064.6f, 1557.3f, 81.1f};
+            auto const deckClear = [](TrailStep const&, TrailStep const& to, bool recorded) {
+                return recorded && to.z > 78.0f;
+            };
+            TrailStep end = thirdStart;
+            auto const append = [&](TrailStep const& to, bool) { end = to; };
+            assert(!FollowGroundTrailWalk(trail, thirdStart, deck.back(), deckClear, append));
+            assert(FollowGroundTrailWalk(trail, thirdStart, deck.back(), deckClear, append, true));
+            assert(end.x < thirdStart.x && end.y < thirdStart.y);
+        }
+        std::reverse(deck.begin(), deck.end());
     }
 }
 
@@ -957,8 +1200,14 @@ static void TestSurfaceRescueDetour()
 
 int main()
 {
+    TestFirstLegAfterBreath();
+    TestRecordedLegChecksOnlyPacksOnTheWay();
     TestW4WetFollow();
+    TestW4SurfaceAndRefusal();
+    TestW4FirstLegUsesPhasedWater();
     TestW4RimEntry();
+    TestW4EntryBeyondExactRange();
+    TestThornBridge();
     TestRecordedStop();
     TestRecordedEntry();
     TestSurfaceRescueDetour();
@@ -1042,6 +1291,24 @@ int main()
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_wet_follow_checks_recorded_legs_for_packs(self):
+        usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        wet = usual[usual.index("if (wetTrail &&"):usual.index("return FollowPlayerSwim(")]
+        self.assertIn("UseHoldBeforePacks(followTarget)", wet)
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        launch = swim[swim.index("auto const swim ="):swim.index("float const fraction =")]
+        self.assertIn("ClipBeforePack(ai, bot, false, pack, true)", launch)
+        self.assertRegex(launch, r"if \(playerLedDungeon\)\s+route\.ClipBeforePack")
+        self.assertLess(launch.index("if (pack.hold)"), launch.index("TrySwimLeg("))
+
+    def test_first_swim_validates_the_short_leg_after_breath(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        self.assertIn("end = start + (goal - start) * fraction;", swim)
+        self.assertIn("if (clear(playerLedDungeon ? end : goal) && swim(end))", swim)
+        policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
+        self.assertIn("end - Begin() > 1", policy)
+        self.assertLess(swim.index("&& swim(end)"), swim.index("trail.SwimLeg("))
+
     def test_wet_follow_owns_the_spline_and_entry_precedes_walking(self):
         usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertIn("TryPlayerSwimEntry(", usual)
@@ -1051,7 +1318,7 @@ class WaterFollowReplay(unittest.TestCase):
         leg = body(MOVE, "bool MovementAction::SwimLegClear(")
         self.assertIn("hasLiquid && z <= liquid.level", leg)
         station = body(FOLLOW, "bool FormationStationAction::Execute(")
-        self.assertLess(station.index("GetPlayerSwimTrail(leader, true)"), station.index("formation->GetSerial()"))
+        self.assertLess(station.index("GetPlayerSwimTrail(leader, true)"), station.index("KeepTrackedShore()"))
 
     def test_wet_follow_uses_the_bots_combat_state(self):
         scope = body(MOVE, "bool PlayerbotAI::PlayerDungeonSwimFollow(")
@@ -1089,7 +1356,7 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertLess(usual.index(gate), usual.index("RescueStalledDungeonFollow("))
         self.assertLess(usual.index("return FollowPlayerSwim("), usual.index("SettleSwimZ("))
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
-        self.assertLess(swim.index("if (clear(goal)"), swim.index("trail.SwimLeg("))
+        self.assertLess(swim.index("&& swim(end)"), swim.index("trail.SwimLeg("))
         self.assertIn("PlayerDungeonShutDoorOnWay(", swim)
         self.assertIn("SwimLegClear(", swim)
         self.assertIn("trail.FailureReady(now)", swim)
@@ -1129,6 +1396,45 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn("!ai::InSwimmableWater(bot, true) && !bot->movespline->Finalized()", sample)
         self.assertIn("playerSwimTrail.swimSpline != bot->movespline->GetId()", sample)
 
+    def test_w4_surface_keeps_the_swim(self):
+        brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
+        sample = body(brain, "void PlayerbotAI::UpdatePlayerSwimTrail(")
+        self.assertIn("ai::PlayerSwimInLiquid(leader)", sample)
+        scope = body(MOVE, "bool ai::PlayerSwimInLiquid(")
+        self.assertIn("GetLiquidStatus()", scope)
+        shore = body(brain, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertLess(shore.index("swimTrail->swimSpline"), shore.index("LaunchTrackedDive("))
+
+    def test_w4_entry_aims_at_the_nearby_recorded_swim(self):
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        self.assertIn("PlayerSwimInLiquid(target)", entry)
+        self.assertIn("(!wading && join(true)) || join(false)", entry)
+
+    def test_w4_first_leg_reads_phased_liquid(self):
+        leg = body(MOVE, "bool MovementAction::SwimLegClear(")
+        self.assertIn("playerSwim && TortoiseBots::aoe::PlayerLedDungeon(bot)", leg)
+        self.assertIn("phaseGuide->GetPhaseShift()", body(MOVE, "bool SwimApproachWaterAt("))
+        for reason in ("sight", "liquid", "hazard or enemy"):
+            self.assertIn(f'"swim-leg-refused: {reason}"', leg)
+
+    def test_thorn_bridge_restarts_after_each_spline(self):
+        triggers = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
+        tick = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertIn("GroundFollowTrailDue(", tick)
+        for signature in ("class UpdateFollowTrigger", "class FormationStationTrigger"):
+            self.assertIn("GroundFollowTrailDue(", body(triggers, signature))
+        self.assertLess(follow.index("GroundFollowTrailDue("), follow.index("TryFollowFromOffMesh("))
+        trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertIn("!continuing && !supportRefused", trail)
+        self.assertIn('"follow-ground-trail-end: segment"', trail)
+        self.assertIn("clear, append, continuing", trail)
+        policy = (ACTIONS.parents[1] / "policy/move/OwnerTrailPolicy.h").read_text()
+        self.assertIn("continuing && gap <= kFollowGroundTrailResumeYd", policy)
+        trace = body((ROOT / "runtime/RunTrace.cpp").read_text(), "void RunTraceSession::NoteFollowPlace(")
+        self.assertIn('key = "follow-ground-trail-end"', trace)
+        self.assertIn("elapsedMs_ - added.first->second < interval", trace)
+
     def test_combat_window_and_rescue_fallbacks(self):
         header = (ACTIONS / "MovementActions.h").read_text()
         declarations = [
@@ -1157,6 +1463,10 @@ class WaterFollowReplay(unittest.TestCase):
         sample = body(brain, "void PlayerbotAI::UpdatePlayerSwimTrail(")
         clock = sample[sample.index("    if (playerSwimTrail.failedSince"):sample.rindex("}")]
         stubs = FIXTURE.replace("SWIM_DECLARATIONS", "\n    ".join(declarations)).replace("SWIM_CLOCK", clock.rstrip())
+        stubs = stubs.replace("SWIM_SAMPLE", "void PlayerbotAI::UpdatePlayerSwimTrail()\n" + sample)
+        swim_scope = "bool ai::PlayerSwimInLiquid("
+        liquid = "bool PlayerSwimInLiquid(Unit* player)\n" + body(MOVE, swim_scope) if swim_scope in MOVE else ""
+        stubs = stubs.replace("SWIM_LIQUID", liquid)
         scope = body(MOVE, "bool PlayerbotAI::PlayerDungeonSwimFollow(")
         combat = next(line for line in scope.splitlines() if "!bot->IsInCombat()" in line)
         stubs = stubs.replace("SWIM_COMBAT", combat.strip())
@@ -1164,6 +1474,12 @@ class WaterFollowReplay(unittest.TestCase):
         wet = follow[follow.index("    auto* const wetTrail"):follow.index("    if (ai->OwnerShoreReady()")]
         shore_exit = next(line for line in follow.splitlines() if "if (FollowClimbOut(" in line)
         stubs = stubs.replace("WET_FOLLOW", wet.rstrip()).replace("SHORE_EXIT", shore_exit)
+        triggers = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
+        station = body(triggers, "class FormationStationTrigger")
+        station = station[station.index("            auto const* wetTrail"):station.index("            // A mounted pair")]
+        action = body(FOLLOW, "bool FormationStationAction::Execute(")
+        action = action[action.index("    auto const* wetTrail"):action.index("    if (ai->KeepTrackedShore()")]
+        stubs = stubs.replace("STATION_TRIGGER", station.rstrip()).replace("STATION_ACTION", action.rstrip())
         with tempfile.TemporaryDirectory() as folder:
             fixture = Path(folder) / "replay.cpp"
             executable = fixture.with_suffix("")

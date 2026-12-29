@@ -6,15 +6,18 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- Bots keep their escape destination in five-player dungeons led by a player, as they do in bot-led runs.
-- Bots can leave overlapping creature auras in one walk and keep the chosen safe destination.
-- Bots leaving a creature aura prefer routes that avoid entering or re-entering damaging pulses.
-- If every escape direction is blocked by the creature route check, bots try the first eligible exit again.
-- In player-led dungeons, bots use the same combat reach and floor checks for ground effects as in bot-led runs.
-- Bots use a ground cloud's own radius to judge how far above and below it can deal damage.
-- Bots check the height and horizontal reach of a creature's damaging pulse when choosing or rechecking an escape destination.
-- A creature's pulse can spoil an escape destination even when the bot is leaving a cloud or trap.
-- Mine and spin escapes keep their original reaction timing in player-led parties and bot-led runs.
+- Swimming followers keep their swim and wait in the water when a leg is blocked.
+- Followers on shore look for a way into the water near the closest point on your recorded swim.
+- Dungeon swim legs check the water visible to the follower.
+- Followers continue along your recorded steps across bridges until they catch up or the next step is blocked.
+- Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
+- A follower that has surfaced for air checks the short swim it can take toward the player.
+- Tanks and melee bots pause automatic walks toward an enemy during the opening hold.
+- Healers check for clouds around the ally before choosing whom to walk to.
+- Within 40 yards, followers try the player's trail and a short route before starting the long way around.
+- Creature aura escape checks and cloud height based on the effect radius apply only in player-led five-player dungeons.
+- Formation floor checks start fresh after a map transition.
+- A follower already on a checked route clears its previous formation move request.
 - Dungeon entrance travel for players is off by default. Set `TortoiseBots.Player.DungeonTeleport = 1` to let eligible groups use `.bot dungeon <name>`.
 - `.bot summon` tells you why a bot could not come.
 - `.bot uninvite` or Kick from group removes a bot you control and leaves it online.

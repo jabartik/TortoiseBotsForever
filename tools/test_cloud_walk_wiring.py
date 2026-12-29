@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cloud landing checks on ordinary movement entry points."""
 
+import re
 import unittest
 from pathlib import Path
 
@@ -73,6 +74,25 @@ class CloudWalkWiringTest(unittest.TestCase):
         self.assertIn("std::max(range, 50.0f)", scan)
         for sensor in ("NearestDynamicObjects::Calculate(", "NearestAreaTriggers::Calculate("):
             self.assertIn("GroundEffectScanRange(bot, range)", body(sensor, near))
+
+    def test_patient_at_29_yards_uses_the_margin_to_read_the_cloud_at_35(self):
+        reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+        target = body("Unit* ai::HealSightTarget(", reach)
+        check = target[target.index("auto const clearOfClouds"):target.index("Player* best")]
+        self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, x, y, z,", check)
+        self.assertNotIn("kTrapScanRangeYd", check)
+        self.assertIn("InsideAoeEffect(ring, x, y, z)", check)
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        collect = body("void ai::CollectDamagingDynObjHazardsAt(", near)
+        self.assertIn("cachedYd = kTrapScanRangeYd - kTrapDestMarginYd", collect)
+        self.assertIn("VisitGridObjectsAt(x, y, map,", collect)
+        policy = (ROOT / "ai/playerbot/AvoidAoePolicy.h").read_text()
+        scan = float(re.search(r"kTrapScanRangeYd = ([0-9.]+)f", policy)[1])
+        margin = float(re.search(r"kTrapDestMarginYd = ([0-9.]+)f", near)[1])
+        self.assertLessEqual(29, scan)
+        self.assertGreater(29, scan - margin)
+        self.assertGreater(35, scan)
+        self.assertLess(35 - 29, 10)
 
     def test_healers_use_corpse_cloud_checks_only(self):
         gate = "CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true))"

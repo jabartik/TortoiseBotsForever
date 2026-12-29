@@ -49,11 +49,13 @@ In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward 
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
+Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower outside combat follows your recent swim in checked legs of up to 12 yards
 and uses only the part of the recording after the last point it reached.
+A swimming follower waits in the water if a leg is refused, with formation movement paused until you leave the water.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
-A dry follower can enter deep water within 6 yards across and 8 yards down, trying your recorded swim before your current position.
+A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
 A wading follower can enter nearby deep water or wade toward you over level or descending ground.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.
@@ -203,11 +205,9 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
 - When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
-  Player-led dungeons and bot-led runs check held escapes using the bot's reach and the cloud's own height limit.
-  A held escape destination must also stay clear of creature pulses, which are checked by horizontal reach and height.
-- A bot can leave overlapping creature auras in one walk and keeps the destination only if the walk ends there safely.
-  Bots prefer routes that avoid entering or re-entering creature pulses and movement rings.
-  If the creature route check blocks every direction, the bot tries the first eligible exit again.
+  In player-led five-player dungeons, bots check cloud height using the effect's radius and keep escape destinations
+  clear of creature pulses. They prefer routes that avoid entering or re-entering pulses and can leave overlapping
+  creature auras in one walk. If the creature route check blocks every direction, they try the first eligible exit again.
 - In five-player dungeons, these walks avoid landing in a new cloud left by a defeated enemy, even while leaving another cloud.
 - When escaping a cloud left by a defeated enemy, bots check the route past the ledge line for other damaging clouds.
 - In dungeons and raids you lead, bots can take a checked drop of up to eight yards to follow, fight, heal or
