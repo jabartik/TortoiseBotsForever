@@ -218,16 +218,24 @@ Unit* ai::PlayerKillFirstBoss(PlayerbotAI* ai, Player* bot)
     if (!map || !map->IsNonRaidDungeon() || !group || group->GetMembersCount() > 5)
         return nullptr;
     Player* const leader = PlayerDungeonRealPlayer(ai, bot, true);
-    if (!leader || !leader->IsAlive() || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
+    if (!leader || !leader->IsAlive() || !leader->IsInCombat() ||
+        !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
         return nullptr;
     Unit* boss = leader->GetVictim();
+    auto const& [player, target, swing] = ai->lastPlayerAttack;
+    // A new melee target takes over. An unchanged swing can predate a cast at another enemy.
+    bool const sawAttack = player == leader->GetGUID() && !target.IsEmpty() && (!boss || boss->GetGUID() == swing);
+    if (sawAttack)
+        boss = ai->GetUnit(target);
     for (auto const slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL})
-        if (Spell* const spell = leader->GetCurrentSpell(slot); spell && !spell->m_spellInfo->IsPositive())
+        if (Spell* const spell = leader->GetCurrentSpell(slot);
+            spell && !spell->m_spellInfo->IsPositive() && (!sawAttack || slot != CURRENT_AUTOREPEAT_SPELL))
         {
             boss = ai->GetUnit(spell->m_targets.GetUnitTargetGUID());
             break;
         }
-    return boss && boss->IsAlive() && !boss->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
+    return boss && boss->IsAlive() && boss->IsInMap(bot) && boss->IsInCombat() && boss->IsInCombatWith(leader) &&
+        !boss->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
         DungeonPlanSnapshot()->IsBossEntry(boss->GetMapId(), boss->GetEntry(), /*requiresKillOrder=*/true) &&
         BossIsFirst(bot, boss) &&
         PossibleAttackTargetsValue::IsValid(boss, bot) ? boss : nullptr;

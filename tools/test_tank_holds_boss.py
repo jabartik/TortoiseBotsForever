@@ -15,6 +15,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
 TAUNT = (ROOT / "ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp").read_text()
 SPELL = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text()
+FEED = (ROOT / "forever/src/host/TbHostBehaviourFeed.cpp").read_text()
+SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
+AI = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
 
 
 def block(source, start):
@@ -37,11 +40,13 @@ STUBS = r"""
 #include <list>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 #include "playerbot/DungeonPlanPolicy.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
+#include "runtime/WorldThreadQueue.h"
 
 using uint32 = std::uint32_t;
 struct ObjectGuid
@@ -69,21 +74,23 @@ struct Spell
 struct Map { bool five = true; bool IsNonRaidDungeon() const { return five; } };
 enum { CLASS_WARRIOR = 1, CLASS_PALADIN = 2, CLASS_MAGE = 8, CLASS_PRIEST = 5, CLASS_WARLOCK = 9, CLASS_DRUID = 11 };
 struct Spline { bool Finalized() const { return true; } };
+struct Player;
 struct Group
 {
-    ObjectGuid skull;
+    ObjectGuid skull, leader;
+    std::vector<Player*> members;
     bool isRaidGroup() const { return false; }
+    bool IsLeader(ObjectGuid guid) const { return guid == leader; }
     unsigned GetMembersCount() const { return 5; }
     ObjectGuid GetTargetIcon(int) const { return skull; }
 };
-struct Player;
 struct SpellHistory;
 struct ThreatManagerStub { struct Unit* GetLastVictim() const { return nullptr; } };
 struct Unit
 {
     ObjectGuid guid;
     uint32 map = 329, entry = 0;
-    bool alive = true, player = false, immune = false, melee = false, walking = false;
+    bool alive = true, combat = true, player = false, immune = false, melee = false, walking = false;
     bool visible = true, pathReaches = true, walkRefused = false, wakesPack = false, chaseHeld = false;
     float healthPct = 100.0f, x = 0;
     Unit* victim = nullptr;
@@ -91,11 +98,19 @@ struct Unit
     Spline* movespline = &spline;
     ThreatManagerStub threat;
     std::vector<Unit*> attackers;
+    std::vector<Unit*> combatWith;
     virtual ~Unit() = default;
     ObjectGuid GetGUID() const { return guid; }
     uint32 GetMapId() const { return map; }
     uint32 GetEntry() const { return entry; }
     bool IsAlive() const { return alive; }
+    bool IsInWorld() const { return true; }
+    bool IsInCombat() const { return combat; }
+    bool IsInMap(Unit const* other) const { return map == other->map; }
+    bool IsInCombatWith(Unit const* other) const
+    {
+        return std::find(combatWith.begin(), combatWith.end(), other) != combatWith.end();
+    }
     bool IsPlayer() const { return player; }
     bool IsCreature() const { return !player; }
     int GetTypeId() const { return player ? -1 : TYPEID_UNIT; }
@@ -110,9 +125,12 @@ struct Unit
     ThreatManagerStub const& GetThreatManager() const { return threat; }
     Player* ToPlayer();
 };
+struct Session { bool IsBot() const { return false; } };
 struct Player : Unit
 {
     Map mapObject;
+    Map* instance = &mapObject;
+    Session session;
     Group* group = nullptr;
     Spell* shot = nullptr;
     bool tank = false, healer = false;
@@ -120,7 +138,8 @@ struct Player : Unit
     int tankClass = CLASS_WARRIOR;
     Player() { player = true; }
     Map* GetMap() { return &mapObject; }
-    Map* FindMap() { return &mapObject; }
+    Map* FindMap() { return instance; }
+    Session* GetSession() { return &session; }
     int GetClass() const { return tankClass; }
     Group* GetGroup() const { return group; }
     Spell* GetCurrentSpell(int type) const { return type == CURRENT_AUTOREPEAT_SPELL ? shot : nullptr; }
@@ -216,6 +235,7 @@ enum class BotState { BOT_STATE_COMBAT };
 struct PlayerbotAI
 {
     Player* bot;
+    @ATTACK_MEMORY@
     AiObjectContext context;
     Player* GetBot() { return bot; }
     AiObjectContext* GetAiObjectContext() { return &context; }
@@ -246,6 +266,13 @@ struct PlayerbotAI
         return nullptr;
     }
 };
+static PlayerbotAI* gAttackObserver = nullptr;
+static PlayerbotAI* GET_PLAYERBOT_AI(Player* player)
+{
+    return gAttackObserver && gAttackObserver->bot == player ? gAttackObserver : nullptr;
+}
+static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group->members; }
+static std::uint64_t GuidKeyCompat(ObjectGuid guid) { return guid.v; }
 struct ThreatManager { float GetThreat(Player*) const { return 0.0f; } };
 struct ServerFacade
 {
@@ -289,6 +316,11 @@ namespace tbhost
 static float Distance(Player* bot, Unit* target, SizeFactor) { return bot->GetDistance(target); }
 }
 struct ObjectAccessor { static Unit* GetUnit(Player&, ObjectGuid const&) { return nullptr; } };
+static Player* GetPlayerCompat(ObjectGuid guid) { return gLeader && gLeader->guid == guid ? gLeader : nullptr; }
+namespace tbhost::botai
+{
+    @ATTACK_FEED@
+}
 namespace TortoiseBots
 {
 namespace run { namespace tuning { static bool TankHoldsKillFirstBossOn() { return gKey; } } }
@@ -462,6 +494,8 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     for (Player* p : { &gTank, &gMage, &gPriest, &gRogue })
         p->group = &gGroup;
     gTank.tank = true;
+    gTank.map = map;
+    gMage.map = map;
     gTank.guid = { 1 };
     gMage.guid = { 2 };
     gPriest.guid = { 3 };
@@ -528,6 +562,7 @@ static int PlayerLedFight()
         gKey = false;
         gLeader = &gHunter;
         gHunter.victim = &gBoss;
+        gBoss.combatWith = { &gHunter };
     };
     Scene(329, 10997, 11054, gMage);
     playerLeads();
@@ -619,6 +654,94 @@ static int PlayerLedFight()
     CHECK(tank.Calculate() == &gAdd);
     return failed;
 }
+static int BetweenInstantSpells()
+{
+    int failed = 0;
+    Scene(329, 10997, 11054, gMage);
+    TankTargetValue tank{ &gAi, &gTank };
+    gBotLed = false;
+    gLeader = &gMage;
+    gGroup.leader = gMage.guid;
+    gGroup.members = { &gMage, &gTank };
+    gMage.group = &gGroup;
+    gMage.instance = gTank.FindMap();
+    gMage.combat = true;
+    gMage.shot = nullptr;
+    gMage.victim = nullptr;
+    gAttackObserver = &gAi;
+    gBoss.combatWith = { &gMage };
+
+    auto const attack = [](Unit& target) {
+        tbhost::botai::NoteDungeonPlayerAttack(&gMage, &target);
+        tbhost::botai::ApplyDungeonPlayerAttacks();
+    };
+    std::vector<Unit> wave(3, gAdd);
+    gUnits = { &gBoss };
+    gPossible = { gBoss.guid };
+    for (unsigned i = 0; i < wave.size(); ++i)
+    {
+        wave[i].guid = { 200 + i };
+        gUnits.push_back(&wave[i]);
+        gPossible.push_back(wave[i].guid);
+        if (i == 0)
+            attack(gBoss);
+        CHECK(tank.Calculate() == &gBoss);
+    }
+    gGroup.skull = wave[0].guid;
+    CHECK(tank.Calculate() == &wave[0]);
+    gGroup.skull.Clear();
+    gExplicit = &wave[1];
+    CHECK(tank.Calculate() == &wave[1]);
+    gExplicit = nullptr;
+    gTank.mapObject.five = false;
+    CHECK(tank.Calculate() != &gBoss);
+    gTank.mapObject.five = true;
+    gLeader = nullptr;
+    CHECK(tank.Calculate() != &gBoss);
+    gLeader = &gMage;
+
+    wave[0].combatWith = { &gMage };
+    gMage.victim = &wave[0];
+    CHECK(tank.Calculate() != &gBoss);
+    gMage.victim = &gBoss;
+    attack(gBoss);
+    Spell autoRepeat{ { gBoss.guid } };
+    gMage.shot = &autoRepeat;
+    attack(wave[0]);
+    CHECK(tank.Calculate() != &gBoss);
+    gMage.victim = nullptr;
+    gMage.shot = nullptr;
+    wave[0].alive = false;
+    CHECK(ai::PlayerKillFirstBoss(&gAi, &gTank) == nullptr);
+    attack(gBoss);
+    CHECK(tank.Calculate() == &gBoss);
+    gBoss.alive = false;
+    CHECK(tank.Calculate() != &gBoss);
+    gBoss.alive = true;
+    attack(gBoss);
+    gBoss.combat = false;
+    CHECK(tank.Calculate() != &gBoss);
+    gBoss.combat = true;
+    gBoss.combatWith.clear();
+    CHECK(tank.Calculate() != &gBoss);
+    gBoss.combatWith = { &gMage };
+    attack(gBoss);
+    gMage.alive = false;
+    CHECK(tank.Calculate() != &gBoss);
+    gMage.alive = true;
+    gBoss.map = 429;
+    CHECK(tank.Calculate() != &gBoss);
+    gBoss.map = 329;
+    gMage.combat = false;
+    CHECK(tank.Calculate() != &gBoss);
+    tbhost::botai::NoteDungeonPlayerAttack(&gMage, nullptr);
+    tbhost::botai::ApplyDungeonPlayerAttacks();
+    gMage.combat = true;
+    CHECK(tank.Calculate() != &gBoss);
+    gAttackObserver = nullptr;
+    gMage.instance = &gMage.mapObject;
+    return failed;
+}
 int main()
 {
     int failed = 0;
@@ -690,6 +813,7 @@ int main()
     CHECK(gPlanReads == 0);
     CHECK(gRowReads == 0);
     failed += PlayerLedFight();
+    failed += BetweenInstantSpells();
 
     struct RescueCase { float distance; bool visible; bool pathReaches; bool walkRefused; bool wakesPack; bool rescue; };
     for (auto const& test : { RescueCase{20, false, true, false, false, false},
@@ -803,6 +927,24 @@ int main()
 
 
 class TankHoldsBossTest(unittest.TestCase):
+    def test_completed_attacks_reach_the_boss_picker(self):
+        cast = block(SCRIPTS, "void OnSpellCast(Player* player, Spell* spell,")
+        self.assertIn("NoteDungeonPlayerAttack(player, target)", cast)
+        melee = block(SCRIPTS, "void OnHitOutcome(")
+        self.assertIn("NoteDungeonPlayerAttack(attacker, victim)", melee)
+        leave = block(SCRIPTS, "void OnLeaveCombat(")
+        self.assertIn("NoteDungeonPlayerAttack(player, nullptr)", leave)
+        feed = block(FEED, "void NoteDungeonPlayerAttack(")
+        apply = block(FEED, "void ApplyDungeonPlayerAttacks(")
+        tick = block(SCRIPTS, "void OnBeforeMapsUpdate(")
+        pick = block(TANK, "Unit* ai::PlayerKillFirstBoss(")
+        self.assertIn("dungeonPlayerAttacks.Enqueue(", feed)
+        self.assertIn("lastPlayerAttack", apply)
+        self.assertLess(tick.index("ApplyDungeonPlayerAttacks()"), tick.index("BotMgr::Instance().Update(diff)"))
+        self.assertIn("lastPlayerAttack", pick)
+        self.assertIn("boss->IsInCombatWith(leader)", pick)
+        self.assertIn("boss->IsInMap(bot)", pick)
+
     def test_players_use_the_existing_boss_kill_order(self):
         held = block(TANK, "Unit* ai::HeldKillFirstBoss(")
         self.assertRegex(held, r"if \(TortoiseBots::BotCommands::BotLedRunLead\(bot\).IsEmpty\(\)\)\s*"
@@ -841,7 +983,12 @@ class TankHoldsBossTest(unittest.TestCase):
             block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),
             block(TANK, "Unit* TankTargetValue::PickPlayerRescue("),
         ])
-        source = (STUBS.replace("@FUNCTIONS@", functions)
+        attack_memory = re.search(r"^    .* lastPlayerAttack[^;]*;", AI, re.MULTILINE)
+        self.assertIsNotNone(attack_memory)
+        attack_feed = FEED[FEED.index("static TortoiseBots::WorldThreadQueue"):FEED.index("void NoteDungeonPullHit(")]
+        source = (STUBS.replace("@ATTACK_MEMORY@", attack_memory[0].strip())
+                  .replace("@ATTACK_FEED@", attack_feed)
+                  .replace("@FUNCTIONS@", functions)
                   .replace("@PICK@", block(TANK, "Unit* TankTargetValue::Calculate()"))
                   .replace("@TAUNT@", block(TAUNT, "Unit* AttackerOfNonTankTargetValue::Calculate()"))
                   .replace("@KEEP_BOSS@", block(TANK,

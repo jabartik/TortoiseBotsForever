@@ -202,13 +202,14 @@ creatures stay in the world when their spawn records are removed.
 | Charmed party members | `UnitScript::OnDamage` | In eligible [five-player dungeons](../play/dungeons-and-raids.md#crowd-control), the hook checks live charm state for bot damage, including pets, periodic effects, and shots in flight. A living party member in the same instance with a damage-break charm keeps the existing combat rules. |
 | Player-led chase guard | `UnitScript::OnHitOutcome`, `UnitScript::OnDamage` | Records creature attacks on party members, including resolutions that deal no damage and periodic damage. The chase guard reads the latest contact for five seconds. |
 | Player-led opening hold | `UnitScript::OnHitOutcome`, `UnitScript::OnDamage` | Starts the clock on the party's first damage dealt or taken. A landed melee hit on a living party member ends the hold even when fully absorbed. The clock and release clear once the party leaves combat. |
+| Player-led boss targeting | `UnitScript::OnHitOutcome`, `PlayerScript::OnSpellCast`, `PlayerScript::OnLeaveCombat` | Queues the leader's swing and hostile cast targets as GUIDs and clears them when the leader leaves combat. |
 
 For `.tb spellcheck`, the arena passes the caster from the spell damage hook so the check can read Serpent Sting's
 ranged attack power at the tick. The healing hook supplies the raw amount before the missing-health cap.
 
 ## 5. World tick
 
-`WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
+`WorldScript::OnBeforeMapsUpdate` drains queued player attacks before calling `BotMgr::Update`. That pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
 for reconciliation. It marks a pool character ready after verifying its matching ready account row.

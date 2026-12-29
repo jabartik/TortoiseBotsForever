@@ -24,6 +24,7 @@
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunHurtLog.h"
 #include "runtime/DungeonRunPolicy.h"
+#include "runtime/WorldThreadQueue.h"
 
 #include <algorithm>
 
@@ -39,6 +40,34 @@ void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& dam
     Player* const bot = attacker->IsPlayer() ? attacker->ToPlayer() : attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
     if (bot && bot->GetSession() && bot->GetSession()->IsBot() && ai::AttackersValue::PlayerLedCharmedAlly(victim, bot))
         damage = 0;
+}
+
+static TortoiseBots::WorldThreadQueue<std::tuple<ObjectGuid, ObjectGuid, ObjectGuid>> dungeonPlayerAttacks{64};
+
+void NoteDungeonPlayerAttack(Unit* attacker, Unit* target)
+{
+    Player* const player = attacker ? attacker->ToPlayer() : nullptr;
+    Map* const map = player ? player->FindMap() : nullptr;
+    if (!map || !map->IsNonRaidDungeon() || !player->GetGroup() || !player->GetSession() || player->GetSession()->IsBot() ||
+        (target && (!target->IsAlive() || !player->IsValidAttackTarget(target))))
+        return;
+    Unit* const swing = player->GetVictim();
+    dungeonPlayerAttacks.Enqueue(GuidKeyCompat(player->GetGUID()),
+        {player->GetGUID(), target ? target->GetGUID() : ObjectGuid{}, swing ? swing->GetGUID() : ObjectGuid{}});
+}
+
+void ApplyDungeonPlayerAttacks()
+{
+    dungeonPlayerAttacks.Drain([](std::uint64_t, auto const& attack) {
+        auto const& [leader, target, swing] = attack;
+        Player* const player = GetPlayerCompat(leader);
+        if (Group* const group = player ? player->GetGroup() : nullptr;
+            group && !group->isRaidGroup() && group->IsLeader(leader))
+            for (Player* member : LiveGroupMembers(group))
+                if (member != player && member->IsInWorld() && member->FindMap() == player->FindMap())
+                    if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(member))
+                        botAI->lastPlayerAttack = {leader, target, swing};
+    });
 }
 
 void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)

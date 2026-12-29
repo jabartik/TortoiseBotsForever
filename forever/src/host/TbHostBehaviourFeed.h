@@ -19,6 +19,8 @@ namespace botai
 void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage);
 void NotePlayerChaseContact(Unit* attacker, Unit* victim, bool damage = false, bool melee = false);
 void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability = false);
+void NoteDungeonPlayerAttack(Unit* attacker, Unit* target);
+void ApplyDungeonPlayerAttacks();
 void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& damage);
 // The killing blow, recorded before the death is handled.
 void NoteKiller(Unit* victim, Unit* killer);
