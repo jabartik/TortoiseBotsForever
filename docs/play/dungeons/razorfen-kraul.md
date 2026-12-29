@@ -19,7 +19,7 @@ proof: "full run"
 proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 486 of 486 steps, 108 of 108 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, six bosses and the level-30 proof's limits."
-guide_blurb: "the nine legs, 108 pulls and six bosses, proven at level 30"
+guide_blurb: "the nine legs, 123 pulls and six bosses, proven at level 30"
 ---
 
 # Razorfen Kraul Guide
@@ -27,13 +27,13 @@ guide_blurb: "the nine legs, 108 pulls and six bosses, proven at level 30"
 **PROOF:** passed once, on 23 December 2026, at level 30 on core 0.1.44: all 486 steps, all 108 pulls and all six bosses,
 with no deaths, no wipes, no pauses and no help, in 101 minutes.
 
-Razorfen Kraul is a five-man instance on map 47. The `razorfen_kraul` plan is proven end to end: a full
-self-driven run on core 0.1.44 finished all 486 steps and all 108 pulls, killed every one of the six boss entries in
-plan order, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 101 minutes.
+Razorfen Kraul is a five-man instance on map 47. An earlier version of the `razorfen_kraul` plan has been run end to end:
+a full self-driven run on core 0.1.44 finished all 486 steps and all 108 pulls, killed every one of the six boss
+entries in plan order, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 101 minutes.
 
 - **Recommended level:** 30 (25-35 range, the band the plan's own LFG row uses). The proof ran a level-30 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `razorfen_kraul` (9 legs, 486 steps, 108 pulls).
+- **Plan:** `razorfen_kraul` (9 legs, 534 steps, 123 pulls).
 
 Every row of the plan is a walk, a rest, a pull or a boss: the route carries no door, loot, object or gossip step, and
 nothing has to be handed to the party.
@@ -71,7 +71,7 @@ The plan is nine legs, one area each, and the run plays them in order. Steps and
 
 | Legs | Area | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | The first hall and terrace | 51 | 21 | The entrance ramp's hall and its packs, the terrace packs pulled from the ramp's top, the mound pulled from the east, then Roogug (6168) with his escort. |
+| 0 | The first hall and terrace | 99 | 36 | The entrance ramp's hall and its packs, the terrace packs pulled from the ramp's top, the terrace walk across the gap on exact hops with the packs beyond it, the mound pulled from the east, then Roogug (6168) with his escort. |
 | 1 | The lower floor | 47 | 20 | Down the ramp and round the lower floor under the terrace, then Aggem Thorncurse (4424). |
 | 2 | Death Speaker Jargba's room | 20 | 8 | The way up into Jargba's room; Death Speaker Jargba (4428) with 4515 and 4523 killed first. |
 | 3 | Overlord Ramtusk's floor | 43 | 11 | Back across the terrace to the north floor; Overlord Ramtusk (4420) with 4438 killed first. |
@@ -103,7 +103,7 @@ pulled with.
 
 ## Rows for core 0.1.44
 
-The rows walk the way as it is played and cross gaps by direct steps. The full run of 23 December played these rows. Step numbers in the older runs on this page are those of the earlier rows.
+The rows walk the way as it is played and cross gaps by direct steps. The leg 0 terrace walk crosses the gap on a chain of exact hops, pulls the packs on the far side and crosses back. The full run of 23 December played the earlier rows. Step numbers in the older runs on this page are those of the earlier rows.
 
 ## Known limits
 

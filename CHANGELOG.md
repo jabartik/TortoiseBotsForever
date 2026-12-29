@@ -155,6 +155,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The Hall of Thanes route goes through the north room to avoid the locked hall door.
 - The Alcaz Prison route gets the party through the second gate before the bow pull and gives it room at doors that close on their own.
 - The Shadowfang Keep party frees its faction's prisoner, waits for the courtyard door, makes pulls from solid paving and walks around gaps in the upper floor.
+- The Razorfen Kraul party crosses the terrace gap on jumps, pulls the packs beyond it and walks back the same way.
 
 ### For server owners
 

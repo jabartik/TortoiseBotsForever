@@ -45,6 +45,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_29_02_tortoisebots_plan_razorfen_kraul_thorn_bridge.sql` | Razorfen Kraul leg 0: the terrace walk crosses the gap on a chain of exact hops, pulls the packs beyond it and crosses back; rows 25-98 replace the shipped leg 0 rows from seq 25 on. One guard covers the leg 0 step and unit rows; safe to rerun. | 486 to 534 steps, 108 to 123 pull groups, 178 to 196 unit rows |
 | `world/2026_12_29_01_tortoisebots_plan_the_shapers_terrace_walks_to_pulls.sql` | The Shaper's Terrace removes the tar-pit packs of legs 1 and 2 and adds four via walk points. One guard covers every step and unit row; safe to rerun. | 204 to 197 steps, 172 to 168 pull groups, 341 to 336 unit rows |
 | `world/2026_12_29_00_tortoisebots_plan_blackfathom_deeps_lake_shore.sql` | Blackfathom Deeps stays on the shore at step 212 and leaves the lake-floor enemy alone. Guarded and safe to rerun. | 394 steps, 142 to 141 pull groups, 196 to 195 unit rows |
 | `world/2026_12_28_05_tortoisebots_plan_the_shapers_terrace_tar_crawler_approaches.sql` | The Shaper's Terrace uses dry ground to pull Tar Crawlers in legs 1 and 2. One guard covers both legs. | 197 to 204 steps, 172 pull groups, 341 unit rows |
