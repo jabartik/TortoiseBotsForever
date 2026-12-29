@@ -809,7 +809,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     uint32 const now = WorldTimer::getMSTime();
     bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
     auto const previousWaypoint = trail.swimWaypoint;
-    bool const wasOnTrail = trail.swimOnTrail;
+    bool const resumingJoin = playerLedDungeon && previousWaypoint &&
+        trail.swimJoin == previousWaypoint && *previousWaypoint >= trail.Begin();
     if (retryHeld)
     {
         trail.ResetProgress();
@@ -874,6 +875,26 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     FollowTrailPoint const here{start.x, start.y, start.z};
     float const arrival = std::max(sPlayerbotAIConfig.targetPosRecalcDistance, 0.01f);
     float const maxLeg = std::min(sPlayerbotAIConfig.reactDistance, 12.0f);
+    auto const swimJoin = [&](WorldPosition const& waypoint, bool capped) {
+        float const step = SwimApproachFraction(start.distance(waypoint), 0.0f, maxLeg);
+        return clear(waypoint, true) && swim(capped ? start + (waypoint - start) * step : waypoint, true);
+    };
+    if (resumingJoin)
+    {
+        auto const& point = trail.At(*previousWaypoint);
+        bool const arrived = SwimTrailDistanceSq(here, point) <= arrival * arrival;
+        if (arrived || swimJoin(position(point), true))
+        {
+            trail.swimWaypoint = previousWaypoint;
+            trail.swimJoin = arrived ? std::nullopt : previousWaypoint;
+            trail.swimOnTrail = arrived;
+            if (!arrived)
+                return true;
+        }
+    }
+    else
+        trail.swimJoin.reset();
+
     float const fraction = SwimApproachFraction(distance, stop, maxLeg);
     WorldPosition const end = start + (goal - start) * fraction;
     if (retryHeld && clear(goal) && swim(end))
@@ -892,15 +913,15 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     {
         std::size_t index = 0;
         auto const* point = trail.Waypoint(here, 0.0f, [&](FollowTrailPoint const& p) {
-            auto const waypoint = position(p);
-            float const step = SwimApproachFraction(start.distance(waypoint), 0.0f, maxLeg);
-            return SwimTrailDistanceSq(here, p) <= arrival * arrival ||
-                (clear(waypoint, true) && swim(retryHeld ? start + (waypoint - start) * step : waypoint, true));
+            return SwimTrailDistanceSq(here, p) <= arrival * arrival || swimJoin(position(p), retryHeld);
         }, nullptr, &index, retryHeld ? kSwimMaxLineYd : kPlayerSwimJoinYd, first);
         if (point)
         {
             trail.swimWaypoint = index;
-            trail.swimOnTrail = SwimTrailDistanceSq(here, *point) <= arrival * arrival;
+            float const gapSq = SwimTrailDistanceSq(here, *point);
+            trail.swimOnTrail = gapSq <= arrival * arrival;
+            if (retryHeld && !trail.swimOnTrail && gapSq > maxLeg * maxLeg)
+                trail.swimJoin = index;
             if (!trail.swimOnTrail)
                 return true;
         }
@@ -914,7 +935,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     }
 
     std::optional<float> const forwardArrival = playerLedDungeon ? std::optional<float>{arrival} : std::nullopt;
-    auto const leg = retryHeld && !trail.swimWaypoint ? std::nullopt :
+    auto const leg = (trail.swimJoin || (retryHeld && !trail.swimWaypoint)) ? std::nullopt :
         trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
             return clear(position(p)) && (!recorded || swim(position(p)));
         }, &recorded, forwardArrival);
@@ -923,11 +944,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             TryPlayerSwimEntry(followTarget, first));
     if (moved)
         return true;
-    if (retryHeld && !trail.swimWaypoint)
-    {
-        trail.swimWaypoint = previousWaypoint;
-        trail.swimOnTrail = wasOnTrail;
-    }
+    if (retryHeld)
+        trail.ResetProgress();
     trail.failedSince = now;
     ai::NoteFollowPlace(bot, followTarget, goal.x, goal.y, goal.z, refusal);
     return false;
