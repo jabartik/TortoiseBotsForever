@@ -444,11 +444,13 @@ bool CastSpellAction::Execute(Event& event)
             SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             bool atTarget = false;
             float radius = 0.0f;
+            // The area taunt saves a healer: only its own reach and the enemy's body count.
+            bool const rescue = spellName == "challenging shout" || spellName == "challenging roar";
             if ((spellName.find(" shout") != std::string::npos || spellName.find(" roar") != std::string::npos ||
-                    spellName == "thunder clap") && (TortoiseBots::aoe::PlayerLedDungeon(bot) || ClearOfIdleStepsOn(bot)) &&
+                    spellName == "thunder clap") && TortoiseBots::aoe::PlayerLedDungeon(bot) &&
                 EnemyAreaOf(info, atTarget, radius) && !atTarget && radius > 0.0f &&
                 CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                    radius + 5.0f, info, false, 0.0f, 0.0f, 0.0f, -1.0f, true))
+                    radius + (rescue ? 2.0f : 5.0f), info, false, 0.0f, 0.0f, 0.0f, -1.0f, true))
                 return RefuseArea("idle");
             bool const behind = spellName == "shadowstep";
             if (target != bot && (behind || (info && (info->HasEffect(SPELL_EFFECT_CHARGE) ||

@@ -19,9 +19,11 @@ def body(file, start, end):
 class ScholomanceAbilityWiring(unittest.TestCase):
     def test_shout_near_sleepers_and_thirty_yards_away(self):
         cast = body("GenericSpellActions.cpp", "bool CastSpellAction::Execute(", "bool ResurrectPartyMemberAction::")
-        area_check = re.search(r"radius \+ ([\d.]+)f, info, false, 0\.0f, 0\.0f, 0\.0f, -1\.0f, true", cast)
+        area_check = re.search(r"radius \+ \(rescue \? ([\d.]+)f : ([\d.]+)f\), info, false, "
+                               r"0\.0f, 0\.0f, 0\.0f, -1\.0f, true", cast)
         self.assertIsNotNone(area_check)
-        reach = 10.0 + float(area_check[1])
+        self.assertIn('rescue = spellName == "challenging shout" || spellName == "challenging roar"', cast)
+        reach, wide = 10.0 + float(area_check[1]), 10.0 + float(area_check[2])
         tank = (218.9, -3.3, 89.0)
         sleepers = ((233.5, -4.9, 84.9), (229.7, -9.9, 85.3), (228.2, 9.5, 85.3), (232.9, 0.1, 84.9))
 
@@ -30,6 +32,9 @@ class ScholomanceAbilityWiring(unittest.TestCase):
 
         self.assertTrue(refuses(sleepers))
         self.assertFalse(refuses(((248.9, -3.3, 89.0),)))
+        # A sleeper 14 yd away is out of the rescue shout's reach: the tank may save his healer. Other shouts keep the wide margin.
+        self.assertFalse(refuses(((232.9, -3.3, 89.0),)))
+        self.assertLess(reach, wide)
         self.assertIn("EnemyAreaOf(info, atTarget, radius)", cast)
         for spell in (" shout", " roar", "thunder clap"):
             self.assertIn(f'"{spell}"', cast)
@@ -61,6 +66,15 @@ class ScholomanceAbilityWiring(unittest.TestCase):
         self.assertIn("CollisionIdlePacksRead(ai, bot, packs)", closer)
         self.assertIn("WalkWakesIdlePack(bot, WorldPosition(bot),", closer)
         self.assertIn("target->GetNearPoint(bot, x, y, z,", closer)
+
+    def test_the_new_checks_leave_runs_of_bots_alone_unchanged(self):
+        cast = body("GenericSpellActions.cpp", "bool CastSpellAction::Execute(", "bool ResurrectPartyMemberAction::")
+        area = cast[cast.index("bool const rescue ="):cast.index('return RefuseArea("idle")')]
+        closer = body("ReachTargetActions.cpp", "bool ai::GapCloserWakesIdlePack(",
+                      "bool ai::PlayerLeashPositioningApplies(")
+        for part in (area, closer):
+            self.assertIn("TortoiseBots::aoe::PlayerLedDungeon(bot)", part)
+            self.assertNotIn("ClearOfIdleStepsOn", part)
 
     def test_reselection_checks_the_assist_candidate(self):
         choose = (ACTIONS / "ChooseTargetActions.cpp").read_text().split("bool SelectNewTargetAction::Execute(", 1)[1]

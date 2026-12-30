@@ -1535,7 +1535,7 @@ bool ai::ClearOfIdleStepsOn(Player* bot)
 bool ai::GapCloserWakesIdlePack(PlayerbotAI* ai, Player* bot, Unit* target, bool behind)
 {
     if (!target->IsInMap(bot) || StandPullPlayerOrdered(ai, target) ||
-        !(TortoiseBots::aoe::PlayerLedDungeon(bot) || ClearOfIdleStepsOn(bot)))
+        !TortoiseBots::aoe::PlayerLedDungeon(bot))
         return false;
     std::vector<StandPullIdlePack> packs;
     CollisionIdlePacksRead(ai, bot, packs);
