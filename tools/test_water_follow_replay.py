@@ -101,6 +101,7 @@ struct Map
             (!sight || sight(x1, y1, x2, y2)) && (!rim || rim(x1, startZ, x2, endZ));
     }
 };
+namespace G3D { using Vector3 = FollowTrailPoint; }
 struct Spline
 {
     FollowTrailPoint end{};
