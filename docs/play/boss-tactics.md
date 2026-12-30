@@ -80,7 +80,7 @@ have no shipped boss rows.
 | Zul'Farrak | 209 | 9 | 9 |
 | Blackrock Depths | 230 | 17 | — |
 | Scholomance | 289 | 11 | 30 |
-| Stratholme | 329 | 9 | 19 |
+| Stratholme | 329 | 8 | 19 |
 | Dire Maul | 429 | 6 | — |
 | Hall of Thanes | 3065 | 4 (not run: map 3065 is not a boss-tactics map) | — |
 | Ahn'Qiraj Temple | 531 | 7 | 28 |
