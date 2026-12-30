@@ -1558,8 +1558,8 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 23, 'move', 0, -7225.07, -4384.06, 244.26, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'upper bridge turn after the Centurions'
+  SELECT 'kroldok_stronghold', 4, 23, 'move', 0, -7240.7, -4367.1, 245.18, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'stand before the Centurions, out of their reach'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
