@@ -35,6 +35,8 @@
 #include "playerbot/policy/raid/BurnManaPolicy.h"
 #include "playerbot/policy/raid/TankSwapPolicy.h"
 #include "host/TbGameObjectUse.h"
+#include "host/TbAoeKeepLanding.h"
+#include "host/TbHostBreath.h"
 #include "host/TbGuidKey.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"   // StandLeashOfMember: a stand pull's leash takes the boss seat (#1265)
@@ -3160,17 +3162,22 @@ bool BreathWatchTrigger::IsActive()
     // feeding it even on a tick where the timer has not started yet.
     if (lastMove.breathSurfaceSinceMs)
         return true;
-    if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() ||
-        bot->IsFlying())
+    bool const playerLed = bot && bot->IsUnderWater() && TortoiseBots::aoe::PlayerLedDungeon(bot);
+    if (!bot || (!playerLed && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive() || bot->GetTransport() ||
+        bot->IsInFlight() || bot->IsFlying())
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
+        lastMove.breathNoAirReported = false;
+        lastMove.breathSwimSpline.reset();
         return false;
     }
     if (!bot->IsUnderWater())
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
+        lastMove.breathNoAirReported = false;
+        lastMove.breathSwimSpline.reset();
         return false;
     }
     float level = 0.0f, groundZ = 0.0f;
@@ -3205,6 +3212,8 @@ bool BreathWatchTrigger::IsActive()
         lastMove.breathRetrySinceMs = 0;
         return false;
     }
+    if (playerLed && !ai::BotSwimPolicy::PlayerDungeonBreathLow(breathLeft, ai::BreathesWater(*bot)))
+        return false;
     // The action reads the same clock (a disabled breath timer has no other countdown); starting it here means the first surfacing
     // is due after kBreathUnknownMs under water, not one more wait after the trigger first fired.
     if (!lastMove.breathUnderwaterSinceMs)

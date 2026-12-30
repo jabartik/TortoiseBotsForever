@@ -82,9 +82,9 @@ namespace ai
 
     // The breath watchdog's move (BotSwimPolicy.h BreathWatchStep): under water with the core's breath timer below the low line
     // (or an unknown timer after kBreathUnknownMs under water), swim straight up to the liquid level + 1 and hold there until the
-    // timer is full again (the core stops it), at most kBreathSurfaceMaxMs per surfacing. Runs for every bot every AI tick, from
-    // the "breath low" trigger of the dungeon strategy in both engines, so an idle, following or fighting bot cannot drown. True:
-    // the surfacing move went out (or was held) this tick.
+    // timer is full again (the core stops it), at most kBreathSurfaceMaxMs per surfacing. In player-led dungeons the rise is
+    // checked for obstructions and a nearby route to air can be used. The trigger runs in both engines. True means a
+    // surfacing move went out or was held this tick.
     bool SurfaceForBreath(PlayerbotAI* ai, Player* bot);
 
     // Opt-in movement reason log (AiPlayerbot.MovementReasonLog,

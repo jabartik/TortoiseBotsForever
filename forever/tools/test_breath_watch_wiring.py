@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 SLICE = ROOT / "forever" / "src" / "slice" / "SliceBossTactics.cpp"
 POLICY = ROOT / "ai" / "playerbot" / "policy" / "move" / "BotSwimPolicy.h"
 LAST_MOVE = ROOT / "ai" / "playerbot" / "strategy" / "values" / "LastMovementValue.h"
+MOVES = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "MovementActions.cpp"
 
 
 def function_body(source, signature_regex):
@@ -44,6 +45,13 @@ class BreathWatchWiring(unittest.TestCase):
         self.assertIn('"surface for breath"', dungeon)
         non_combat = function_body(self.slice, r"void DungeonStrategy::InitNonCombatTriggers\(std::list<TriggerNode\*>& triggers\)")
         self.assertIn("InitCombatTriggers(triggers)", non_combat)
+
+    def test_player_led_dungeon_can_surface_with_swim_mode_off(self):
+        surface = function_body(MOVES.read_text(), r"bool ai::SurfaceForBreath\(PlayerbotAI\* ai, Player\* bot\)")
+        for body in (self.body, surface):
+            self.assertIn("TortoiseBots::aoe::PlayerLedDungeon(bot)", body)
+            self.assertRegex(body, r"!playerLed && !ai::DungeonRunSwimOn\(bot->GetMapId\(\)\)")
+        self.assertLess(surface.index("FindBreathRefuge("), surface.index('GetValue<Unit*>("follow target")'))
 
     def test_the_seen_row_sits_before_every_return_that_could_hide_a_bot(self):
         seen = self.body.index('"BreathWatchSeen"')

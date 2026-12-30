@@ -23,6 +23,52 @@ namespace ai
         return dx * dx + dy * dy + dz * dz;
     }
 
+    struct BreathRefuge
+    {
+        FollowTrailPoint surface;
+        std::optional<FollowTrailPoint> turn;
+    };
+
+    template<class AirAt, class ClearSwim>
+    std::optional<BreathRefuge> FindBreathRefuge(FollowTrailPoint const& from, AirAt airAt, ClearSwim clear)
+    {
+        if (auto const air = airAt(from); air && clear(from, *air))
+            return BreathRefuge{*air, {}};
+
+        constexpr float diagonal = 0.70710678f;
+        constexpr std::array<std::pair<float, float>, 8> directions{{
+            {1, 0}, {diagonal, diagonal}, {0, 1}, {-diagonal, diagonal},
+            {-1, 0}, {-diagonal, -diagonal}, {0, -1}, {diagonal, -diagonal}}};
+        std::optional<BreathRefuge> best;
+        float bestDistance = 0.0f;
+        for (float radius = 3.0f; radius <= 24.0f && (!best || radius < bestDistance); radius += 3.0f)
+        {
+            for (auto const& [dx, dy] : directions)
+            {
+                FollowTrailPoint const side{from.x + radius * dx, from.y + radius * dy, from.z};
+                auto const air = airAt(side);
+                if (!air)
+                    continue;
+                float const direct = std::sqrt(SwimTrailDistanceSq(from, *air));
+                if (best && direct >= bestDistance)
+                    continue;
+                if (clear(from, *air))
+                {
+                    best = BreathRefuge{*air, {}};
+                    bestDistance = direct;
+                    continue;
+                }
+                float const around = radius + std::abs(air->z - side.z);
+                if ((!best || around < bestDistance) && clear(from, side) && clear(side, *air))
+                {
+                    best = BreathRefuge{*air, side};
+                    bestDistance = around;
+                }
+            }
+        }
+        return best;
+    }
+
     inline bool SwimTrailContains(float fromSq, float toSq, float lengthSq, float arrivalSq)
     {
         float const dot = (fromSq + lengthSq - toSq) * 0.5f;
