@@ -46,6 +46,8 @@ This guide covers the undead side of Stratholme (map 329). The `stratholme_undea
   Ice Tomb and Banshee Wail.
 - Wait for each boss to open one of the *ziggurat doors*. Go in and kill the acolytes to destroy its crystal. In the
   trap passage, be ready to fight plagued creatures when the gates close. They reopen by themselves.
+- Slaughter Square and the Baron are the hardest fights here with a player in the lead: see
+  [Known limitations](../known-limitations.md#hard-places-when-you-lead-the-party).
 - Rest before entering Slaughter Square. Make sure all three crystals are gone. Kill the abominations to summon
   Ramstein the Gorger. Clear the Mindless Undead, then wait for the Black Guards and the *inner gate* to open.
 - Finish the waves and bring everyone inside before pulling Baron Rivendare. The gate shuts when the fight starts.
