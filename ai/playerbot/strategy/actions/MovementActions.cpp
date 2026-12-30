@@ -7200,7 +7200,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             onTrack = SwimTrailContains(start.sqDistance(*nearest), start.sqDistance(next), nearest->sqDistance(next),
                 arrivalSq) && (map->GetLiquidStatus(phase, start.x, start.y, start.z, {}, &liquid) & kSwimLiquidStatus);
         }
-        if (onTrack)
+        bool const entryAhead = onTrack && nearest->wet && !wading && trail->reached != nearest->ms;
+        if (onTrack && !entryAhead)
             trail->reached = nearest->ms;
         onTrack |= nearest != candidates.rend() && trail->reached == nearest->ms && start.sqDistance(*nearest) <= 9.0f;
         entriesLeft = onTrack && !trail->breathReturn && !trail->swimJoin;
@@ -7219,7 +7220,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         }
         refusalPoint = *nearest;
         refusal = "follow-mixed-track refused: no later point in range";
-        for (auto point = nearest.base(); point != candidates.end(); ++point)
+        WorldPosition const& anchor = entryAhead ? start : *nearest;
+        for (auto point = nearest.base() - (entryAhead ? 1 : 0); point != candidates.end(); ++point)
         {
             WorldPosition const& end = *point;
             if (start.distance(end) > std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd))
@@ -7234,10 +7236,10 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             }
             bool deep = false;
             // The bot can stand higher than the recorded line on the walking mesh.
-            float const lengthSq = nearest->sqDistance2d(end);
+            float const lengthSq = anchor.sqDistance2d(end);
             float const fraction = lengthSq == 0.0f ? 0.0f : std::clamp(
-                (start.sqDistance2d(*nearest) + lengthSq - start.sqDistance2d(end)) / (2.0f * lengthSq), 0.0f, 1.0f);
-            float const trackZ = nearest->z + (end.z - nearest->z) * fraction;
+                (start.sqDistance2d(anchor) + lengthSq - start.sqDistance2d(end)) / (2.0f * lengthSq), 0.0f, 1.0f);
+            float const trackZ = anchor.z + (end.z - anchor.z) * fraction;
             refusal = "follow-mixed-track refused: liquid";
             auto const unsafe = [&](float x, float y, float z)
             {

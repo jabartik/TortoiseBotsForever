@@ -96,7 +96,9 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
   of your recorded swim, including from a wet ledge.
 - One clear sight line is enough for the short entry. The follower can rejoin the next reachable recorded swim point.
   It checks the whole line before swimming directly to you when you are in sight or there are no swim points left ahead.
-- After a straight swim, the follower resumes from the latest recorded point it came close to.
+- After a straight swim, the follower counts recorded points in order and stops at the first beyond three yards of the leg it swam.
+- The follower keeps the latest 120 track points, including after you leave the water.
+- A nearby swim point stays available as an entry while the follower is still ashore.
 - Walls, shut doors, exits, hazards and idle enemies can block a leg. After 10 seconds without 2 yards of progress,
   the follower can retry past the blocked leg or try a water entry.
 - The retry timer keeps counting while you fight if the follower is out of combat and has an active swim track.

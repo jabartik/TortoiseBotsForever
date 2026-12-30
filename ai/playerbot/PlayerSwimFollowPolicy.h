@@ -14,7 +14,7 @@ namespace ai
     constexpr float kPlayerSwimSampleYd = 5.0f;
     constexpr float kPlayerSwimJoinYd = 5.0f;
     constexpr float kPlayerSwimBreathReturnYd = 30.0f;
-    constexpr std::size_t kPlayerSwimPoints = 40;
+    constexpr std::size_t kPlayerSwimPoints = 120;
     constexpr std::uint32_t kPlayerSwimFailureMs = 5000;
 
     inline float SwimTrailDistanceSq(FollowTrailPoint const& a, FollowTrailPoint const& b)
@@ -58,12 +58,26 @@ namespace ai
         void AdvanceReached(FollowTrailPoint const& here, float arrivalSq, std::size_t first,
             FollowTrailPoint const* from = nullptr)
         {
+            if (from)
+            {
+                constexpr float legArrivalSq = 3.0f * 3.0f;
+                float const lengthSq = SwimTrailDistanceSq(*from, here);
+                for (auto i = first; i < end; ++i)
+                {
+                    auto const& p = At(i);
+                    if (!NotBehind(p.ms) || reached == p.ms)
+                        continue;
+                    if (!SwimTrailContains(SwimTrailDistanceSq(*from, p), SwimTrailDistanceSq(here, p),
+                            lengthSq, legArrivalSq))
+                        break;
+                    reached = p.ms;
+                }
+                return;
+            }
             for (auto i = end; i > first && NotBehind(At(i - 1).ms); --i)
             {
                 auto const& p = At(i - 1);
-                float const gapSq = SwimTrailDistanceSq(here, p);
-                if (gapSq <= arrivalSq || (from && SwimTrailContains(SwimTrailDistanceSq(*from, p), gapSq,
-                        SwimTrailDistanceSq(*from, here), arrivalSq)))
+                if (SwimTrailDistanceSq(here, p) <= arrivalSq)
                 {
                     reached = p.ms;
                     break;
@@ -107,9 +121,6 @@ namespace ai
                 if (moved > kFollowTrailResetYd * kFollowTrailResetYd && !(mixed && HasPendingWet()))
                     Clear();
             }
-            if (mixed && end >= points.size() && HasPendingWet() &&
-                (!reached || std::int32_t(At(Begin()).ms - *reached) > 0))
-                return;
             if (wet)
                 lastWet = end;
             points[end++ % points.size()] = {point, now, wet};
