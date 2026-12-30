@@ -793,6 +793,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         return true;
     if (playerLedDungeon && ai->LiquidEscapeRunning())
         return false;
+    auto const directStart = std::exchange(trail.directSwimStart, std::nullopt);
+    auto const* swumFrom = directStart && trail.swimSpline == bot->movespline->GetId() ? &*directStart : nullptr;
     bool const fromShore = !InSwimmableWater(bot) && InSwimmableWater(bot, true);
     if (!bot->movespline->Finalized() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving(false);
@@ -868,6 +870,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         trail.breathReturn.reset();
         recorded = false;
     }
+    if (playerLedDungeon)
+        trail.AdvanceReached(here, arrival * arrival, trail.Begin(), swumFrom);
     float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
     float const distance = start.distance(goal);
     bool const inSight = (playerLedDungeon || distance <= stop) &&
@@ -882,7 +886,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
     auto const previousWaypoint = trail.swimWaypoint;
     bool const resumingJoin = playerLedDungeon && previousWaypoint &&
-        trail.swimJoin == previousWaypoint && *previousWaypoint >= trail.Begin();
+        trail.swimJoin == previousWaypoint && *previousWaypoint >= trail.Begin() &&
+        trail.NotBehind(trail.At(*previousWaypoint).ms);
     if (retryHeld)
     {
         trail.ResetProgress();
@@ -922,6 +927,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     if ((retryHeld || (resumeWetTrack && !trail.failedSince)) && (!wetAhead || inSight) && clear(goal) && swim(end))
     {
         trail.swimWaypoint.reset();
+        if (playerLedDungeon)
+            trail.directSwimStart = here;
         return true;
     }
 
@@ -960,6 +967,8 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     if (!retryHeld && !pending && (!wetAhead || inSight) && clear(goal) && swim(end))
     {
         trail.swimWaypoint.reset();
+        if (playerLedDungeon)
+            trail.directSwimStart = here;
         return true;
     }
 

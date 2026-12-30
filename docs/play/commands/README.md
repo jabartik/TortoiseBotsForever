@@ -74,8 +74,10 @@ In a five-player dungeon you lead, a follower first tries nearby entries on your
 One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
 Once on your route, a follower can rejoin at the next reachable swim point if it drifts away.
 It checks a straight swim to you when you are in sight or there are no swim points left ahead.
+After a straight swim, it resumes from the latest recorded point it came close to.
 After 10 seconds without 2 yards of progress, it can retry past a blocked leg or try a water entry.
-Once you are ashore, dry followers walk to you when they can and use only swim points ahead of them on the way to your shore exit.
+Once you are ashore, dry followers walk to you when they can and keep using points ahead until they reach the last swim
+point or a later dry step.
 A follower joining your recorded swim in several legs uses the same entry checks until it reaches the point it chose.
 If those checks fail, the follower can try a later point and drops the refused point if the retry finds no way forward.
 The wait still counts while you fight if the bot is out of combat and has an active swim track.

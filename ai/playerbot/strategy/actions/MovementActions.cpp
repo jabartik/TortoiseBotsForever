@@ -7160,18 +7160,16 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
             ai::StandLeashHoldsMember(ai, bot) || ai->LiquidEscapeRunning())
             return tryEntry();
-        if (!wetTarget && trail->HasPendingWet() && walk(goal, "follow"))
-            return true;
+        constexpr float arrivalSq = kTrailArriveYd * kTrailArriveYd;
+        if (trail->HasPendingWet())
+        {
+            if (!wading)
+                trail->AdvanceReached({start.x, start.y, start.z}, arrivalSq, *trail->lastWet + 1);
+            if (!wetTarget && walk(goal, "follow"))
+                return true;
+        }
         uint32 const now = WorldTimer::getMSTime();
         auto const first = trail->Begin();
-        auto const lastWet = std::max(first, trail->lastWet.value_or(first));
-        auto const& afterWet = trail->At(std::min(lastWet + 1, trail->end - 1));
-        WorldPosition const shore = afterWet.wet ? goal :
-            WorldPosition(start.GetMapId(), afterWet.x, afterWet.y, afterWet.z);
-        auto const dotFrom = [](auto const& from, auto const& a, auto const& b) {
-            return (a.x - from.x) * (b.x - from.x) + (a.y - from.y) * (b.y - from.y);
-        };
-        bool const beforeShore = trail->HasPendingWet() && dotFrom(shore, start, trail->At(lastWet)) > 0.0f;
         struct TrackPoint : WorldPosition
         {
             TrackPoint(WorldPosition const& p, bool isWet, uint32 time) : WorldPosition(p), wet(isWet), ms(time) {}
@@ -7180,9 +7178,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         };
         std::vector<TrackPoint> candidates;
         auto const offer = [&](auto const& p, bool wet) {
-            if (trail->NotBehind(p.ms) &&
-                (!wet || wetTarget || wading || (beforeShore && dotFrom(start, p, shore) > 0.0f &&
-                    dotFrom(shore, p, trail->At(lastWet)) >= 0.0f)))
+            if (trail->NotBehind(p.ms))
                 candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms);
         };
         if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()))
@@ -7196,7 +7192,6 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         auto const nearest = std::min_element(candidates.rbegin(), candidates.rend(), nearer);
         Map* const map = bot->GetMap();
         auto const& phase = bot->GetPhaseShift();
-        constexpr float arrivalSq = kTrailArriveYd * kTrailArriveYd;
         bool onTrack = nearest != candidates.rend() && start.sqDistance(*nearest) <= arrivalSq;
         if (!onTrack && nearest != candidates.rend() && nearest.base() != candidates.end())
         {
@@ -7290,6 +7285,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
     if (trail)
     {
         trail->swimSpline = movement.directFollowerSplineId;
+        trail->directSwimStart.reset();
         if (playerLedDungeon)
             trail->failedSince.reset();
     }

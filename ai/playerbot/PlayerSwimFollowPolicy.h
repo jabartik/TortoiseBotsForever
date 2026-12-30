@@ -38,6 +38,7 @@ namespace ai
         std::size_t end = 0;
         std::optional<std::uint32_t> failedSince;
         std::optional<std::uint32_t> swimSpline;
+        std::optional<FollowTrailPoint> directSwimStart;
         std::optional<std::size_t> swimWaypoint;
         std::optional<std::size_t> swimJoin;
         std::optional<BreathReturn> breathReturn;
@@ -54,10 +55,27 @@ namespace ai
             return lastWet && *lastWet >= Begin() && (!reached || std::int32_t(At(*lastWet).ms - *reached) > 0);
         }
 
+        void AdvanceReached(FollowTrailPoint const& here, float arrivalSq, std::size_t first,
+            FollowTrailPoint const* from = nullptr)
+        {
+            for (auto i = end; i > first && NotBehind(At(i - 1).ms); --i)
+            {
+                auto const& p = At(i - 1);
+                float const gapSq = SwimTrailDistanceSq(here, p);
+                if (gapSq <= arrivalSq || (from && SwimTrailContains(SwimTrailDistanceSq(*from, p), gapSq,
+                        SwimTrailDistanceSq(*from, here), arrivalSq)))
+                {
+                    reached = p.ms;
+                    break;
+                }
+            }
+        }
+
         void ResetProgress()
         {
             failedSince.reset();
             swimSpline.reset();
+            directSwimStart.reset();
             swimWaypoint.reset();
             swimJoin.reset();
             breathReturn.reset();
