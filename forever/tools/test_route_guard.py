@@ -673,14 +673,15 @@ class Repository(unittest.TestCase):
                 if name in release:
                     continue
                 wrong = replay.apply_path(path)
-                if name.startswith(('2026_12_25_12_', '2026_12_26_06_', '2026_12_26_07_')):
+                if name.startswith(('2026_12_25_12_', '2026_12_26_06_', '2026_12_26_07_')) or \
+                        name.startswith('2026_12_30_') and '_plan_' in name:
                     with self.subTest(file=name):
                         self.assertEqual(wrong, [])
                         skip = replay.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?', (name,)).fetchone()
                         self.assertIsNotNone(skip)
                         self.assertEqual(skip[0], 0)
                     checked.add(name)
-            self.assertEqual(len(checked), 3)
+            self.assertEqual(len(checked), 10)
 
     def test_early_route_updates_preserve_owner_edits(self):
         from test_plan_rows_forever import final_plan

@@ -520,6 +520,34 @@ namespace ai
         return end;
     }
 
+    // The walk's floor with the steps above the path. A point without any floor right beside such a step is a hole:
+    // then the steps do not count, and the rule without them decides about the whole walk.
+    template <typename Point, typename At, typename Floor, typename Height>
+    int32_t GroundTreadDeparture(Point const& from, int32_t first, int32_t end, At const& at, Floor const& floor,
+        Height const& height, GroundWalkFailure<Point>* failure = nullptr)
+    {
+        bool tread = false, missing = false, hole = false;
+        GroundWalkFailure<Point> note;
+        int32_t const departure = FirstGroundDeparture(from, first, end, at, [&](Point const& p) -> std::optional<float>
+        {
+            if (auto const known = floor(p))
+            {
+                tread = missing = false;
+                return known;
+            }
+            auto const step = GroundTreadAbove(p, height);
+            hole = hole || (step ? missing : tread);
+            tread = tread || step.has_value();
+            missing = !step;
+            return step;
+        }, failure ? &note : nullptr);
+        if (hole)
+            return FirstGroundDeparture(from, first, end, at, floor, failure);
+        if (failure && note.reason)
+            *failure = note;
+        return departure;
+    }
+
     // Steeper than anybody can walk: more height than way.
     inline bool GroundWalkLegSteep(float ax, float ay, float az, float bx, float by, float bz)
     {

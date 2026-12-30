@@ -441,10 +441,17 @@ static void TestPathInsideStairTread()
         {{197.9f, 112.8f, 130.0f}, 130.34f, 118.73f},
     };
     int const count = static_cast<int>(std::size(rows));
-    auto const rowOf = [&](GroundPoint const& p) -> Row const&
+    // Between two measured points the stairs fall evenly.
+    auto const rowOf = [&](GroundPoint const& p)
     {
-        return *std::min_element(std::begin(rows), std::end(rows), [&](Row const& a, Row const& b)
-            { return std::fabs(a.point.y - p.y) < std::fabs(b.point.y - p.y); });
+        for (int i = 1; i < count; ++i)
+            if (p.y >= rows[i].point.y)
+            {
+                Row const &a = rows[i - 1], &b = rows[i];
+                float const t = std::clamp((a.point.y - p.y) / (a.point.y - b.point.y), 0.0f, 1.0f);
+                return Row{p, a.tread + t * (b.tread - a.tread), a.below + t * (b.below - a.below)};
+            }
+        return rows[count - 1];
     };
     // The core answers with the highest surface at or below the height it is asked from.
     auto const height = [&](GroundPoint const& p, float z) { return z >= rowOf(p).tread ? rowOf(p).tread : rowOf(p).below; };
@@ -453,15 +460,27 @@ static void TestPathInsideStairTread()
         float const floor = height(p, p.z + 0.1f);
         return p.z - floor <= kGroundDepartureYd ? std::optional<float>(floor) : std::nullopt;
     };
-    auto const withTread = [&](GroundPoint const& p)
-    {
-        auto const floor = foot(p);
-        return floor ? floor : GroundTreadAbove(p, height);
-    };
     auto const at = [&](int32_t i) { return rows[i].point; };
     GroundPoint const top{196.8f, 122.7f, 134.9f};
     CHECK(FirstGroundDeparture(top, 0, count, at, foot) < count);
-    CHECK(FirstGroundDeparture(top, 0, count, at, withTread) == count);
+    CHECK(GroundTreadDeparture(top, 0, count, at, foot, height) == count);
+
+    // The same stairs with a hole: without any floor for part of the way they stay refused, wherever the hole lies.
+    for (auto const& [from, to] : {std::pair{119.5f, 117.3f}, std::pair{121.9f, 119.6f}, std::pair{116.0f, 113.5f}})
+    {
+        auto const holed = [&](GroundPoint const& p, float z)
+            { return p.y <= from && p.y >= to ? rowOf(p).below : height(p, z); };
+        auto const holedFoot = [&](GroundPoint const& p) -> std::optional<float>
+        {
+            float const floor = holed(p, p.z + 0.1f);
+            return p.z - floor <= kGroundDepartureYd ? std::optional<float>(floor) : std::nullopt;
+        };
+        GroundWalkFailure<GroundPoint> failure;
+        CHECK(GroundTreadDeparture(top, 0, count, at, holedFoot, holed, &failure) < count);
+        CHECK(failure.reason);
+        CHECK(GroundTreadDeparture(top, 0, count, at, holedFoot, holed) ==
+            FirstGroundDeparture(top, 0, count, at, holedFoot));
+    }
 
     GroundPoint const point = rows[2].point;
     // A hole, a ledge higher than a step, and no answer are no ground.

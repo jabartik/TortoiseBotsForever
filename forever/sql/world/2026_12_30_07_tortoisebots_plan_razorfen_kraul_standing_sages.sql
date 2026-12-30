@@ -7,7 +7,8 @@ SET @g_rfk_sages := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT
   'N'), IFNULL(`patrol_wait_s`, 'N'), IFNULL(HEX(ST_AsWKB(POINT(`patrol_clear_yd`, 0))), 'N'), IFNULL(`pull_no_healer`,
   'N'), IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`),
   QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step`
-  WHERE `plan` = 'razorfen_kraul') IN ('534:1132146598480');
+  WHERE `plan` = 'razorfen_kraul') IN ('534:1132146598480',
+  '534:1131975660447'); -- the second sum: the same rows after a dump and restore of release 0.4.1
 SET @g_rfk_sages := @g_rfk_sages = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
   QUOTE(`plan`), `leg`, `seq`, `idx`, `entry`, HEX(ST_AsWKB(POINT(`x`, 0))), HEX(ST_AsWKB(POINT(`y`, 0))),
   HEX(ST_AsWKB(POINT(`z`, 0))), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
