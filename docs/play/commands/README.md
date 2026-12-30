@@ -58,6 +58,7 @@ After ten seconds without progress, separated followers in a five-player dungeon
 keep checking other routes if it fails.
 If the rescue fails and you are more than one yard below the follower, it can retrace up to eight yards of its own steps to
 its last level spot, checking each part of the walk for shut doors, hazards and sleeping enemies.
+Followers on dry ground also update that spot during fights so they can return to it after combat.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 Returning followers check for idle enemies along the available path and report a blocked return in party chat.
 The healer resumes following you after ten seconds without getting two yards closer to the body or casting the resurrection.

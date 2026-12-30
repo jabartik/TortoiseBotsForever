@@ -36,6 +36,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers remember how far they walked along your recorded route when they have to join it again.
 - After ten seconds and failed retries, a follower stuck above you can retrace up to eight yards of its own steps to its
   last level spot, checking each part of the walk for danger.
+- Followers in dungeons you lead remember their last level spot on dry ground during fights so they can return to it afterward.
 - Followers check for raised formation places and can return to their last level spot while you wade in shallow water.
 - Solid walls stop followers between recorded steps, and thorns let them pass. Followers can rejoin beyond a blocked section if they can reach it.
 - Stuck followers beside your steps try the checked trail before retrying the formation walk.

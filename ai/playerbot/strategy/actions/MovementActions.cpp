@@ -1867,6 +1867,7 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     if (footing.trailEnd && GroundWalkDistance(*footing.anchor.last, GroundFollowPoint(bot)) > 1.0f)
         footing.trailEnd = false;
     Player* const dungeonLeader = PlayerDungeonGroundLeader(ai, bot);
+    bool const allowWading = !bot->IsInCombat();
     bool const wading = map->IsNonRaidDungeon() && FollowLedgeWading(bot);
     Player* const ledgeLeader = wading ? PlayerDungeonGroundLeader(ai, bot, true) : dungeonLeader;
     bool const followsPlayer = ledgeLeader && AI_VALUE(Unit*, "follow target") == ledgeLeader;
@@ -1932,7 +1933,8 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
             return true;
     }
     // The player's jump pauses the record; the place he left stays.
-    if (ledgeFoot && GroundStopOnFoot(ledgeLeader, FollowLedgeWading(ledgeLeader)) && !bot->IsInCombat() &&
+    if (ledgeFoot && (!wading || allowWading) &&
+        GroundStopOnFoot(ledgeLeader, allowWading && FollowLedgeWading(ledgeLeader)) &&
         ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) && !ai->HasStrategy("stay", ai->GetState()) &&
         !ai->HasStrategy("guard", ai->GetState()))
     {

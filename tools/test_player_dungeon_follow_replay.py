@@ -903,7 +903,7 @@ class ThornBridgeReplay(unittest.TestCase):
                 self.assertIsNone(self.cross(start, step, steps, thorns=True, floor=lambda *_: step[2]))
 
     def remember_level(self, feet, player, steps=(), *, place=None, key=(47, 1, 1), player_jumps=False,
-                       bot_jumps=False, liquid="dry"):
+                       bot_jumps=False, liquid="dry", player_liquid="dry", combat=False):
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         self.assertIn("followLevelPlace", update)
         self.assertIn("place->Matches(bot->GetMapId(), bot->GetInstanceId(),", update)
@@ -923,8 +923,13 @@ class ThornBridgeReplay(unittest.TestCase):
             if place["spot"]:
                 place["last"] = feet
         near = float(re.search(r"feet\.x, feet\.y, feet\.z, false, ([\d.]+)f\)", update)[1])
-        if player_jumps or bot_jumps or liquid == "swimming" or (
-                liquid == "wading" and "FollowLedgeWading(ledgeLeader)" not in update):
+        record = update[update.index("if (ledgeFoot &&"):update.index("if (feet.z - ledgeLeader")]
+        if player_jumps or bot_jumps or "swimming" in (liquid, player_liquid) or (
+                "wading" in (liquid, player_liquid) and "FollowLedgeWading(ledgeLeader)" not in record):
+            return place
+        if combat and ("!bot->IsInCombat() &&" in record or
+                       (liquid == "wading" and "(!wading || allowWading)" in record) or
+                       (player_liquid == "wading" and "allowWading && FollowLedgeWading(ledgeLeader)" in record)):
             return place
         if feet[2] - player[2] <= 1 or any(
                 math.dist(feet[:2], step[:2]) <= near and feet[2] - step[2] <= 1 for step in steps):
@@ -965,6 +970,46 @@ class ThornBridgeReplay(unittest.TestCase):
         walk = ((0, 0, 0), (0, 2, 1.2), (1, 2, 2), (2, 2, 3), (2, 0, 3))
         blocked = lambda a, b: (a, b) == (walk[2], walk[1])
         self.assertIsNone(self.return_to_level(walk[-1], player, self.own_walk(walk, player), blocked=blocked))
+
+    def test_stratholme_rogue_returns_to_the_last_level_step_after_combat(self):
+        key = (329, 1, 1)
+        level = (3534.2, -3059.4, 135.3)
+        rise, step = (3534.2, -3060.7, 136.85), (3534.2, -3062.2, 137.3)
+        feet, close = (3534.35, -3061.99, 137.69), (3534.35, -3061.29, 135.5)
+        far = (close[0] + 36, close[1], close[2])
+        self.assertAlmostEqual(math.dist(feet, close), 2.3, places=1)
+        for leader, trail in ((close, ()), ((close[0], close[1], 134.0), (level,))):
+            with self.subTest(leader=leader):
+                place = self.remember_level(level, close, key=key)
+                for second in range(1, 21):
+                    feet_on_floor = (level[0] + 1.25 * (second % 2), level[1], level[2])
+                    place = self.remember_level(feet_on_floor, leader, trail, place=place, key=key, combat=True)
+                for sample in (rise, step, feet):
+                    place = self.remember_level(sample, leader, trail, place=place, key=key, combat=True)
+                self.assertIsNone(self.return_to_level(feet, far, place, key=key, combat=True))
+                place = self.remember_level(feet, close, place=place, key=key)
+                self.assertIsNone(self.return_to_level(feet, far, place, key=key, ms=9999))
+                self.assertEqual(self.return_to_level(feet, far, place, key=key), (feet, step, rise, level))
+
+    def test_combat_on_stairs_keeps_the_normal_walk(self):
+        player = (0, -1, 0)
+        stairs = tuple((1.5 * step, 0, 0.75 * step) for step in range(5))
+        place = self.remember_level(stairs[0], player)
+        for feet in stairs[1:]:
+            place = self.remember_level(feet, player, place=place, combat=True)
+        self.assertGreater(stairs[-1][2] - player[2], 1)
+        self.assertIsNone(self.return_to_level(stairs[-1], player, place, combat=True))
+        route = tuple((point, point[2], point[2]) for point in (*reversed(stairs), player))
+        self.assertTrue(ScholomanceFollowReplay().stair_walk(route))
+        self.assertIsNone(self.return_to_level(stairs[-1], player, place, walking=True))
+
+    def test_wading_does_not_renew_the_level_place_in_combat(self):
+        level, next_step = (0, 0, 0), (1.5, 0, 0)
+        for wet in ({"liquid": "wading"}, {"player_liquid": "wading"}):
+            with self.subTest(wet=wet):
+                place = self.remember_level(level, level, **wet)
+                self.assertEqual(self.remember_level(next_step, level, place=place, combat=True, **wet)["spot"], level)
+                self.assertEqual(self.remember_level(next_step, level, place=place, **wet)["spot"], next_step)
 
     def test_maraudon_bot_above_a_wading_player_returns_after_ten_seconds(self):
         player, bank = (782.8, 33.9, -87.3), (778.9, 33.8, -84.4)
