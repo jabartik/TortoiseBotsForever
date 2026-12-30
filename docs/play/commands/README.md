@@ -77,6 +77,7 @@ After 10 seconds without 2 yards of progress, it can retry past a blocked leg or
 Once you are ashore, dry followers walk to you when they can and keep using points ahead until they reach the last swim
 point or a later dry step.
 Swimming followers can take your checked shore exit once their current swim leg ends, even if your last swim point is hidden.
+After a swim shortcut, they go straight to that exit when the way is clear.
 A follower joining your recorded swim in several legs uses the same entry checks until it reaches the point it chose.
 If those checks fail, the follower can try a later point and drops the refused point if the retry finds no way forward.
 The wait still counts while you fight if the bot is out of combat and has an active swim track.
