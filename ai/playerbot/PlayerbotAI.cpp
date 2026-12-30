@@ -2706,6 +2706,7 @@ void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
     playerPullTarget_ = target->GetGUID();
     playerPullStartedMs_ = WorldTimer::getMSTime();
     playerPullEnded_ = false;
+    playerPullBossFight_ = false;
     playerPullChanged_ = true;
 }
 
@@ -2776,11 +2777,11 @@ void PlayerbotAI::UpdatePlayerPull()
         ResetAIInternalUpdateDelay();
 }
 
-Unit* PlayerbotAI::PlayerPullPriorityTarget()
+Unit* PlayerbotAI::PlayerPullPriorityTarget(bool lockOnly)
 {
     Unit* const opened = PlayerPullTarget();
-    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened && !playerPullEnded_
-        ? opened : nullptr;
+    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened && !playerPullEnded_ &&
+        (!lockOnly || !playerPullBossFight_) ? opened : nullptr;
 }
 
 void PlayerbotAI::StartPlayerPullSwing()
@@ -2798,7 +2799,7 @@ void PlayerbotAI::StartPlayerPullSwing()
 
     // A spell turn can take the first decision after a reach, even though it never starts the swing.
     TankAssistAction attack(this);
-    if (!attack.isPossible() || PlayerPullPriorityTarget() != target)
+    if (!attack.isPossible() || PlayerPullPriorityTarget(false) != target)
         return;
 
     Event event("player pull arrival");

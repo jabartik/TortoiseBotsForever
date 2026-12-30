@@ -1333,8 +1333,10 @@ public:
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     void EndPlayerPull();
+    void NotePlayerPullBossFight() { playerPullBossFight_ = true; }
+    bool PlayerPullBossFight() const { return playerPullBossFight_; }
     Unit* PlayerPullTarget();
-    Unit* PlayerPullPriorityTarget();
+    Unit* PlayerPullPriorityTarget(bool lockOnly = true);
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1677,6 +1679,7 @@ protected:
     ObjectGuid playerPullTarget_;
     uint32 playerPullStartedMs_ = 0;
     bool playerPullEnded_ = false;
+    bool playerPullBossFight_ = false;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
     void StartPlayerPullSwing();

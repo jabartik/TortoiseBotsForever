@@ -24,11 +24,14 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 ## Pulling
 
-When you open a fight in a five-player dungeon you lead, your tank sticks to the enemy you hit for up to eight seconds.
+When you open a fight without a boss in a five-player dungeon you lead, your tank sticks to the enemy you hit for up
+to eight seconds.
 Its first damaging swing or ability on that enemy ends the priority. Damage from a shield or a block does not count.
 The tank gives up its opening target if the enemy dies, evades or is charmed, or if the tank cannot approach it safely.
-The tank can leave to protect a healer under attack or help you below 60% health. Attack orders and marks take precedence.
-When you open on an encounter boss, or your tank already holds one, the tank follows the boss rules below.
+The tank can leave to protect a healer under attack and return to your target within the same eight seconds.
+Helping you below 60% health, attack orders and marks take precedence.
+If you open on an encounter boss or one is fighting the party, the usual target priorities apply, including the boss
+rules below.
 The tank can still taunt and interrupt without changing targets. It starts swinging as soon as it reaches melee range and can see the enemy.
 Bots stay in combat while a living enemy is attacking a party member within 40 yards of them.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.

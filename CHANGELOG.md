@@ -6,7 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- In five-player dungeons you lead, tanks keep the enemy you hit until their own first hit, and bots stay in combat during nearby attacks.
+- In five-player dungeons you lead, tanks prioritize your first hit on pulls without bosses and return to it after
+  protecting the healer. Boss pulls use the usual target priorities. Bots stay in combat during nearby attacks.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

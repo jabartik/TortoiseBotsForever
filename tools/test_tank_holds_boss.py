@@ -16,6 +16,8 @@ TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
 TAUNT = (ROOT / "ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp").read_text()
 SPELL = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text()
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+COMBAT = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
+ASSIST = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
 
 
 def block(source, start):
@@ -40,6 +42,7 @@ STUBS = r"""
 #include <string>
 #include <vector>
 #include "playerbot/DungeonPlanPolicy.h"
+#include "playerbot/TankAddPickupPolicy.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
@@ -246,6 +249,7 @@ struct PlayerbotAI
 {
     Player* bot;
     Unit* opening = nullptr;
+    bool openingBossFight = false;
     AiObjectContext context;
     Player* GetBot() { return bot; }
     AiObjectContext* GetAiObjectContext() { return &context; }
@@ -258,6 +262,8 @@ struct PlayerbotAI
         return opening;
     }
     void EndPlayerPull() { opening = nullptr; }
+    void NotePlayerPullBossFight() { openingBossFight = true; }
+    bool PlayerPullBossFight() const { return openingBossFight; }
     static bool IsTank(Player* p) { return p->tank; }
     static bool IsHeal(Player* p, bool = false) { return p->healer; }
     bool IsRanged(Player*) { return false; }
@@ -415,6 +421,8 @@ struct TankTargetValue : RtiTargetValue
     std::vector<ObjectGuid> refusedRescues;
     int lastTargetPick = 0;
     Unit* Calculate();
+    Unit* Get() { return Calculate(); }
+    Unit* PlayerRescueTarget();
     Unit* PickPlayerRescue(Player* leader, Unit* heldBoss, Unit* blockedBoss = nullptr);
     bool PlayerRescueRefuses(Unit* unit, bool outsideScan = false);
     bool ReachWalkRefused(Unit* unit) { return unit->walkRefused; }
@@ -425,6 +433,7 @@ struct TankTargetValue : RtiTargetValue
     std::string MarkOn(Unit*) { return "skull"; }
 };
 static TankTargetValue* gRescue = nullptr;
+static TankTargetValue* gReplayTank = nullptr;
 namespace ai
 {
 static bool CharmedAllyTankTakesMember(bool, bool) { return false; }
@@ -454,7 +463,7 @@ static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*);
 Unit* PlayerKillFirstBoss(PlayerbotAI*, Player*);
 Unit* BossBeforeRangedAdd(PlayerbotAI*, Player*, Unit*);
-static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
+static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return gReplayTank ? gReplayTank->PlayerRescueTarget() : nullptr; }
 static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit, bool outsideScan)
 {
     return gRescue ? gRescue->PlayerRescueRefuses(unit, outsideScan) : outsideScan;
@@ -532,6 +541,7 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gCurrent = &gBoss;
     gAi.bot = &gTank;
     gAi.opening = nullptr;
+    gAi.openingBossFight = false;
     gKey = true;
     gBotLed = true;
     gLeader = nullptr;
@@ -597,13 +607,14 @@ static int PlayerOpeningLock()
         gTank.attackers = { &gBoss };
         CHECK(tank.Calculate() == &gBoss);
         CHECK(tank.rescueBossLeader == gMage.guid);
-        CHECK(!gAi.opening);
+        CHECK(gAi.opening == &shot && gAi.PlayerPullBossFight());
         gTank.attackers.clear();
+        gAi.openingBossFight = false;
 
         gAi.opening = &shot;
         gAdd.victim = &gPriest;
         gPriest.attackers = { &gAdd };
-        CHECK(tank.Calculate() == &gAdd && !gAi.opening);
+        CHECK(tank.Calculate() == &gAdd && gAi.opening == &shot);
         gPriest.attackers.clear();
         gAdd.victim = &gMage;
 
@@ -652,6 +663,79 @@ static Unit* Taunts()
 {
     AttackerOfNonTankTargetValue value{ &gAi, &gTank };
     return value.Calculate();
+}
+static bool CanEndOpeningCombat(PlayerbotAI* ai, TankTargetValue& tank)
+{
+@COMBAT_OPENING@
+    return true;
+}
+static bool TankAssistsDuringOpening(PlayerbotAI* ai, Player* bot, TankTargetValue& tank)
+{
+@ASSIST_OPENING@
+    Unit* const currentTarget = gCurrent;
+@ASSIST_RESCUE@
+    return TankPeelsToLooseAdd(currentTarget->GetVictim() == bot, currentTarget->GetHealthPct(), 30.0f);
+}
+static int PlayerOpeningExceptions()
+{
+    int failed = 0;
+    TankTargetValue tank{ &gAi, &gTank };
+    Scene(349, 12236, 12220, gPriest);
+    Unit shot = gAdd;
+    shot.guid = { 102 };
+    shot.victim = &gMage;
+    gMage.healthPct = 100.0f;
+    gMage.attackers = { &shot };
+    gPriest.attackers = { &gAdd };
+    gTank.attackers.clear();
+    gUnits = { &shot, &gAdd };
+    gPossible = { shot.guid, gAdd.guid };
+    gBotLed = false;
+    gLeader = &gMage;
+    gAi.opening = &shot;
+    gCurrent = &shot;
+    gSpells["taunt"] = {1, 5.0f, true, false};
+    CHECK(gTank.GetSpellHistory()->HasCooldown(1));
+    gReplayTank = &tank;
+    CHECK(!CanEndOpeningCombat(&gAi, tank));
+    CHECK(TankAssistsDuringOpening(&gAi, &gTank, tank));
+    CHECK(tank.PlayerRescueTarget() == &gAdd && gAi.opening == &shot);
+    gCurrent = &gAdd;
+    gAdd.victim = &gTank;
+    CHECK(tank.Calculate() == &shot);
+    CHECK(tank.PlayerRescueTarget() == nullptr);
+    shot.victim = &gPriest;
+    gPriest.attackers = { &shot };
+    CHECK(tank.PlayerRescueTarget() == &shot && gAi.opening == &shot);
+    gReplayTank = nullptr;
+    gSpells.clear();
+
+    Scene(47, 4420, 4438, gMage);
+    gBotLed = false;
+    gLeader = &gMage;
+    gBoss.victim = &gMage;
+    gMage.victim = &gBoss;
+    gBoss.combatWith = { &gMage };
+    gMage.attackers = { &gBoss, &gAdd };
+    gTank.attackers.clear();
+    gTank.x = 2196.0f;
+    gTank.y = gAdd.y = 1642.08f;
+    gTank.z = gAdd.z = 86.078f;
+    gBoss.x = 2203.13f;
+    gBoss.y = 1640.05f;
+    gBoss.z = 85.902f;
+    gAdd.x = 2198.4f;
+    gAi.opening = &gBoss;
+    gCurrent = &gAdd;
+    CHECK(gTank.GetDistance(&gAdd) < gTank.GetDistance(&gBoss));
+    CHECK(PlayerKillFirstBoss(&gAi, &gTank) == nullptr);
+    CHECK(tank.Calculate() == &gBoss);
+    CHECK(tank.Calculate() == &gBoss);
+    CHECK(gAi.PlayerPullBossFight());
+    gAi.EndPlayerPull();
+    CHECK(tank.Calculate() == &gAdd);
+    gMage.attackers.clear();
+    return failed;
 }
 static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld)
 {
@@ -901,8 +985,11 @@ int main()
     bossStep.entry = 14325;
     bossStep.flags = 0;
     CHECK(ai::gPlans->AddStep("dire_maul_north", bossStep) == ai::PlanStepRefusal::None);
+    ai::gPlans->AddPlan("razorfen_kraul", 47);
+    bossStep.entry = 4420;
+    CHECK(ai::gPlans->AddStep("razorfen_kraul", bossStep) == ai::PlanStepRefusal::None);
     for (auto const& b : { std::pair<uint32, uint32>{ 329, 10997 }, { 429, 14325 }, { 70, 6906 }, { 70, 6907 },
-             { 70, 6908 }, { 533, 16427 } })
+             { 70, 6908 }, { 533, 16427 }, { 47, 4420 } })
         ai::gPlans->AddBoss(b.first, b.second);
     ai::gPlans->Seal();
     Row(329, 10997, 10997, 1);
@@ -961,6 +1048,7 @@ int main()
     failed += BetweenInstantSpells();
     failed += RangedAddDuringBoss();
     failed += PlayerOpeningLock();
+    failed += PlayerOpeningExceptions();
 
     struct RescueCase { float distance; bool visible; bool pathReaches; bool walkRefused; bool wakesPack; bool rescue; };
     for (auto const& test : { RescueCase{20, false, true, false, false, false},
@@ -1106,6 +1194,10 @@ class TankHoldsBossTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_only_an_encounter_boss_that_is_first_keeps_the_tank(self):
+        combat = block(COMBAT, "bool CombatEndTrigger::IsActive()")
+        assist = block(ASSIST, "bool TankAssistTrigger::IsActive()")
+        opening = "if (Unit* const opened = ai->PlayerPullTarget())"
+        tank_value = 'AI_VALUE(Unit*, "tank target")'
         functions = "\n".join([
             "static " + block(TANK, "bool MarkHasTankHoldRow(Unit* mark)"),
             "static " + block(TANK, "bool BossIsFirst(Player* bot, Unit* unit)"),
@@ -1118,10 +1210,16 @@ class TankHoldsBossTest(unittest.TestCase):
             "namespace ai {\n" + block(SPELL, "inline bool SpellInCastReach(") + "\n}",
             block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),
             block(TANK, "Unit* TankTargetValue::PickPlayerRescue("),
+            block(TANK, "Unit* TankTargetValue::PlayerRescueTarget()"),
         ])
         source = (STUBS.replace("@FUNCTIONS@", functions)
                   .replace("@PICK@", block(TANK, "Unit* TankTargetValue::Calculate()"))
                   .replace("@TAUNT@", block(TAUNT, "Unit* AttackerOfNonTankTargetValue::Calculate()"))
+                  .replace("@COMBAT_OPENING@", combat[combat.index(opening):combat.index("// Don't end combat")]
+                           .replace(tank_value, "tank.Get()"))
+                  .replace("@ASSIST_OPENING@", block(assist, opening).replace(tank_value, "tank.Get()"))
+                  .replace("@ASSIST_RESCUE@", assist[assist.index("    if (Unit* const rescue = TankPlayerRescueTarget"):
+                                                     assist.index("    // TortoiseBots.Run.TankTakesReachEnemy")])
                   .replace("@KEEP_BOSS@", block(TANK,
                       "if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot && IsBossUnit(attacker))"))
                   .replace("@HELD@", ", ai::HeldKillFirstBoss(&gAi, &gTank), nullptr, refused"))

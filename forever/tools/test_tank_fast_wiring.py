@@ -104,7 +104,7 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         decide = DECIDE.split("bool Engine::DoNextAction(", 1)[1].split("\n}", 1)[0]
         self.assertIn("PlayerOpeningAllowsAction(", decide)
         self.assertLess(decide.index("PlayerOpeningAllowsAction("), decide.index("actionNode->getPrerequisites()"))
-        pick = ENGINE.split("Unit* PlayerbotAI::PlayerPullPriorityTarget()", 1)[1].split("\n}", 1)[0]
+        pick = ENGINE.split("Unit* PlayerbotAI::PlayerPullPriorityTarget(", 1)[1].split("\n}", 1)[0]
         self.assertIn('GetValue<Unit*>("tank target")->Get() == opened', pick)
 
     def test_the_opening_lets_interrupt_rows_and_the_paladin_taunt_through(self):

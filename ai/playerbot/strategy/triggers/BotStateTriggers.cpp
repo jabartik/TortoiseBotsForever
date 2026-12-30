@@ -5,6 +5,7 @@
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"
 #include "playerbot/SeekWalkoutPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
@@ -168,7 +169,7 @@ bool CombatEndTrigger::IsActive()
     if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))
     {
         if (Unit* const opened = ai->PlayerPullTarget())
-            if (AI_VALUE(Unit*, "tank target") == opened)
+            if (AI_VALUE(Unit*, "tank target") == opened || (!ai->PlayerPullBossFight() && TankPlayerRescueTarget(ai)))
                 return false;
 
         // Don't end combat if pull is in progress

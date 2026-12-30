@@ -421,7 +421,9 @@ The last enemy out of sight on a fight-back pull can use the same checked path a
 On resume, a gathered party at the firing stand can retry there when the regroup has seen no deaths or owed wipe return.
 
 The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
-The tank target value gives the opening enemy priority before rescue and loose-add selection, until the tank damages it or eight seconds pass.
+On pulls without a boss, the opening enemy takes priority until the tank damages it or eight seconds pass.
+Healer rescue can take priority during that window and keeps the tank in combat.
+Boss fights use the existing opening preference after orders, marks and ordinary rescue checks.
 The action engine uses that choice for queued and direct actions. The opening lock covers temporary target invalidation.
 Combat exit still checks nearby attackers once the opening ends.
 

@@ -232,7 +232,8 @@ struct PlayerbotAI
     Unit opener{1}, add{2}, otherAdd{3};
     Player player;
     Guid playerPullTarget_{1}, playerPullLeader_{4};
-    bool playerPullEnded_ = false, playerPullChanged_ = false, waiting = false, isWaiting = false;
+    bool playerPullEnded_ = false, playerPullBossFight_ = false, playerPullChanged_ = false;
+    bool waiting = false, isWaiting = false;
     unsigned playerPullStartedMs_ = 0;
     inline static unsigned now = 0;
 
@@ -258,7 +259,7 @@ struct PlayerbotAI
     }
     bool CanMove(bool) const { return true; }
     void StartPlayerPullSwing();
-    Unit* PlayerPullPriorityTarget();
+    Unit* PlayerPullPriorityTarget(bool lockOnly = true);
     void NotePlayerPullHit(Unit* target);
 };
 
@@ -384,6 +385,12 @@ int main(int argc, char** argv)
         ai.NotePlayerPullHit(&ai.opener);
         assert(allows(offTarget));
     }
+    else if (pull == "boss")
+    {
+        ai.playerPullBossFight_ = true;
+        arrive(2000);
+        assert(allows(offTarget));
+    }
     else if (pull == "taunt-without-switching")
     {
         ai::CastSpellAction offTaunt(&ai.add, 1);
@@ -489,7 +496,7 @@ class TankFirstSwingReplay(unittest.TestCase):
         cpp.write_text("\n".join((
             STUBS.replace("@NEARBY_ATTACK_CHECK@", nearby),
             function(AI, "void PlayerbotAI::StartPlayerPullSwing()"),
-            function(AI, "Unit* PlayerbotAI::PlayerPullPriorityTarget()"),
+            function(AI, "Unit* PlayerbotAI::PlayerPullPriorityTarget("),
             function(AI, "void PlayerbotAI::NotePlayerPullHit("),
             function(AI, "void PlayerbotAI::EndPlayerPull()"),
             function(AI, "Unit* PlayerbotAI::PlayerPullTarget()"),
@@ -507,6 +514,9 @@ class TankFirstSwingReplay(unittest.TestCase):
 
     def test_stun_pull(self):
         subprocess.run([self.replay, "stun"], check=True)
+
+    def test_boss_opening_starts_the_swing_without_locking_actions(self):
+        subprocess.run([self.replay, "boss"], check=True)
 
     def test_switch_pull(self):
         subprocess.run([self.replay, "switch"], check=True)

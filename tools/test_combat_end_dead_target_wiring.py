@@ -45,6 +45,10 @@ class CombatEndDeadTargetWiringTest(unittest.TestCase):
         self.assertIn("attacker->IsAlive() && attacker->GetVictim() == member", nearby)
         self.assertIn("!attacker->ToCreature()->IsInEvadeMode()", nearby)
 
+    def test_opening_healer_rescue_prevents_combat_exit(self):
+        opening = body(self.fn, "ai->PlayerPullTarget()", "// Don't end combat if pull is in progress")
+        self.assertIn("TankPlayerRescueTarget(ai)", opening)
+
     def test_opening_ignores_temporary_target_refusals(self):
         calculate = body(INVALID_TARGET, "bool InvalidTargetValue::Calculate()", "\n}\n")
         lock = calculate.index('qualifier == "current target" && target == ai->PlayerPullPriorityTarget()')
