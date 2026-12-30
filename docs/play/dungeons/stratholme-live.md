@@ -67,7 +67,8 @@ Master character, which gives the orders.
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
 2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
    still leaves too few.
-3. Bring the party into the dungeon near the first step (3392.800 -3364.400 143.000) and wait until everybody arrives.
+3. Bring the party into the dungeon near the first step (3392.84 -3366.78 143.00) and wait until everybody arrives.
+   When you enter, do not step back into the portal behind you.
 4. Let the bots finish their buffs, then type:
 
 ```text
