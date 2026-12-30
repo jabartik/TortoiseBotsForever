@@ -465,7 +465,10 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertIn("TryFollowFromOffMesh(", follow)
         self.assertLess(follow.index("FollowOwnerSteps("), follow.index("TryFollowFromOffMesh("))
-        self.assertLess(follow.index("TryFollowFromOffMesh("), follow.index("FollowOwnerLegs("))
+        # A healer on his way back after a death takes the legs first; for everybody else the start off the mesh comes first.
+        self.assertIn("if (returning && FollowOwnerLegs(followTarget, moved))", follow)
+        self.assertLess(follow.index("TryFollowFromOffMesh("),
+                        follow.index("if (!returning && !refusedWalk && FollowOwnerLegs("))
         recovery = body(MOVE, "MovementAction::TryFollowFromOffMesh(")
         walk_range = limit(recovery, "range")
         self.assertEqual(walk_range, 15)
