@@ -20,6 +20,7 @@ namespace ai
 	{
 	public:
         Trigger(PlayerbotAI* ai, std::string name = "trigger", int checkInterval = 1) : AiNamedObject(ai, name) {
+            if (checkInterval < 1) checkInterval = 1;
             this->triggered = false;
 			this->checkInterval = checkInterval;
             this->lastCheckTime = time(0) - rand() % checkInterval;
